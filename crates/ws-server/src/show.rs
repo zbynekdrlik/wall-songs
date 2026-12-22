@@ -3,7 +3,7 @@
 
 use crate::cues::{Cues, Want};
 use crate::library::{Index, Prepared};
-use crate::stand::{First, Loaded, News, Stand};
+use crate::stand::{First, Loaded, News, Request, Stand};
 use crate::times::milliseconds;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -114,34 +114,39 @@ impl Show {
         let mut changed = false;
         while let Some(news) = self.stand.news() {
             changed = true;
-            match news {
-                News::Index(index) => self.index = index,
-                News::Song(file, loaded) => self.take(file, loaded),
-                News::Why(want, why) if want == self.want => {
-                    if let Some(why) = &why {
-                        warn!(why, "nothing to show");
-                    }
-                    self.why = why;
-                }
-                News::Why(..) => {}
-            }
+            self.hear(news);
         }
         if changed {
             let files = &self.index.files;
             for (_, gone) in self.shelf.extract_if(.., |file, _| !files.contains(file)) {
-                self.stand.let_go(gone);
+                self.stand.request(Request::Drop(gone));
             }
         }
         if want != self.want {
             (self.want, self.there, self.why) = (want, false, None);
             (self.asked, self.waited) = (Instant::now(), 0);
-            self.stand.want(want);
+            self.stand.request(Request::Want(want));
             changed = true;
         }
         if changed {
             self.turn();
         }
         changed
+    }
+
+    fn hear(&mut self, news: News) {
+        match news {
+            News::Index(index) => self.index = index,
+            News::Song(file, loaded) => self.take(file, loaded),
+            News::Why(want, why) if want == self.want => {
+                if let Some(why) = &why {
+                    warn!(why, "nothing to show");
+                }
+                self.why = why;
+            }
+            // For a wish that is over.
+            News::Why(..) => {}
+        }
     }
 
     /// Puts a loaded song on the shelf, or on the wall if an older version of it is there.
@@ -152,7 +157,7 @@ impl Show {
             self.shelf.insert(file, loaded)
         };
         if let Some(old) = old {
-            self.stand.let_go(old);
+            self.stand.request(Request::Drop(old));
         }
     }
 
@@ -182,7 +187,7 @@ impl Show {
                 Some(file) if self.index.files.contains(&file) => {
                     self.shelf.insert(file, before);
                 }
-                _ => self.stand.let_go(before),
+                _ => self.stand.request(Request::Drop(before)),
             }
         } else if self.there {
             return;
@@ -216,6 +221,15 @@ impl Show {
     /// The wanted song, once it is there.
     pub fn song(&self) -> Option<&Prepared> {
         self.there.then_some(&*self.song)
+    }
+
+    /// The tempo of the song that is there.
+    pub fn tempo(&self, cues: &Cues) -> Option<ws_api::Tempo> {
+        let song = self.song()?.song();
+        Some(ws_api::Tempo {
+            file: song.bpm,
+            tapped: cues.tempo().map(|tempo| tempo.bpm),
+        })
     }
 
     pub fn adapter(&self) -> &str {
@@ -257,6 +271,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::cues::Cue;
+    use crate::library::tests::Root;
     use crate::library::{Library, SAMPLE_THEME, prepare};
     use std::path::Path;
     use std::sync::Arc;
@@ -284,6 +299,80 @@ mod tests {
         }
         cues.advance(start + Duration::from_secs(3600));
         cues
+    }
+
+    /// A show with the drawing and the loading as in the service, but small.
+    fn show(library: Library, want: Want) -> Show {
+        let board = Arc::new(crate::Board::default());
+        let (stand, first) = Stand::start(library, want, [64, 36], board).unwrap();
+        Show::new(stand, first, want)
+    }
+
+    /// Follows the wish until it is as expected.
+    fn until(show: &mut Show, want: Want, expected: impl Fn(&Show) -> bool) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !expected(show) {
+            assert!(Instant::now() < end, "it does not come");
+            std::thread::sleep(Duration::from_millis(5));
+            show.follow(want);
+        }
+    }
+
+    #[test]
+    fn songs_that_are_loaded_change_at_once_and_one_that_is_gone_is_let_go() {
+        let root = Root::with_songs("show");
+        let (first, second) = (Want::Deck(6), Want::Deck(7));
+        let mut show = show(root.open(&Config::default()), first);
+        until(&mut show, first, |show| {
+            show.there && show.shelf.len() == 1 && show.index.files.len() == 2
+        });
+        assert_eq!(show.adapter(), show.renderer.adapter());
+        let title = |show: &Show| show.song().map(|song| song.title());
+        for (want, name) in [(second, "901 t"), (first, "900 t"), (Want::Deck(8), "")] {
+            assert!(show.follow(want));
+            assert_eq!(title(&show).unwrap_or_default(), name);
+            assert_eq!(show.shelf.len(), 1, "the other one stays loaded");
+        }
+        show.hear(News::Why(first, Some("too late".into())));
+        assert_eq!(show.why, None, "the wish it is about is over");
+        // Nothing is there now, and the song that was on last comes back at once.
+        let (cues, now) = (Cues::default(), Instant::now());
+        for waited in 1..=3 {
+            drop(show.draw(&cues, now, 0.0).unwrap().unwrap().wait().unwrap());
+            assert_eq!(show.waited, waited);
+        }
+        show.follow(first);
+        assert_eq!(title(&show).as_deref(), Some("900 t"));
+        assert_eq!(show.waited, 0);
+
+        root.remove("songs/900.toml");
+        until(&mut show, first, |show| show.index.files.len() == 1);
+        assert!(show.follow(second));
+        assert_eq!(title(&show).as_deref(), Some("901 t"));
+        assert!(show.shelf.is_empty(), "its file is gone");
+    }
+
+    #[test]
+    fn the_stream_shows_the_song_that_leads() {
+        let library = Library::open(Path::new("/nowhere"), &Config::default()).unwrap();
+        let mut show = show(library, Want::Alone);
+        let song = sample();
+        let start = Instant::now();
+        let cues = notes(start, &[(0, Track::Main, 1)]);
+        let picture = |show: &mut Show, scene: Option<Scene>| {
+            let drawn = show.draw(&cues, start, 2.0).unwrap().unwrap();
+            let drawn = drawn.wait().unwrap().rgba().to_vec();
+            let expected = show.renderer.draw(&scene.unwrap_or_default()).unwrap();
+            assert!(drawn == expected.unwrap().wait().unwrap().rgba());
+            drawn.iter().any(|value| *value > 0)
+        };
+        assert!(picture(&mut show, Some(alone(&song, 2.0))), "by itself");
+        show.want = Want::Deck(6);
+        let by_notes = led(&song, &cues, start);
+        assert!(by_notes != alone(&song, 2.0));
+        picture(&mut show, Some(by_notes));
+        show.there = false;
+        assert!(!picture(&mut show, None), "nothing is there");
     }
 
     #[test]

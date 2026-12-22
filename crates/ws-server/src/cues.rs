@@ -4,6 +4,7 @@
 //!
 //! The rules, with their reasons, are in the design on zbynekdrlik/wall-songs#4.
 
+use crate::tempo::{Taps, Tempo};
 use std::collections::VecDeque;
 use std::time::Instant;
 use ws_midi::{Heard, Note};
@@ -21,6 +22,11 @@ pub enum Cue {
     Phrase(Track, u16),
 }
 
+/// On both channels of the phrases: Arena brings that track to the front. Ableton sends it with
+/// every phrase, and a phrase that starts sends the other track away by itself, so there is
+/// nothing left to do.
+const TO_THE_FRONT: u8 = 99;
+
 impl Cue {
     /// The map of Arena's MIDI preset. `None` for a released key, which leaves everything as it
     /// is, and for notes that are not for the texts.
@@ -30,6 +36,7 @@ impl Cue {
             _ if note.velocity == 0 => None,
             12 => Some(Cue::Deck(number + 2)),
             10 => Some(Cue::Deck(number + 102)),
+            14 | 9 if note.number == TO_THE_FRONT => None,
             14 => Some(Cue::Phrase(Track::Main, number + 1)),
             9 => Some(Cue::Phrase(Track::Second, number + 1)),
             _ => None,
@@ -45,11 +52,12 @@ impl Cue {
             Cue::Phrase(Track::Second, phrase @ 1..=128) => (9, phrase - 1),
             _ => return None,
         };
-        Some(Note {
+        let note = Note {
             channel,
             number: number as u8,
             velocity: 100,
-        })
+        };
+        (Cue::of(&note) == Some(self)).then_some(note)
     }
 }
 
@@ -100,6 +108,14 @@ pub struct Cues {
     deck: Option<u16>,
     /// The phrases of this song in the order they were asked for, as far back as they matter.
     begun: Vec<Begun>,
+    taps: Taps,
+    /// Of this song, from its last full count.
+    tempo: Option<Tempo>,
+}
+
+/// Arena's tempo tap in the same MIDI preset.
+fn is_tap(note: &Note) -> bool {
+    (note.channel, note.number) == (1, 69) && note.velocity > 0
 }
 
 impl Cues {
@@ -113,6 +129,11 @@ impl Cues {
     pub fn advance(&mut self, now: Instant) -> Vec<(Heard, Cue, Effect)> {
         let mut due = Vec::new();
         while let Some(heard) = self.waiting.pop_front_if(|heard| heard.at <= now) {
+            if is_tap(&heard.note) {
+                self.taps.tap(heard.at);
+                // While the same song is counted in again, the tempo known so far holds.
+                self.tempo = self.taps.tempo().or(self.tempo);
+            }
             if let Some(cue) = Cue::of(&heard.note) {
                 due.push((heard, cue, self.take(cue, heard.at)));
             }
@@ -127,15 +148,16 @@ impl Cues {
             Cue::Deck(deck) => {
                 self.deck = Some(deck);
                 self.begun.clear();
+                self.taps.another_song(at);
+                self.tempo = None;
                 Effect::Taken
             }
             Cue::Phrase(..) if self.deck.is_none() => Effect::NoSong,
             Cue::Phrase(track, number) => {
                 self.begun.push(Begun { track, number, at });
-                // What was before the last phrase of both tracks cannot be seen any more.
-                let last = |track| self.begun.iter().rposition(|b| b.track == track);
-                let first = Track::ALL.into_iter().filter_map(last).min();
-                self.begun.drain(..first.unwrap_or(0));
+                // What was before the last phrase of the other track cannot be seen any more.
+                let other = self.begun.iter().rposition(|b| b.track != track);
+                self.begun.drain(..other.unwrap_or(self.begun.len() - 1));
                 Effect::Taken
             }
         }
@@ -149,6 +171,18 @@ impl Cues {
         }
     }
 
+    /// The tempo that Ableton tapped for the song that is on.
+    pub fn tempo(&self) -> Option<Tempo> {
+        self.tempo
+    }
+
+    /// Seconds of `song` as it is written: the band may play it faster or slower than its file
+    /// says, and everything in it, the beats, the motions and the lengths, goes with the band.
+    fn written(&self, song: &Song, from: Instant, now: Instant) -> f64 {
+        let faster = self.tempo.map_or(1.0, |t| t.faster_than(song.bpm));
+        seconds(from, now) * faster
+    }
+
     /// The phrases of `song` that are on. When both tracks stand in the same place of the wall, a
     /// phrase that starts sends away the one of the other track.
     pub fn stage(&self, song: &Song, now: Instant) -> Stage {
@@ -157,7 +191,7 @@ impl Cues {
             let last = self.begun.iter().rposition(|b| b.track == track)?;
             let begun = self.begun[last];
             let phrase = position(song, &begun)?;
-            let seconds = seconds(begun.at, now);
+            let seconds = self.written(song, begun.at, now);
             let beats = song.track(track)[phrase].beats;
             if beats.is_some_and(|beats| seconds >= beats * 60.0 / song.bpm) {
                 return None;
@@ -176,11 +210,11 @@ impl Cues {
         })
     }
 
-    /// Seconds since the latest phrase of `song` started: its beats are counted from there.
+    /// Seconds of the song since its latest phrase started: the beats are counted from there.
     pub fn since_phrase(&self, song: &Song, now: Instant) -> Option<f64> {
         let mut begun = self.begun.iter().rev();
         let latest = begun.find(|begun| position(song, begun).is_some())?;
-        Some(seconds(latest.at, now))
+        Some(self.written(song, latest.at, now))
     }
 
     /// The phrases asked for last that `song` does not have.
@@ -327,11 +361,16 @@ mod tests {
             for number in there.clone() {
                 assert_eq!(Cue::of(&cue(number).note().unwrap()), Some(cue(number)));
             }
-            (there.clone().min().unwrap(), there.max().unwrap())
+            (
+                there.clone().min().unwrap(),
+                there.clone().max().unwrap(),
+                there.count(),
+            )
         };
-        assert_eq!(all(Cue::Deck), (2, 229));
-        assert_eq!(all(main), (1, 128));
-        assert_eq!(all(second), (1, 128));
+        assert_eq!(all(Cue::Deck), (2, 229, 228));
+        // Without the one that brings the track to the front.
+        assert_eq!(all(main), (1, 128, 127));
+        assert_eq!(all(second), (1, 128, 127));
     }
 
     #[test]
@@ -412,6 +451,25 @@ mod tests {
         assert_eq!(run.on(500, true)[1], None, "its own end came first");
     }
 
+    /// As it came from Ableton on 22 December 2026: with every phrase comes note 99 of its
+    /// channel, which in Arena brings that track to the front.
+    #[test]
+    fn the_note_that_brings_a_track_to_the_front_is_not_a_phrase() {
+        let to_the_front = |track| Note {
+            number: 99,
+            ..Cue::Phrase(track, 1).note().unwrap()
+        };
+        let mut run = Run::new(&[(0, main(3))]);
+        run.push_note(0, to_the_front(Track::Main));
+        run.push(2000, second(1));
+        run.push_note(2000, to_the_front(Track::Second));
+        for one_place in [true, false] {
+            assert_eq!(run.on(1000, one_place), [Some((1, 1000, 100)), None]);
+        }
+        assert_eq!(run.on(2500, true), [None, Some((0, 500, 100))]);
+        assert_eq!(run.cues.missing(&run.song), []);
+    }
+
     #[test]
     fn a_phrase_the_song_does_not_have_empties_only_its_own_track() {
         for one_place in [true, false] {
@@ -423,6 +481,13 @@ mod tests {
             assert_eq!(run.on(1500, one_place), [None, Some((0, 500, 100))]);
             assert_eq!(run.cues.missing(&run.song), [main(2)]);
         }
+        let mut run = Run::new(&[(0, second(9)), (0, main(2))]);
+        run.advance(0);
+        assert_eq!(
+            run.cues.missing(&run.song),
+            [main(2), second(9)],
+            "by track"
+        );
     }
 
     #[test]
@@ -507,6 +572,104 @@ mod tests {
         assert_eq!(since(500), Some(100));
         assert_eq!(since(1000), Some(600), "the last one does not exist");
         assert_eq!(Run::new(&[]).cues.since_phrase(&run.song, run.start), None);
+    }
+
+    impl Run {
+        /// Taps this many milliseconds apart, the first one at `at`.
+        fn tap(&mut self, at: u64, apart: u64, count: u64) {
+            for tap in 0..count {
+                let note = Note {
+                    channel: 1,
+                    number: 69,
+                    velocity: 100,
+                };
+                self.push_note(at + tap * apart, note);
+            }
+        }
+    }
+
+    #[test]
+    fn a_song_goes_with_the_tempo_that_ableton_taps() {
+        // The file says 120 beats a minute, the band plays 150: a quarter faster.
+        let mut run = Run::new(&[]);
+        run.tap(0, 400, 8);
+        run.push(4000, main(1));
+        assert_eq!(run.on(4400, true)[0], Some((0, 500, 100)), "after a beat");
+        let tempo = run.cues.tempo().unwrap();
+        assert!((tempo.bpm - 150.0).abs() < 1e-6, "{tempo:?}");
+        let since = run.cues.since_phrase(&run.song, run.start + MS(4400));
+        assert!((since.unwrap() - 0.5).abs() < 1e-6, "{since:?}");
+        assert!(run.on(7199, true)[0].is_some());
+        assert_eq!(run.on(7200, true)[0], None, "8 beats of the band");
+    }
+
+    #[test]
+    fn a_phrase_leaves_equally_fast_in_every_tempo() {
+        let mut run = Run::new(&[]);
+        run.tap(0, 250, 8);
+        run.push(3000, main(3));
+        run.push(4000, second(1));
+        assert_eq!(run.on(4075, false)[1], Some((0, 75, 100)), "240 is 120");
+        assert_eq!(run.on(4075, true)[0], Some((1, 1075, 50)));
+        let mut run = Run::new(&[]);
+        run.tap(0, 400, 8);
+        run.push(4000, main(3));
+        run.push(5000, second(1));
+        assert_eq!(run.on(5075, true)[0], Some((1, 1344, 50)));
+    }
+
+    #[test]
+    fn the_tempo_belongs_to_its_song() {
+        let mut run = Run::new(&[]);
+        run.tap(0, 400, 8);
+        run.advance(3000);
+        let first = run.cues.tempo();
+        assert!(first.is_some());
+        // The same song from its start: until it is counted in again, the known tempo holds.
+        run.push(10_000, Cue::Deck(6));
+        run.tap(10_000, 400, 2);
+        run.advance(11_000);
+        assert_eq!(run.cues.tempo(), first);
+        // Another one: only its own taps count, also the one just before its note.
+        run.tap(19_990, 500, 1);
+        run.push(20_000, Cue::Deck(7));
+        run.advance(20_400);
+        assert_eq!(run.cues.tempo(), None);
+        run.tap(20_490, 500, 2);
+        run.advance(21_100);
+        assert_eq!(run.cues.tempo(), None, "two beats are not enough");
+        run.tap(21_490, 500, 1);
+        run.advance(21_490);
+        let tempo = run.cues.tempo().unwrap();
+        assert!((tempo.bpm - 120.0).abs() < 1e-6, "{tempo:?}");
+    }
+
+    #[test]
+    fn only_the_tap_of_arenas_preset_is_a_tap() {
+        let mut run = Run::new(&[]);
+        let taps = [(1, 68, 100), (2, 69, 100), (1, 69, 0)];
+        for (i, (channel, number, velocity)) in taps.into_iter().enumerate() {
+            for beat in 0..8 {
+                let note = Note {
+                    channel,
+                    number,
+                    velocity,
+                };
+                run.push_note(i as u64 * 10_000 + beat * 500, note);
+            }
+        }
+        run.advance(60_000);
+        assert_eq!(run.cues.tempo(), None);
+        let mut cues = Cues::default();
+        let note = Note {
+            channel: 1,
+            number: 69,
+            velocity: 100,
+        };
+        let at = Instant::now();
+        cues.push(Heard { at, note });
+        assert_eq!(cues.advance(at), [], "a tap asks for nothing");
+        assert_eq!(cues.want(), Want::Alone, "and does not start a song");
     }
 
     #[test]
