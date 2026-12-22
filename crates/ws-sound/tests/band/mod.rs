@@ -70,18 +70,24 @@ pub fn noise(seconds: f32, seed: u32) -> Vec<f32> {
     (0..samples(seconds)).map(|_| noise.next()).collect()
 }
 
-/// A bass drum: a tone that falls from 160 to 50 Hz, with the click of the beater.
-pub fn kick() -> Vec<f32> {
-    let mut click = noise(0.35, 11);
-    above(&mut click, 1_500.0, 1);
-    below(&mut click, 6_000.0, 1);
+/// The tone of a bass drum: it falls from 160 to 50 Hz.
+fn tone() -> Vec<f32> {
     let mut phase = 0.0;
     let tone = (0..samples(0.35)).map(|i| {
         let t = time(i);
         phase += TAU * (50.0 + 110.0 * (-t / 0.018).exp()) / RATE as f32;
         phase.sin() * (-t / 0.11).exp() * (t / 0.001).min(1.0) * ((0.35 - t) / 0.05).min(1.0)
     });
-    let mut drum: Vec<f32> = tone
+    tone.collect()
+}
+
+/// A bass drum with the click of the beater.
+pub fn kick() -> Vec<f32> {
+    let mut click = noise(0.35, 11);
+    above(&mut click, 1_500.0, 1);
+    below(&mut click, 6_000.0, 1);
+    let mut drum: Vec<f32> = tone()
+        .into_iter()
         .zip(click)
         .enumerate()
         .map(|(i, (tone, click))| tone + 0.5 * click * (-time(i) / 0.004).exp())
@@ -103,6 +109,41 @@ pub fn snare() -> Vec<f32> {
             let t = time(i);
             let skin = (TAU * 190.0 * t).sin() + 0.6 * (TAU * 335.0 * t).sin();
             0.5 * skin * (-t / 0.045).exp() + 0.9 * wires * (-t / 0.07).exp()
+        })
+        .collect();
+    loudest(&mut drum);
+    drum
+}
+
+/// Every drum of a drum machine begins like this: a short tick, high above the rest of it.
+fn tick(second: f32) -> f32 {
+    let tone = |hertz: f32| (TAU * hertz * second).sin();
+    let tones = tone(5_000.0) + 0.35 * (tone(2_500.0) + tone(9_500.0));
+    0.22 * tones * (-second / 0.007).exp()
+}
+
+/// The bass drum of a drum machine.
+pub fn machine_kick() -> Vec<f32> {
+    let drum = tone();
+    let mut drum: Vec<f32> = (0..).zip(drum).map(|(i, s)| s + tick(time(i))).collect();
+    loudest(&mut drum);
+    drum
+}
+
+/// The snare of a drum machine: deeper than a real one, with a ring above the skin and a hiss that
+/// is far under it.
+pub fn machine_snare() -> Vec<f32> {
+    let mut wires = noise(0.3, 16);
+    above(&mut wires, 1_500.0, 2);
+    let mut drum: Vec<f32> = wires
+        .iter()
+        .enumerate()
+        .map(|(i, wires)| {
+            let t = time(i);
+            let skin = (TAU * 175.0 * t).sin() + 0.7 * (TAU * 340.0 * t).sin();
+            let ring = (TAU * 560.0 * t).sin() + (TAU * 870.0 * t).sin();
+            let tone = (skin + 0.35 * ring) * (-t / 0.05).exp() * (t / 0.002).min(1.0);
+            tone + tick(t) + 0.3 * wires * (-t / 0.12).exp()
         })
         .collect();
     loudest(&mut drum);
@@ -326,6 +367,14 @@ pub fn pieces() -> Vec<Piece> {
     mix.each(&even, 0.4, &snare());
     mix.each(&eighths, 0.12, &hat(0.03));
     piece("a drum kit", mix, &odd, &even);
+
+    let mut mix = silence();
+    let (fourths, before) = (times(2.0, 2.0, 7), times(1.875, 2.0, 7));
+    let snares: Vec<f32> = before.into_iter().chain(fourths).collect();
+    mix.each(&beats, 0.5, &machine_kick());
+    mix.each(&snares, 0.45, &machine_snare());
+    mix.each(&eighths, 0.05, &hat(0.03));
+    piece("a drum machine", mix, &beats, &snares);
 
     let mut mix = silence();
     mix.each(&odd, 0.45, &kick());

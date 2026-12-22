@@ -126,7 +126,7 @@ fn silence_and_the_noise_of_an_empty_stage_are_nothing() {
 #[test]
 fn a_quiet_song_moves_everything_as_much_as_a_loud_one() {
     let mut pieces = pieces();
-    let band = pieces.remove(10);
+    let band = pieces.remove(11);
     assert_eq!(band.name, "the whole band");
     let loud = hear(&band.sound);
     // 20 dB quieter.
@@ -198,6 +198,48 @@ fn the_mood_tells_a_verse_from_a_chorus() {
     // It is slow: the first beat of the chorus does not change it yet.
     let first = at(&sounds, 16.1).mood - at(&sounds, 15.9).mood;
     assert!(first < 0.3, "{first}");
+}
+
+#[test]
+fn the_mood_hears_what_is_between_the_hits() {
+    // The same bass drum all the time. It is the loudest there is, so what the band plays between
+    // its hits adds little to the loudness, but it is what makes the chorus.
+    let mut mix = Mix::silence(48.0);
+    mix.each(&times(0.0, 0.5, 96), 0.7, &kick());
+    let chord = [146.8, 220.0, 277.2, 329.6];
+    mix.add(0.0, 0.02, &pad(&chord, 48.0));
+    mix.add(16.0, 0.2, &pad(&chord, 16.0));
+    let sounds = hear(&mix.0);
+    let mood = |from: usize| mean(&sounds[from * 375..(from + 4) * 375], |s| s.mood);
+    let (verse, chorus, again) = (mood(10), mood(26), mood(40));
+    assert!(chorus > 0.8, "{chorus}");
+    assert!(verse < 0.5 && again < 0.5, "{verse} {again}");
+}
+
+#[test]
+fn a_song_that_begins_softly_begins_calmly() {
+    // Deep strings that come and go, 30 dB under the band that follows.
+    let mut mix = Mix::silence(20.0);
+    mix.each(
+        &times(0.0, 1.0, 12),
+        0.012,
+        &pad(&[82.4, 110.0, 164.8], 0.5),
+    );
+    mix.each(&times(12.0, 0.5, 16), 0.5, &kick());
+    mix.each(&times(12.5, 1.0, 8), 0.4, &snare());
+    let sounds = hear(&mix.0);
+    let before = &sounds[..12 * 375 - 1];
+    let most = |value: fn(&Sound) -> f32| before.iter().map(value).fold(0.0, f32::max);
+    let values: [fn(&Sound) -> f32; 5] =
+        [|s| s.low, |s| s.mid, |s| s.high, |s| s.level, |s| s.mood];
+    let most = values.map(most);
+    assert!(most.iter().all(|value| *value < 0.35), "{most:?}");
+    let last = before.last().unwrap();
+    assert_eq!((last.kick, last.snare), (Hits::default(), Hits::default()));
+    // The band is there at once.
+    let first = at(&sounds, 12.05);
+    assert!(first.low > 0.9 && first.level > 0.9, "{first:?}");
+    assert_eq!(first.kick.0[0].map(|hit| hit.strength), Some(1.0));
 }
 
 #[test]
