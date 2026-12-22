@@ -11,6 +11,7 @@
 //!
 //! [`Reader`] reads presentations that are not on, to prepare them ahead.
 
+use crate::http::{client, reason};
 use futures_util::StreamExt;
 use futures_util::future::OptionFuture;
 use serde::Deserialize;
@@ -154,9 +155,8 @@ impl Reader {
     }
 
     fn with(address: &str, answer: Duration) -> Result<Reader, String> {
-        let client = reqwest::Client::builder().no_proxy().timeout(answer);
         Ok(Reader {
-            client: client.build().map_err(|e| reason(&e))?,
+            client: client(answer)?,
             address: address.trim_end_matches('/').into(),
         })
     }
@@ -280,17 +280,6 @@ impl Session<'_> {
             }
         }
     }
-}
-
-/// With what is behind it: the first level says only that a request failed.
-fn reason(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(error) = source {
-        text = format!("{text}: {error}");
-        source = error.source();
-    }
-    text
 }
 
 /// A message of the socket.

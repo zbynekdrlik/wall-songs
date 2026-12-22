@@ -183,6 +183,8 @@ pub struct Event {
     pub state: EventState,
     /// Why it is not known now.
     pub error: Option<String>,
+    /// Why the slides of Presenter are not known now; those read last still count.
+    pub slides_error: Option<String>,
     /// In the order of the event.
     pub songs: Vec<EventSong>,
     /// Entries among the songs whose name has no number: nobody can say which song they are.
@@ -425,6 +427,7 @@ mod tests {
         status.event = Event {
             state: EventState::Known,
             error: None,
+            slides_error: None,
             songs: vec![
                 song(54, Readiness::Broken { why }),
                 song(7, Readiness::Slides),

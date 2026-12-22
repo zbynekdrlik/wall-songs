@@ -79,14 +79,11 @@ fn the_configuration_of_the_installer_shows_the_defaults() {
         .filter(|line| line.starts_with('[') || line.split(' ').nth(1) == Some("="))
         .map(|line| format!("{line}\n"))
         .collect();
-    let shown: Config = toml::from_str(&keys).unwrap();
-    assert!(shown.song.is_some() && shown.theme.is_some(), "{keys}");
-    let defaults = Config {
-        song: None,
-        theme: None,
-        ..shown
-    };
-    assert_eq!(defaults, Config::default());
+    let mut shown: Config = toml::from_str(&keys).unwrap();
+    // These have no default; the lines show how they are written.
+    assert!(shown.song.take().is_some() && shown.theme.take().is_some());
+    assert!(shown.ableset.url.take().is_some() && shown.presenter.url.take().is_some());
+    assert_eq!(shown, Config::default());
     let written: Config = toml::from_str(text).unwrap();
     assert_eq!(written, Config::default(), "all of it is a remark");
 }

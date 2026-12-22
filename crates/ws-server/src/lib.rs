@@ -9,6 +9,7 @@ pub mod config;
 pub mod cues;
 pub mod decks;
 pub mod engine;
+pub mod event;
 pub mod library;
 pub mod logs;
 pub mod notes;

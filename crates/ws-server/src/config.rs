@@ -13,6 +13,8 @@ pub struct Config {
     pub fps: u32,
     pub ndi: NdiConfig,
     pub midi: MidiConfig,
+    pub ableset: AbleSetConfig,
+    pub presenter: PresenterConfig,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it that of the built-in sample.
@@ -35,6 +37,22 @@ pub struct MidiConfig {
     pub port: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AbleSetConfig {
+    /// `http://name`. Without it nobody knows the songs of the nearest event.
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PresenterConfig {
+    /// `http://name`. Without it no slides are read.
+    pub url: Option<String>,
+    /// The library with the songs of the band: other ones use the same numbers.
+    pub library: String,
+}
+
 impl Default for Config {
     fn default() -> Config {
         Config {
@@ -44,6 +62,8 @@ impl Default for Config {
             fps: 60,
             ndi: NdiConfig::default(),
             midi: MidiConfig::default(),
+            ableset: AbleSetConfig::default(),
+            presenter: PresenterConfig::default(),
             song: None,
             theme: None,
         }
@@ -63,6 +83,15 @@ impl Default for MidiConfig {
     fn default() -> MidiConfig {
         MidiConfig {
             port: "Ableton-FOH".into(),
+        }
+    }
+}
+
+impl Default for PresenterConfig {
+    fn default() -> PresenterConfig {
+        PresenterConfig {
+            url: None,
+            library: "NEW LEVEL".into(),
         }
     }
 }
@@ -131,6 +160,8 @@ mod tests {
         assert_eq!((config.width, config.height, config.fps), (1920, 1080, 60));
         assert_eq!((config.port, config.ndi.name.as_str()), (8940, "TXT"));
         assert_eq!(config.midi.port, "Ableton-FOH");
+        assert_eq!((config.ableset.url, config.presenter.url), (None, None));
+        assert_eq!(config.presenter.library, "NEW LEVEL");
         assert_eq!(
             (config.song, config.theme, config.ndi.runtime),
             (None, None, None)
@@ -164,6 +195,8 @@ mod tests {
             ("[ndi]\nnme = \"X\"", "nme"),
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "no name"),
+            ("[ableset]\nadress = \"X\"", "adress"),
+            ("[presenter]\nlibary = \"X\"", "libary"),
         ] {
             let error = parse(text).unwrap_err();
             assert!(error.contains(reason), "{text}: {error}");

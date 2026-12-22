@@ -3,6 +3,7 @@
 
 use crate::VERSION;
 use crate::cues::Cue;
+use crate::event::Desk;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Songs, Status};
@@ -17,6 +18,7 @@ pub struct Board {
     /// The last note that meant something, and what.
     cue: Mutex<Option<(Heard, Cue)>>,
     songs: Mutex<Songs>,
+    event: Mutex<Desk>,
 }
 
 impl Default for Board {
@@ -28,6 +30,7 @@ impl Default for Board {
             midi: Mutex::default(),
             cue: Mutex::default(),
             songs: Mutex::default(),
+            event: Mutex::default(),
         }
     }
 }
@@ -49,7 +52,7 @@ impl Board {
                 ..lock(&self.midi).clone()
             },
             songs: lock(&self.songs).clone(),
-            event: ws_api::Event::default(),
+            event: lock(&self.event).told().clone(),
         }
     }
 
@@ -72,6 +75,11 @@ impl Board {
 
     pub fn songs(&self, songs: Songs) {
         *lock(&self.songs) = songs;
+    }
+
+    /// What is known about the nearest event.
+    pub fn event<T>(&self, work: impl FnOnce(&mut Desk) -> T) -> T {
+        work(&mut lock(&self.event))
     }
 
     /// The engine starts from the beginning. The reason of the last failure stays until it draws,

@@ -16,7 +16,7 @@ use ws_server::cues::{Cues, Want};
 use ws_server::library::Library;
 use ws_server::notes::Source;
 use ws_server::recording::Recording;
-use ws_server::{Board, VERSION, engine, logs, notes, show, web};
+use ws_server::{Board, VERSION, engine, event, logs, notes, show, web};
 
 fn main() -> ExitCode {
     let arguments = match parse(std::env::args().skip(1)) {
@@ -91,8 +91,9 @@ async fn serve(root: &Path, source: Option<Source>) -> Result<(), String> {
 
 async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
     // A broken file is reported by the engine on the page; for that the page needs a port.
-    let Config { port, midi, .. } = Config::load(root).unwrap_or_default();
-    let source = source.unwrap_or(Source::Port(midi.port));
+    let config = Config::load(root).unwrap_or_default();
+    let port = config.port;
+    let source = source.unwrap_or_else(|| Source::Port(config.midi.port.clone()));
     // The port comes first: a second wall-songs must end here, before it sends a second stream.
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .await
@@ -108,10 +109,12 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
             std::future::pending::<()>().await;
         }
     };
+    let web = web::router(board.clone());
     tokio::select! {
-        served = async { axum::serve(listener, web::router(board)).await } => {
+        served = async { axum::serve(listener, web).await } => {
             served.map_err(|e| e.to_string())?;
         }
+        never = event::follow(&config, &board, |_| {}) => match never {},
         () = stopped => {}
     }
     drop(notes);

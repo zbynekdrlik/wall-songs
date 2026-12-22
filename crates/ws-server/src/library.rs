@@ -5,6 +5,7 @@
 use crate::config::Config;
 use crate::cues::Want;
 use crate::decks::Decks;
+use crate::event::{File as Said, Files};
 use crate::texts::{Texts, song_of};
 use crate::times::milliseconds;
 use std::collections::{BTreeMap, BTreeSet};
@@ -127,6 +128,8 @@ impl Item {
 /// A song file and what became of it.
 struct File {
     file: Watched,
+    /// The number of the song as the file said it last; before that, as its name says it.
+    number: Option<u16>,
     item: Item,
 }
 
@@ -322,6 +325,7 @@ impl Library {
         for path in paths {
             let name = self.path_name(&path);
             let file = self.files.entry(path.clone()).or_insert_with(|| File {
+                number: number_in(&path),
                 file: Watched::new(path),
                 item: Item::default(),
             });
@@ -332,6 +336,7 @@ impl Library {
             let song = news
                 .map_err(|e| e.to_string())
                 .and_then(|text| Song::from_toml(&text).map_err(|e| e.to_string()));
+            file.number = song.as_ref().map(|song| song.number).ok().or(file.number);
             let item = &mut file.item;
             (item.next, item.problem) = match song {
                 Ok(song) => (Some(song), None),
@@ -540,6 +545,34 @@ impl Library {
         }
     }
 
+    /// What the song files say, by the number of the song. When a song is in more than one file,
+    /// the first one that can be used counts, as it does for the notes.
+    pub fn files(&self) -> Files {
+        let mut files = Files::new();
+        for (path, file) in self.in_folder() {
+            let Some(number) = file.number else {
+                continue;
+            };
+            let said = match &file.item.problem {
+                Some(problem) => Said::Broken(told(&self.path_name(path), problem)),
+                None => {
+                    let song = file.item.song();
+                    let phrases = song.map(|song| song.main.iter().chain(&song.second));
+                    let texts = phrases
+                        .into_iter()
+                        .flatten()
+                        .map(|phrase| phrase.text.clone());
+                    Said::Phrases(texts.collect())
+                }
+            };
+            let before = files.entry(number).or_insert_with(|| said.clone());
+            if matches!(before, Said::Broken(_)) {
+                *before = said;
+            }
+        }
+        files
+    }
+
     /// As a person knows it.
     fn name(&self, key: &Key) -> String {
         match key {
@@ -562,6 +595,13 @@ impl Library {
 
 fn told(file: &str, problem: &str) -> String {
     format!("{file}: {}", problem.trim_end())
+}
+
+/// The number at the start of a file name: a file that cannot be read does not say it itself.
+fn number_in(path: &Path) -> Option<u16> {
+    let name = path.file_stem()?.to_str()?;
+    let digits = name.bytes().take_while(u8::is_ascii_digit).count();
+    name[..digits].parse().ok()
 }
 
 /// The song files of a folder; a folder that is not there has none.
@@ -714,6 +754,49 @@ mod tests {
         assert_eq!(text(&mut library, Want::Deck(7)), "b", "the first file");
         let error = refused(&mut library, Want::Deck(6));
         assert!(error.contains("no usable file of song 900"), "{error}");
+    }
+
+    #[test]
+    fn what_the_files_say_is_told_by_the_number_of_the_song() {
+        let root = Root::new("said");
+        let both = "[[second]]\nnumber = 1\ntext = \"b\"";
+        root.write("songs/900.toml", &format!("{}\n{both}", song(900, "a")));
+        root.write("songs/901 Druhá.toml", "number = 5");
+        root.write("songs/902.toml", "number = 902\ntitle = \"t\"\nbpm = 60");
+        root.write("songs/bez čísla.toml", "x");
+        // The song itself says its number, not the name of its file; of two files the one that
+        // can be used counts, and of two such ones the first.
+        root.write("songs/903.toml", "x");
+        root.write("songs/950.toml", &song(903, "c"));
+        root.write("songs/951.toml", &song(903, "d"));
+        root.write(
+            "songs/952.toml",
+            &song(904, "e").replace("bpm = 60", "bpm = 60\nmotion = \"gone\""),
+        );
+        root.write("alone.toml", &song(7, "x"));
+        let mut library = root.open(&root.config("alone.toml"));
+        let said = |texts: &[&str]| Said::Phrases(texts.iter().map(|t| t.to_string()).collect());
+        let files = library.files();
+        assert_eq!(
+            files.keys().copied().collect::<Vec<_>>(),
+            [900, 901, 902, 903, 904]
+        );
+        assert_eq!(files[&900], said(&["a", "b"]));
+        assert_eq!(files[&902], said(&[]), "only a style");
+        assert_eq!(files[&903], said(&["c"]));
+        assert_eq!(files[&904], said(&["e"]));
+        let broken = |file: &Said, name: &str, reason: &str| match file {
+            Said::Broken(why) => assert!(why.contains(name) && why.contains(reason), "{why}"),
+            Said::Phrases(texts) => panic!("{name}: {texts:?}"),
+        };
+        broken(&files[&901], "901 Druhá.toml: ", "title");
+        // Some mistakes show only when it is prepared.
+        all(&mut library);
+        broken(&library.files()[&904], "952.toml: ", "gone");
+        // Broken again after it was good: the old version plays, but it has to be repaired.
+        root.write("songs/900.toml", "number = 900");
+        library.look();
+        broken(&library.files()[&900], "900.toml: ", "title");
     }
 
     #[test]

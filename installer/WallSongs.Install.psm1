@@ -68,6 +68,16 @@ function Get-DefaultConfig {
 # How the name of the MIDI port begins on which the notes of Ableton come.
 # [midi]
 # port = "Ableton-FOH"
+
+# Where AbleSet answers: the page then says how ready the songs of the nearest event are.
+# [ableset]
+# url = "http://ableset"
+
+# Where Presenter answers, and its library with the songs of the band. Its slides are compared with
+# the animated texts, and shown for the songs that have none.
+# [presenter]
+# url = "http://presenter"
+# library = "NEW LEVEL"
 '@
 }
 
