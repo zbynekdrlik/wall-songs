@@ -4835,11 +4835,14 @@ dependencies = [
  "any_spawner",
  "console_error_panic_hook",
  "leptos",
+ "serde",
  "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
  "ws-api",
+ "ws-model",
 ]
 
 [[package]]

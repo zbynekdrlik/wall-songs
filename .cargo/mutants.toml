@@ -5,6 +5,7 @@ exclude_globs = [
   # Windows and the browser: their checks are the installer test on Windows and Playwright.
   "crates/ws-tray/src/main.rs",
   "crates/ws-tray/src/shell.rs",
+  "crates/ws-ui/src/browser.rs",
   "crates/ws-ui/src/live.rs",
   # Needs the NDI runtime, which CI does not have; checked with `watch`.
   "crates/ws-ndi/examples/**",

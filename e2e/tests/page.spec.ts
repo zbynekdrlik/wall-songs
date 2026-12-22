@@ -228,3 +228,117 @@ test("without the address of AbleSet the page says what is missing", async ({ pa
   await expect(page.getByTestId("songs").locator("li")).toHaveCount(0);
   expect(heard).toEqual([]);
 });
+
+/** A phrase has no length here: it stays until the next one. */
+const CAROL = `number = 900
+title = "Koleda"
+bpm = 90
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+[[main]]
+number = 2
+text = "Radujme sa!"
+[[main]]
+number = 3
+text = "Veseľme sa!"
+`;
+
+test("the operator leads the wall by taps on the live page", async ({ page, idle }) => {
+  const heard = complaints(page);
+  idle.write("songs/900.toml", CAROL);
+  idle.write("decks.toml", "6 = 900\n");
+  idle.replay("0 deck 6\n0 text 900 Nesiem vám noviny\n0 text 900 Čas radosti\n0 text 900\n");
+  await drawing(idle);
+  await page.setViewportSize({ width: 800, height: 1100 });
+  await page.goto(`${idle.url}/live`);
+  const wall = async () => (await idle.status()).engine.showing;
+
+  // The song of Ableton with its phrases; nothing is on, the first one is the next.
+  await expect(page.getByTestId("song")).toHaveText("900 Koleda");
+  const lines = page.getByTestId("lines").getByRole("button");
+  await expect(lines.first()).toContainText("ďalší");
+  expect(await wall()).toEqual([]);
+
+  // A tap puts a phrase on the wall, and the next one is marked.
+  const phrase = lines.filter({ hasText: "Radujme sa!" });
+  await phrase.click();
+  await expect(phrase).toHaveAttribute("aria-current", "true");
+  await expect(phrase).toContainText("na stene");
+  await expect(page.locator(".line.next")).toContainText("Veseľme sa!");
+  await expect.poll(wall).toEqual(["Radujme sa!"]);
+
+  // The text goes away and comes back with the next tap.
+  const hide = page.getByTestId("hide");
+  await hide.click();
+  await expect(hide).toHaveText("Text je vypnutý – zapnúť");
+  await expect.poll(wall).toEqual([]);
+  await expect(page.locator(".line.on")).toHaveCount(0);
+  await lines.first().click();
+  await expect(hide).toHaveText("Vypnúť text");
+  await expect.poll(wall).toEqual(["Narodil sa Kristus Pán"]);
+
+  // The text of Presenter instead: its slides, and a tap on one of them.
+  await page.getByTestId("source").getByRole("button", { name: "Presenter" }).click();
+  await expect(lines).toHaveText([/^Nesiem vám noviny/, /^Čas radosti/]);
+  await lines.nth(1).click();
+  await expect.poll(wall).toEqual(["Čas radosti"]);
+
+  // Black covers all of it.
+  const black = page.getByTestId("black");
+  await black.click();
+  await expect(black).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(wall).toEqual([]);
+  await black.click();
+  await expect.poll(wall).toEqual(["Čas radosti"]);
+
+  // A type for this song, then one for all; the previews move.
+  const types = page.getByTestId("types");
+  await expect(types.locator(".tiles button")).toHaveCount(6);
+  await expect(types.getByRole("button", { name: "Pokojne" })).toHaveAttribute("aria-pressed", "true");
+  const letter = types.locator(".tiles button").nth(3).locator(".word span").first();
+  const still = await letter.getAttribute("style");
+  const whole = types.locator(".tiles button").nth(3).locator(".whole");
+  const before = [still, await whole.getAttribute("style")];
+  await expect
+    .poll(async () => [await letter.getAttribute("style"), await whole.getAttribute("style")])
+    .not.toEqual(before);
+  await types.getByRole("button", { name: "Silno" }).click();
+  await expect(types.getByRole("button", { name: "Silno" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("chosen")).toContainText("Zvolené pre túto skladbu.");
+  await types.getByRole("button", { name: "Všetky skladby" }).click();
+  await types.getByRole("button", { name: "Hravo" }).click();
+  await expect(types.getByRole("button", { name: "Hravo" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("chosen")).toContainText("Zvolené pre všetky skladby.");
+  await types.getByRole("button", { name: "Zrušiť voľbu" }).click();
+  await expect(types.getByRole("button", { name: "Pokojne" })).toHaveAttribute("aria-pressed", "true");
+  // The text stays on through all of it.
+  expect(await wall()).toEqual(["Čas radosti"]);
+
+  // The wall does not need the page.
+  expect(heard).toEqual([]);
+  const open = await idle.status();
+  await page.close();
+  await expect
+    .poll(async () => (await idle.status()).engine.pictures)
+    .toBeGreaterThan(open.engine.pictures + 30);
+  expect(await wall()).toEqual(["Čas radosti"]);
+});
+
+test("two pages of the operator show the same", async ({ page, idle, context }) => {
+  const heard = complaints(page);
+  idle.write("songs/900.toml", CAROL);
+  idle.write("decks.toml", "6 = 900\n");
+  idle.replay("0 deck 6\n");
+  await drawing(idle);
+  await page.goto(`${idle.url}/live`);
+  const other = await context.newPage();
+  const heardThere = complaints(other);
+  await other.goto(`${idle.url}/live`);
+  await expect(other.getByTestId("lines").getByRole("button").first()).toContainText("ďalší");
+  await page.getByTestId("lines").getByRole("button").first().click();
+  await expect(other.locator(".line.on")).toHaveCount(1);
+  await other.getByTestId("hide").click();
+  await expect(page.getByTestId("hide")).toHaveAttribute("aria-pressed", "true");
+  expect([...heard, ...heardThere]).toEqual([]);
+});
