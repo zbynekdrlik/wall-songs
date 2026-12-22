@@ -9,6 +9,7 @@ Vision (owner, 24.11.2026, zbynekdrlik/wall-songs#1): a state-of-the-art, **AI-f
 
 Owner decisions of 24.11.2026 (all on zbynekdrlik/wall-songs#1):
 - The value is made in PREPARATION, not live. First focus: lyric texts with dynamic effects tied to the song's dynamics, position, tempo and sound.
+- TWO kinds of text, both first-class (owner, 22.12.2026): (1) text from Presenter, taken as a whole, with one type of animation applied; (2) animated texts tuned in great detail, stored in wall-songs per song and phrase, as the lyric clips are in resolume songs today. Never propose replacing (2) by automatic styling of (1).
 - Style is separate from content: a change of the event or wall style is made once and applies to every song.
 - Authoring is MCP / AI-first, not a complicated operator UI.
 - The engine runs without any UI connected; the UI is a web page.
@@ -41,7 +42,8 @@ wall-songs: EVERY row applies (a Windows desktop app with a UI that renders vide
 ## Facts about the site (read 22.12.2026)
 - Song number is the key everywhere: Resolume deck `NNN` = Presenter library `NEW LEVEL` song `NNN ...` = AbleSet song `NNN ...`.
 - AbleSet serves the setlist with every song's sections (`children`: name, start in beats, duration) at `GET /api/setlist` on its host; the numeric tempo is often 0 there, the song name carries it (`{A 127 4/4}`).
-- Arena's hand-made lyric clips are shorter phrases than Presenter's slides (song 143: 33 clips, 18 different slides), so slide triggers alone do not time them.
+- Ableton triggers Arena by MIDI notes (Arena preset `Nl songs`, port `Ableton-FOH`): the song on channel 12 (note n = deck n+2 in deck order) and channel 10 (note n = deck n+102); the phrase = column n+1 on channel 14 (text layers 8 and 9 of the UI) and channel 9 (text layer 10). Backgrounds: channel 13; layer 7: channel 15.
+- The tuned lyric clips are shorter phrases than Presenter's slides (song 143: 33 clips, 18 different slides).
 - The lights (BlinderKitten, same PC) take colour from the NDI source `SONGS-SNV (Arena - BG)`: replacing that source needs their change too.
 - The owner calls it an MVP: a small first version on the final stack.
 
