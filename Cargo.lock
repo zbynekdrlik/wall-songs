@@ -4766,6 +4766,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.30.0",
+ "tracing",
 ]
 
 [[package]]
@@ -4790,6 +4791,7 @@ dependencies = [
  "ws-midi",
  "ws-model",
  "ws-ndi",
+ "ws-rig",
 ]
 
 [[package]]

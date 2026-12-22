@@ -16,6 +16,7 @@ ws-engine = { workspace = true }
 ws-midi = { workspace = true }
 ws-model = { workspace = true }
 ws-ndi = { workspace = true }
+ws-rig = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { workspace = true }

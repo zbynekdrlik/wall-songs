@@ -1,18 +1,22 @@
-//! The songs of the root folder, made ready for drawing. A file that changes is read again; one
-//! that cannot be used is named and stops nobody: its last good version stays.
+//! Everything that can be shown, made ready for drawing: the song files of the root folder and
+//! presentations of Presenter. A file that changes is read again; one that cannot be used is
+//! named and stops nobody: its last good version stays.
 
 use crate::config::Config;
 use crate::cues::Want;
 use crate::decks::Decks;
+use crate::texts::{Texts, song_of};
+use crate::times::milliseconds;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 use tracing::{info, warn};
 use ws_api::Songs;
 use ws_engine::{Content, Fonts};
 use ws_model::{Score, Song, Theme};
+use ws_rig::presenter::Presentation;
 
 const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
 pub(crate) const SAMPLE_THEME: &str = include_str!("../../../assets/sample/theme.toml");
@@ -32,7 +36,13 @@ impl Prepared {
     }
 
     pub fn title(&self) -> String {
-        format!("{} {}", self.song().number, self.song().title)
+        match self.song() {
+            // A text of Presenter that is not a song of the band.
+            Song {
+                number: 0, title, ..
+            } => title.clone(),
+            Song { number, title, .. } => format!("{number} {title}"),
+        }
     }
 }
 
@@ -61,16 +71,27 @@ impl Watched {
     }
 }
 
-/// Which song is in which file. The built-in sample has the empty path.
+/// Something that can be shown.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Key {
+    /// The built-in sample.
+    Sample,
+    /// A song file by its path.
+    File(PathBuf),
+    /// A presentation by its id.
+    Text(String),
+}
+
+/// What there is, and what is meant by a wish.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Index {
-    pub files: BTreeSet<PathBuf>,
-    pub alone: Option<PathBuf>,
-    pub decks: BTreeMap<u16, PathBuf>,
+    pub keys: BTreeSet<Key>,
+    pub alone: Option<Key>,
+    pub decks: BTreeMap<u16, Key>,
 }
 
 impl Index {
-    pub fn file(&self, want: Want) -> Option<&PathBuf> {
+    pub fn key(&self, want: Want) -> Option<&Key> {
         match want {
             Want::Alone => self.alone.as_ref(),
             Want::Unknown => None,
@@ -79,9 +100,9 @@ impl Index {
     }
 }
 
-/// A song file and what became of it.
-struct File {
-    file: Watched,
+/// A song on its way to the graphics card.
+#[derive(Default)]
+struct Item {
     /// Read, but not prepared yet.
     next: Option<Song>,
     /// Prepared, but not on the graphics card yet.
@@ -91,17 +112,7 @@ struct File {
     problem: Option<String>,
 }
 
-impl File {
-    fn new(path: PathBuf) -> File {
-        File {
-            file: Watched::new(path),
-            next: None,
-            ready: None,
-            loaded: None,
-            problem: None,
-        }
-    }
-
+impl Item {
     /// The newest version that could be read.
     fn song(&self) -> Option<&Song> {
         let prepared = self.ready.as_ref().or(self.loaded.as_ref());
@@ -111,6 +122,18 @@ impl File {
     fn is_waiting(&self) -> bool {
         self.next.is_some() || self.ready.is_some()
     }
+}
+
+/// A song file and what became of it.
+struct File {
+    file: Watched,
+    item: Item,
+}
+
+/// A presentation and what became of it.
+struct Text {
+    presentation: Arc<Presentation>,
+    item: Item,
 }
 
 pub(crate) fn prepare(song: Song, theme: &Theme, fonts: &Fonts) -> Result<Prepared, String> {
@@ -129,9 +152,11 @@ pub struct Library {
     /// The song that plays by itself until the first note.
     alone: Option<PathBuf>,
     /// The built-in one, for a new installation without any song.
-    sample: File,
+    sample: Item,
     /// By path: those of the folder `songs`, and `alone` wherever it is.
     files: BTreeMap<PathBuf, File>,
+    /// By the id of the presentation.
+    texts: BTreeMap<String, Text>,
     folder_problem: Option<String>,
     theme_file: Option<Watched>,
     theme: Theme,
@@ -160,11 +185,12 @@ impl Library {
         let mut library = Library {
             root: root.into(),
             alone: config.song.clone(),
-            sample: File {
+            sample: Item {
                 next: Some(sample),
-                ..File::new(PathBuf::new())
+                ..Item::default()
             },
             files: BTreeMap::new(),
+            texts: BTreeMap::new(),
             folder_problem: None,
             theme_file: config.theme.clone().map(Watched::new),
             theme: Theme::from_toml(SAMPLE_THEME).map_err(|e| e.to_string())?,
@@ -187,7 +213,54 @@ impl Library {
         let theme = self.look_at_theme();
         let decks = self.look_at_decks();
         let songs = self.look_at_songs();
+        if songs {
+            self.renew_texts();
+        }
         theme || decks || songs
+    }
+
+    /// Takes over the presentations to keep ready; others are let go. `true` when something is
+    /// new.
+    pub fn set_texts(&mut self, texts: &Texts) -> bool {
+        let before = self.texts.len();
+        self.texts.retain(|id, _| texts.iter().any(|t| t.id == *id));
+        let mut changed = self.texts.len() != before;
+        for presentation in texts.iter() {
+            let text = self
+                .texts
+                .entry(presentation.id.clone())
+                .or_insert_with(|| {
+                    changed = true;
+                    Text {
+                        presentation: presentation.clone(),
+                        item: Item::default(),
+                    }
+                });
+            text.presentation = presentation.clone();
+        }
+        self.renew_texts() || changed
+    }
+
+    /// Makes the songs of the presentations again where they or their files changed.
+    fn renew_texts(&mut self) -> bool {
+        let mut changed = false;
+        let songs: Vec<(String, Song)> = self
+            .texts
+            .iter()
+            .map(|(id, text)| {
+                let file = text.presentation.number.and_then(|n| self.file_of(n));
+                let file = file.and_then(|path| self.files[&path].item.song());
+                (id.clone(), song_of(&text.presentation, file))
+            })
+            .collect();
+        for (id, song) in songs {
+            let text = self.texts.get_mut(&id).map(|text| &mut text.item);
+            if let Some(item) = text.filter(|item| item.song() != Some(&song)) {
+                (item.next, item.problem) = (Some(song), None);
+                changed = true;
+            }
+        }
+        changed
     }
 
     fn look_at_theme(&mut self) -> bool {
@@ -201,12 +274,15 @@ impl Library {
             Ok(theme) => {
                 (self.theme, self.theme_problem) = (theme, None);
                 // Another style is another picture of every song.
-                for file in self.files.values_mut().chain([&mut self.sample]) {
-                    file.next = file.song().cloned();
+                let files = self.files.values_mut().map(|file| &mut file.item);
+                let texts = self.texts.values_mut().map(|text| &mut text.item);
+                for item in files.chain(texts).chain([&mut self.sample]) {
+                    item.next = item.song().cloned();
                 }
             }
             Err(e) => {
-                let file = self.theme_file.as_ref().map(|file| self.name(&file.path));
+                let file = self.theme_file.as_ref();
+                let file = file.map(|file| self.path_name(&file.path));
                 self.theme_problem = Some(told(&file.unwrap_or_default(), &e));
             }
         }
@@ -244,11 +320,11 @@ impl Library {
         self.files.retain(|path, _| paths.contains(path));
         let mut changed = self.files.len() != before;
         for path in paths {
-            let name = self.name(&path);
-            let file = self
-                .files
-                .entry(path.clone())
-                .or_insert_with(|| File::new(path));
+            let name = self.path_name(&path);
+            let file = self.files.entry(path.clone()).or_insert_with(|| File {
+                file: Watched::new(path),
+                item: Item::default(),
+            });
             let Some(news) = file.file.news() else {
                 continue;
             };
@@ -256,25 +332,26 @@ impl Library {
             let song = news
                 .map_err(|e| e.to_string())
                 .and_then(|text| Song::from_toml(&text).map_err(|e| e.to_string()));
-            (file.next, file.problem) = match song {
+            let item = &mut file.item;
+            (item.next, item.problem) = match song {
                 Ok(song) => (Some(song), None),
                 Err(e) => (None, Some(e)),
             };
-            if let Some(problem) = &file.problem {
+            if let Some(problem) = &item.problem {
                 warn!(file = name, problem, "a song that cannot be used");
             }
         }
         changed
     }
 
-    /// The file of the song to show. `Ok(None)`: nothing is to be shown and nothing is wrong.
-    /// Otherwise the reason why there is none.
-    pub fn file(&self, want: Want) -> Result<Option<PathBuf>, String> {
+    /// What to show. `Ok(None)`: nothing is to be shown and nothing is wrong. Otherwise the
+    /// reason why there is nothing.
+    pub fn key(&self, want: Want) -> Result<Option<Key>, String> {
         let deck = match want {
             Want::Unknown => return Err("the song is not known, its note has not come yet".into()),
             Want::Alone => {
-                let sample = self.files.is_empty().then(PathBuf::new);
-                return Ok(self.alone.clone().or(sample));
+                let sample = self.files.is_empty().then_some(Key::Sample);
+                return Ok(self.alone.clone().map(Key::File).or(sample));
             }
             Want::Deck(deck) => deck,
         };
@@ -282,14 +359,16 @@ impl Library {
             .decks
             .song(deck)
             .ok_or_else(|| format!("deck {deck} has no song in {}", Decks::FILE))?;
-        self.file_of(number).map(Some).ok_or_else(|| {
+        let file = self.file_of(number).map(|path| Some(Key::File(path)));
+        file.ok_or_else(|| {
             format!("deck {deck}: there is no usable file of song {number} in songs")
         })
     }
 
     fn file_of(&self, number: u16) -> Option<PathBuf> {
         let mut files = self.in_folder();
-        let found = files.find(|(_, file)| file.song().is_some_and(|song| song.number == number));
+        let is_it = |song: &Song| song.number == number;
+        let found = files.find(|(_, file)| file.item.song().is_some_and(is_it));
         found.map(|(path, _)| path.clone())
     }
 
@@ -300,21 +379,41 @@ impl Library {
         files.filter(move |(path, _)| path.parent() == Some(folder.as_path()))
     }
 
-    fn get(&self, path: &Path) -> Option<&File> {
-        if path.as_os_str().is_empty() {
-            Some(&self.sample)
-        } else {
-            self.files.get(path)
+    /// Everything beside the sample.
+    fn items(&self) -> impl Iterator<Item = (Key, &Item)> {
+        let files = self.files.iter();
+        let files = files.map(|(path, file)| (Key::File(path.clone()), &file.item));
+        let texts = self.texts.iter();
+        // The texts first: Presenter has just asked for them.
+        texts
+            .map(|(id, text)| (Key::Text(id.clone()), &text.item))
+            .chain(files)
+    }
+
+    fn item(&self, key: &Key) -> Option<&Item> {
+        match key {
+            Key::Sample => Some(&self.sample),
+            Key::File(path) => self.files.get(path).map(|file| &file.item),
+            Key::Text(id) => self.texts.get(id).map(|text| &text.item),
+        }
+    }
+
+    fn item_mut(&mut self, key: &Key) -> Option<&mut Item> {
+        match key {
+            Key::Sample => Some(&mut self.sample),
+            Key::File(path) => self.files.get_mut(path).map(|file| &mut file.item),
+            Key::Text(id) => self.texts.get_mut(id).map(|text| &mut text.item),
         }
     }
 
     pub fn index(&self) -> Index {
-        let alone = self.file(Want::Alone).ok().flatten();
+        let alone = self.key(Want::Alone).ok().flatten();
         let decks = self.decks.iter();
+        let keys = self.items().map(|(key, _)| key);
         Index {
-            files: self.files.keys().chain(&alone).cloned().collect(),
+            keys: keys.chain(alone.clone()).collect(),
             decks: decks
-                .filter_map(|(deck, song)| Some((deck, self.file_of(song)?)))
+                .filter_map(|(deck, song)| Some((deck, Key::File(self.file_of(song)?))))
                 .collect(),
             alone,
         }
@@ -322,78 +421,73 @@ impl Library {
 
     /// Why the wanted song cannot be shown; `None` when it can, now or soon.
     pub fn why(&self, want: Want) -> Option<String> {
-        let path = match self.file(want) {
-            Ok(path) => path?,
+        let key = match self.key(want) {
+            Ok(key) => key?,
             Err(why) => return Some(why),
         };
-        let file = self.get(&path)?;
-        let problem = file.problem.as_ref().filter(|_| file.song().is_none())?;
-        Some(told(&self.name(&path), problem))
+        let item = self.item(&key)?;
+        let problem = item.problem.as_ref().filter(|_| item.song().is_none())?;
+        Some(told(&self.name(&key), problem))
     }
 
-    /// Whether the file has something newer than what is on the graphics card.
-    pub fn is_waiting(&self, path: &Path) -> bool {
-        self.get(path).is_some_and(File::is_waiting)
+    /// Whether there is something newer than what is on the graphics card.
+    pub fn is_waiting(&self, key: &Key) -> bool {
+        self.item(key).is_some_and(Item::is_waiting)
     }
 
-    /// The next file with something to prepare or to load.
-    pub fn next(&self) -> Option<PathBuf> {
-        let mut files = self.files.iter();
-        let waiting = files.find(|(_, file)| file.is_waiting());
-        waiting.map(|(path, _)| path.clone())
+    /// The next one with something to prepare or to load.
+    pub fn next(&self) -> Option<Key> {
+        let waiting = self.items().find(|(_, item)| item.is_waiting());
+        waiting.map(|(key, _)| key)
     }
 
-    /// The newest version of the song of a file, prepared now if it was not before; this takes
-    /// a while. `None` when it cannot be used; the state says why.
-    pub fn prepared(&mut self, path: &Path) -> Option<Arc<Prepared>> {
-        let name = self.name(path);
-        let file = if path.as_os_str().is_empty() {
-            &mut self.sample
-        } else {
-            self.files.get_mut(path)?
-        };
-        if let Some(song) = file.next.take() {
-            match prepare(song, &self.theme, &self.fonts) {
+    /// The newest version, prepared now if it was not before; this takes a while. `None` when it
+    /// cannot be used; the state says why.
+    pub fn prepared(&mut self, key: &Key) -> Option<Arc<Prepared>> {
+        if let Some(song) = self.item_mut(key)?.next.take() {
+            let name = self.name(key);
+            let start = Instant::now();
+            let ready = prepare(song, &self.theme, &self.fonts);
+            let item = self.item_mut(key)?;
+            match ready {
                 Ok(ready) => {
-                    info!(file = name, song = ready.title(), "song prepared");
+                    let after_ms = milliseconds(start.elapsed());
+                    info!(name, song = ready.title(), after_ms, "song prepared");
                     for note in &ready.notes {
-                        warn!(file = name, note, "not exactly as written");
+                        warn!(name, note, "not exactly as written");
                     }
-                    file.ready = Some(Arc::new(ready));
+                    item.ready = Some(Arc::new(ready));
                 }
                 Err(e) => {
-                    warn!(file = name, problem = e, "a song that cannot be used");
-                    file.problem = Some(e);
+                    warn!(name, problem = e, "a song that cannot be used");
+                    item.problem = Some(e);
                 }
             }
         }
-        file.ready.as_ref().or(file.loaded.as_ref()).cloned()
+        let item = self.item(key)?;
+        item.ready.as_ref().or(item.loaded.as_ref()).cloned()
     }
 
     /// The song to show, prepared now if it was not before.
     pub fn song(&mut self, want: Want) -> Result<Option<Arc<Prepared>>, String> {
-        let Some(path) = self.file(want)? else {
+        let Some(key) = self.key(want)? else {
             return Ok(None);
         };
-        let song = self.prepared(&path);
+        let song = self.prepared(&key);
         song.map(Some)
             .ok_or_else(|| self.why(want).unwrap_or_default())
     }
 
-    /// The song of a file is on the graphics card, or cannot be put there for the reason in
-    /// `failed`. It is tried again when the file changes.
-    pub fn loaded(&mut self, path: &Path, song: &Arc<Prepared>, failed: Option<String>) {
-        let file = if path.as_os_str().is_empty() {
-            &mut self.sample
-        } else if let Some(file) = self.files.get_mut(path) {
-            file
-        } else {
+    /// The song is on the graphics card, or cannot be put there for the reason in `failed`. It is
+    /// tried again when it changes.
+    pub fn loaded(&mut self, key: &Key, song: &Arc<Prepared>, failed: Option<String>) {
+        let Some(item) = self.item_mut(key) else {
             return;
         };
-        file.ready = None;
+        item.ready = None;
         match failed {
-            None => file.loaded = Some(song.clone()),
-            Some(e) => file.problem = Some(e),
+            None => item.loaded = Some(song.clone()),
+            Some(e) => item.problem = Some(e),
         }
     }
 
@@ -408,15 +502,15 @@ impl Library {
         let mut ready: Vec<u16> = Vec::new();
         let mut twice = Vec::new();
         for (path, file) in self.in_folder() {
-            let Some(number) = file.song().map(|song| song.number) else {
+            let Some(number) = file.item.song().map(|song| song.number) else {
                 continue;
             };
             match self.file_of(number) {
                 Some(first) if first != *path => {
-                    let text = format!("song {number} is in {} too", self.name(&first));
-                    twice.push(told(&self.name(path), &text));
+                    let text = format!("song {number} is in {} too", self.path_name(&first));
+                    twice.push(told(&self.path_name(path), &text));
                 }
-                _ if file.loaded.is_some() => ready.push(number),
+                _ if file.item.loaded.is_some() => ready.push(number),
                 _ => {}
             }
         }
@@ -424,12 +518,15 @@ impl Library {
         // Only songs that notes can ask for need the table.
         let decks = self.decks_problem.as_ref();
         let decks = decks.filter(|_| self.in_folder().next().is_some());
-        let files = self.files.iter().filter_map(|(path, file)| {
-            let problem = file.problem.as_ref()?;
-            Some(told(&self.name(path), problem))
+        let problems = self.items().filter_map(|(key, item)| {
+            let problem = item.problem.as_ref()?;
+            Some(told(&self.name(&key), problem))
         });
+        let texts = self.texts.values();
+        let texts = texts.filter_map(|text| text.item.loaded.as_ref());
         Songs {
             ready,
+            texts: texts.map(|loaded| loaded.title()).collect(),
             preparing: self.next().is_some(),
             broken: [&self.theme_problem, &self.folder_problem]
                 .into_iter()
@@ -437,17 +534,27 @@ impl Library {
                 .chain(decks)
                 .chain(&self.font_problems)
                 .cloned()
-                .chain(files)
+                .chain(problems)
                 .chain(twice)
                 .collect(),
         }
     }
 
-    /// A path as a person sees it, from the root folder.
-    fn name(&self, path: &Path) -> String {
-        if path.as_os_str().is_empty() {
-            return "the built-in sample".into();
+    /// As a person knows it.
+    fn name(&self, key: &Key) -> String {
+        match key {
+            Key::Sample => "the built-in sample".into(),
+            Key::File(path) => self.path_name(path),
+            Key::Text(id) => {
+                let text = self.texts.get(id);
+                let name = text.map_or(id.as_str(), |text| &text.presentation.name);
+                format!("the text of {name}")
+            }
         }
+    }
+
+    /// A path from the root folder.
+    fn path_name(&self, path: &Path) -> String {
         let inside = path.strip_prefix(&self.root).unwrap_or(path);
         inside.display().to_string()
     }
@@ -477,6 +584,7 @@ fn songs_in(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ws_rig::presenter::Page;
 
     /// A root folder; it is removed at the end.
     struct Root(PathBuf);
@@ -572,13 +680,13 @@ mod tests {
         assert_eq!(library.why(Want::Deck(8)), Some(error));
         assert_eq!(library.why(Want::Deck(6)), None);
         let index = library.index();
-        let file = |want| Some(index.file(want)?.strip_prefix(&root.0).unwrap());
-        assert_eq!(file(Want::Deck(6)), Some(Path::new("songs/900.toml")));
-        assert_eq!(file(Want::Deck(7)), Some(Path::new("songs/901.toml")));
+        let file = |name| Key::File(root.0.join(name));
+        assert_eq!(index.key(Want::Deck(6)), Some(&file("songs/900.toml")));
+        assert_eq!(index.key(Want::Deck(7)), Some(&file("songs/901.toml")));
         for none in [Want::Deck(8), Want::Alone, Want::Unknown] {
-            assert_eq!(file(none), None, "{none:?}");
+            assert_eq!(index.key(none), None, "{none:?}");
         }
-        assert_eq!(index.files.len(), 2);
+        assert_eq!(index.keys.len(), 2);
         assert!(refused(&mut library, Want::Unknown).contains("not known"));
         assert!(library.song(Want::Alone).unwrap().is_none());
     }
@@ -653,7 +761,7 @@ mod tests {
         assert!(library.look());
         assert!(refused(&mut library, Want::Deck(6)).contains("song 900"));
         assert_eq!(all(&mut library).ready, [901, 902]);
-        assert_eq!(library.index().files.len(), 2);
+        assert_eq!(library.index().keys.len(), 2);
     }
 
     #[test]
@@ -757,9 +865,9 @@ mod tests {
         assert_eq!(sample.title(), "900 Narodil sa Kristus Pán (ukážka)");
         assert_eq!(sample.notes, Vec::<String>::new());
         assert!(library.state().ready.is_empty(), "no note can ask for it");
-        assert_eq!(library.index().alone, Some(PathBuf::new()));
-        assert!(library.index().files.contains(Path::new("")));
-        library.loaded(Path::new(""), &sample, None);
+        assert_eq!(library.index().alone, Some(Key::Sample));
+        assert!(library.index().keys.contains(&Key::Sample));
+        library.loaded(&Key::Sample, &sample, None);
         assert_eq!(library.state(), Songs::default());
         root.write("songs/900.toml", &song(900, "a"));
         library.look();
@@ -771,10 +879,10 @@ mod tests {
     fn a_song_the_graphics_card_does_not_take_is_named_and_tried_again_when_it_changes() {
         let root = Root::with_songs("card");
         let mut library = root.open(&Config::default());
-        let path = library.file(Want::Deck(6)).unwrap().unwrap();
-        let ready = library.prepared(&path).unwrap();
-        library.loaded(&path, &ready, Some("no memory".into()));
-        assert!(!library.is_waiting(&path));
+        let key = library.key(Want::Deck(6)).unwrap().unwrap();
+        let ready = library.prepared(&key).unwrap();
+        library.loaded(&key, &ready, Some("no memory".into()));
+        assert!(!library.is_waiting(&key));
         let songs = all(&mut library);
         assert_eq!(songs.ready, [901]);
         assert_eq!(songs.broken.len(), 1);
@@ -810,5 +918,70 @@ mod tests {
         let library = root.open(&Config::default());
         let nothing = library.nothing().unwrap();
         assert!(crate::show::alone(&nothing, 1.0).glyphs.is_empty());
+    }
+
+    fn presentation(id: &str, number: Option<u16>, texts: &[&str]) -> Arc<Presentation> {
+        let page = |text: &&str| Page {
+            id: text.to_string(),
+            text: text.to_string(),
+        };
+        Arc::new(Presentation {
+            id: id.into(),
+            name: format!("900 {id}"),
+            library: None,
+            number,
+            pages: texts.iter().map(page).collect(),
+        })
+    }
+
+    /// The phrases and the size of the letters of a presentation.
+    fn text_of(library: &mut Library, id: &str) -> (Vec<String>, Option<f32>) {
+        let song = library.prepared(&Key::Text(id.into())).unwrap();
+        let phrases = song.song().main.iter().map(|phrase| phrase.text.clone());
+        (phrases.collect(), song.song().style.size)
+    }
+
+    #[test]
+    fn a_presentation_is_a_song_in_the_style_of_its_file() {
+        let root = Root::with_songs("texts");
+        let mut library = root.open(&Config::default());
+        all(&mut library);
+        // Of the band and of another library: that one has nothing to do with the file.
+        let ours = presentation("ours", Some(900), &["Radujme sa!", "Haj"]);
+        let foreign = presentation("foreign", None, &["Oznam"]);
+        let texts = Texts {
+            live: Some(ours.clone()),
+            ahead: vec![foreign],
+        };
+        assert!(library.set_texts(&texts));
+        assert!(!library.set_texts(&texts), "nothing is new");
+        assert!(library.state().preparing);
+        assert_eq!(all(&mut library).texts, ["900 foreign", "900 ours"]);
+        let text = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let words = text(&["Radujme sa!", "Haj"]);
+        assert_eq!(text_of(&mut library, "ours"), (words.clone(), None));
+
+        // The style of the file reaches its text, and only that one.
+        let small = song(900, "a") + "[style]\nsize = 0.5\n";
+        let (head, phrases) = small.split_at(small.find("[[main]]").unwrap());
+        let (phrases, style) = phrases.split_at(phrases.find("[style]").unwrap());
+        root.write("songs/900.toml", &format!("{head}{style}{phrases}"));
+        assert!(library.look());
+        assert_eq!(text_of(&mut library, "ours"), (words, Some(0.5)));
+        assert!(!library.is_waiting(&Key::Text("foreign".into())));
+
+        // An edited slide is a new version; one that is not kept any more is let go.
+        let edited = Texts {
+            live: Some(presentation("ours", Some(900), &["Haj, haj"])),
+            ahead: Vec::new(),
+        };
+        assert!(library.set_texts(&edited));
+        assert!(library.is_waiting(&Key::Text("ours".into())));
+        assert_eq!(text_of(&mut library, "ours").0, ["Haj, haj"]);
+        assert_eq!(all(&mut library).texts, ["900 ours"]);
+        assert!(library.prepared(&Key::Text("foreign".into())).is_none());
+        assert!(library.set_texts(&Texts::default()));
+        assert!(library.state().texts.is_empty());
+        assert_eq!(library.state().ready, [900, 901], "the files stay");
     }
 }

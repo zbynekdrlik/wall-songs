@@ -4,10 +4,9 @@
 
 use crate::board::Board;
 use crate::cues::Want;
-use crate::library::{Index, Library, Prepared};
+use crate::library::{Index, Key, Library, Prepared};
 use crate::show;
 use crate::times::milliseconds;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
@@ -29,7 +28,7 @@ pub enum News {
     /// Which file is which song now.
     Index(Index),
     /// The song of a file, new or in a newer version.
-    Song(PathBuf, Loaded),
+    Song(Key, Loaded),
     /// Why the wanted song cannot be shown; `None` when nothing is wrong.
     Why(Want, Option<String>),
 }
@@ -45,7 +44,7 @@ pub struct First {
     pub renderer: Renderer,
     pub song: Arc<Prepared>,
     /// The file of the song; `None` when there was none to show and the song is an empty one.
-    pub file: Option<PathBuf>,
+    pub file: Option<Key>,
 }
 
 /// The drawing thread's side. Nothing here waits, except the end.
@@ -65,7 +64,7 @@ impl Stand {
         board: Arc<Board>,
     ) -> Result<(Stand, First), String> {
         let start = Instant::now();
-        let file = library.file(want).ok().flatten();
+        let file = library.key(want).ok().flatten();
         let ready = file.and_then(|file| Some((library.prepared(&file)?, Some(file))));
         let (song, file) = match ready {
             Some(ready) => ready,
@@ -214,7 +213,7 @@ impl Work {
     /// Prepares and loads the wanted song or, when it is there, the next one. `false` when there
     /// is nothing left to do.
     fn load_one(&mut self) -> bool {
-        let wanted = self.library.file(self.wanted).ok().flatten();
+        let wanted = self.library.key(self.wanted).ok().flatten();
         let wanted = wanted.filter(|file| self.library.is_waiting(file));
         let Some(file) = wanted.or_else(|| self.library.next()) else {
             return false;
