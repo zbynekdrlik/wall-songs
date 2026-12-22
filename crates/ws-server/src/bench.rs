@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use time::OffsetDateTime;
 use tracing::info;
-use ws_engine::{Renderer, Still};
+use ws_engine::{GpuError, Renderer, Still};
 use ws_model::{Song, Track};
 
 /// The width of one picture alone, and of one in a row.
@@ -174,7 +174,7 @@ impl Bench {
         width: u32,
         times: impl FnOnce(f64) -> Result<Vec<f64>, String>,
     ) -> Result<Drawn, String> {
-        let _alone = self.alone();
+        let mut cards = self.alone();
         let start = Instant::now();
         let (config, library) = self.open()?;
         let prepared = library.check(self.song(&library, phrase)?)?;
@@ -182,7 +182,8 @@ impl Bench {
         let index = show::place(song, phrase.track, phrase.number)?;
         let seconds = times(song.track(phrase.track)[index].seconds_alone(song.bpm))?;
         let height = height(&config, width);
-        let pictures = pictures(&prepared, (phrase.track, index), &seconds, [width, height])?;
+        let size = [width, height];
+        let pictures = pictures(&mut cards, size, &prepared, (phrase.track, index), &seconds)?;
         let mut png = Vec::new();
         let written = sheet(&pictures, COLUMNS).write_png(&mut png);
         written.map_err(|e| e.to_string())?;
@@ -316,19 +317,29 @@ fn height(config: &Config, width: u32) -> u32 {
     (height.round() as u32).clamp(16, 4096)
 }
 
+/// A card that fails is not put back, so the next drawing opens a new one.
 fn pictures(
+    cards: &mut Cards,
+    size: [u32; 2],
     song: &Prepared,
     phrase: (Track, usize),
     seconds: &[f64],
-    [width, height]: [u32; 2],
 ) -> Result<Vec<Still>, String> {
-    let renderer = Renderer::new(&song.content, width, height);
-    let mut renderer = renderer.map_err(|e| e.to_string())?;
+    let told = |e: GpuError| e.to_string();
+    let mut renderer = match cards.remove(&size) {
+        Some(mut open) => {
+            let letters = open.loader().load(&song.content).map_err(told)?;
+            open.change(letters);
+            open
+        }
+        None => Renderer::new(&song.content, size[0], size[1]).map_err(told)?,
+    };
     let mut pictures = Vec::new();
     for at in seconds {
         let picture = renderer.still(&show::phrase(song, phrase, *at, None));
-        pictures.push(picture.map_err(|e| e.to_string())?.on_black());
+        pictures.push(picture.map_err(told)?.on_black());
     }
+    cards.insert(size, renderer);
     Ok(pictures)
 }
 
