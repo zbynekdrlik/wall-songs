@@ -2,14 +2,21 @@
 //! copy; nobody holds the lock while working.
 
 use crate::VERSION;
+use crate::cues::Cue;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
-use ws_api::{Engine, EngineState, Output, Status};
+use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Songs, Status};
+use ws_midi::Heard;
+use ws_model::Track;
 
 pub struct Board {
     started: Instant,
     engine: Mutex<Engine>,
     output: Mutex<Output>,
+    midi: Mutex<Midi>,
+    /// The last note that meant something, and what.
+    cue: Mutex<Option<(Heard, Cue)>>,
+    songs: Mutex<Songs>,
 }
 
 impl Default for Board {
@@ -18,6 +25,9 @@ impl Default for Board {
             started: Instant::now(),
             engine: Mutex::default(),
             output: Mutex::default(),
+            midi: Mutex::default(),
+            cue: Mutex::default(),
+            songs: Mutex::default(),
         }
     }
 }
@@ -34,6 +44,11 @@ impl Board {
             uptime_s: self.started.elapsed().as_secs(),
             engine: lock(&self.engine).clone(),
             output: lock(&self.output).clone(),
+            midi: Midi {
+                last: lock(&self.cue).map(last_note),
+                ..lock(&self.midi).clone()
+            },
+            songs: lock(&self.songs).clone(),
         }
     }
 
@@ -43,6 +58,19 @@ impl Board {
 
     pub fn output(&self, write: impl FnOnce(&mut Output)) {
         write(&mut lock(&self.output));
+    }
+
+    pub fn midi(&self, write: impl FnOnce(&mut Midi)) {
+        write(&mut lock(&self.midi));
+    }
+
+    /// A note asked for a song or a phrase.
+    pub fn cue(&self, heard: Heard, cue: Cue) {
+        *lock(&self.cue) = Some((heard, cue));
+    }
+
+    pub fn songs(&self, songs: Songs) {
+        *lock(&self.songs) = songs;
     }
 
     /// The engine starts from the beginning. The reason of the last failure stays until it draws,
@@ -66,10 +94,43 @@ impl Board {
     }
 }
 
+fn last_note((heard, cue): (Heard, Cue)) -> LastNote {
+    LastNote {
+        channel: heard.note.channel,
+        note: heard.note.number,
+        asks: match cue {
+            Cue::Deck(deck) => Asks::Deck(deck),
+            Cue::Phrase(Track::Main, number) => Asks::Main(number),
+            Cue::Phrase(Track::Second, number) => Asks::Second(number),
+        },
+        ago_s: heard.at.elapsed().as_secs(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use ws_api::OutputState;
+
+    #[test]
+    fn the_last_note_is_told_with_its_age_and_meaning() {
+        let board = Board::default();
+        assert_eq!(board.status().midi.last, None);
+        for (cue, asks) in [
+            (Cue::Deck(6), Asks::Deck(6)),
+            (Cue::Phrase(Track::Main, 3), Asks::Main(3)),
+            (Cue::Phrase(Track::Second, 4), Asks::Second(4)),
+        ] {
+            let note = cue.note().unwrap();
+            let at = Instant::now() - Duration::from_secs(5);
+            board.cue(Heard { at, note }, cue);
+            let last = board.status().midi.last.unwrap();
+            assert_eq!((last.channel, last.note), (note.channel, note.number));
+            assert_eq!(last.asks, asks);
+            assert!((5..60).contains(&last.ago_s), "{last:?}");
+        }
+    }
 
     #[test]
     fn a_failure_stays_visible_while_the_engine_starts_again() {

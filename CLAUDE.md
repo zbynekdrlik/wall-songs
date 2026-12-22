@@ -55,11 +55,13 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 - The owner calls it an MVP: a small first version on the final stack.
 
 ## Build and test
+- Linux needs `libasound2-dev` for the MIDI input (`midir`).
 - The service embeds the page, so `crates/ws-ui/dist` must exist before anything that builds `ws-server`: `cd crates/ws-ui && trunk build --release`. wgpu 31 needs a newer `wasm-bindgen` than the 0.2.117 installed on dev1; Trunk then downloads the matching tool into its cache (`XDG_CACHE_HOME` says where).
 - Tests: `cargo nextest run --workspace`. They draw on whatever graphics card there is; without one a software card is enough (lavapipe on Linux, WARP on Windows). Browser: `cargo build -p ws-server && cd e2e && npm ci && npx playwright test`.
 - NDI is not in CI (its runtime may not be redistributed there). The stream itself is checked by hand with `cargo run --release -p ws-ndi --example watch -- TXT 60 picture.png`: it receives the stream, measures the gaps and saves one picture. On dev1 the runtime is in `/usr/lib/ndi` (`NDI_RUNTIME_DIR_V6`); limit NDI to 127.0.0.1 with an `ndi-config.v1.json` (`NDI_CONFIG_DIR`) so that the test stream does not appear in the network of the site.
 - Graphics, NDI and frame times are tried on the songs PC, also before a merge (owner, 22.12.2026, on #3); dev1 only compiles and runs the tests on the software card.
-- Song texts of the band never go into the repo or into tests: public-domain samples only.
+- Song texts of the band never go into the repo or into tests: public-domain samples only. The real `decks.toml` stays out as well.
+- Songs, phrases and their notes without Ableton: `wall-songs replay notes.txt` or `still --notes` (`docs/notes.md`). The service records every note it hears in `logs/notes.<date>.txt`, which plays the same way.
 
 ## Branches
 Two-branch workflow: `dev` for work, `main` for releases, PR dev → main.
