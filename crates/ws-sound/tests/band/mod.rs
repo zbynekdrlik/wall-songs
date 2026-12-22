@@ -376,6 +376,14 @@ pub fn pieces() -> Vec<Piece> {
     mix.each(&eighths, 0.05, &hat(0.03));
     piece("a drum machine", mix, &beats, &snares);
 
+    // Its snare is half as loud as the bass drum, and a bass guitar goes on under both.
+    let mut mix = silence();
+    mix.each(&odd, 0.5, &machine_kick());
+    mix.each(&even, 0.25, &machine_snare());
+    mix.each(&eighths, 0.05, &hat(0.03));
+    mix.each(&eighths, 0.25, &bass(55.0, 0.24));
+    piece("a drum machine with a soft snare", mix, &odd, &even);
+
     let mut mix = silence();
     mix.each(&odd, 0.45, &kick());
     mix.each(&even, 0.35, &snare());

@@ -4,6 +4,7 @@
 mod band;
 
 use band::{Mix, RATE, Score, crash, kick, noise, pad, pieces, sine, snare, times};
+use std::ops::Range;
 use ws_model::{Hits, Sound};
 use ws_sound::Ear;
 
@@ -124,9 +125,8 @@ fn silence_and_the_noise_of_an_empty_stage_are_nothing() {
 
 #[test]
 fn a_quiet_song_moves_everything_as_much_as_a_loud_one() {
-    let mut pieces = pieces();
-    let band = pieces.remove(11);
-    assert_eq!(band.name, "the whole band");
+    let mut pieces = pieces().into_iter();
+    let band = pieces.find(|p| p.name == "the whole band").unwrap();
     let loud = hear(&band.sound);
     // 10 dB quieter.
     let quiet: Vec<f32> = band.sound.iter().map(|s| s * 0.316).collect();
@@ -213,6 +213,46 @@ fn the_mood_hears_what_is_between_the_hits() {
     let (verse, chorus, again) = (mood(10), mood(26), mood(40));
     assert!(chorus > 0.8, "{chorus}");
     assert!(verse < 0.5 && again < 0.5, "{verse} {again}");
+}
+
+/// The part of the sounds between two moments, in seconds.
+fn seconds(sounds: &[Sound], part: Range<usize>) -> &[Sound] {
+    &sounds[part.start * 375..part.end * 375]
+}
+
+#[test]
+fn a_stop_of_the_band_does_not_change_the_mood() {
+    let mut mix = Mix::silence(40.0);
+    mix.each(&times(0.0, 0.5, 80), 0.5, &kick());
+    mix.each(&times(0.5, 1.0, 40), 0.4, &snare());
+    mix.add(0.0, 0.25, &pad(&[220.0, 277.2, 329.6, 440.0], 40.0));
+    // Two beats without anybody, and then everybody is gone.
+    let samples = |s: usize| s * RATE as usize;
+    mix.0[samples(20)..samples(21)].fill(0.0);
+    mix.0[samples(30)..].fill(0.0);
+    let sounds = hear(&mix.0);
+    let before = at(&sounds, 20.0).mood;
+    let least = seconds(&sounds, 20..25).iter().map(|s| s.mood);
+    let least = least.fold(1.0, f32::min);
+    assert!(before > 0.85 && least > before - 0.05, "{before} {least}");
+    assert!(at(&sounds, 31.9).mood > before - 0.05, "it may go on");
+    assert!(at(&sounds, 39.9).mood < 0.05, "it does not");
+}
+
+#[test]
+fn drums_alone_are_no_calm_part() {
+    // Between the drums there is nothing, but they are 10 dB louder than the strings.
+    let strings = pad(&[220.0, 277.2, 329.6, 440.0], 16.0);
+    let mut mix = Mix::silence(48.0);
+    mix.add(0.0, 0.15, &strings);
+    mix.each(&times(16.0, 0.5, 32), 0.6, &kick());
+    mix.each(&times(16.5, 1.0, 16), 0.5, &snare());
+    mix.add(32.0, 0.15, &strings);
+    let sounds = hear(&mix.0);
+    let mood = |part| mean(seconds(&sounds, part), |s| s.mood);
+    let (strings, drums, again) = (mood(10..14), mood(26..30), mood(42..46));
+    assert!(drums > 0.85, "{drums}");
+    assert!(strings < 0.75 && again < 0.75, "{strings} {again}");
 }
 
 #[test]
