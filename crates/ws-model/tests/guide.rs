@@ -47,25 +47,3 @@ fn every_property_in_the_tables_can_be_set() {
     }
     assert!(check(&song("size")).is_err(), "not everything can be set");
 }
-
-#[test]
-fn every_part_of_the_sound_in_the_table_can_be_followed() {
-    let start = GUIDE.find("| `sound` |").unwrap();
-    let table = GUIDE[start..].lines().skip(2);
-    let rows = table.take_while(|line| line.starts_with("| `"));
-    let names: Vec<&str> = rows
-        .filter_map(|row| row.split('|').nth(1))
-        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
-        .collect();
-    assert_eq!(names, ["low", "mid", "high", "level", "kick", "snare"]);
-    let song = |name: &str| {
-        format!(
-            "number = 1\ntitle = \"x\"\nbpm = 90\n[[main]]\nnumber = 1\ntext = \"A B\"\n\
-             [[main.whole]]\nset = \"glow\"\nsound = \"{name}\"\nquiet = 0\nloud = 1"
-        )
-    };
-    for name in names {
-        assert_eq!(check(&song(name)), Ok(()), "{name}");
-    }
-    assert!(check(&song("drum")).is_err(), "not everything can be heard");
-}

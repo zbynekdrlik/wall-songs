@@ -95,15 +95,7 @@ What gives a lane its value, one of:
 
 - `keys`: values at times from the start of the phrase, in beats or seconds. With `repeat = { beat = 4 }` they start again and again.
 - `leave`: the same, counted back from the end of the phrase; `beat = 0` is the end.
-- `sound`: a part of the band's sound, from the value `quiet` in silence to the value `loud`.
-
-| `sound` | What it follows |
-|---|---|
-| `low`, `mid`, `high` | The bass; voices and most instruments; cymbals and sharp consonants |
-| `level` | How loud the whole band is |
-| `kick`, `snare` | The hits of the bass drum and of the snare: `loud` at the hit, back at `quiet` before the next one |
-
-What is loud is measured against the last half minute, so a quiet song moves the texts as much as a loud one.
+- `sound`: `low`, `mid`, `high` or `level`, from the value `quiet` in silence to the value `loud`.
 
 The way to a key: `linear`, `in` (hits at full speed), `out` (settles), `smooth`, `snap` (almost at once), `over` (a little too far and back), `windup` (a little back first), `bounce`, `spring`, `hold` (jumps).
 

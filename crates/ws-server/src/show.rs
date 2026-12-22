@@ -38,18 +38,15 @@ fn texts(song: &Song, on: [Option<usize>; 2]) -> Vec<String> {
         .collect()
 }
 
-/// A drum on every beat, for a song without a band; every other one is the snare.
+/// A drum on every beat, for a song without a band.
 pub(crate) fn pulse(seconds: f64, bpm: f64) -> Sound {
-    let beats = seconds * bpm / 60.0;
-    let strength = (-4.0 * beats.rem_euclid(1.0) as f32).exp();
-    let snare = beats.rem_euclid(2.0) >= 1.0;
+    let beat = (seconds * bpm / 60.0).rem_euclid(1.0) as f32;
+    let strength = (-4.0 * beat).exp();
     Sound {
         low: strength,
         mid: strength * 0.5,
         high: strength * 0.25,
         level: strength * 0.6,
-        kick: strength,
-        snare: if snare { strength } else { 0.0 },
     }
 }
 
@@ -356,17 +353,9 @@ mod tests {
             mid: 0.5,
             high: 0.25,
             level: 0.6,
-            kick: 1.0,
-            snare: 0.0,
         };
         assert_eq!(pulse(0.0, 120.0), strike);
-        assert_eq!(pulse(2.0, 120.0), strike);
-        let second = Sound {
-            snare: 1.0,
-            ..strike
-        };
-        assert_eq!(pulse(0.5, 120.0), second);
-        assert_eq!(pulse(1.5, 120.0), second);
+        assert_eq!(pulse(1.5, 120.0), pulse(0.0, 120.0));
         assert!(pulse(0.49, 120.0).low < 0.05);
         assert!(pulse(0.1, 120.0).low > pulse(0.2, 120.0).low);
     }
