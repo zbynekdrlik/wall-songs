@@ -92,10 +92,7 @@ impl Renderer {
             .map_err(|e| GpuError::NoCard(e.to_string()))?;
         let info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("wall-songs"),
-                ..Default::default()
-            })
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| GpuError::NoCard(format!("{}: {e}", info.name)))?;
         let trouble = Trouble::default();
