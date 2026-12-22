@@ -348,6 +348,18 @@ mod tests {
     }
 
     #[test]
+    fn a_word_and_its_letters_grow_around_the_middle_of_a_capital() {
+        let text = laid("HH\nHH", 0.5);
+        for (index, middle) in text.words.iter().enumerate() {
+            let [_, bottom, _, top] = ink(&word(&text, index));
+            let drawn = (bottom + top) / 2.0;
+            assert!((middle[1] - drawn).abs() < 2.0, "{middle:?}, drawn {drawn}");
+            let own = text.letters.iter().filter(|l| l.word == index);
+            assert!(own.into_iter().all(|l| l.centre[1] == middle[1]));
+        }
+    }
+
+    #[test]
     fn letters_joined_into_one_glyph_grow_around_the_middle_of_the_word() {
         let glyph = |x, at| Shaped {
             glyph: 1,
