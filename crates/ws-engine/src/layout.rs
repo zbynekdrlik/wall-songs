@@ -1,0 +1,453 @@
+//! Where every letter of a phrase stands: as large as the style allows and the area takes.
+
+use crate::atlas::{Atlas, GlyphKey};
+use crate::field::{EM, MARGIN};
+use crate::fonts::{Face, Shaped};
+use ws_model::song::{letter_at, letter_count};
+
+/// The part of the canvas a text track may fill.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub centre: [f32; 2],
+    pub size: [f32; 2],
+    /// The height of a capital letter when the style says size 1.
+    pub capital: f32,
+}
+
+/// A phrase broken into rows at most.
+const MAX_ROWS: usize = 4;
+/// The free room between two rows, in heights of a capital letter.
+const ROW_GAP: f32 = 0.14;
+/// One more row has to make the letters larger by at least this much.
+const WORTH_A_ROW: f32 = 1.03;
+
+pub struct ShapedWord {
+    pub text: String,
+    pub glyphs: Vec<Shaped>,
+    /// Parts of the em.
+    pub width: f32,
+}
+
+/// A phrase as it stands on the canvas when nothing moves it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Laid {
+    pub centre: [f32; 2],
+    /// The middle of each word.
+    pub words: Vec<[f32; 2]>,
+    pub letters: Vec<Letter>,
+    pub glyphs: Vec<LaidGlyph>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Letter {
+    pub word: usize,
+    pub centre: [f32; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LaidGlyph {
+    pub letter: usize,
+    /// The middle of the glyph's field and half of its size.
+    pub centre: [f32; 2],
+    pub half: [f32; 2],
+    pub uv: [f32; 4],
+}
+
+/// The words of each line, shaped.
+pub fn shape(face: &Face, lines: &[Vec<String>]) -> Vec<Vec<ShapedWord>> {
+    let word = |text: &String| {
+        let (glyphs, width) = face.shape(text);
+        ShapedWord {
+            text: text.clone(),
+            glyphs,
+            width,
+        }
+    };
+    lines
+        .iter()
+        .map(|line| line.iter().map(word).collect())
+        .collect()
+}
+
+/// Places a phrase. `face_index` is the face's position in the atlas.
+pub fn lay(
+    lines: &[Vec<ShapedWord>],
+    face: &Face,
+    face_index: usize,
+    atlas: &Atlas,
+    area: &Area,
+    size: f32,
+) -> Laid {
+    let words: Vec<&ShapedWord> = lines.iter().flatten().collect();
+    let spot = |glyph: &Shaped| atlas.spot((face_index, glyph.glyph) as GlyphKey);
+    let (capital, space) = (face.capital(), face.space());
+
+    // How far the letters reach above and below the line they stand on, in parts of the em.
+    let (mut above, mut below) = (capital, 0.0f32);
+    for glyph in words.iter().flat_map(|w| &w.glyphs) {
+        if let Some(spot) = spot(glyph) {
+            let middle = spot.centre[1] / EM + glyph.y;
+            let half = (spot.size[1] / 2.0 - MARGIN) / EM;
+            above = above.max(middle + half);
+            below = below.max(half - middle);
+        }
+    }
+    let pitch = above + below + ROW_GAP * capital;
+    let height = |rows: usize| pitch * rows as f32 - ROW_GAP * capital;
+
+    let width_of = |row: &std::ops::Range<usize>| {
+        words[row.clone()].iter().map(|w| w.width).sum::<f32>() + space * (row.len() as f32 - 1.0)
+    };
+    // Canvas units per em when the phrase stands in these rows.
+    let fit = |rows: &[std::ops::Range<usize>]| {
+        let widest = rows.iter().map(width_of).fold(f32::MIN_POSITIVE, f32::max);
+        (area.capital * size / capital)
+            .min(area.size[0] / widest)
+            .min(area.size[1] / height(rows.len()))
+    };
+    let rows = if lines.len() > 1 {
+        // The author broke the lines.
+        let mut start = 0;
+        let of_line = |line: &Vec<ShapedWord>| {
+            let row = start..start + line.len();
+            start = row.end;
+            row
+        };
+        lines.iter().map(of_line).collect()
+    } else {
+        let chunks = chunks(&words);
+        let widths: Vec<f32> = chunks.iter().map(width_of).collect();
+        let mut best: Vec<std::ops::Range<usize>> = std::iter::once(0..words.len()).collect();
+        for count in 2..=MAX_ROWS.min(chunks.len()) {
+            let rows: Vec<_> = split(&widths, space, count)
+                .into_iter()
+                .map(|row| chunks[row.start].start..chunks[row.end - 1].end)
+                .collect();
+            if fit(&rows) > fit(&best) * WORTH_A_ROW {
+                best = rows;
+            }
+        }
+        best
+    };
+
+    let scale = fit(&rows);
+    let mut laid = Laid {
+        centre: area.centre,
+        words: Vec::new(),
+        letters: Vec::new(),
+        glyphs: Vec::new(),
+    };
+    let top = area.centre[1] + height(rows.len()) * scale / 2.0;
+    for (number, row) in rows.iter().enumerate() {
+        let line = top - (above + pitch * number as f32) * scale;
+        let middle = line + capital * scale / 2.0;
+        let mut x = area.centre[0] - width_of(row) * scale / 2.0;
+        for word in &words[row.clone()] {
+            let index = laid.words.len();
+            laid.words.push([x + word.width * scale / 2.0, middle]);
+            let first = laid.letters.len();
+            laid.letters.extend(letters(word).map(|[from, to]| Letter {
+                word: index,
+                centre: [x + (from + to) / 2.0 * scale, middle],
+            }));
+            for glyph in &word.glyphs {
+                let Some(spot) = spot(glyph) else { continue };
+                let unit = scale / EM;
+                laid.glyphs.push(LaidGlyph {
+                    letter: first + letter_at(&word.text, glyph.at),
+                    centre: [
+                        x + glyph.x * scale + spot.centre[0] * unit,
+                        line + glyph.y * scale + spot.centre[1] * unit,
+                    ],
+                    half: [spot.size[0] * unit / 2.0, spot.size[1] * unit / 2.0],
+                    uv: spot.uv,
+                });
+            }
+            x += (word.width + space) * scale;
+        }
+    }
+    laid
+}
+
+/// The left and right end of every letter of a word, from its start, in parts of the em.
+fn letters(word: &ShapedWord) -> impl Iterator<Item = [f32; 2]> {
+    (0..letter_count(&word.text)).map(|letter| {
+        let own = |glyph: &&Shaped| letter_at(&word.text, glyph.at) == letter;
+        let ends = word
+            .glyphs
+            .iter()
+            .filter(own)
+            .map(|glyph| [glyph.x, glyph.x + glyph.advance])
+            .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+        // Joined with its neighbour into one glyph, it has no place of its own.
+        ends.unwrap_or([word.width / 2.0; 2])
+    })
+}
+
+/// Words that stay together: a word of one letter ("a", "v", "s") never ends a row.
+fn chunks(words: &[&ShapedWord]) -> Vec<std::ops::Range<usize>> {
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    for (i, word) in words.iter().enumerate() {
+        let alone = letter_count(&word.text) == 1 && i + 1 < words.len();
+        if !alone {
+            chunks.push(start..i + 1);
+            start = i + 1;
+        }
+    }
+    chunks
+}
+
+/// Splits the widths into `rows` rows so that the widest one is as narrow as possible.
+fn split(widths: &[f32], space: f32, rows: usize) -> Vec<std::ops::Range<usize>> {
+    // With the space after the last word, which changes nothing when rows are compared.
+    let width =
+        |from: usize, to: usize| widths[from..to].iter().sum::<f32>() + space * (to - from) as f32;
+    let count = widths.len();
+    // best[row][to]: the narrowest widest row when `row + 1` rows hold the first `to` widths,
+    // and where the last of them starts.
+    let mut best = vec![vec![(f32::INFINITY, 0); count + 1]; rows];
+    for (to, narrowest) in best[0].iter_mut().enumerate().skip(1) {
+        *narrowest = (width(0, to), 0);
+    }
+    for row in 1..rows {
+        for to in row + 1..=count {
+            best[row][to] = (row..to)
+                .map(|from| (best[row - 1][from].0.max(width(from, to)), from))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("from row to `to` there is at least one place");
+        }
+    }
+    let mut to = count;
+    let mut result = Vec::new();
+    for row in (0..rows).rev() {
+        let from = best[row][to].1;
+        result.push(from..to);
+        to = from;
+    }
+    result.reverse();
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fonts::Fonts;
+
+    const AREA: Area = Area {
+        centre: [100.0, 50.0],
+        size: [1600.0, 670.0],
+        capital: 230.0,
+    };
+
+    fn laid(text: &str, size: f32) -> Laid {
+        laid_in(&Fonts::built_in().fallback(), text, size)
+    }
+
+    fn laid_in(face: &Face, text: &str, size: f32) -> Laid {
+        let lines: Vec<Vec<String>> = text
+            .lines()
+            .map(|l| l.split_whitespace().map(String::from).collect())
+            .collect();
+        let shaped = shape(face, &lines);
+        let keys = shaped.iter().flatten().flat_map(|w| &w.glyphs);
+        let keys = keys.map(|g| (0, g.glyph)).collect();
+        let atlas = Atlas::new(std::slice::from_ref(face), keys).unwrap();
+        lay(&shaped, face, 0, &atlas, &AREA, size)
+    }
+
+    /// Left, bottom, right and top end of what is drawn.
+    fn ink(laid: &Laid) -> [f32; 4] {
+        // Canvas units per field pixel, from the width of the glyph in the texture.
+        let unit = |g: &LaidGlyph| g.half[0] * 2.0 / ((g.uv[2] - g.uv[0]) * 4096.0);
+        let edge = |g: &LaidGlyph, axis: usize| g.half[axis] - MARGIN * unit(g);
+        let ends = |axis: usize| {
+            let low = laid.glyphs.iter().map(|g| g.centre[axis] - edge(g, axis));
+            let high = laid.glyphs.iter().map(|g| g.centre[axis] + edge(g, axis));
+            (low.fold(f32::MAX, f32::min), high.fold(f32::MIN, f32::max))
+        };
+        let ((left, right), (bottom, top)) = (ends(0), ends(1));
+        [left, bottom, right, top]
+    }
+
+    fn rows(laid: &Laid) -> Vec<usize> {
+        let mut rows: Vec<(f32, usize)> = Vec::new();
+        for word in &laid.words {
+            match rows.last_mut() {
+                Some((y, count)) if (*y - word[1]).abs() < 1.0 => *count += 1,
+                _ => rows.push((word[1], 1)),
+            }
+        }
+        rows.into_iter().map(|(_, count)| count).collect()
+    }
+
+    #[test]
+    fn a_short_phrase_has_the_size_of_the_style_in_the_middle_of_the_area() {
+        let text = laid("HEJ", 1.0);
+        let [left, bottom, right, top] = ink(&text);
+        assert!((top - bottom - 230.0).abs() < 6.0, "{bottom} {top}");
+        assert!(((left + right) / 2.0 - 100.0).abs() < 8.0, "{left} {right}");
+        assert!(((bottom + top) / 2.0 - 50.0).abs() < 4.0);
+        let half = laid("HEJ", 0.5);
+        let [_, bottom, _, top] = ink(&half);
+        assert!((top - bottom - 115.0).abs() < 4.0);
+    }
+
+    #[test]
+    fn a_long_phrase_is_broken_and_stays_inside() {
+        let text = laid("NARODIL SA KRISTUS PÁN RADUJME SA VESEĽME SA", 1.0);
+        let [left, bottom, right, top] = ink(&text);
+        assert!(left >= -701.0 && right <= 901.0, "{left} {right}");
+        assert!(bottom >= -286.0 && top <= 386.0, "{bottom} {top}");
+        assert!(rows(&text).len() > 1);
+        assert_eq!(text.words.len(), 8);
+    }
+
+    /// Only the glyphs of one word.
+    fn word(laid: &Laid, word: usize) -> Laid {
+        let own = |glyph: &&LaidGlyph| laid.letters[glyph.letter].word == word;
+        Laid {
+            glyphs: laid.glyphs.iter().filter(own).copied().collect(),
+            ..laid.clone()
+        }
+    }
+
+    #[test]
+    fn rows_stand_apart_by_the_same_gap_whatever_letters_they_have() {
+        // At size 0.5 a capital is 115 units high and nothing has to be made smaller.
+        let gap = 115.0 * ROW_GAP;
+        let anton = Fonts::built_in().fallback();
+        // This font raises a separate accent above a capital.
+        let shoulders = Fonts::built_in().find("Big Shoulders", 700.0).unwrap();
+        for (face, text) in [
+            (&anton, "HH\nHH"),
+            (&anton, "gy\nÁŽ"),
+            (&shoulders, "gy\nM\u{30c}"),
+        ] {
+            let text = laid_in(face, text, 0.5);
+            assert_eq!(rows(&text), [1, 1]);
+            let (first, second) = (ink(&word(&text, 0)), ink(&word(&text, 1)));
+            let between = first[1] - second[3];
+            assert!((between - gap).abs() < 2.0, "{between}, expected {gap}");
+        }
+    }
+
+    #[test]
+    fn a_space_in_the_text_is_a_space_on_the_wall() {
+        let face = Fonts::built_in().fallback();
+        let together = |text: &str| {
+            let [left, _, right, _] = ink(&laid(text, 0.5));
+            right - left
+        };
+        let em = 115.0 / face.capital();
+        let space = together("HH HH") - 2.0 * together("HH");
+        let sides = 2.0 * em * face.shape("H").1 - together("HH");
+        // Between two words there is the space and the free sides of the two letters at it.
+        let wanted = em * face.space() + sides;
+        assert!((space - wanted).abs() < 3.0, "{space}, expected {wanted}");
+    }
+
+    #[test]
+    fn a_word_and_its_letters_grow_around_the_middle_of_a_capital() {
+        let text = laid("HHHH\nHH", 0.5);
+        for (index, middle) in text.words.iter().enumerate() {
+            let [left, bottom, right, top] = ink(&word(&text, index));
+            let drawn = [(left + right) / 2.0, (bottom + top) / 2.0];
+            let off = [middle[0] - drawn[0], middle[1] - drawn[1]];
+            assert!(off.iter().all(|o| o.abs() < 2.0), "{middle:?}, {drawn:?}");
+            let own = text.letters.iter().filter(|l| l.word == index);
+            assert!(own.into_iter().all(|l| l.centre[1] == middle[1]));
+        }
+    }
+
+    #[test]
+    fn one_more_row_has_to_be_worth_it() {
+        let face = Fonts::built_in().fallback();
+        let em = AREA.capital / face.capital();
+        let words = [vec!["HHHH".to_string(), "HHHH".to_string()]];
+        let shaped = shape(&face, &words);
+        let width = (2.0 * shaped[0][0].width + face.space()) * em;
+        let keys = shaped[0].iter().flat_map(|w| &w.glyphs);
+        let keys = keys.map(|g| (0, g.glyph)).collect();
+        let atlas = Atlas::new(std::slice::from_ref(&face), keys).unwrap();
+        // So much of the width of one row there is; two rows always fit in full size.
+        let rows_in = |part: f32| {
+            let area = Area {
+                size: [width * part, 2000.0],
+                ..AREA
+            };
+            rows(&lay(&shaped, &face, 0, &atlas, &area, 1.0))
+        };
+        assert_eq!(rows_in(1.01), [2]);
+        assert_eq!(rows_in(0.98), [2], "2 % larger letters are not worth a row");
+        assert_eq!(rows_in(0.95), [1, 1]);
+    }
+
+    #[test]
+    fn letters_joined_into_one_glyph_grow_around_the_middle_of_the_word() {
+        let glyph = |x, at| Shaped {
+            glyph: 1,
+            x,
+            y: 0.0,
+            advance: 0.5,
+            at,
+        };
+        let word = ShapedWord {
+            text: "fia".into(),
+            glyphs: vec![glyph(0.0, 0), glyph(0.5, 2)],
+            width: 1.2,
+        };
+        let ends: Vec<[f32; 2]> = letters(&word).collect();
+        assert_eq!(ends, [[0.0, 0.5], [0.6, 0.6], [0.5, 1.0]]);
+    }
+
+    #[test]
+    fn the_lines_of_the_author_are_kept() {
+        assert_eq!(rows(&laid("a b c\nd e", 1.0)), [3, 2]);
+        assert_eq!(rows(&laid("SA\nSA\nSA", 0.2)), [1, 1, 1]);
+    }
+
+    #[test]
+    fn a_preposition_never_ends_a_row() {
+        let words: Vec<ShapedWord> = ["PRIŠIEL", "K", "V", "NÁM", "A"]
+            .iter()
+            .map(|text| ShapedWord {
+                text: text.to_string(),
+                glyphs: Vec::new(),
+                width: 1.0,
+            })
+            .collect();
+        let words: Vec<&ShapedWord> = words.iter().collect();
+        assert_eq!(chunks(&words), [0..1, 1..4, 4..5]);
+    }
+
+    #[test]
+    fn a_split_makes_the_widest_row_as_narrow_as_it_can_be() {
+        assert_eq!(split(&[5.0, 1.0, 1.0, 1.0, 1.0], 0.5, 2), [0..1, 1..5]);
+        assert_eq!(split(&[1.0, 1.0, 1.0, 1.0, 5.0], 0.5, 2), [0..4, 4..5]);
+        assert_eq!(split(&[1.0; 6], 0.1, 3), [0..2, 2..4, 4..6]);
+        assert!(split(&[2.0, 2.0], 0.0, 1).iter().eq([&(0..2)]));
+        // The spaces count: 3 + 3 spaces of 2 is wider than 2 + 2 spaces.
+        assert_eq!(split(&[1.0, 1.0, 1.0, 3.0], 2.0, 2), [0..2, 2..4]);
+        assert_eq!(split(&[1.0, 1.0, 1.0, 3.0], 1.8, 2), [0..2, 2..4]);
+    }
+
+    #[test]
+    fn letters_know_their_word_and_stand_in_reading_order() {
+        let text = laid("SA PÁN", 1.0);
+        let words: Vec<usize> = text.letters.iter().map(|l| l.word).collect();
+        assert_eq!(words, [0, 0, 1, 1, 1]);
+        assert!(
+            text.letters
+                .windows(2)
+                .all(|l| l[0].centre[0] < l[1].centre[0])
+        );
+        for glyph in &text.glyphs {
+            let letter = text.letters[glyph.letter];
+            assert!((glyph.centre[0] - letter.centre[0]).abs() < 25.0);
+        }
+        // The middle of a word is the middle of its letters.
+        let ends = (text.letters[0].centre[0] + text.letters[1].centre[0]) / 2.0;
+        assert!((text.words[0][0] - ends).abs() < 10.0);
+    }
+}

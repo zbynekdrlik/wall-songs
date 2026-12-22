@@ -1,0 +1,21 @@
+[package]
+name = "ws-engine"
+description = "Draws a picture from content, style, time and sound; the same for a still and for the stream"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+ws-model = { workspace = true }
+bytemuck = { version = "1", features = ["derive"] }
+half = { version = "2", features = ["bytemuck"] }
+harfrust = "0.16"
+png = "0.18"
+pollster = "0.4"
+skrifa = "0.50"
+thiserror = { workspace = true }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"] }
+
+[lints]
+workspace = true

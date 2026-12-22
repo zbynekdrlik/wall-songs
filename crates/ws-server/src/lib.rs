@@ -1,0 +1,18 @@
+//! The service `wall-songs`. The engine thread draws and the output thread sends, both on their
+//! own clock; the web server only reads what they write on the [`Board`]. So a page can come,
+//! go or hang and the picture does not notice.
+
+pub mod board;
+pub mod command;
+pub mod config;
+pub mod engine;
+pub mod logs;
+pub mod pace;
+pub mod show;
+pub mod times;
+pub mod web;
+
+pub use board::Board;
+pub use config::Config;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

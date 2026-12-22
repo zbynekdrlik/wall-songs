@@ -1,18 +1,64 @@
 # wall-songs — Project Instructions
 
 ## What this project is
-wall-songs replaces Resolume on the SNV **songs PC**: a separate Windows computer with its own Resolume ("resolume songs") that drives the LED wall visuals for the live band during songs.
+wall-songs makes the LED wall visuals for the live band during songs on the SNV **songs PC** (a separate Windows computer, today running its own Resolume, "resolume songs").
 
 Scope (owner, 21.11.2026): visuals on the LED wall during songs, with transitions, reactions to audio and tempo, text effects and the song lyrics.
 
-## What it is NOT (owner corrections, 21.11.2026)
+Vision (owner, 24.11.2026, zbynekdrlik/wall-songs#1): a state-of-the-art, **AI-first** solution optimised for our goal: high-quality dynamic visuals tied to the song and its dynamics, which ANY operator can run without special skills. Resolume has a million manual features nobody can learn, and its results are poor against what we want.
+
+Owner decisions of 24.11.2026 (all on zbynekdrlik/wall-songs#1):
+- The value is made in PREPARATION, not live. First focus: lyric texts with dynamic effects tied to the song's dynamics, position, tempo and sound.
+- TWO kinds of text, both first-class (owner, 22.12.2026): (1) text from Presenter, taken as a whole, with one type of animation applied; (2) animated texts tuned in great detail, stored in wall-songs per song and phrase, as the lyric clips are in resolume songs today. Never propose replacing (2) by automatic styling of (1).
+- The songs of the nearest event in AbleSet must ALWAYS be prepared (owner, 22.12.2026). Take the songs and their order from there; never ask him which song.
+- Style is separate from content: a change of the event or wall style is made once and applies to every song.
+- Authoring is MCP / AI-first, not a complicated operator UI.
+- The engine runs without any UI connected; the UI is a web page.
+- Multiplatform, Windows first. The PC moves to Linux once wall-songs has replaced Resolume there. Rust is preferred where a good option exists.
+- 22.12.2026: he paused the project because it did not feel like a real replacement of Resolume songs. Lead with a concrete proposal he can see, not with technology questions.
+
+## What it is NOT (owner corrections, 21.11. and 24.11.2026)
+- Not another Resolume and not a feature-for-feature replacement of it: no decks / layers / clips / parameter panels, no migration of the old composition. Never frame a design question as "which Resolume mode first".
+- Output is NDI streams to resolume bridge (bridge PC), which drives the LED wall. Spout is used only on the bridge PC.
 - Not songplayer. songplayer is only a CG player of YouTube videos.
 - Not the other Resolume ("resolume bridge") on the SNV bridge PC, which wall-bridge may replace later. Sermon visuals stay on that other Resolume.
 - wall-bridge is the sibling LED-wall project; the two stay separate projects.
 
-## Open at project start
-- The songs PC itself (address, Resolume version, outputs, inputs for audio/tempo) is not recorded anywhere yet. Find it out with the owner; box access goes through remoteos.
-- The product design (engine, how lyrics and tempo arrive, how the operator drives it) is this project's first ticket, worked with the owner.
+## Stack
+
+House stack (`~/.claude/rules/house-stack.md`, zbynekdrlik/airuleset#1333): read it before choosing any technology. Another technology only with an owner-approved `<!-- airuleset:stack-exception <what> — <owner ref> -->` here, one per technology.
+
+| Layer | Applies when | Technology |
+|---|---|---|
+| Workspace | every app | the current row of `~/.claude/rules/house-stack.md` |
+| Service | an app that runs as a service or serves a UI / API (not a CLI or library) | the current row of `~/.claude/rules/house-stack.md` |
+| Web UI | an app with a UI | the current row of `~/.claude/rules/house-stack.md` |
+| Tray | a desktop app (Windows or Linux) | the current row of `~/.claude/rules/house-stack.md` |
+| Graphics engine | a Windows app that renders video | the current row of `~/.claude/rules/house-stack.md` |
+| Windows build | a Windows app | the current row of `~/.claude/rules/house-stack.md` |
+| Install | a Windows desktop app with a UI or video | the current row of `~/.claude/rules/house-stack.md` |
+
+wall-songs: EVERY row applies (a Windows desktop app with a UI that renders video for the LED wall). Owner 21.11.2026: "musi to byt podobny projekt ako ine nase rust projekty, web rozhranie, ikonka dole v tray, vykony nizkolatencny graficky engine", and the stack "musi byt stale otvoreny aby sa rozvijal k lepsim verziam": a clearly better option for a layer goes through the rule's Stack evolution section (proposal with evidence, the owner decides), never a silent switch and never a silent weaker choice. Use each row's CURRENT version from the rule, never a reference project's older pin.
+
+Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not exist on Linux, the final platform (design version 2 on #1).
+<!-- airuleset:stack-exception wgpu — zbynekdrlik/wall-songs#1 -->
+
+## Facts about the site (read 22.12.2026)
+- Song number is the key everywhere: Resolume deck `NNN` = Presenter library `NEW LEVEL` song `NNN ...` = AbleSet song `NNN ...`.
+- AbleSet serves the setlist with every song's sections (`children`: name, start in beats, duration) at `GET /api/setlist` on its host; the numeric tempo is often 0 there, the song name carries it (`{A 127 4/4}`).
+- The event in AbleSet = the top block of the setlist, from `MODE GO LIVE 1 !!!` to `MODE REC STOP`; every other song of the set follows it. There is no event date in the API.
+- Each song has its own font in Arena today, so style has three levels: event theme, song style, lock on one phrase.
+- Ableton triggers Arena by MIDI notes (Arena preset `Nl songs`, port `Ableton-FOH`): the song on channel 12 (note n = deck n+2 in deck order) and channel 10 (note n = deck n+102); the phrase = column n+1 on channel 14 (text layers 8 and 9 of the UI) and channel 9 (text layer 10). Backgrounds: channel 13; layer 7: channel 15.
+- The tuned lyric clips are shorter phrases than Presenter's slides (song 143: 33 clips, 18 different slides).
+- The lights (BlinderKitten, same PC) take colour from the NDI source `SONGS-SNV (Arena - BG)`: replacing that source needs their change too.
+- The owner calls it an MVP: a small first version on the final stack.
+
+## Build and test
+- The service embeds the page, so `crates/ws-ui/dist` must exist before anything that builds `ws-server`: `cd crates/ws-ui && trunk build --release`. wgpu 31 needs a newer `wasm-bindgen` than the 0.2.117 installed on dev1; Trunk then downloads the matching tool into its cache (`XDG_CACHE_HOME` says where).
+- Tests: `cargo nextest run --workspace`. They draw on whatever graphics card there is; without one a software card is enough (lavapipe on Linux, WARP on Windows). Browser: `cargo build -p ws-server && cd e2e && npm ci && npx playwright test`.
+- NDI is not in CI (its runtime may not be redistributed there). The stream itself is checked by hand with `cargo run --release -p ws-ndi --example watch -- TXT 60 picture.png`: it receives the stream, measures the gaps and saves one picture. On dev1 the runtime is in `/usr/lib/ndi` (`NDI_RUNTIME_DIR_V6`); limit NDI to 127.0.0.1 with an `ndi-config.v1.json` (`NDI_CONFIG_DIR`) so that the test stream does not appear in the network of the site.
+- Graphics, NDI and frame times are tried on the songs PC, also before a merge (owner, 22.12.2026, on #3); dev1 only compiles and runs the tests on the software card.
+- Song texts of the band never go into the repo or into tests: public-domain samples only.
 
 ## Branches
 Two-branch workflow: `dev` for work, `main` for releases, PR dev → main.

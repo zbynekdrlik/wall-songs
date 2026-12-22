@@ -1,0 +1,12 @@
+/target
+/crates/ws-ui/dist/
+/e2e/node_modules/
+/e2e/test-results/
+/e2e/playwright-report/
+/mutants.out*/
+.env
+*.env.local
+TARGETS.md
+credentials.json
+*.pem
+*.key

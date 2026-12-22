@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.1"
+edition = "2024"
+publish = false
+repository = "https://github.com/zbynekdrlik/wall-songs"
+
+[workspace.dependencies]
+ws-api = { path = "crates/ws-api" }
+ws-engine = { path = "crates/ws-engine" }
+ws-model = { path = "crates/ws-model" }
+ws-ndi = { path = "crates/ws-ndi" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = "1"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+# Glyph fields are computed in tests too; without optimisation they take minutes.
+[profile.dev.package.ws-engine]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+# A thread that panics must not leave a service that answers but draws nothing:
+# the process ends and the scheduled task starts it again.
+panic = "abort"
+
+# cargo-mutants builds with this profile.
+[profile.mutants]
+inherits = "test"
+debug = "none"

@@ -1,0 +1,22 @@
+# Which changes the mutation gate tries. Used by CI on the diff of a pull request.
+profile = "mutants"
+test_tool = "nextest"
+exclude_globs = [
+  # Windows and the browser: their checks are the installer test on Windows and Playwright.
+  "crates/ws-tray/src/main.rs",
+  "crates/ws-tray/src/shell.rs",
+  "crates/ws-ui/src/live.rs",
+  # Needs the NDI runtime, which CI does not have; checked with `watch`.
+  "crates/ws-ndi/examples/**",
+  "crates/ws-ndi/src/stream.rs",
+]
+exclude_re = [
+  # Whether there is an address depends on the network of the machine that runs the test.
+  "of_this_pc",
+  # Flags that have no bit in common: `|` and `^` are the same.
+  "gpu.rs.* replace \\| with \\^",
+  # At a tie both parabolas give the same distance.
+  "replace <= with < in Scan::run",
+  # Only two sizes that are equal to the last bit would tell them apart.
+  "layout.rs.* replace > with >= in lay$",
+]

@@ -1,0 +1,17 @@
+[package]
+name = "ws-ndi"
+description = "Sends pictures as an NDI stream from a thread that never holds up the drawing"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+grafton-ndi = "3.1"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+png = "0.18"
+
+[lints]
+workspace = true
