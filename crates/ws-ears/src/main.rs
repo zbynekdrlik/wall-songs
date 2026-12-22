@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use ws_wire::{EVERY, Message, State, default_root};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -30,14 +30,29 @@ const IDLE: Duration = Duration::from_millis(100);
 /// Values that wait to be told.
 const ROOM: usize = 64;
 
+#[derive(Debug, PartialEq)]
+enum Asked {
+    Listen(PathBuf),
+    Version,
+}
+
+/// `None` when it is not known what is asked.
+fn asked(arguments: &[&str]) -> Option<Asked> {
+    Some(match arguments {
+        [] => Asked::Listen(default_root()),
+        ["--root", root] => Asked::Listen(root.into()),
+        ["--version"] => Asked::Version,
+        _ => return None,
+    })
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let done = match words[..] {
-        [] => run(&default_root()),
-        ["--root", root] => run(Path::new(root)),
-        ["--version"] => writeln!(std::io::stdout(), "{VERSION}").map_err(|e| e.to_string()),
-        _ => {
+    let done = match asked(&words) {
+        Some(Asked::Listen(root)) => run(&root),
+        Some(Asked::Version) => writeln!(std::io::stdout(), "{VERSION}").map_err(|e| e.to_string()),
+        None => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
@@ -45,18 +60,23 @@ fn main() -> ExitCode {
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            error!(error = e, "the ears end");
             eprintln!("{e}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// Listens until the program is stopped.
 fn run(root: &Path) -> Result<(), String> {
     // Not "wall-songs-ears": the old files of a program are found by how their names begin.
     let _logs = ws_logs::start(root, "ears", "info")?;
     info!(version = VERSION, root = %root.display(), "wall-songs-ears starting");
+    // On Windows nobody sees what it prints, so the reason goes into the log as well, which is
+    // written only as long as `_logs` lives.
+    listen(root).inspect_err(|e| error!(error = e, "the ears end"))
+}
+
+/// Listens until the program is stopped.
+fn listen(root: &Path) -> Result<(), String> {
     let folder = root.join("ears").join("state");
     std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let _alone = alone(&folder.join("running"))?;
@@ -69,6 +89,7 @@ fn run(root: &Path) -> Result<(), String> {
         file: File::default(),
         device: None,
         state: State::Unset,
+        trouble: None,
     };
     let (mut look, mut tell) = (Instant::now(), Instant::now());
     loop {
@@ -121,14 +142,23 @@ struct Ears {
     file: File,
     device: Option<Device>,
     state: State,
+    /// Why the configuration cannot be taken over, or why there is no device for it.
+    trouble: Option<String>,
 }
 
 impl Ears {
     /// Takes a changed configuration over and sees how the device is doing.
     fn look(&mut self) {
-        let state = match self.follow() {
-            Ok(()) => self.device.as_ref().map_or(State::Unset, Device::state),
-            Err(e) => State::Failed(e),
+        let trouble = self.follow().err();
+        if trouble != self.trouble {
+            warn!(trouble, "the configuration");
+            self.trouble.clone_from(&trouble);
+        }
+        // A device that runs goes on with what it was told before the file was broken.
+        let state = match (&self.device, trouble) {
+            (Some(device), _) => device.state(),
+            (None, Some(why)) => State::Failed(why),
+            (None, None) => State::Unset,
         };
         if state != self.state {
             info!(?state, "now");
@@ -154,6 +184,15 @@ impl Ears {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_arguments_it_listens_in_the_usual_folder() {
+        assert_eq!(asked(&[]), Some(Asked::Listen(default_root())));
+        let root = asked(&["--root", "/x"]);
+        assert_eq!(root, Some(Asked::Listen("/x".into())));
+        assert_eq!(asked(&["--version"]), Some(Asked::Version));
+        assert_eq!((asked(&["--root"]), asked(&["x"])), (None, None));
+    }
 
     #[test]
     fn something_that_is_due_is_due_again_after_its_time() {

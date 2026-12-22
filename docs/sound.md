@@ -7,6 +7,8 @@ about 375 times a second. The sound itself never leaves it.
 
 It is a program of its own because the Dante network lets programs in by their whole path. It stays
 at `<root>\ears\wall-songs-ears.exe` in every version, while the service has a folder per version.
+Only administrators can write beside it. An update replaces the file, so the ears start again
+together with the picture.
 
 ## Configuration
 
@@ -31,6 +33,12 @@ rate = 96000
 Without `[sound]` there is no sound and the page says so. The patch and everything else that Dante
 Controller tells the device is kept in `<root>\ears\state` and survives an update.
 
+The port of the loopback on which the service takes the values is the `port` of the page, which both
+programs read. The service reads it only at its start, so after a change of `port` start it again.
+
+When `config.toml` cannot be read, a device that runs goes on with what it was told before; the log
+of the ears says what is wrong.
+
 ## What the page says
 
 | `sound.state` in `GET /api/status` | Meaning |
@@ -38,9 +46,9 @@ Controller tells the device is kept in `<root>\ears\state` and survives an updat
 | `unset` | no `[sound]` in the configuration |
 | `missing` | the ears do not run; the watchdog starts them within a minute |
 | `foreign` | the ears are of another version than the service: install again |
-| `waiting` | the network card is not there |
+| `waiting` | the network card is not there, or the device is just starting |
 | `refused` | the Dante network does not let the program in: its path is not on the list (error 10013). It is tried again every 5 seconds, so it goes on by itself once the path is there |
-| `failed` | the device does not start, with the reason; it is tried again |
+| `failed` | the device does not start, or something else has the port of the loopback; with the reason. It is tried again |
 | `unconnected` | the device runs, but no channel is patched |
 | `hearing` | the band is heard; `level` says how strong it is now |
 | `file`, `madeup` | a replay with and without a file of sound (`docs/notes.md`) |
@@ -48,6 +56,13 @@ Controller tells the device is kept in `<root>\ears\state` and survives an updat
 When phrases have been coming for 10 s without any sound, the page says that the band is not heard.
 
 Only one of them runs at a time: a second one would be another device with the same name, so it
-ends at once and says why.
+ends at once and says why in the log.
+
+## The moment of a value
+
+Every value carries the moment when its sound was played, so that a hit begins in the picture where
+it is by then. The device counts back the way through the Dante network, about 15 ms with the latency
+it has by itself. Leave the latency of the device alone in Dante Controller: with another one there
+the moments are wrong by the difference.
 
 The log of the ears is `logs/ears.<date>.log`.

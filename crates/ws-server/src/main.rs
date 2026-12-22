@@ -119,10 +119,10 @@ async fn run(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> 
         // A file has its own beginning.
         Some(files) => (None, Cues::default(), files),
         None => {
-            let (ears, news) = ears::start(port, config.sound.is_some(), &board);
+            let (ears, news) = ears::start(port, root, &board).map_err(|e| e.to_string())?;
             let cues = resume::cues(root, Instant::now(), SystemTime::now());
             let live = (Source::Port(config.midi.port), Sound::Band(news));
-            (ears, cues, live)
+            (Some(ears), cues, live)
         }
     };
     let hearing = Hearing::new(sound);

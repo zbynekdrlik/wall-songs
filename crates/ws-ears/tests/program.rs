@@ -41,6 +41,13 @@ impl Ears {
         std::fs::write(self.root.join("config.toml"), text).unwrap();
     }
 
+    fn log(&self) -> String {
+        let files = std::fs::read_dir(self.root.join("logs")).unwrap();
+        files
+            .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+            .collect()
+    }
+
     fn hear(&self) -> Message {
         let mut bytes = [0; 2_000];
         let length = self.service.recv(&mut bytes).unwrap();
@@ -79,6 +86,12 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     assert_eq!(second.status.code(), Some(1));
     let said = String::from_utf8(second.stderr).unwrap();
     assert!(said.contains("running already"), "{said}");
+    // On Windows nobody sees what it prints.
+    let log = ears.log();
+    assert!(
+        log.contains("the ears end") && log.contains("running already"),
+        "{log}"
+    );
 
     ears.configure("[sound]\ndevice = \"wall-test\"\ninterface = \"no such card\"");
     ears.until(|message| message.state == State::Waiting);
@@ -86,10 +99,11 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     ears.configure("[sound]\ndevice = \"wall-test\"\ninterface = \"127.0.0.1\"");
     ears.until(|message| message.state == State::Unconnected && message.sound.is_some());
     // There are 375 values a second, and each has its moment. A busy machine tells fewer.
-    let moments: Vec<i64> = (0..100)
-        .filter_map(|_| Some(ears.hear().sound?.0))
-        .collect();
-    assert!(moments.len() > 90 && moments.is_sorted(), "{moments:?}");
+    let mut moments = Vec::new();
+    while moments.len() < 100 {
+        moments.extend(ears.hear().sound.map(|(at, _)| at));
+    }
+    assert!(moments.is_sorted(), "{moments:?}");
     let step = (moments[moments.len() - 1] - moments[0]) / (moments.len() - 1) as i64;
     assert!(step > 2_600_000, "{step} ns");
     let ago = clock::now() - moments[moments.len() - 1];
@@ -107,6 +121,17 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     let failed = ears.until(|message| matches!(message.state, State::Failed(_)));
     assert!(format!("{:?}", failed.state).contains("name"), "{failed:?}");
 
+    // A broken file does not stop a device that runs.
+    ears.configure("[sound]\ndevice = \"wall-test\"\ninterface = \"127.0.0.1\"");
+    ears.until(|message| message.state == State::Unconnected);
+    ears.configure("[sound]\ndevice = 1");
+    let end = Instant::now() + PATIENCE;
+    while !ears.log().contains("trouble=\"config.toml: ") {
+        assert!(Instant::now() < end, "{}", ears.log());
+        assert_eq!(ears.hear().state, State::Unconnected);
+    }
+    ears.configure("");
+    ears.until(|message| message.state == State::Unset);
     ears.configure("[sound]\ndevice = 1");
     ears.until(|message| {
         let State::Failed(why) = &message.state else {
@@ -116,9 +141,7 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     });
     ears.configure("");
     ears.until(|message| message.state == State::Unset);
-    let log = std::fs::read_dir(ears.root.join("logs")).unwrap();
-    let log = log.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
-    let log: String = log.collect();
+    let log = ears.log();
     assert!(log.contains("wall-songs-ears starting") && log.contains("Unconnected"));
 }
 

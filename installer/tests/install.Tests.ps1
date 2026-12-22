@@ -99,17 +99,23 @@ Describe 'Install-Ears' {
         Install-Ears -Source $source -Root $root
         Get-Content $exe | Should -Be 'one'
     }
-    It 'lets the users write only the state, not the program' {
+    It 'lets the users write only the state, not beside the program' {
+        # As a folder in ProgramData is: its rights go on to everything in it.
+        Grant-UserAccess $root
         Set-Content (Join-Path $source 'wall-songs-ears.exe') 'one'
         Install-Ears -Source $source -Root $root
-        $users = [Security.Principal.SecurityIdentifier]'S-1-5-32-545'
-        function Get-Granted([string]$Path) {
-            $rules = (Get-Acl $Path).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])
-            @($rules | Where-Object IdentityReference -eq $users)
+        function Get-Rights([string]$Path) {
+            $rules = (Get-Acl $Path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+            $rules | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" } | Sort-Object -Unique
         }
-        (Get-Granted (Join-Path $root 'ears\state')).Count | Should -Be 1
-        (Get-Granted (Join-Path $root 'ears')).Count | Should -Be 0
-        (Get-Granted $exe).Count | Should -Be 0
+        $closed = @(
+            'S-1-5-18 FullControl'
+            'S-1-5-32-544 FullControl'
+            'S-1-5-32-545 ReadAndExecute, Synchronize'
+        )
+        Get-Rights (Join-Path $root 'ears') | Should -Be $closed
+        Get-Rights $exe | Should -Be $closed
+        Get-Rights (Join-Path $root 'ears\state') | Should -Contain 'S-1-5-32-545 Modify, Synchronize'
     }
 }
 
@@ -190,12 +196,49 @@ Describe 'Tasks and firewall' {
     }
 }
 
+Describe 'Wait-WallSongs' {
+    BeforeAll {
+        $root = Join-Path $TestDrive 'wait'
+        New-Item -ItemType Directory $root | Out-Null
+        # Global, because the mocks run for the module.
+        $global:answers = New-Object Collections.Queue
+        Mock -ModuleName WallSongs.Install Start-Sleep {}
+        Mock -ModuleName WallSongs.Install Invoke-RestMethod { $global:answers.Dequeue() }
+        function Add-Answer([string]$Sound) {
+            $status = @{ version = '1.2.3'; engine = @{ state = 'drawing'; error = $null } }
+            if ($Sound) { $status.sound = @{ state = $Sound; error = $null } }
+            $global:answers.Enqueue(($status | ConvertTo-Json | ConvertFrom-Json))
+        }
+    }
+    AfterAll { Remove-Variable -Name answers -Scope Global }
+    It 'waits until it is known whether the ears run' {
+        Add-Answer 'starting'
+        Add-Answer 'missing'
+        (Wait-WallSongs -Root $root -Version '1.2.3').sound.state | Should -Be 'missing'
+    }
+    It 'does not ask a version from before the ears about them' {
+        Add-Answer ''
+        Get-SoundText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be ''
+    }
+}
+
 Describe 'Install-WallSongs' {
     It 'refuses a folder without the programs before it touches anything' {
         Mock -ModuleName WallSongs.Install Stop-WallSongs { throw 'must not be called' }
         $root = Join-Path $TestDrive 'empty'
         { Install-WallSongs -Source $TestDrive -Root $root -User 'x' } | Should -Throw '*has no wall-songs.exe*'
         Test-Path $root | Should -BeFalse
+    }
+    It 'needs the ears in a bundle, but not in a version that is installed already' {
+        Mock -ModuleName WallSongs.Install Get-ExeVersion { throw 'far enough' }
+        $root = Join-Path $TestDrive 'before the ears'
+        $bundle = Join-Path $TestDrive 'bundle'
+        foreach ($folder in $bundle, (Join-Path $root 'app\0.1.0')) {
+            New-Item -ItemType Directory -Force $folder | Out-Null
+            foreach ($exe in 'wall-songs.exe', 'wall-songs-tray.exe') { Set-Content (Join-Path $folder $exe) 'x' }
+        }
+        { Install-WallSongs -Source $bundle -Root $root -User 'x' } | Should -Throw '*has no wall-songs-ears.exe*'
+        { Install-WallSongs -Source (Join-Path $root 'app\0.1.0') -Root $root -User 'x' } | Should -Throw 'far enough'
     }
     It 'goes back to the version before when the new one does not draw' {
         $root = Join-Path $TestDrive 'back'

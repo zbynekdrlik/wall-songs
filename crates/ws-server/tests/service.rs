@@ -382,9 +382,11 @@ fn without_the_port_it_draws_and_says_what_is_missing() {
 fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
     let root = Root::new("sound");
     let config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    let mut service = root.start();
+    service.until(|s| s.sound.state == SoundState::Unset);
+    // The ears take a change over while they run, so the service follows it as well.
     let sound = "[sound]\ndevice = \"wall\"\ninterface = \"no such card\"";
     root.write("config.toml", &format!("{config}\n{sound}"));
-    let mut service = root.start();
     let missing = service.until(|s| s.sound.state == SoundState::Missing);
     let drawn = service.until(|s| s.engine.pictures > missing.engine.pictures);
     assert_eq!(drawn.sound.level, 0.0);
@@ -422,9 +424,37 @@ fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
 
     let gone = service.until(|s| s.sound.state == SoundState::Missing && s.sound.level == 0.0);
     service.until(|s| s.engine.pictures > gone.engine.pictures);
+    root.write("config.toml", &config);
+    service.until(|s| s.sound.state == SoundState::Unset);
+    root.write("config.toml", "nonsense");
+    service.until(|s| s.sound.state == SoundState::Missing);
     let log = log_of(&root.path);
     assert!(log.contains("state=Hearing"), "{log}");
     assert!(!log.contains("is lost"), "silence is no failure: {log}");
+}
+
+#[test]
+fn phrases_without_a_sound_are_counted() {
+    let root = Root::with_songs("unheard");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let sound = root.path.join("silence.wav");
+    let mut file = hound::WavWriter::create(&sound, spec).unwrap();
+    (0..48_000).for_each(|_| file.write_sample(0_i16).unwrap());
+    file.finalize().unwrap();
+    root.write("notes.txt", "0 deck 6\n0 main 1\n1 main 3\n2.5 main 1\n");
+    let notes = root.path.join("notes.txt");
+    let arguments = ["replay", notes.to_str().unwrap(), "--sound"];
+    let mut service = root.start_with(&[&arguments[..], &[sound.to_str().unwrap()]].concat());
+    let counted = service.until(|s| s.sound.unheard_s > 0 && s.midi.state == MidiState::Ended);
+    assert_eq!(counted.sound.state, SoundState::File);
+    // From the first phrase to the last one. The note of a song is no phrase.
+    let counted = service.until(|s| s.sound.unheard_s >= 2).sound.unheard_s;
+    assert!((2..20).contains(&counted), "{counted}");
 }
 
 #[test]

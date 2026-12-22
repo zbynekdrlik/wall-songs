@@ -323,13 +323,17 @@ mod tests {
         let (hear, heard) = sync_channel(1_000);
         let path = 15_000_000;
         let mut listener = Listener::new(48_000, path, hear);
-        // Half a second of a deep tone on the first of two channels.
+        // Half a second of a quiet deep tone, half as strong and upside down on the second channel.
         let mut out = [];
+        let mut ear = Ear::new(48_000);
+        let mut expected = Vec::new();
         for number in 0..188_u32 {
             let mut input = [0.0; 2 * FRAMES];
-            for (i, sample) in input[..FRAMES].iter_mut().enumerate() {
+            for i in 0..FRAMES {
                 let seconds = (f64::from(number) * FRAMES as f64 + i as f64) / 48_000.0;
-                *sample = (seconds * 60.0 * std::f64::consts::TAU).sin();
+                let sample = 0.032 * (seconds * 60.0 * std::f64::consts::TAU).sin();
+                (input[i], input[FRAMES + i]) = (sample, -sample / 2.0);
+                expected.extend(ear.hear((sample / 4.0) as f32));
             }
             let at = 1_000_000_000 + i64::from(number) * 128_000_000 / 48;
             let block = Block::new(FRAMES, &input, &mut out);
@@ -342,7 +346,13 @@ mod tests {
             let expected = 985_000_000 + (number * 128 + 127) * 1_000_000 / 48;
             assert!((at - expected).abs() < 1_000, "{at} {expected}");
         }
-        assert!(heard[187].1.low > 0.9, "{:?}", heard[187].1);
+        let sounds: Vec<Sound> = heard.into_iter().map(|(_, sound)| sound).collect();
+        assert_eq!(sounds, expected, "the middle of both channels");
+        let low = sounds[187].low;
+        assert!(
+            (0.1..0.9).contains(&low),
+            "{low} would be another one if louder"
+        );
     }
 
     #[test]

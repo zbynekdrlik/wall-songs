@@ -18,8 +18,9 @@ Everything is in `C:\ProgramData\wall-songs`:
 | Fonts for the styles (`.ttf`, `.otf`) | `fonts\` |
 | Logs of the engine, the watchdog and the installer | `logs\` |
 | The current version and the one before it | `app\<version>\` |
+| The program that listens to the band ([`docs/sound.md`](docs/sound.md)) | `ears\` |
 
-A change of the configuration, the song or the fonts is read when the engine starts. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
+A change of the configuration, the song or the fonts is read when the engine starts. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
 
 ## Songs
 

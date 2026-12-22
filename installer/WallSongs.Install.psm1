@@ -109,9 +109,14 @@ function Install-AppFiles([string]$Source, [string]$Root, [string]$Version) {
 # whole path. Their folder "state" keeps what Dante Controller has told the device. A version
 # from before them has none; then those that are there stay.
 function Install-Ears([string]$Source, [string]$Root) {
-    Grant-UserAccess (Join-Path $Root 'ears\state')
+    $ears = Join-Path $Root 'ears'
+    # A folder in ProgramData inherits that every user may add files. A library beside this
+    # program would come into the Dante network with it, so only SYSTEM (18) and administrators
+    # (544) write here; the users (545) run it.
+    Set-Access $ears '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-32-545:(OI)(CI)RX'
+    Grant-UserAccess (Join-Path $ears 'state')
     $exe = Join-Path $Source 'wall-songs-ears.exe'
-    if (Test-Path $exe) { Copy-Item $exe (Join-Path $Root 'ears') -Force }
+    if (Test-Path $exe) { Copy-Item $exe $ears -Force }
 }
 
 # After a successful start: this version is the current one, older ones go.
@@ -130,12 +135,16 @@ function Complete-Install([string]$Root, [string]$Version) {
     }
 }
 
+function Set-Access([string]$Folder, [string[]]$Change) {
+    New-Item -ItemType Directory -Force $Folder | Out-Null
+    & icacls.exe $Folder $Change /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls ended with $LASTEXITCODE for $Folder" }
+}
+
 # The programs run as the desktop user without administrator rights, but the installer makes the
 # folders as one. S-1-5-32-545 is the group Users in every language of Windows.
 function Grant-UserAccess([string]$Folder) {
-    New-Item -ItemType Directory -Force $Folder | Out-Null
-    & icacls.exe $Folder /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "icacls ended with $LASTEXITCODE for $Folder" }
+    Set-Access $Folder '/grant', '*S-1-5-32-545:(OI)(CI)M'
 }
 
 # The engine and the ears. In the session of the desktop user, because the graphics card belongs
@@ -229,7 +238,14 @@ function Stop-WallSongs([string]$Root, [int]$WaitS = 15) {
     }
 }
 
-# Waits until the service answers with this version and draws. Returns its state.
+# What the service says about the sound; '' from a version that knows nothing about it.
+function Get-SoundText($Status) {
+    if (-not $Status.PSObject.Properties['sound']) { return '' }
+    "$($Status.sound.state) $($Status.sound.error)".Trim()
+}
+
+# Waits until the service answers with this version, draws and knows whether the ears run, which
+# it does after two seconds. Returns its state.
 function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
     $uri = "http://127.0.0.1:$(Get-ServicePort $Root)/api/status"
     $end = (Get-Date).AddSeconds($WaitS)
@@ -237,8 +253,9 @@ function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
     while ((Get-Date) -lt $end) {
         try {
             $status = Invoke-RestMethod -Uri $uri -TimeoutSec 3
-            if ($status.version -eq $Version -and $status.engine.state -eq 'drawing') { return $status }
-            $last = "version $($status.version), engine $($status.engine.state) $($status.engine.error)"
+            $sound = Get-SoundText $status
+            if ($status.version -eq $Version -and $status.engine.state -eq 'drawing' -and $sound -ne 'starting') { return $status }
+            $last = "version $($status.version), engine $($status.engine.state) $($status.engine.error), sound $sound"
         } catch {
             $last = $_.Exception.Message
         }
@@ -248,7 +265,11 @@ function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
 }
 
 function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$WaitS = 60) {
-    foreach ($exe in 'wall-songs.exe', 'wall-songs-ears.exe', 'wall-songs-tray.exe') {
+    $needed = @('wall-songs.exe', 'wall-songs-tray.exe')
+    # A version to go back to may be from before the ears.
+    $installed = (Join-Path $Root 'app') + '\'
+    if (-not $Source.StartsWith($installed, [StringComparison]::OrdinalIgnoreCase)) { $needed += 'wall-songs-ears.exe' }
+    foreach ($exe in $needed) {
         if (-not (Test-Path (Join-Path $Source $exe))) { throw "$Source has no $exe" }
     }
     $version = Get-ExeVersion (Join-Path $Source 'wall-songs.exe')
@@ -274,7 +295,7 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
         throw
     }
     Complete-Install -Root $Root -Version $version
-    Write-InstallLog $Root "$version draws on $($status.engine.adapter); NDI $($status.output.name): $($status.output.state) $($status.output.error)"
+    Write-InstallLog $Root "$version draws on $($status.engine.adapter); NDI $($status.output.name): $($status.output.state) $($status.output.error); sound: $(Get-SoundText $status)"
     $status
 }
 

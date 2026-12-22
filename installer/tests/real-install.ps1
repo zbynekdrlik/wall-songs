@@ -44,7 +44,9 @@ try {
     $ears = Join-Path $root 'ears\wall-songs-ears.exe'
     Assert ((Get-Process -Name 'wall-songs-ears').Path -eq $ears) 'the ears run at their own path'
     Assert ((Get-ExeVersion $ears) -eq $version) 'the ears are of this version'
-    Wait-Until { (Get-SoundState) -eq 'unset' } 'without [sound] the state says so'
+    Assert ($status.sound.state -eq 'unset') 'without [sound] the state says so'
+    $log = Get-Content (Join-Path $root 'logs\install.log') -Raw
+    Assert ($log -match 'sound: unset') 'the log of the installer says it as well'
     # A network card that is not there: the state can only come from the ears.
     Add-Content (Join-Path $root 'config.toml') "`n[sound]`ndevice = `"test`"`ninterface = `"no such card`""
     Wait-Until { (Get-SoundState) -eq 'waiting' } 'the ears take the configuration over and tell the service'

@@ -118,7 +118,7 @@ fn sound(sound: &Sound) -> String {
         SoundState::Unset => "nenastavený, texty sa hýbu bez neho".into(),
         SoundState::Missing => "program, ktorý počúva kapelu, nebeží".into(),
         SoundState::Foreign => "program, ktorý počúva kapelu, je z inej verzie".into(),
-        SoundState::Waiting => device("sieťová karta siete Dante nie je pripojená"),
+        SoundState::Waiting => device("čaká na sieťovú kartu siete Dante"),
         SoundState::Refused => device("sieť Dante nepúšťa wall-songs dnu"),
         SoundState::Failed => device("nedá sa spustiť, skúša sa znova"),
         SoundState::Unconnected => device("beží, ale v Dante Controlleri mu nikto neposiela zvuk"),
@@ -344,7 +344,7 @@ mod tests {
             (
                 SoundState::Waiting,
                 0.0,
-                "wall, sieťová karta siete Dante nie je pripojená",
+                "wall, čaká na sieťovú kartu siete Dante",
             ),
             (
                 SoundState::Refused,

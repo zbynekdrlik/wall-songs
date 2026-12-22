@@ -38,13 +38,15 @@ mod tests {
 
     #[test]
     fn a_moment_is_found_again() {
-        let (before, at, after) = (Instant::now(), now(), Instant::now());
-        std::thread::sleep(Duration::from_millis(20));
-        let found = instant(at);
-        // The two clocks are read one after the other.
-        let near = Duration::from_millis(5);
-        assert!(found + near >= before && found <= after + near);
-        assert!(found.elapsed() >= Duration::from_millis(15));
+        let start = Instant::now();
+        let found = instant(now() - 3_000_000_000);
+        let ago = found.elapsed();
+        // A busy machine takes its time between the looks at the clocks.
+        let most = Duration::from_secs(3) + start.elapsed();
+        assert!(
+            (Duration::from_secs(3)..=most).contains(&ago),
+            "{ago:?} {most:?}"
+        );
 
         let soon = instant(now() + 1_000_000_000);
         assert!(soon <= Instant::now(), "never in the future");

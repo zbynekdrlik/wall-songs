@@ -17,7 +17,7 @@ pub const EVERY: Duration = Duration::from_millis(250);
 pub enum State {
     /// `config.toml` has no `[sound]`.
     Unset,
-    /// The network card is not there, or has no address yet.
+    /// The network card is not there or has no address yet, or the device is about to start.
     Waiting,
     /// The network does not let this program in: it is not on the list of the Dante network.
     Refused,
