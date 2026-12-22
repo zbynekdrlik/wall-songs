@@ -341,6 +341,8 @@ mod tests {
             "the first one is on top"
         );
         assert!((high(1, 0.5) - 0.5).abs() < 1e-6, "then the second one");
+        let part = high(0, 1.0 / 12.0);
+        assert!((part - 0.25).abs() < 1e-6, "on the way up: {part}");
         assert!((high(2, 0.75) - 0.5).abs() < 1e-6);
         assert!(
             (high(4, 0.25) - 0.5).abs() < 1e-5,
