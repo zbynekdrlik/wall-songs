@@ -32,6 +32,11 @@ impl Decks {
     pub fn song(&self, deck: u16) -> Option<u16> {
         self.0.get(&deck).copied()
     }
+
+    /// Whether a note can ask for this song.
+    pub fn has(&self, song: u16) -> bool {
+        self.0.values().any(|known| *known == song)
+    }
 }
 
 #[cfg(test)]
@@ -44,6 +49,8 @@ mod tests {
         assert_eq!(decks.song(6), Some(900));
         assert_eq!(decks.song(7), Some(54));
         assert_eq!(decks.song(54), None);
+        assert!(decks.has(900) && decks.has(54));
+        assert!(!decks.has(6), "this is a deck");
         assert_eq!(Decks::parse("").unwrap(), Decks::default());
     }
 

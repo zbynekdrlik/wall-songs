@@ -16,6 +16,8 @@ pub struct Config {
     /// The Dante device that receives the band. It belongs to the program that listens, the
     /// service only has to know whether there is one.
     pub sound: Option<ws_wire::Settings>,
+    pub ableset: AbleSetConfig,
+    pub presenter: PresenterConfig,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it that of the built-in sample.
@@ -38,6 +40,23 @@ pub struct MidiConfig {
     pub port: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AbleSetConfig {
+    /// `http://name`. Without it nobody knows the songs of the nearest event.
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PresenterConfig {
+    /// Its address, `http://name` or `http://name:port`. Without it Presenter is not followed.
+    pub url: Option<String>,
+    /// The library with the songs of the band. Only there a number means the song that has this
+    /// number everywhere.
+    pub library: String,
+}
+
 impl Default for Config {
     fn default() -> Config {
         Config {
@@ -48,6 +67,8 @@ impl Default for Config {
             ndi: NdiConfig::default(),
             midi: MidiConfig::default(),
             sound: None,
+            ableset: AbleSetConfig::default(),
+            presenter: PresenterConfig::default(),
             song: None,
             theme: None,
         }
@@ -67,6 +88,15 @@ impl Default for MidiConfig {
     fn default() -> MidiConfig {
         MidiConfig {
             port: "Ableton-FOH".into(),
+        }
+    }
+}
+
+impl Default for PresenterConfig {
+    fn default() -> PresenterConfig {
+        PresenterConfig {
+            url: None,
+            library: "NEW LEVEL".into(),
         }
     }
 }
@@ -99,6 +129,15 @@ impl Config {
             // Every name begins with nothing: it would listen to any port.
             return Err("midi: the port has no name".into());
         }
+        let addresses = [
+            ("ableset", &config.ableset.url),
+            ("presenter", &config.presenter.url),
+        ];
+        for (name, url) in addresses {
+            if let Some(url) = url.as_ref().filter(|url| !url.starts_with("http://")) {
+                return Err(format!("{name}: {url:?} does not begin with http://"));
+            }
+        }
         let paths = [&mut config.song, &mut config.theme, &mut config.ndi.runtime];
         for path in paths.into_iter().flatten() {
             *path = root.join(&path);
@@ -121,6 +160,8 @@ mod tests {
         assert_eq!((config.width, config.height, config.fps), (1920, 1080, 60));
         assert_eq!((config.port, config.ndi.name.as_str()), (8940, "TXT"));
         assert_eq!(config.midi.port, "Ableton-FOH");
+        assert_eq!((config.ableset.url, config.presenter.url), (None, None));
+        assert_eq!(config.presenter.library, "NEW LEVEL");
         assert_eq!(
             (config.song, config.theme, config.ndi.runtime),
             (None, None, None)
@@ -155,6 +196,16 @@ mod tests {
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "no name"),
             ("[sound]\ndevice = \"wall\"", "interface"),
+            ("[ableset]\nadress = \"X\"", "adress"),
+            (
+                "[ableset]\nurl = \"ableset\"",
+                "ableset: \"ableset\" does not",
+            ),
+            ("[presenter]\nlibary = \"X\"", "libary"),
+            (
+                "[presenter]\nurl = \"https://x\"",
+                "presenter: \"https://x\" does not",
+            ),
         ] {
             let error = parse(text).unwrap_err();
             assert!(error.contains(reason), "{text}: {error}");

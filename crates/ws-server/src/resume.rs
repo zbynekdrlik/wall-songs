@@ -1,80 +1,128 @@
-//! After a restart in the middle of a song: the notes that were recorded before it say what is on.
+//! After a restart in the middle of a song: what was recorded before it says what is on.
 
-use crate::cues::{Cues, Want};
+use crate::input::{Arrived, Input};
 use crate::recording::dated;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use time::OffsetDateTime;
-use tracing::{info, warn};
-use ws_midi::{Heard, Note};
+use tracing::warn;
+use ws_rig::presenter::Presentation;
 
-/// So long after the last note the song is over, and nothing goes on.
+/// So long after the last note or slide the song is over, and nothing goes on.
 const OVER: Duration = Duration::from_secs(600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
-/// The notes recorded in `root` as if this program had heard them; `now` and `date` are the same
-/// moment. Empty when the last one is too old.
-pub fn cues(root: &Path, now: Instant, date: SystemTime) -> Cues {
-    let mut cues = Cues::default();
-    let notes = recorded(root, date);
-    // A note after `date` comes from a clock that was set back since.
+/// What was on when wall-songs ended.
+#[derive(Debug, Default)]
+pub struct Before {
+    pub list: Vec<Arrived>,
+    /// What is known of the presentation that was on last, until Presenter tells all of it.
+    pub live: Option<Arc<Presentation>>,
+}
+
+/// What was recorded in `root` as if this program had heard it; `now` and `date` are the same
+/// moment. Empty when the last of it is too old.
+pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
+    let (recorded, mut texts) = recorded(root, date);
+    // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
-    if notes.last().is_none_or(|(at, _)| age(*at) > OVER) {
-        return cues;
+    if recorded.last().is_none_or(|(at, _)| age(*at) > OVER) {
+        return Before::default();
     }
+    let on = recorded.iter().rev().find_map(|(_, input)| match input {
+        Input::Slide(slide) => slide.presentation.clone(),
+        _ => None,
+    });
+    let live = texts.iter().position(|text| Some(&text.id) == on.as_ref());
     // From the last one back. The clock of this program may not reach before the start of the
     // computer: what was earlier is then as old as it can be.
     let mut at = now;
-    let mut heard = Vec::new();
-    for (date, note) in notes.into_iter().rev() {
+    let mut list = Vec::new();
+    for (date, mut input) in recorded.into_iter().rev() {
         at = now.checked_sub(age(date)).unwrap_or(at).min(at);
-        heard.push(Heard { at, note });
+        if let Input::Slide(slide) = &mut input {
+            // Only its text was recorded.
+            slide.id = None;
+        }
+        list.push(Arrived { at, input });
     }
-    for heard in heard.into_iter().rev() {
-        cues.push(heard);
+    list.reverse();
+    Before {
+        list,
+        live: live.map(|live| Arc::new(texts.swap_remove(live))),
     }
-    cues.advance(now);
-    if let Want::Deck(deck) = cues.want() {
-        info!(deck, "goes on with the song from before the start");
-    }
-    cues
 }
 
-/// The notes of the day before `date` and of its own day, in order. A line that cannot be read is
-/// left out: the end of the program may have cut it.
-fn recorded(root: &Path, date: SystemTime) -> Vec<(SystemTime, Note)> {
-    let mut notes = Vec::new();
+/// What the day before `date` and its own day recorded, in order, and the presentations of the
+/// slides. A line that cannot be read is left out: the end of the program may have cut it.
+fn recorded(root: &Path, date: SystemTime) -> (Vec<(SystemTime, Input)>, Vec<Presentation>) {
+    let (mut list, mut texts) = (Vec::new(), Vec::new());
     for day in [date - DAY, date] {
         let day = OffsetDateTime::from(day).date();
         let file = root.join("logs").join(format!("notes.{day}.txt"));
         match std::fs::read_to_string(&file) {
-            Ok(text) => notes.extend(text.lines().filter_map(dated)),
+            Ok(text) => list.extend(text.lines().filter_map(|line| dated(line, &mut texts))),
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => warn!(file = %file.display(), error = %e, "what was on is not known"),
         }
     }
-    notes
+    (list, texts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cues::{Cues, Want};
+    use crate::decks::Decks;
+    use crate::library::{InFile, Index, Key};
     use crate::testing::Folder;
-    use ws_model::{Song, Track};
+    use ws_model::motion::Uses;
+    use ws_model::{Playing, Song, Track};
+    use ws_rig::presenter::Slide;
 
     const SONG: &str = "number = 900\ntitle = \"x\"\nbpm = 120\n\
                         [[main]]\nnumber = 1\ntext = \"a\"\n[[main]]\nnumber = 2\ntext = \"b\"";
 
-    /// What is on at a time of 22 December 2026 with these files of notes.
-    fn at(time: &str, files: &[(&str, &str)]) -> (Cues, Instant) {
+    /// The songs 900 and 901 of the decks 6 and 7 have phrases.
+    fn index() -> Index {
+        let file = |number: u16| {
+            let (key, has_phrases) = (Key::File(number.to_string().into()), true);
+            (number, InFile { key, has_phrases })
+        };
+        Index {
+            decks: Decks::parse("6 = 900\n7 = 901").unwrap(),
+            songs: [file(900), file(901)].into(),
+            ..Index::default()
+        }
+    }
+
+    /// What there is at a time of 22 December 2026 with these files.
+    fn read(time: &str, files: &[(&str, &str)]) -> (Before, Instant) {
         let folder = Folder::new(&format!("resume-{}", time.replace([':', '.'], "-")));
         for (day, text) in files {
             folder.write(&format!("logs/notes.2026-12-{day}.txt"), text);
         }
-        let (date, _) = dated(&format!("2026-12-22T{time}Z 1 1 1")).unwrap();
+        let line = format!("2026-12-22T{time}Z 1 1 1");
+        let (date, _) = dated(&line, &mut Vec::new()).unwrap();
         let now = Instant::now();
-        (cues(&folder.0, now, date), now)
+        (before(&folder.0, now, date), now)
+    }
+
+    /// The same as the engine makes of it.
+    fn at(time: &str, files: &[(&str, &str)]) -> (Cues, Instant) {
+        let (before, now) = read(time, files);
+        let mut cues = Cues::default();
+        for arrived in before.list {
+            cues.push(arrived);
+        }
+        cues.advance(now, &index());
+        (cues, now)
+    }
+
+    fn want(time: &str, files: &[(&str, &str)]) -> Want {
+        at(time, files).0.want(&index())
     }
 
     #[test]
@@ -91,10 +139,11 @@ mod tests {
         text += "2026-12-22T19:00:10Z 14 0 100  # main 1\n2026-12-22T19:00:1\
                  2026-12-22T19:00:20Z 14 1 100  # main 2\n2026-12-22T19:00:20Z 14 99 100\n";
         let (cues, now) = at("19:00:24.0", &[("22", &text)]);
-        assert_eq!(cues.want(), Want::Deck(7));
+        let want = cues.want(&index());
+        assert_eq!(want, Want::Phrases(901));
         assert!((cues.tempo().unwrap().bpm - 150.0).abs() < 1e-3);
         let song = Song::from_toml(SONG).unwrap();
-        let [main, second] = cues.stage(&song, now);
+        let [main, second] = cues.stage(&want, &song, now);
         let main = main.unwrap();
         assert_eq!(
             (main.phrase, second),
@@ -112,8 +161,9 @@ mod tests {
             ("22", "2026-12-22T00:00:05Z 14 1 100\n"),
         ];
         let (cues, now) = at("00:00:06", &files);
-        assert_eq!(cues.want(), Want::Deck(6));
-        let [main, _] = cues.stage(&Song::from_toml(SONG).unwrap(), now);
+        let want = cues.want(&index());
+        assert_eq!(want, Want::Phrases(900));
+        let [main, _] = cues.stage(&want, &Song::from_toml(SONG).unwrap(), now);
         assert_eq!(main.map(|main| main.phrase), Some(1));
         assert!((main.unwrap().seconds - 1.0).abs() < 1e-6);
     }
@@ -121,15 +171,66 @@ mod tests {
     #[test]
     fn ten_minutes_after_the_last_note_nothing_goes_on() {
         let files = [("22", "2026-12-22T19:00:00Z 12 4 100\n")];
-        assert_eq!(at("19:10:00", &files).0.want(), Want::Deck(6));
-        assert_eq!(at("19:10:01", &files).0.want(), Want::Alone);
+        assert_eq!(want("19:10:00", &files), Want::Phrases(900));
+        assert_eq!(want("19:10:01", &files), Want::Alone);
         assert_eq!(
-            at("18:59:00", &files).0.want(),
-            Want::Deck(6),
+            want("18:59:00", &files),
+            Want::Phrases(900),
             "the clock went back"
         );
-        assert_eq!(at("19:00:02", &[]).0.want(), Want::Alone);
+        assert_eq!(want("19:00:02", &[]), Want::Alone);
         let unreadable = [("22", "# nothing\nsoon 12 4 100\n0 deck 6\n")];
-        assert_eq!(at("19:00:03", &unreadable).0.want(), Want::Alone);
+        assert_eq!(want("19:00:03", &unreadable), Want::Alone);
+    }
+
+    #[test]
+    fn a_slide_goes_on_with_the_text_that_was_recorded() {
+        let text = "2026-12-22T19:00:00Z text 163 Haj\n\
+                    2026-12-22T19:00:05Z text oznam Vitajte\n\
+                    2026-12-22T19:00:10Z text 163 Radujme sa!\\nVeseľme sa!\n\
+                    2026-12-22T19:00:12Z tap off\n\
+                    2026-12-22T19:00:13Z tap on\n\
+                    2026-12-22T19:00:14Z tap text 163 Haj\n\
+                    2026-12-22T19:00:15Z tap type 163 Silno\n";
+        let (before, now) = read("19:00:16", &[("22", text)]);
+        assert_eq!(before.list.len(), 7);
+        let live = before.live.unwrap();
+        assert_eq!((&*live.id, live.number), ("163", Some(163)));
+        assert!(live.pages.iter().any(|page| page.text == "Haj"));
+        let mut cues = Cues::default();
+        for arrived in before.list {
+            cues.push(arrived);
+        }
+        cues.advance(now, &index());
+        let want = cues.want(&index());
+        let (id, number) = (Some("163".to_string()), Some(163));
+        assert_eq!(want, Want::Text { id, number });
+        // Presenter tells after the restart what is on there, which is no news.
+        let song = crate::texts::song_of(&live, None, &Uses::default());
+        let on =
+            |cues: &Cues, want: &Want, at| -> Option<Playing> { cues.stage(want, &song, at)[0] };
+        let tapped = on(&cues, &want, now).unwrap();
+        assert_eq!(song.main[tapped.phrase].text, "Haj");
+        assert!((tapped.seconds - 2.0).abs() < 1e-6, "{tapped:?}");
+        let mut tell = |seconds, id: &str, text: &str| {
+            let at = now + Duration::from_secs(seconds);
+            let slide = Slide {
+                presentation: Some("a1".into()),
+                number: Some(163),
+                id: Some(id.into()),
+                text: text.into(),
+                ..Slide::default()
+            };
+            let input = Input::Slide(slide);
+            cues.push(Arrived { at, input });
+            cues.advance(at, &index());
+            let on = on(&cues, &cues.want(&index()), at).unwrap();
+            (song.main[on.phrase].text.clone(), on.seconds)
+        };
+        let (text, seconds) = tell(1, "s2", "Radujme sa!\nVeseľme sa!");
+        assert_eq!(text, "Haj");
+        assert!((seconds - 3.0).abs() < 1e-6, "{seconds}");
+        // The next one is news, also the same one again.
+        assert_eq!(tell(2, "s1", "Haj"), ("Haj".into(), 0.0));
     }
 }

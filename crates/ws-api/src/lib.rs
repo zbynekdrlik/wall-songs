@@ -1,6 +1,10 @@
 //! What wall-songs says about itself: `GET /api/status` and every message of `GET /api/ws`.
-//! The service fills it; the page and the tray read it.
+//! The service fills it; the page and the tray read it. What the page `/live` shows and what is
+//! tapped there is in [`live`].
 
+mod live;
+
+pub use live::{ChosenBy, Line, Live, Place, Source, Tap};
 use serde::{Deserialize, Serialize};
 
 /// The port of the service unless its configuration says otherwise.
@@ -14,7 +18,11 @@ pub struct Status {
     pub output: Output,
     pub midi: Midi,
     pub sound: Sound,
+    #[serde(default)]
+    pub presenter: Presenter,
     pub songs: Songs,
+    #[serde(default)]
+    pub event: Event,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -36,7 +44,10 @@ pub enum Lead {
     Waiting,
     /// A song plays by itself until the first note.
     Alone,
+    /// The notes of Ableton start the phrases of a song file.
     Notes,
+    /// The slide that is on in Presenter is on here.
+    Presenter,
 }
 
 /// The drawing. Counters and times are since the engine last started.
@@ -73,8 +84,8 @@ pub struct Engine {
 /// Beats a minute.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Tempo {
-    /// As its file says.
-    pub file: f64,
+    /// As its file says. `None` for a song of Presenter without a file.
+    pub file: Option<f64>,
     /// As Ableton tapped it at the start of the song. The motions go by it.
     pub tapped: Option<f64>,
 }
@@ -83,10 +94,10 @@ impl Tempo {
     /// The tapped tempo is so far from the file that one of them is wrong. Half and double are
     /// the same tempo, counted differently.
     pub fn differs(&self) -> bool {
-        let Some(tapped) = self.tapped else {
+        let Some((tapped, file)) = self.tapped.zip(self.file) else {
             return false;
         };
-        let octaves = (tapped / self.file).log2();
+        let octaves = (tapped / file).log2();
         let the_same = 0.0..=1.03_f64.log2();
         !the_same.contains(&(octaves - octaves.round()).abs())
     }
@@ -236,15 +247,109 @@ impl Sound {
     }
 }
 
-/// The song files of the root folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PresenterState {
+    /// It is not followed: there is no address in the configuration.
+    #[default]
+    Off,
+    Connecting,
+    Connected,
+    /// It is tried again all the time; what is on stays.
+    Lost,
+}
+
+/// Where the slides come from.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Presenter {
+    pub state: PresenterState,
+    /// Why it is not connected.
+    pub error: Option<String>,
+    /// The name of the presentation that is chosen there.
+    pub presentation: Option<String>,
+}
+
+/// The song files of the root folder and the texts of Presenter.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Songs {
     /// The numbers of the songs that can be drawn at once.
     pub ready: Vec<u16>,
+    /// The texts of Presenter that can be drawn at once, by the names of their songs.
+    #[serde(default)]
+    pub texts: Vec<String>,
     /// Some are still being prepared.
     pub preparing: bool,
     /// The files that cannot be used, each with the reason.
     pub broken: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EventState {
+    /// The configuration has no address of AbleSet.
+    #[default]
+    Off,
+    /// AbleSet was not asked yet.
+    Asking,
+    Known,
+    /// AbleSet cannot say it now; the songs are those it said last.
+    Lost,
+}
+
+/// The nearest event in AbleSet and how ready its songs are.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Event {
+    pub state: EventState,
+    /// Why it is not known now.
+    pub error: Option<String>,
+    /// Why the slides of Presenter are not known now; those read last still count.
+    pub slides_error: Option<String>,
+    /// In the order of the event.
+    pub songs: Vec<EventSong>,
+    /// Entries among the songs whose name has no number: nobody can say which song they are.
+    pub unknown: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EventSong {
+    pub number: u16,
+    pub title: String,
+    pub bpm: Option<f64>,
+    pub readiness: Readiness,
+}
+
+/// What would be on the wall if the band played the song now. The worst first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", tag = "state")]
+pub enum Readiness {
+    /// Its file cannot be used. An older version may still play, until the next start.
+    Broken { why: String },
+    /// Neither a file with phrases nor slides in Presenter.
+    Textless,
+    /// There is an animated text, but no deck stands for the song, so no note can start it.
+    Deckless,
+    /// No file with phrases, and Presenter cannot say whether it has slides.
+    Unknown,
+    /// No animated text; the slides of Presenter are shown.
+    Slides,
+    /// There is an animated text, but its words are not those of the slides.
+    Differs {
+        /// Words only the animated text has.
+        added: Vec<String>,
+        /// Words only the slides have.
+        missing: Vec<String>,
+    },
+    /// There is an animated text. `compared`: its words are those of the slides; otherwise there
+    /// are no slides to compare it with.
+    Ready { compared: bool },
+}
+
+impl Readiness {
+    /// The band could play it now and its text would not be there, or a file waits for a repair.
+    pub fn is_alarm(&self) -> bool {
+        use Readiness::{Broken, Deckless, Textless};
+        matches!(self, Broken { .. } | Textless | Deckless)
+    }
 }
 
 /// How a time is spread over many pictures, in milliseconds.
@@ -259,7 +364,8 @@ pub struct Spread {
 pub enum Health {
     /// The picture is drawn and sent.
     Good,
-    /// It is drawn, but it does not get out, or it is just starting.
+    /// It is drawn, but it does not get out, or it is just starting, or something has to be done
+    /// before the band plays.
     Attention,
     /// Nothing is drawn.
     Bad,
@@ -269,7 +375,9 @@ impl Status {
     pub fn health(&self) -> Health {
         match (self.engine.state, self.output.state) {
             (EngineState::Failed, _) => Health::Bad,
-            (EngineState::Drawing, OutputState::Sending) if !self.deaf() && !self.sound.lost() => {
+            (EngineState::Drawing, OutputState::Sending)
+                if !self.deaf() && !self.blind() && !self.unprepared() && !self.sound.lost() =>
+            {
                 Health::Good
             }
             _ => Health::Attention,
@@ -281,6 +389,20 @@ impl Status {
         self.midi.state == MidiState::Missing
     }
 
+    /// No slide can come in, although it should.
+    fn blind(&self) -> bool {
+        self.presenter.state == PresenterState::Lost
+    }
+
+    /// The nearest event has a song that would have no text, or nobody can say whether it has one.
+    fn unprepared(&self) -> bool {
+        let untold = |song: &EventSong| {
+            song.readiness == Readiness::Unknown && self.event.slides_error.is_some()
+        };
+        let mut songs = self.event.songs.iter();
+        songs.any(|song| song.readiness.is_alarm() || untold(song))
+    }
+
     /// The state in one short line for the operator (Slovak, like the whole page).
     pub fn headline(&self) -> &'static str {
         match (self.engine.state, self.output.state) {
@@ -289,6 +411,13 @@ impl Status {
             (EngineState::Drawing, OutputState::Sending) if self.deaf() => {
                 "Obraz sa vysiela, ale chýba MIDI port"
             }
+            (EngineState::Drawing, OutputState::Sending) if self.blind() => {
+                "Obraz sa vysiela, ale Presenter neodpovedá"
+            }
+            (EngineState::Drawing, OutputState::Sending) if self.unprepared() => {
+                "Obraz sa vysiela, ale skladba akcie nie je pripravená"
+            }
+            // A text that is missing is worse than one that moves without the band.
             (EngineState::Drawing, OutputState::Sending) if self.sound.lost() => {
                 "Obraz sa vysiela, ale nepočuť kapelu"
             }
@@ -300,10 +429,14 @@ impl Status {
 
     /// The reasons behind a state that is not good.
     pub fn errors(&self) -> impl Iterator<Item = &str> {
-        let (engine, output) = (&self.engine.error, &self.output.error);
-        [engine, output, &self.midi.error, &self.sound.error]
-            .into_iter()
-            .filter_map(|error| error.as_deref())
+        let errors = [
+            &self.engine.error,
+            &self.output.error,
+            &self.midi.error,
+            &self.sound.error,
+            &self.presenter.error,
+        ];
+        errors.into_iter().filter_map(|error| error.as_deref())
     }
 }
 
@@ -328,7 +461,18 @@ mod tests {
                 ..Default::default()
             },
             sound: Sound::default(),
+            presenter: Presenter::default(),
             songs: Songs::default(),
+            event: Event::default(),
+        }
+    }
+
+    fn song(number: u16, readiness: Readiness) -> EventSong {
+        EventSong {
+            number,
+            title: "Koleda".into(),
+            bpm: Some(127.0),
+            readiness,
         }
     }
 
@@ -401,19 +545,84 @@ mod tests {
             };
             assert_eq!(status.health(), health, "{state:?} {unheard_s}");
             assert_eq!(status.headline(), headline);
-            // Without the port there are no texts at all: that is the worse trouble.
+            // Texts that do not come are the worse trouble.
+            status.event.songs = vec![song(1, Readiness::Textless)];
+            let unprepared = "Obraz sa vysiela, ale skladba akcie nie je pripravená";
+            assert_eq!(status.headline(), unprepared);
+            status.presenter.state = PresenterState::Lost;
+            let blind = "Obraz sa vysiela, ale Presenter neodpovedá";
+            assert_eq!(status.headline(), blind);
             status.midi.state = MidiState::Missing;
             assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
         }
     }
 
     #[test]
+    fn a_lost_presenter_needs_attention_and_one_that_is_off_does_not() {
+        for (state, health) in [
+            (PresenterState::Off, Health::Good),
+            (PresenterState::Connecting, Health::Good),
+            (PresenterState::Connected, Health::Good),
+            (PresenterState::Lost, Health::Attention),
+        ] {
+            let mut status = status(EngineState::Drawing, OutputState::Sending);
+            status.presenter.state = state;
+            assert_eq!(status.health(), health, "{state:?}");
+            let told = status.headline() == "Obraz sa vysiela, ale Presenter neodpovedá";
+            assert_eq!(told, state == PresenterState::Lost);
+            // Without notes nothing goes on at all.
+            status.midi.state = MidiState::Missing;
+            assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
+        }
+    }
+
+    #[test]
+    fn a_song_of_the_event_without_a_text_is_not_good() {
+        let mut status = status(EngineState::Drawing, OutputState::Sending);
+        let ready = song(1, Readiness::Ready { compared: true });
+        let why = "x".to_string();
+        let differs = Readiness::Differs {
+            added: vec![],
+            missing: vec!["x".into()],
+        };
+        for (readiness, health) in [
+            (Readiness::Broken { why }, Health::Attention),
+            (Readiness::Textless, Health::Attention),
+            (Readiness::Deckless, Health::Attention),
+            (Readiness::Unknown, Health::Good),
+            (Readiness::Slides, Health::Good),
+            (differs, Health::Good),
+            (Readiness::Ready { compared: false }, Health::Good),
+        ] {
+            status.event.songs = vec![ready.clone(), song(2, readiness.clone()), ready.clone()];
+            assert_eq!(status.health(), health, "{readiness:?}");
+            let told = status.headline() == "Obraz sa vysiela, ale skladba akcie nie je pripravená";
+            assert_eq!(told, health == Health::Attention, "{readiness:?}");
+        }
+        // As long as nobody can say whether a song has slides, it may have no text.
+        status.event.slides_error = Some("no answer".into());
+        for (readiness, health) in [
+            (Readiness::Unknown, Health::Attention),
+            (Readiness::Slides, Health::Good),
+        ] {
+            status.event.songs = vec![ready.clone(), song(2, readiness)];
+            assert_eq!(status.health(), health);
+        }
+        // No note at all is the worse trouble.
+        status.event.songs = vec![song(1, Readiness::Textless)];
+        status.midi.state = MidiState::Missing;
+        assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
+    }
+
+    #[test]
     fn a_tempo_more_than_three_percent_off_differs() {
         let differs = |tapped| {
-            let file = 100.0;
+            let file = Some(100.0);
             Tempo { file, tapped }.differs()
         };
         assert!(!differs(None));
+        let (file, tapped) = (None, Some(100.0));
+        assert!(!Tempo { file, tapped }.differs(), "from nothing");
         for same in [97.2, 100.0, 102.9, 50.0, 51.4, 200.0, 205.9] {
             assert!(!differs(Some(same)), "{same}");
         }
@@ -430,8 +639,10 @@ mod tests {
         all.output.error = Some("no NDI".into());
         all.midi.error = Some("no port".into());
         all.sound.error = Some("no sound".into());
+        all.presenter.error = Some("no answer".into());
         let told: Vec<_> = all.errors().collect();
-        assert_eq!(told, ["no card", "no NDI", "no port", "no sound"]);
+        let all = ["no card", "no NDI", "no port", "no sound", "no answer"];
+        assert_eq!(told, all);
     }
 
     #[test]
@@ -443,6 +654,17 @@ mod tests {
             asks: Asks::Deck(6),
             ago_s: 3,
         });
+        let why = "a".to_string();
+        status.event = Event {
+            state: EventState::Known,
+            error: None,
+            slides_error: None,
+            songs: vec![
+                song(54, Readiness::Broken { why }),
+                song(7, Readiness::Slides),
+            ],
+            unknown: vec![],
+        };
         let json: serde_json::Value = serde_json::to_value(&status).unwrap();
         assert_eq!(json["version"], "1.2.3");
         assert_eq!(json["engine"]["state"], "drawing");
@@ -452,6 +674,21 @@ mod tests {
         assert_eq!(json["midi"]["state"], "open");
         assert_eq!(json["sound"]["state"], "starting");
         assert_eq!(json["midi"]["last"]["asks"]["deck"], 6);
+        assert_eq!(json["presenter"]["state"], "off");
+        let event = &json["event"];
+        assert_eq!(event["state"], "known");
+        assert_eq!(event["songs"][0]["readiness"]["state"], "broken");
+        assert_eq!(event["songs"][0]["readiness"]["why"], "a");
+        assert_eq!(event["songs"][1]["readiness"]["state"], "slides");
         assert_eq!(serde_json::from_value::<Status>(json).unwrap(), status);
+
+        // A page or an icon that is newer than the service: it says nothing about these yet.
+        let mut older = serde_json::to_value(&status).unwrap();
+        for part in ["presenter", "event"] {
+            older.as_object_mut().unwrap().remove(part);
+        }
+        let older: Status = serde_json::from_value(older).unwrap();
+        assert_eq!(older.event, Event::default());
+        assert_eq!(older.songs, status.songs);
     }
 }

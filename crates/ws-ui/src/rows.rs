@@ -1,7 +1,8 @@
 //! The state in words and numbers for the operator.
 
 use ws_api::{
-    Asks, LastNote, Lead, Midi, MidiState, Songs, Sound, SoundState, Spread, Status, Tempo,
+    Asks, LastNote, Lead, Midi, MidiState, Presenter, PresenterState, Songs, Sound, SoundState,
+    Spread, Status, Tempo,
 };
 
 /// Name and value of every line of the table.
@@ -19,6 +20,7 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
             status.midi.last.as_ref().map_or("–".into(), last_note),
         ),
         ("Zvuk", sound(&status.sound)),
+        ("Presenter", presenter(&status.presenter)),
         ("Pripravené skladby", ready(&status.songs)),
         (
             "Obraz",
@@ -65,16 +67,13 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
 
 fn tempo(tempo: &Tempo) -> String {
     let bpm = |value: f64| number(value as f32);
-    let file = bpm(tempo.file);
-    match tempo.tapped {
-        None => format!("{file} zo súboru skladby"),
-        Some(tapped) if tempo.differs() => {
-            format!(
-                "{} podľa Abletonu, ale v súbore skladby je {file}",
-                bpm(tapped)
-            )
+    match (tempo.tapped.map(bpm), tempo.file.map(bpm)) {
+        (None, None) => "neznáme, Ableton ho ešte neudal".into(),
+        (None, Some(file)) => format!("{file} zo súboru skladby"),
+        (Some(tapped), Some(file)) if tempo.differs() => {
+            format!("{tapped} podľa Abletonu, ale v súbore skladby je {file}")
         }
-        Some(tapped) => format!("{} podľa Abletonu", bpm(tapped)),
+        (Some(tapped), _) => format!("{tapped} podľa Abletonu"),
     }
 }
 
@@ -83,6 +82,17 @@ fn lead(lead: Lead) -> &'static str {
         Lead::Waiting => "nikto, čaká sa na prvú notu",
         Lead::Alone => "nikto, skladba hrá sama do prvej noty",
         Lead::Notes => "noty",
+        Lead::Presenter => "Presenter",
+    }
+}
+
+fn presenter(presenter: &Presenter) -> String {
+    let name = presenter.presentation.as_deref();
+    match presenter.state {
+        PresenterState::Off => "nesleduje sa".into(),
+        PresenterState::Connecting => "pripája sa".into(),
+        PresenterState::Connected => format!("pripojený, {}", name.unwrap_or("nič nie je vybraté")),
+        PresenterState::Lost => "neodpovedá, skúša sa znova".into(),
     }
 }
 
@@ -145,6 +155,10 @@ fn last_note(last: &LastNote) -> String {
 fn ready(songs: &Songs) -> String {
     let numbers: Vec<_> = songs.ready.iter().map(u16::to_string).collect();
     let mut text = or_dash(numbers.join(", "));
+    if !songs.texts.is_empty() {
+        text.push_str("\ntexty z Presentera: ");
+        text.push_str(&songs.texts.join(", "));
+    }
     if songs.preparing {
         text.push_str("\nďalšie sa pripravujú");
     }
@@ -195,7 +209,7 @@ fn uptime(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, Output};
+    use ws_api::{Engine, Event, Output};
 
     fn status() -> Status {
         Status {
@@ -223,7 +237,9 @@ mod tests {
             },
             midi: Midi::default(),
             sound: Sound::default(),
+            presenter: Presenter::default(),
             songs: Songs::default(),
+            event: Event::default(),
         }
     }
 
@@ -278,16 +294,19 @@ mod tests {
     #[test]
     fn the_tempo_says_where_it_comes_from() {
         let mut status = status();
-        let mut told = |tapped| {
-            status.engine.tempo = Some(Tempo { file: 81.0, tapped });
+        let mut told = |file, tapped| {
+            status.engine.tempo = Some(Tempo { file, tapped });
             value(&status, "Tempo")
         };
-        assert_eq!(told(None), "81,0 zo súboru skladby");
-        assert_eq!(told(Some(80.99)), "81,0 podľa Abletonu");
+        let file = Some(81.0);
+        assert_eq!(told(file, None), "81,0 zo súboru skladby");
+        assert_eq!(told(file, Some(80.99)), "81,0 podľa Abletonu");
         assert_eq!(
-            told(Some(90.0)),
+            told(file, Some(90.0)),
             "90,0 podľa Abletonu, ale v súbore skladby je 81,0"
         );
+        assert_eq!(told(None, Some(90.0)), "90,0 podľa Abletonu");
+        assert_eq!(told(None, None), "neznáme, Ableton ho ešte neudal");
     }
 
     #[test]
@@ -298,6 +317,22 @@ mod tests {
         assert!(value(&status, "Riadi").contains("hrá sama"));
         status.engine.lead = Lead::Notes;
         assert_eq!(value(&status, "Riadi"), "noty");
+        status.engine.lead = Lead::Presenter;
+        assert_eq!(value(&status, "Riadi"), "Presenter");
+    }
+
+    #[test]
+    fn presenter_is_told_with_its_state() {
+        let mut status = status();
+        assert_eq!(value(&status, "Presenter"), "nesleduje sa");
+        status.presenter.state = PresenterState::Connecting;
+        assert_eq!(value(&status, "Presenter"), "pripája sa");
+        status.presenter.state = PresenterState::Connected;
+        assert_eq!(value(&status, "Presenter"), "pripojený, nič nie je vybraté");
+        status.presenter.presentation = Some("020 Koleda".into());
+        assert_eq!(value(&status, "Presenter"), "pripojený, 020 Koleda");
+        status.presenter.state = PresenterState::Lost;
+        assert_eq!(value(&status, "Presenter"), "neodpovedá, skúša sa znova");
     }
 
     #[test]
@@ -399,6 +434,7 @@ mod tests {
         assert!(rows(&status).iter().all(|row| row.0 != "Chybné súbory"));
         status.songs = Songs {
             ready: vec![54, 900],
+            texts: vec![],
             preparing: true,
             broken: vec!["songs/7.toml: a".into(), "decks.toml: b".into()],
         };
@@ -408,6 +444,11 @@ mod tests {
         );
         status.songs.preparing = false;
         assert_eq!(value(&status, "Pripravené skladby"), "54, 900");
+        status.songs.texts = vec!["020 Koleda".into(), "Oznam".into()];
+        assert_eq!(
+            value(&status, "Pripravené skladby"),
+            "54, 900\ntexty z Presentera: 020 Koleda, Oznam"
+        );
         assert_eq!(
             value(&status, "Chybné súbory"),
             "songs/7.toml: a\ndecks.toml: b"

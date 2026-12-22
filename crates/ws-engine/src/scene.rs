@@ -88,6 +88,18 @@ pub struct Scene {
     pub shadows: Vec<Glyph>,
     pub glyphs: Vec<Glyph>,
     pub sparks: Vec<Spark>,
+    /// Drawn on black instead of on nothing: it covers what is under the picture.
+    pub black: bool,
+}
+
+impl Scene {
+    /// Nothing but black.
+    pub fn black() -> Scene {
+        Scene {
+            black: true,
+            ..Scene::default()
+        }
+    }
 }
 
 /// The colours of one phrase, linear.
@@ -198,6 +210,7 @@ impl Scene {
         let opened = Moment {
             seconds: (moment.seconds - SHUTTER).max(0.0),
             sound: *before,
+            ..moment.earlier(SHUTTER)
         };
         let frames = now.frames(laid);
         let frames_before = Pose::at(laid, moves, &opened).frames(laid);

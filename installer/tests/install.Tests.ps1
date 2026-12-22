@@ -119,15 +119,29 @@ Describe 'Install-Ears' {
     }
 }
 
-Describe 'Grant-UserAccess' {
-    It 'lets every user of the machine write into the folder' {
+Describe 'Grant-WriteAccess' {
+    BeforeAll {
         $root = Join-Path $TestDrive 'acl'
-        Grant-UserAccess (Join-Path $root 'logs')
-        $users = [Security.Principal.SecurityIdentifier]'S-1-5-32-545'
-        $rules = (Get-Acl (Join-Path $root 'logs')).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])
-        $rule = $rules | Where-Object IdentityReference -eq $users
+        New-Item -ItemType Directory (Join-Path $root 'songs') | Out-Null
+        $song = Join-Path $root 'songs\900.toml'
+        Set-Content $song 'number = 900'
+        Grant-WriteAccess $root
+
+        # What the group Users may do, by a rule of its own or an inherited one.
+        function Get-UserRule([string]$Path, [bool]$Inherited) {
+            $users = [Security.Principal.SecurityIdentifier]'S-1-5-32-545'
+            $rules = (Get-Acl $Path).GetAccessRules(-not $Inherited, $Inherited, [Security.Principal.SecurityIdentifier])
+            $rules | Where-Object IdentityReference -eq $users
+        }
+    }
+    It 'lets every user of the machine write the <_>' -ForEach 'logs', 'songs' {
+        $rule = Get-UserRule (Join-Path $root $_) $false
         $rule.FileSystemRights.ToString() | Should -Match 'Modify'
         $rule.InheritanceFlags.ToString() | Should -Be 'ContainerInherit, ObjectInherit'
+    }
+    It 'lets them replace a song that was there before' {
+        $rights = Get-UserRule $song $true | ForEach-Object { $_.FileSystemRights.ToString() }
+        $rights -join ' ' | Should -Match 'Modify'
     }
 }
 

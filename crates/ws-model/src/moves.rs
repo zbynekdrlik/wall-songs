@@ -9,12 +9,18 @@ use crate::motion::{Lanes, Library, Use, Uses};
 use crate::random::noise;
 use crate::sound::{Band, Drum, Hit, Sound};
 
+/// How long a text takes to leave when something else takes its place.
+pub const LEAVE_SECONDS: f64 = 0.15;
+
 /// Everything a look may depend on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moment {
     /// Since the phrase began.
     pub seconds: f64,
     pub sound: Sound,
+    /// Something else took its place: how much of its way out is done, from 0 to 1. Its lanes
+    /// that leave run then, all of them in the time there is.
+    pub leaving: Option<f64>,
 }
 
 impl Moment {
@@ -23,6 +29,11 @@ impl Moment {
         Moment {
             seconds: self.seconds - seconds,
             sound: self.sound.earlier(seconds),
+            // Before something took its place it did not leave.
+            leaving: self
+                .leaving
+                .map(|done| done - seconds / LEAVE_SECONDS)
+                .filter(|done| *done >= 0.0),
         }
     }
 }
@@ -42,6 +53,8 @@ pub struct Moves {
     whole: Vec<Move>,
     words: Vec<Move>,
     letters: Vec<Move>,
+    /// How long before the end the first part begins to leave, in seconds.
+    way_out: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,7 +62,8 @@ struct Move {
     set: Property,
     shape: Shape,
     source: Source,
-    /// When each part starts, in seconds; `None` for a part it does not move.
+    /// When each part starts, in seconds from the start of the phrase, or from its end when it
+    /// leaves; `None` for a part it does not move.
     starts: Vec<Option<f64>>,
 }
 
@@ -58,6 +72,11 @@ enum Source {
     Keys {
         points: Vec<Point>,
         repeat: Option<f64>,
+    },
+    Leave {
+        points: Vec<Point>,
+        /// The end of the phrase, if anyone knows it.
+        end: Option<f64>,
     },
     Sound {
         band: Band,
@@ -98,6 +117,7 @@ impl Moves {
             whole: Vec::new(),
             words: Vec::new(),
             letters: Vec::new(),
+            way_out: 0.0,
         };
         for used in &uses.0 {
             let motion = library.find(&used.name)?;
@@ -115,6 +135,9 @@ impl Moves {
             &Origin::Phrase,
             frame,
         )?;
+        let all = [&moves.whole, &moves.words, &moves.letters];
+        let ways = all.into_iter().flatten().map(Move::way_out);
+        moves.way_out = ways.fold(0.0, f64::max);
         Ok(moves)
     }
 
@@ -142,16 +165,16 @@ impl Moves {
     }
 
     pub fn whole(&self, moment: &Moment) -> Look {
-        look(&self.whole, 0, moment)
+        self.look(&self.whole, 0, moment)
     }
 
     pub fn word(&self, word: usize, moment: &Moment) -> Look {
-        look(&self.words, word, moment)
+        self.look(&self.words, word, moment)
     }
 
     /// The letters are counted through the whole phrase.
     pub fn letter(&self, letter: usize, moment: &Moment) -> Look {
-        look(&self.letters, letter, moment)
+        self.look(&self.letters, letter, moment)
     }
 
     /// Only the sparks of a letter of a word, everything together.
@@ -164,29 +187,35 @@ impl Moves {
         .into_iter()
         .flat_map(|(moves, part)| moves.iter().map(move |one| (one, part)))
         .filter(|(one, _)| one.set == Property::Sparkles)
-        .filter_map(|(one, part)| one.value(part, moment))
+        .filter_map(|(one, part)| one.value(part, moment, self.left(moment)))
         .map(|value| value.max(0.0))
         .sum()
     }
-}
 
-fn look(moves: &[Move], part: usize, moment: &Moment) -> Look {
-    let spot = Spot {
-        part,
-        seconds: moment.seconds,
-    };
-    let mut look = Look::PLAIN;
-    for one in moves {
-        if let Some(value) = one.value(part, moment) {
-            look.add(one.set, value, &one.shape, spot);
-        }
+    /// The rest of the way out, when something else took the place of the phrase.
+    fn left(&self, moment: &Moment) -> Option<f64> {
+        let left = |done| (1.0 - done) * self.way_out;
+        moment.leaving.map(left)
     }
-    look
+
+    fn look(&self, moves: &[Move], part: usize, moment: &Moment) -> Look {
+        let spot = Spot {
+            part,
+            seconds: moment.seconds,
+        };
+        let left = self.left(moment);
+        let mut look = Look::PLAIN;
+        for one in moves {
+            if let Some(value) = one.value(part, moment, left) {
+                look.add(one.set, value, &one.shape, spot);
+            }
+        }
+        look
+    }
 }
 
 impl Move {
-    /// `None` when there is nothing to do: a motion without this property, or the end of a
-    /// phrase that has none.
+    /// `None` when there is nothing to do: a motion without this property.
     fn new(
         lane: &Lane,
         parts: usize,
@@ -258,16 +287,12 @@ impl Move {
                 (Source::Keys { points, repeat }, delayed()?)
             }
             Drive::Leave(keys) => {
-                let points = points(keys)?;
-                let Some(end) = frame.seconds else {
-                    return Ok(None);
-                };
-                let source = Source::Keys {
-                    points,
-                    repeat: None,
+                let source = Source::Leave {
+                    points: points(keys)?,
+                    end: frame.seconds,
                 };
                 // The last part is gone exactly at the end.
-                (source, end - last as f64 * step)
+                (source, -(last as f64) * step)
             }
             Drive::Sound { band, quiet, loud } => {
                 let (quiet, loud) = (changed(*quiet), changed(*loud));
@@ -306,8 +331,19 @@ impl Move {
         }))
     }
 
-    /// The value for the part, or `None` when it is not moved.
-    fn value(&self, part: usize, moment: &Moment) -> Option<f32> {
+    /// How long before the end it begins, if it leaves.
+    fn way_out(&self) -> f64 {
+        let Source::Leave { points, .. } = &self.source else {
+            return 0.0;
+        };
+        let first = points.first().map_or(0.0, |point| point.at);
+        let starts = self.starts.iter().flatten();
+        starts.fold(0.0, |way, start| way.max(-(start + first)))
+    }
+
+    /// The value for the part, or `None` when it is not moved. `left` is the rest of the way out
+    /// when something else took the place of the phrase.
+    fn value(&self, part: usize, moment: &Moment, left: Option<f64>) -> Option<f32> {
         let start = (*self.starts.get(part)?)?;
         match &self.source {
             Source::Keys { points, repeat } => {
@@ -317,6 +353,14 @@ impl Move {
                     None => since,
                 };
                 value_at(points, since)
+            }
+            Source::Leave { points, end } => {
+                // Without an end nothing leaves.
+                let since = match left {
+                    Some(left) => -left,
+                    None => moment.seconds - (*end)?,
+                };
+                value_at(points, since - start)
             }
             Source::Sound { band, quiet, loud } => {
                 Some(quiet + (loud - quiet) * moment.sound.band(*band))
@@ -445,6 +489,7 @@ mod tests {
         Moment {
             seconds,
             sound: Sound::SILENCE,
+            leaving: None,
         }
     }
 
@@ -725,6 +770,38 @@ mod tests {
         let own = lanes(&format!("[[words]]\n{leave}"));
         let moves = Moves::new(&Uses::default(), &Library::shipped(), &own, &endless).unwrap();
         assert_eq!(xs(&moves, 99.0), [0.0; 4], "without an end nothing leaves");
+    }
+
+    #[test]
+    fn who_is_sent_away_leaves_in_the_time_there_is() {
+        // The last word begins one second before the end, the first one 2.5 seconds before it.
+        let text = "[[words]]\nset = \"x\"\neach = { second = 0.5 }\n\
+                    leave = [{ second = -1, to = 0 }, { second = 0, to = 1 }]\n\
+                    [[whole]]\nset = \"y\"\nleave = [{ second = -0.5, to = 0 }, { second = 0, to = 1 }]\n\
+                    [[whole]]\nset = \"z\"\nkeys = [{ second = 0, to = 0 }, { second = 8, to = 8 }]";
+        for seconds in [None, Some(99.0)] {
+            let frame = Frame { seconds, ..FRAME };
+            let moves = Moves::new(&Uses::default(), &Library::shipped(), &lanes(text), &frame);
+            let moves = moves.unwrap();
+            let shown = |done: f64| {
+                let moment = Moment {
+                    leaving: Some(done),
+                    ..at(2.0)
+                };
+                let words = [0, 1, 2, 3].map(|word| moves.word(word, &moment).place.shift[0]);
+                (words, moves.whole(&moment).place.shift)
+            };
+            assert_eq!(shown(0.0), ([0.0; 4], [0.0, 0.0, 2.0]));
+            assert_eq!(shown(0.4), ([1.0, 0.5, 0.0, 0.0], [0.0, 0.0, 2.0]));
+            assert_eq!(shown(0.9), ([1.0, 1.0, 1.0, 0.75], [0.0, 0.5, 2.0]));
+            assert_eq!(shown(1.0), ([1.0; 4], [0.0, 1.0, 2.0]));
+        }
+        let still = own("[[whole]]\nset = \"y\"\nkeys = [{ beat = 0, to = 1 }]").unwrap();
+        let moment = Moment {
+            leaving: Some(0.5),
+            ..at(2.0)
+        };
+        assert_eq!(still.whole(&moment).place.shift[1], 1.0, "nothing leaves");
     }
 
     #[test]

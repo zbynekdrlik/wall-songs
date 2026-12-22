@@ -79,6 +79,16 @@ function Get-DefaultConfig {
 # interface = "Dante"
 # channels = ["L", "R"]
 # rate = 96000
+
+# Where AbleSet answers: the page then says how ready the songs of the nearest event are.
+# [ableset]
+# url = "http://ableset"
+
+# Where Presenter answers, and its library with the songs of the band. Its slides are shown for
+# the songs that have no animated text, and compared with the animated texts of the others.
+# [presenter]
+# url = "http://presenter"
+# library = "NEW LEVEL"
 '@
 }
 
@@ -145,6 +155,12 @@ function Set-Access([string]$Folder, [string[]]$Change) {
 # folders as one. S-1-5-32-545 is the group Users in every language of Windows.
 function Grant-UserAccess([string]$Folder) {
     Set-Access $Folder '/grant', '*S-1-5-32-545:(OI)(CI)M'
+}
+
+# The engine writes its logs, and the songs that an AI gives it. An administrator may have copied
+# songs there; the files that are there already inherit the right.
+function Grant-WriteAccess([string]$Root) {
+    foreach ($name in 'logs', 'songs') { Grant-UserAccess (Join-Path $Root $name) }
 }
 
 # The engine and the ears. In the session of the desktop user, because the graphics card belongs
@@ -275,7 +291,7 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
     $version = Get-ExeVersion (Join-Path $Source 'wall-songs.exe')
     $previous = Get-CurrentVersion $Root
     Write-InstallLog $Root "installing $version for $User, before it: '$previous'"
-    Grant-UserAccess (Join-Path $Root 'logs')
+    Grant-WriteAccess $Root
     try {
         Stop-WallSongs $Root
         Install-AppFiles -Source $Source -Root $Root -Version $version | Out-Null

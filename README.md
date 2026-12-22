@@ -8,7 +8,7 @@ Today it is the foundation: a service draws the lyrics of one song (a built-in s
 
 1. Install [NDI 6 Runtime](https://ndi.video). Without it wall-songs draws, but sends nothing and says so.
 2. Unpack the artefact `wall-songs-windows` of a green CI run and run `install.ps1` as administrator. It registers the engine and the icon next to the clock for the user who is logged on, waits until the engine draws, and starts the version before again when it does not.
-3. The page is at `http://<the PC>:8940/`, the state for programs at `/api/status`.
+3. The page is at `http://<the PC>:8940/`, the state for programs at `/api/status`. The operator has `/live` for a tablet: the texts of the song, and the types of animation ([`docs/notes.md`](docs/notes.md)).
 
 Everything is in `C:\ProgramData\wall-songs`:
 
@@ -20,11 +20,35 @@ Everything is in `C:\ProgramData\wall-songs`:
 | The current version and the one before it | `app\<version>\` |
 | The program that listens to the band ([`docs/sound.md`](docs/sound.md)) | `ears\` |
 
-A change of the configuration, the song or the fonts is read when the engine starts. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
+A change of the configuration or the fonts is read when the engine starts; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
 
 ## Songs
 
 How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.md).
+
+## The next event
+
+With the addresses of AbleSet and Presenter in `config.toml` the page lists the songs that the band plays next, in their order, and says for each of them what would be on the wall. It is an alarm when a song has no text at all, when its file cannot be used, or when nobody can say because Presenter does not give its slides. The others are a hint for whoever prepares the songs: a song that has no animated text yet is shown from its slides, and one whose words differ from the slides may have a mistake on either side.
+
+The event is what is switched on in AbleSet between `MODE GO LIVE 1 !!!` and `MODE REC STOP`. wall-songs only reads there and in Presenter; it never writes and never starts anything.
+
+## Tools for an AI
+
+An AI prepares the songs over the Model Context Protocol, at the same address as the page:
+
+```sh
+claude mcp add --transport http wall-songs http://<the PC>:8940/mcp
+```
+
+| Tool | |
+|---|---|
+| `event` | The songs of the next event and what each of them lacks |
+| `songs`, `read_song` | The song files; `read_song` also gives the versions before |
+| `guide` | How a song file is written, with an example and all motions |
+| `draw_phrase`, `draw_row` | A phrase at one moment, or its motion as a row of pictures; also of a draft that is not saved |
+| `write_song` | Saves a song that can be drawn |
+
+A saved song is on the wall within seconds, also while it is being played. So the owner sees the pictures first. The version before stays beside it in `songs\` as `900.toml.<time>`; to go back, read it and write it again. There is no login, so everybody in the network of the PC can use the tools; web pages cannot, they are refused.
 
 ## Pictures for a file
 

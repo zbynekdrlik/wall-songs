@@ -11,8 +11,10 @@ pub struct Playing {
     /// Since it began.
     pub seconds: f64,
     /// How much of it is there, from 0 to 1, on top of what its own motions say: less than 1
-    /// while it makes room for the other track.
+    /// while it makes room for another one.
     pub strength: f32,
+    /// How much of its way out is done, from 0 to 1, when its motions that leave run now.
+    pub leaving: Option<f64>,
 }
 
 impl Playing {
@@ -22,6 +24,7 @@ impl Playing {
             phrase,
             seconds,
             strength: 1.0,
+            leaving: None,
         }
     }
 }

@@ -2,17 +2,18 @@
 //! looked at without the wall. They are drawn by the code that draws the stream, as they look on
 //! a black wall.
 
+use crate::choices::Choices;
 use crate::command::Arguments;
 use crate::config::Config;
 use crate::cues::Want;
 use crate::library::{Library, Prepared};
 use crate::run::Run;
-use crate::show::made_up;
+use crate::show::{phrase, place};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ws_engine::{Renderer, Still};
-use ws_model::{Playing, Track};
+use ws_model::Track;
 
 /// As many as the five digits of a file name can count.
 const MOST: f64 = 99_999.0;
@@ -138,8 +139,13 @@ impl Clip {
     }
 
     /// Draws the clip. Size and pictures a second are those of the configuration.
-    pub fn write(&self, library: &mut Library, config: &Config) -> Result<(), String> {
-        let songs = |want| self.song(library, want);
+    pub fn write(
+        &self,
+        library: &mut Library,
+        config: &Config,
+        choices: Choices,
+    ) -> Result<(), String> {
+        let mut run = Run::read(self.notes.as_deref(), self.sound.as_deref(), choices)?;
         match &self.out {
             Out::Folder(folder) => {
                 let named = |e: &dyn std::fmt::Display| format!("{}: {e}", folder.display());
@@ -149,14 +155,14 @@ impl Clip {
                 if files.next().is_some() {
                     return Err(named(&"there is something in this folder already"));
                 }
-                self.draw(songs, config, |number, picture| {
+                self.draw(&mut run, library, config, |number, picture| {
                     let path = folder.join(format!("{number:05}.png"));
                     save(&picture, &path)
                 })
             }
             Out::Raw => {
                 let mut out = std::io::stdout().lock();
-                self.draw(songs, config, |_, picture| {
+                self.draw(&mut run, library, config, |_, picture| {
                     out.write_all(&picture.rgba).map_err(|e| e.to_string())
                 })?;
                 out.flush().map_err(|e| e.to_string())
@@ -164,7 +170,7 @@ impl Clip {
         }
     }
 
-    fn song(&self, library: &mut Library, want: Want) -> Result<Arc<Prepared>, String> {
+    fn song(&self, library: &mut Library, want: &Want) -> Result<Arc<Prepared>, String> {
         let none = "there is no song: config.toml names none, say which with --song";
         match library.song(want).and_then(|song| song.ok_or(none.into())) {
             // As on the wall: nothing is shown until a note asks for a song that is there.
@@ -176,26 +182,20 @@ impl Clip {
         }
     }
 
-    /// Gives every picture with its number, from 1. `songs` says what to draw for a note.
+    /// Gives every picture with its number, from 1.
     fn draw(
         &self,
-        mut songs: impl FnMut(Want) -> Result<Arc<Prepared>, String>,
+        run: &mut Run,
+        library: &mut Library,
         config: &Config,
         mut each: impl FnMut(u32, Still) -> Result<(), String>,
     ) -> Result<(), String> {
-        let mut run = Run::read(self.notes.as_deref(), self.sound.as_deref())?;
-        let (from, length, phrase) = match self.part {
+        let (from, length, one) = match self.part {
             Part::Times { from, to } => (from, to - from, None),
             Part::Phrase(track, number) => {
-                let song = songs(Want::Alone)?;
+                let song = self.song(library, &Want::Alone)?;
                 let song = song.song();
-                let mut phrases = song.track(track).iter();
-                let at = phrases
-                    .position(|phrase| phrase.number == number)
-                    .ok_or_else(|| {
-                        let track = track.name();
-                        format!("song {} has no {track} phrase {number}", song.number)
-                    })?;
+                let at = place(song, track, number)?;
                 let length = song.track(track)[at].seconds_alone(song.bpm);
                 (0.0, length, Some((track, at)))
             }
@@ -208,27 +208,18 @@ impl Clip {
         let open = |song: &Prepared| {
             Renderer::new(&song.content, config.width, config.height).map_err(|e| e.to_string())
         };
-        let mut want = run.go_to(from)?;
-        let mut song = songs(want)?;
+        run.go_to(from, library)?;
+        let mut song = self.song(library, run.want())?;
         let mut renderer = open(&song)?;
         for i in 0..count {
             let seconds = from + f64::from(i) / fps;
-            let now = run.go_to(seconds)?;
-            if now != want {
-                want = now;
-                song = songs(want)?;
+            if run.go_to(seconds, library)? {
+                song = self.song(library, run.want())?;
                 renderer = open(&song)?;
             }
-            let scene = match phrase {
+            let scene = match one {
                 None => run.scene(&song),
-                Some((alone, at)) => {
-                    let playing = |track| (track == alone).then(|| Playing::new(at, seconds));
-                    let bpm = song.song().bpm;
-                    let heard = run.sounds().unwrap_or_else(|| made_up(seconds, bpm));
-                    let [sound, before] = heard;
-                    let stage = Track::ALL.map(playing);
-                    song.content.scene_after(&stage, &sound, &before)
-                }
+                Some(alone) => phrase(&song, alone, seconds, run.sounds()),
             };
             let picture = renderer.still(&scene).map_err(|e| e.to_string())?;
             each(i + 1, picture.on_black())?;
@@ -262,11 +253,9 @@ fn save(picture: &Still, path: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::command::{Command, parse};
-    use crate::library::prepare;
     use crate::show::pulse;
     use crate::testing::{Folder, tone};
-    use ws_engine::Fonts;
-    use ws_model::{Song, Sound, Stage, Theme};
+    use ws_model::{Playing, Sound, Stage};
 
     fn read(line: &str) -> Result<Clip, String> {
         match parse(line.split_whitespace().map(String::from))?.command {
@@ -275,15 +264,42 @@ mod tests {
         }
     }
 
-    fn prepared() -> Prepared {
-        let song = "number = 7\ntitle = \"x\"\nbpm = 120\n\
+    const SONG: &str = "title = \"x\"\nbpm = 120\n\
                     [[main]]\nnumber = 1\ntext = \"Radujme sa!\"\nbeats = 1\nmotion = []\n\
                     [[main]]\nnumber = 5\ntext = \"Narodil sa\"\nbeats = 2\nmotion = \"rise\"\n\
                     [[main]]\nnumber = 9\ntext = \"Radujme\"\nbeats = 4\nmotion = \"breathe\"\n\
                     [[second]]\nnumber = 5\ntext = \"Pán\"\nbeats = 3";
-        let theme = include_str!("../../../assets/sample/theme.toml");
-        let song = Song::from_toml(song).unwrap();
-        prepare(song, &Theme::from_toml(theme).unwrap(), &Fonts::built_in()).unwrap()
+
+    /// The song 7 plays by itself; it is in deck 6, and the same phrases as song 8 in deck 7.
+    fn library(folder: &Folder) -> Library {
+        for (name, number) in [("song.toml", 7), ("songs/7.toml", 7), ("songs/8.toml", 8)] {
+            folder.write(name, &format!("number = {number}\n{SONG}"));
+        }
+        folder.write("decks.toml", "6 = 7\n7 = 8");
+        let song = Some(folder.0.join("song.toml"));
+        let config = Config {
+            song,
+            ..Config::default()
+        };
+        Library::open(&folder.0, &config).unwrap()
+    }
+
+    /// Draws a clip of the library in this folder.
+    fn draw(folder: &Folder, clip: &Clip) -> Result<(Vec<(u32, Still)>, Want), String> {
+        let config = clip.adapt(Config::default())?;
+        let (notes, sound) = (clip.notes.as_deref(), clip.sound.as_deref());
+        let mut run = Run::read(notes, sound, Choices::default())?;
+        let mut pictures = Vec::new();
+        clip.draw(
+            &mut run,
+            &mut library(folder),
+            &config,
+            |number, picture| {
+                pictures.push((number, picture));
+                Ok(())
+            },
+        )?;
+        Ok((pictures, run.want().clone()))
     }
 
     const SMALL: &str = "--fps 10 --width 160 --out -";
@@ -291,21 +307,18 @@ mod tests {
     /// The numbers and the pictures of a clip.
     fn pictures(part: &str) -> Vec<(u32, Still)> {
         let clip = read(&format!("clip {part} {SMALL}")).unwrap();
-        let config = clip.adapt(Config::default()).unwrap();
-        let mut pictures = Vec::new();
-        let songs = |_| Ok(Arc::new(prepared()));
-        let done = clip.draw(songs, &config, |number, picture| {
-            pictures.push((number, picture));
-            Ok(())
-        });
-        done.unwrap();
+        // One folder for each picture: the tests run at the same time.
+        let name: String = part.chars().filter(char::is_ascii_alphanumeric).collect();
+        let (pictures, _) = draw(&Folder::new(&format!("clip-{name}")), &clip).unwrap();
         pictures
     }
 
     fn expected(stage: &Stage, sound: &Sound) -> Still {
-        let content = prepared().content;
-        let mut renderer = Renderer::new(&content, 160, 90).unwrap();
-        let picture = renderer.still(&content.scene(stage, sound)).unwrap();
+        let name = format!("clip-expected-{:?}", std::thread::current().id());
+        let folder = Folder::new(&name.replace(['(', ')'], "-"));
+        let song = library(&folder).song(&Want::Alone).unwrap().unwrap();
+        let mut renderer = Renderer::new(&song.content, 160, 90).unwrap();
+        let picture = renderer.still(&song.content.scene(stage, sound)).unwrap();
         picture.on_black()
     }
 
@@ -367,8 +380,8 @@ mod tests {
         }
         let error = {
             let clip = read(&format!("clip --phrase 9 --sound /nowhere.wav {SMALL}")).unwrap();
-            let songs = |_| Ok(Arc::new(prepared()));
-            clip.draw(songs, &Config::default(), |_, _| panic!("a picture"))
+            let config = Config::default();
+            clip.write(&mut library(&folder), &config, Choices::default())
         };
         assert!(error.unwrap_err().starts_with("/nowhere.wav: "));
     }
@@ -384,19 +397,9 @@ mod tests {
             "clip --from 0.1 --to 1.5 --notes {} {SMALL}",
             notes.display()
         );
-        let clip = read(&clip).unwrap();
-        let config = clip.adapt(Config::default()).unwrap();
-        let (mut asked, mut pictures) = (Vec::new(), Vec::new());
-        let songs = |want| {
-            asked.push(want);
-            Ok(Arc::new(prepared()))
-        };
-        let done = clip.draw(songs, &config, |_, picture| {
-            pictures.push(picture);
-            Ok(())
-        });
-        done.unwrap();
-        assert_eq!(asked, [Want::Alone, Want::Deck(6), Want::Deck(7)]);
+        let (pictures, last) = draw(&folder, &read(&clip).unwrap()).unwrap();
+        let pictures: Vec<Still> = pictures.into_iter().map(|(_, picture)| picture).collect();
+        assert_eq!(last, Want::Phrases(8));
         assert_eq!(pictures.len(), 14);
         let nothing = expected(&[None, None], &Sound::SILENCE);
         assert!(pictures[0] != nothing, "it plays by itself");
@@ -421,11 +424,11 @@ mod tests {
             (Want::Alone, 0),
             (Want::Unknown, 0),
             (Want::Deck(7), 0),
-            (Want::Deck(6), 7),
+            (Want::Phrases(7), 7),
         ] {
-            assert_eq!(number(run.song(&mut library, want).unwrap()), expected);
+            assert_eq!(number(run.song(&mut library, &want).unwrap()), expected);
         }
-        let error = clip("").song(&mut library, Want::Alone).err();
+        let error = clip("").song(&mut library, &Want::Alone).err();
         assert!(error.unwrap().contains("--song"));
     }
 
@@ -513,10 +516,8 @@ mod tests {
     fn what_cannot_be_drawn_is_refused_before_the_first_picture() {
         let refused = |part: &str| {
             let clip = read(&format!("clip {part} {SMALL}")).unwrap();
-            let config = clip.adapt(Config::default()).unwrap();
-            let songs = |_| Ok(Arc::new(prepared()));
-            let done = clip.draw(songs, &config, |_, _| panic!("a picture"));
-            done.unwrap_err()
+            let done = draw(&Folder::new("clip-refused"), &clip);
+            done.map(|(pictures, _)| pictures.len()).unwrap_err()
         };
         assert_eq!(refused("--phrase 2"), "song 7 has no main phrase 2");
         assert_eq!(refused("--second 1"), "song 7 has no second phrase 1");

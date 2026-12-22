@@ -3,12 +3,15 @@
 
 use crate::board::Board;
 use crate::config::Config;
-use crate::cues::{Cue, Cues, Effect};
+use crate::cues::{Cue, Cues, Due as Taken, Effect};
 use crate::hearing::Hearing;
-use crate::library::Library;
+use crate::input::Arrived;
+use crate::library::{Index, Library};
+use crate::live::shown;
 use crate::pace::{Due, Every, Pace};
 use crate::show::Show;
 use crate::stand::Stand;
+use crate::texts::Texts;
 use crate::times::{Times, milliseconds};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -20,7 +23,6 @@ use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 use ws_api::{EngineState, OutputState};
 use ws_engine::{Drawn, RING};
-use ws_midi::Heard;
 use ws_ndi::{Frame, Outbox, Refused, Stream};
 
 /// How often the counters go to the board.
@@ -51,24 +53,16 @@ impl Drop for Running {
 }
 
 /// Starts the engine and keeps it running: after a failure it reads its files and opens the
-/// graphics card again. `notes` say what is on, beginning with `cues`; what they said stays known
-/// over a failure. The motions follow `hearing`.
-pub fn start(
-    root: PathBuf,
-    board: Arc<Board>,
-    mut cues: Cues,
-    notes: Receiver<Heard>,
-    hearing: Hearing,
-) -> std::io::Result<Running> {
+/// graphics card again. What `outside` said stays known over a failure.
+pub fn start(root: PathBuf, board: Arc<Board>, mut outside: Outside) -> std::io::Result<Running> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
-    let mut hearing = hearing;
     let thread = std::thread::Builder::new()
         .name("engine".into())
         .spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
                 board.starting();
-                if let Err(e) = run(&root, &board, &stopped, &notes, &mut cues, &mut hearing) {
+                if let Err(e) = run(&root, &board, &stopped, &mut outside) {
                     error!(error = e, "the engine failed, it starts again in a moment");
                     board.failed(e);
                     std::thread::park_timeout(PAUSE);
@@ -81,21 +75,33 @@ pub fn start(
     })
 }
 
+/// What comes from outside, and what came so far.
+pub struct Outside {
+    arriving: Receiver<Arrived>,
+    /// From before this start.
+    before: Vec<Arrived>,
+    cues: Cues,
+    texts: Texts,
+    hearing: Hearing,
+}
+
 fn run(
     root: &Path,
     board: &Arc<Board>,
     stop: &AtomicBool,
-    notes: &Receiver<Heard>,
-    cues: &mut Cues,
-    hearing: &mut Hearing,
+    outside: &mut Outside,
 ) -> Result<(), String> {
     let config = Config::load(root)?;
-    let library = Library::open(root, &config)?;
-    // After a failure: what the notes said meanwhile.
-    listen(notes, cues, Instant::now(), board);
-    let want = cues.want();
+    let mut library = Library::open(root, &config)?;
+    outside.go_on(&library.index());
+    // After a failure: what arrived meanwhile.
+    outside.take();
+    library.set_texts(&outside.texts);
+    let index = library.index();
+    outside.listen(Instant::now(), &index, board);
+    let want = outside.cues.want(&index);
     let size = [config.width, config.height];
-    let (stand, first) = Stand::start(library, want, size, board.clone())?;
+    let (stand, first) = Stand::start(library, want.clone(), size, board.clone())?;
     let mut show = Show::new(stand, first, want);
     info!(
         song = show.song().map(|song| song.title()),
@@ -114,6 +120,8 @@ fn run(
         (engine.width, engine.height, engine.fps) = (config.width, config.height, config.fps);
     });
     tell_song(&show, board);
+    // What is on the picture, for the page of the operator.
+    let mut told = None;
 
     let start = Instant::now();
     let mut pace = Pace::new(config.fps, start);
@@ -124,24 +132,33 @@ fn run(
         std::thread::sleep(pace.next().saturating_duration_since(Instant::now()));
         let woke = Instant::now();
         let due = pace.take(woke);
-        let heard = listen(notes, cues, due.instant, board);
-        // A song is often chosen long before it is played, a phrase only when it is.
-        if heard.iter().any(|cue| matches!(cue, Cue::Phrase(..))) {
-            hearing.phrase(due.instant);
+        if outside.take() {
+            show.keep(outside.texts.clone());
         }
-        let changed = show.follow(cues.want());
+        let (heard, news) = outside.listen(due.instant, show.index(), board);
+        // A song is often chosen long before it is played, a phrase only when it is. A slide or a
+        // tap may come without the band as well.
+        if heard.iter().any(|cue| matches!(cue, Cue::Phrase(..))) {
+            outside.hearing.phrase(due.instant);
+        }
+        let cues = &outside.cues;
+        let want = cues.want(show.index());
+        let changed = show.follow(want.clone());
         if changed {
             tell_song(&show, board);
         }
         // A phrase can be asked for before its song is open.
-        for cue in show.song().map_or(vec![], |song| cues.missing(song.song())) {
+        for cue in show
+            .song()
+            .map_or(vec![], |song| cues.missing(&want, song.song()))
+        {
             if changed || heard.contains(&cue) {
                 warn!(%cue, "the song has no such phrase, its track is empty");
             }
         }
         let seconds = due.at.as_secs_f64();
         let job = show
-            .draw(cues, due.instant, seconds, hearing.at(due.instant))
+            .draw(cues, due.instant, seconds, outside.hearing.at(due.instant))
             .map_err(|e| e.to_string())?
             .map(|drawn| Job {
                 drawn,
@@ -158,8 +175,15 @@ fn run(
         counts.add(&due, taken);
         times.add(woke.elapsed());
 
+        let on = show.on(cues, due.instant, seconds);
+        if changed || news || told != Some(on) {
+            let song = show.song().map(|song| song.song());
+            board.live(shown(cues, show.index(), &want, song, show.why(), on));
+            told = Some(on);
+        }
+
         if report.due(woke) {
-            let showing = show.showing(cues, due.instant, seconds);
+            let showing = show.showing(on);
             board.engine(|engine| {
                 engine.pictures = counts.pictures;
                 (engine.late, engine.dropped) = (counts.late, counts.dropped);
@@ -167,7 +191,7 @@ fn run(
                 engine.showing = showing;
                 engine.tempo = show.tempo(cues);
             });
-            board.sound(|sound| hearing.tell(sound));
+            board.sound(|sound| outside.hearing.tell(sound));
         }
         if log.due(woke) {
             log_minute(board);
@@ -178,24 +202,80 @@ fn run(
     Ok(())
 }
 
-/// Takes the notes that arrived and goes on to `now`; returns the cues that were due.
-fn listen(notes: &Receiver<Heard>, cues: &mut Cues, now: Instant, board: &Board) -> Vec<Cue> {
-    for heard in notes.try_iter() {
-        cues.push(heard);
+impl Outside {
+    /// `arriving` says what is on, `before` what was on when wall-songs ended. The `texts` are
+    /// ready before anything arrives, and the motions follow `hearing`.
+    pub fn new(
+        arriving: Receiver<Arrived>,
+        before: Vec<Arrived>,
+        texts: Texts,
+        hearing: Hearing,
+    ) -> Outside {
+        Outside {
+            arriving,
+            before,
+            cues: Cues::default(),
+            texts,
+            hearing,
+        }
     }
-    let due = cues.advance(now);
-    due.into_iter()
-        .map(|(heard, cue, effect)| {
-            let after_ms = milliseconds(now.saturating_duration_since(heard.at));
-            match effect {
-                Effect::Taken => info!(%cue, after_ms, "from this picture on"),
-                Effect::SameSong => info!(%cue, "this song is on already"),
-                Effect::NoSong => warn!(%cue, "a phrase, but its song is not known"),
+
+    /// Goes on with what was on before this start, before anything new is looked at. It is no news:
+    /// nobody counts or logs it again.
+    fn go_on(&mut self, index: &Index) {
+        let Some(last) = self.before.last().map(|last| last.at) else {
+            return;
+        };
+        for arrived in self.before.drain(..) {
+            self.cues.push(arrived);
+        }
+        self.cues.advance(last, index);
+        info!(song = ?self.cues.want(index), "goes on with what was on before the start");
+    }
+
+    /// Takes what arrived. `true` when other presentations are to be kept ready or in another way.
+    fn take(&mut self) -> bool {
+        let mut other = false;
+        for arrived in self.arriving.try_iter() {
+            if self.texts.take(&arrived.input) {
+                other = true;
+            } else {
+                self.cues.push(arrived);
             }
-            board.cue(heard, cue);
-            cue
-        })
-        .collect()
+        }
+        other
+    }
+
+    /// Goes on to `now`; returns the cues of notes that were due, and whether anything was.
+    fn listen(&mut self, now: Instant, index: &Index, board: &Board) -> (Vec<Cue>, bool) {
+        let after = |at| milliseconds(now.saturating_duration_since(at));
+        let mut cues = Vec::new();
+        let all = self.cues.advance(now, index);
+        let news = !all.is_empty();
+        for due in all {
+            match due {
+                Taken::Cue(heard, cue, effect) => {
+                    let after_ms = after(heard.at);
+                    match effect {
+                        Effect::Taken => info!(%cue, after_ms, "from this picture on"),
+                        Effect::SameSong => info!(%cue, "this song is on already"),
+                        Effect::NoSong => warn!(%cue, "a phrase, but its song is not known"),
+                    }
+                    board.cue(heard, cue);
+                    cues.push(cue);
+                }
+                Taken::Slide(at, slide) => {
+                    let after_ms = after(at);
+                    info!(slide = slide.id, after_ms, "a slide, from this picture on");
+                }
+                Taken::Tap(at, tap) => {
+                    let after_ms = after(at);
+                    info!(?tap, after_ms, "a tap, from this picture on");
+                }
+            }
+        }
+        (cues, news)
+    }
 }
 
 fn tell_song(show: &Show, board: &Board) {

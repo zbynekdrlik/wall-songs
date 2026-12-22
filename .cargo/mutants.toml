@@ -5,6 +5,7 @@ exclude_globs = [
   # Windows and the browser: their checks are the installer test on Windows and Playwright.
   "crates/ws-tray/src/main.rs",
   "crates/ws-tray/src/shell.rs",
+  "crates/ws-ui/src/browser.rs",
   "crates/ws-ui/src/live.rs",
   # The clock of Windows: tested there, but this gate runs on Linux.
   "crates/ws-wire/src/clock/counter.rs",

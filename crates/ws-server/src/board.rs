@@ -3,9 +3,12 @@
 
 use crate::VERSION;
 use crate::cues::Cue;
+use crate::event::Desk;
+use crate::live::Shown;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
-use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Songs, Sound, Status};
+use tokio::sync::watch;
+use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Presenter, Songs, Sound, Status};
 use ws_midi::Heard;
 use ws_model::Track;
 
@@ -17,7 +20,11 @@ pub struct Board {
     /// The last note that meant something, and what.
     cue: Mutex<Option<(Heard, Cue)>>,
     sound: Mutex<Sound>,
+    presenter: Mutex<Presenter>,
     songs: Mutex<Songs>,
+    event: Mutex<Desk>,
+    /// For the page of the operator, who cannot wait a second for it.
+    live: watch::Sender<Shown>,
 }
 
 impl Default for Board {
@@ -29,7 +36,10 @@ impl Default for Board {
             midi: Mutex::default(),
             cue: Mutex::default(),
             sound: Mutex::default(),
+            presenter: Mutex::default(),
             songs: Mutex::default(),
+            event: Mutex::default(),
+            live: watch::Sender::default(),
         }
     }
 }
@@ -51,7 +61,9 @@ impl Board {
                 ..lock(&self.midi).clone()
             },
             sound: lock(&self.sound).clone(),
+            presenter: lock(&self.presenter).clone(),
             songs: lock(&self.songs).clone(),
+            event: lock(&self.event).told().clone(),
         }
     }
 
@@ -71,6 +83,10 @@ impl Board {
         write(&mut lock(&self.sound));
     }
 
+    pub fn presenter(&self, write: impl FnOnce(&mut Presenter)) {
+        write(&mut lock(&self.presenter));
+    }
+
     /// A note asked for a song or a phrase.
     pub fn cue(&self, heard: Heard, cue: Cue) {
         *lock(&self.cue) = Some((heard, cue));
@@ -78,6 +94,24 @@ impl Board {
 
     pub fn songs(&self, songs: Songs) {
         *lock(&self.songs) = songs;
+    }
+
+    /// What is known about the nearest event.
+    pub fn event<T>(&self, work: impl FnOnce(&mut Desk) -> T) -> T {
+        work(&mut lock(&self.event))
+    }
+
+    /// Whoever watches hears about it at once, if anything is new.
+    pub fn live(&self, shown: Shown) {
+        self.live.send_if_modified(|before| {
+            let changed = *before != shown;
+            *before = shown;
+            changed
+        });
+    }
+
+    pub fn watch(&self) -> watch::Receiver<Shown> {
+        self.live.subscribe()
     }
 
     /// The engine starts from the beginning. The reason of the last failure stays until it draws,
