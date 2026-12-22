@@ -147,3 +147,15 @@ Lengths are in heights of a capital letter, so a motion looks the same on a shor
 ## Style
 
 The theme of the event sets everything, a song changes some of it in `[style]`, and `lock` changes it for one phrase: `font`, `weight`, `size`, `capitals`, `colour`, `glow`, `accent`, `outline`, `shadow` (how dark, 0 to 1) and `shadow_colour`. A change in the theme changes every song that does not say otherwise.
+
+A wall may show only a part of the picture. `[area]` in the theme says where all text stands, in points of a picture of 1920 x 1080 from its upper left corner; what it does not name stays as it is:
+
+```toml
+[area]
+top = 406
+bottom = 634
+left = 154
+right = 1766
+```
+
+Texts stand inside of it, as large as they fit; motions and light may go over its edges. A second text with `second_place = "below"` takes the lowest part of it.

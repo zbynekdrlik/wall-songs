@@ -17,4 +17,4 @@ pub use moves::{Frame, Moment, Moves};
 pub use score::{Playing, Score, Stage};
 pub use song::{Phrase, SecondPlace, Song, SongError, Track};
 pub use sound::{Band, Drum, Hit, Hits, Sound};
-pub use style::{Colour, Style, StylePatch, Theme, ThemeError, Type};
+pub use style::{Area, Colour, Style, StylePatch, Theme, ThemeError, Type};

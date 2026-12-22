@@ -1,5 +1,6 @@
 //! A song with its style made ready for drawing, and the picture at a moment.
 
+use crate::CANVAS;
 use crate::atlas::{Atlas, AtlasFull};
 use crate::fonts::{Face, Fonts};
 use crate::layout::{Area, Laid, lay, shape};
@@ -8,18 +9,38 @@ use ws_model::{
     Colour, Moment, Moves, Phrase, SecondPlace, Song, SongError, Sound, Stage, Style, Theme, Track,
 };
 
-/// The room of a text in the middle of the wall.
-const MIDDLE: Area = Area {
-    centre: [0.0, 0.0],
-    size: [1612.0, 670.0],
-    capital: 230.0,
-};
-/// The room of the second text when it stands under the main one.
-const BELOW: Area = Area {
-    centre: [0.0, -430.0],
-    size: [1612.0, 130.0],
-    capital: 80.0,
-};
+/// The height of a capital letter of size 1, when the room is high enough for it.
+const CAPITAL: f32 = 230.0;
+/// How much of the area the main text keeps when the second one stands under it, and how much
+/// that one gets. The rest is between them.
+const ABOVE: f32 = 0.78;
+const BELOW: f32 = 0.17;
+/// The largest capital letter of the second text there, in parts of its room.
+const SMALL: f32 = 0.7;
+
+/// The rooms of the main and of the second text.
+fn rooms(area: &ws_model::Area, second: SecondPlace) -> [Area; 2] {
+    let height = area.bottom - area.top;
+    // The canvas counts from its middle, and up.
+    let room = |top: f32, height: f32, capital: f32| Area {
+        centre: [
+            (area.left + area.right - CANVAS[0]) / 2.0,
+            CANVAS[1] / 2.0 - top - height / 2.0,
+        ],
+        size: [area.right - area.left, height],
+        capital,
+    };
+    match second {
+        SecondPlace::Centre => [room(area.top, height, CAPITAL); 2],
+        SecondPlace::Below => {
+            let below = BELOW * height;
+            [
+                room(area.top, ABOVE * height, CAPITAL),
+                room(area.bottom - below, below, SMALL * below),
+            ]
+        }
+    }
+}
 
 /// A song in the style of an event, measured and placed. It does not change; another song or
 /// another style is another `Content`.
@@ -121,14 +142,10 @@ impl Content {
             song: song.number,
             source,
         })?;
-        let second = match song.second_place {
-            SecondPlace::Centre => &MIDDLE,
-            SecondPlace::Below => &BELOW,
-        };
-        let areas = [&MIDDLE, second];
+        let areas = rooms(&theme.area, song.second_place);
         let mut track = 0;
         let tracks = moves.map(|moves| {
-            let area = areas[track];
+            let area = &areas[track];
             let phrases = shaped[track].iter().zip(moves);
             track += 1;
             phrases
@@ -436,6 +453,52 @@ mod tests {
         let second = scene.glyphs[5..].iter().map(|g| seen(g).0[1]);
         assert!(second.fold(f32::MIN, f32::max) < main.fold(f32::MAX, f32::min) - 100.0);
         assert_eq!(content.most_glyphs(), 7);
+    }
+
+    #[test]
+    fn every_text_stands_in_the_area_of_the_theme() {
+        let area = ws_model::Area {
+            top: 406.0,
+            bottom: 634.0,
+            left: 200.0,
+            right: 1000.0,
+        };
+        let theme = Theme {
+            area,
+            ..theme("Anton")
+        };
+        let text = "number = 1\ntext = \"sa Pán narodil v Betleheme\"\n";
+        // Left, top, right and bottom end of a text, in points of the picture.
+        let ends = |head: &str| {
+            let song = format!(
+                "number = 900\ntitle = \"x\"\nbpm = 60\n{head}[[main]]\n{text}[[second]]\n{text}"
+            );
+            let song = Song::from_toml(&song).unwrap();
+            let content = Content::prepare(song, &theme, &Fonts::built_in()).unwrap();
+            content.tracks.map(|track| {
+                let [left, bottom, right, top] = track[0].laid.ends;
+                [left + 960.0, 540.0 - top, right + 960.0, 540.0 - bottom]
+            })
+        };
+        let inside = |[left, top, right, bottom]: [f32; 4]| {
+            left >= area.left - 0.1
+                && top >= area.top - 0.1
+                && right <= area.right + 0.1
+                && bottom <= area.bottom + 0.1
+        };
+        let middle = |[left, _, right, _]: [f32; 4]| (left + right) / 2.0;
+        let turns = ends("");
+        assert_eq!(turns[0], turns[1]);
+        assert!(inside(turns[0]), "{turns:?}");
+        assert!((middle(turns[0]) - 600.0).abs() < 5.0, "{turns:?}");
+        let height = |[_, top, _, bottom]: [f32; 4]| bottom - top;
+        assert!(height(turns[0]) > 150.0, "it uses the room: {turns:?}");
+
+        let both = ends("second_place = \"below\"\n");
+        assert!(both.into_iter().all(inside), "{both:?}");
+        assert!(both[0][3] < both[1][1], "one under the other: {both:?}");
+        assert!(height(both[0]) > 3.0 * height(both[1]), "{both:?}");
+        assert!(height(both[1]) > 20.0, "{both:?}");
     }
 
     #[test]

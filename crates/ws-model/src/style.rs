@@ -100,11 +100,45 @@ pub struct StylePatch {
     pub shadow_colour: Option<Colour>,
 }
 
+/// Where all text stands, in points of a picture of 1920 x 1080 from its upper left corner, as
+/// one reads them from a picture of the wall. A wall may show only a part of the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Area {
+    pub top: f32,
+    pub bottom: f32,
+    pub left: f32,
+    pub right: f32,
+}
+
+impl Default for Area {
+    fn default() -> Area {
+        Area {
+            top: 205.0,
+            bottom: 875.0,
+            left: 154.0,
+            right: 1766.0,
+        }
+    }
+}
+
+impl Area {
+    /// Letters need some room, and what is outside of the picture is on no wall.
+    fn is_possible(&self) -> bool {
+        /// Points from one end to the other.
+        const LEAST: f32 = 40.0;
+        let fits = |from: f32, to: f32, all: f32| from >= 0.0 && to <= all && to - from >= LEAST;
+        fits(self.top, self.bottom, 1080.0) && fits(self.left, self.right, 1920.0)
+    }
+}
+
 /// The style of one event or wall.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
     pub name: String,
+    #[serde(default)]
+    pub area: Area,
     pub style: Style,
     /// The motion of every phrase for which neither the phrase nor the song names one.
     pub motion: Option<Uses>,
@@ -148,6 +182,11 @@ pub enum ThemeError {
     Unreadable(#[from] toml::de::Error),
     #[error("type {name:?}: {problem}")]
     Type { name: String, problem: String },
+    #[error(
+        "`area` needs room inside of 1920 x 1080, not rows {} to {} and columns {} to {}",
+        .0.top, .0.bottom, .0.left, .0.right
+    )]
+    Area(Area),
     #[error("`types` is empty: without a type no text of Presenter can be shown")]
     NoType,
 }
@@ -171,6 +210,9 @@ impl Theme {
 
     /// A mistake in a type would otherwise show only when the operator chooses it.
     fn check(&self) -> Result<(), ThemeError> {
+        if !self.area.is_possible() {
+            return Err(ThemeError::Area(self.area));
+        }
         if self.types.is_empty() {
             return Err(ThemeError::NoType);
         }
@@ -450,6 +492,44 @@ mod tests {
         }
         let none = Theme::from_toml(&format!("types = []\n{HEAD}")).unwrap_err();
         assert!(matches!(none, ThemeError::NoType), "{none}");
+    }
+
+    #[test]
+    fn the_theme_says_where_the_text_stands() {
+        let area = |area: &str| Theme::from_toml(&format!("{HEAD}[area]\n{area}"));
+        let usual = Theme::from_toml(HEAD).unwrap().area;
+        assert_eq!(usual, Area::default());
+        let low = area("top = 406\nbottom = 634").unwrap().area;
+        let wanted = Area {
+            top: 406.0,
+            bottom: 634.0,
+            ..usual
+        };
+        assert_eq!(low, wanted);
+        for edge in [
+            "top = 0\nbottom = 40",
+            "top = 1040\nbottom = 1080",
+            "left = 0\nright = 1920",
+        ] {
+            assert!(area(edge).is_ok(), "{edge}");
+        }
+        for wrong in [
+            "top = -1",
+            "bottom = 1081",
+            "left = -1",
+            "right = 1921",
+            "top = 634\nbottom = 406",
+            "top = 406\nbottom = 445",
+            "left = 1000\nright = 1039",
+            "top = nan",
+        ] {
+            let error = area(wrong).unwrap_err();
+            assert!(matches!(error, ThemeError::Area(_)), "{wrong}: {error}");
+        }
+        let error = area("top = 634\nbottom = 406").unwrap_err().to_string();
+        let wanted =
+            "`area` needs room inside of 1920 x 1080, not rows 634 to 406 and columns 154 to 1766";
+        assert_eq!(error, wanted);
     }
 
     #[test]
