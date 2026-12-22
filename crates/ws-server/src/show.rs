@@ -2,11 +2,10 @@
 //! itself until the first note, or nothing. Changing the song never waits for it.
 
 use crate::cues::{Cues, Want};
-use crate::library::{Index, Prepared};
+use crate::library::{Index, Key, Prepared};
 use crate::stand::{First, Loaded, News, Stand};
 use crate::times::milliseconds;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::{info, warn};
@@ -56,9 +55,9 @@ pub struct Show {
     renderer: Renderer,
     /// The song whose letters the renderer draws, and its file; without one it is an empty song.
     song: Arc<Prepared>,
-    file: Option<PathBuf>,
+    file: Option<Key>,
     /// The others that are loaded.
-    shelf: BTreeMap<PathBuf, Loaded>,
+    shelf: BTreeMap<Key, Loaded>,
     index: Index,
     want: Want,
     /// `song` is the wanted one.
@@ -111,7 +110,7 @@ impl Show {
             }
         }
         if changed {
-            let files = &self.index.files;
+            let files = &self.index.keys;
             for (_, gone) in self.shelf.extract_if(.., |file, _| !files.contains(file)) {
                 self.stand.let_go(gone);
             }
@@ -129,7 +128,7 @@ impl Show {
     }
 
     /// Puts a loaded song on the shelf, or on the wall if an older version of it is there.
-    fn take(&mut self, file: PathBuf, loaded: Loaded) {
+    fn take(&mut self, file: Key, loaded: Loaded) {
         let old = if self.file.as_ref() == Some(&file) {
             Some(self.swap(loaded))
         } else {
@@ -150,7 +149,7 @@ impl Show {
 
     /// Takes the wanted song from the shelf if it is not the one that is drawn.
     fn turn(&mut self) {
-        let Some(file) = self.index.file(self.want).cloned() else {
+        let Some(file) = self.index.key(self.want).cloned() else {
             // A song that is on stays on when its file goes away. Only the sample leaves, when
             // the first real song comes.
             self.there &= self.want != Want::Alone;
@@ -163,7 +162,7 @@ impl Show {
             };
             let before = self.swap(loaded);
             match self.file.replace(file) {
-                Some(file) if self.index.files.contains(&file) => {
+                Some(file) if self.index.keys.contains(&file) => {
                     self.shelf.insert(file, before);
                 }
                 _ => self.stand.let_go(before),

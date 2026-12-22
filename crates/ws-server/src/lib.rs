@@ -16,6 +16,7 @@ pub mod pace;
 pub mod recording;
 pub mod show;
 pub mod stand;
+pub mod texts;
 pub mod times;
 pub mod web;
 

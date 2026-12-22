@@ -154,6 +154,9 @@ pub enum Asks {
 pub struct Songs {
     /// The numbers of the songs that can be drawn at once.
     pub ready: Vec<u16>,
+    /// The texts of Presenter that can be drawn at once, by the names of their songs.
+    #[serde(default)]
+    pub texts: Vec<String>,
     /// Some are still being prepared.
     pub preparing: bool,
     /// The files that cannot be used, each with the reason.

@@ -166,6 +166,20 @@ impl Song {
 }
 
 impl Phrase {
+    /// A text without anything of its own: it moves and looks like the song says.
+    pub fn new(number: u16, text: &str) -> Phrase {
+        Phrase {
+            number,
+            text: text.into(),
+            beats: None,
+            lock: StylePatch::default(),
+            motion: None,
+            whole: Vec::new(),
+            words: Vec::new(),
+            letters: Vec::new(),
+        }
+    }
+
     /// The text by lines and words, as it is written.
     pub fn lines(&self) -> impl Iterator<Item = Vec<&str>> {
         self.text
