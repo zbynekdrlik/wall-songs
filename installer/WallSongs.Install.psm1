@@ -7,7 +7,9 @@ $script:TaskPath = '\wall-songs\'
 $script:EngineTask = 'wall-songs engine'
 $script:WatchdogTask = 'wall-songs watchdog'
 $script:TrayTask = 'wall-songs tray'
+$script:EarsTask = 'wall-songs ears'
 $script:FirewallRule = 'wall-songs'
+$script:EarsFirewallRule = 'wall-songs ears'
 $script:DefaultPort = 8940
 
 function Write-InstallLog([string]$Root, [string]$Message) {
@@ -68,6 +70,15 @@ function Get-DefaultConfig {
 # How the name of the MIDI port begins on which the notes of Ableton come.
 # [midi]
 # port = "Ableton-FOH"
+
+# The Dante device that receives the band for the motions: its name in the Dante network and the
+# network card, by its name in Windows or by its address. Without this part there is no sound.
+# What it receives is patched in Dante Controller. A change is taken over without a restart.
+# [sound]
+# device = "wall-songs"
+# interface = "Dante"
+# channels = ["L", "R"]
+# rate = 96000
 '@
 }
 
@@ -94,6 +105,15 @@ function Install-AppFiles([string]$Source, [string]$Root, [string]$Version) {
     $dir
 }
 
+# The ears stay at one path in every version, because the Dante network lets a program in by its
+# whole path. Their folder "state" keeps what Dante Controller has told the device. A version
+# from before them has none; then those that are there stay.
+function Install-Ears([string]$Source, [string]$Root) {
+    Grant-UserAccess (Join-Path $Root 'ears\state')
+    $exe = Join-Path $Source 'wall-songs-ears.exe'
+    if (Test-Path $exe) { Copy-Item $exe (Join-Path $Root 'ears') -Force }
+}
+
 # After a successful start: this version is the current one, older ones go.
 function Complete-Install([string]$Root, [string]$Version) {
     $previous = Get-CurrentVersion $Root
@@ -110,24 +130,24 @@ function Complete-Install([string]$Root, [string]$Version) {
     }
 }
 
-# The engine runs as the desktop user without administrator rights, but the installer makes the
-# folder as one. S-1-5-32-545 is the group Users in every language of Windows.
-function Grant-LogAccess([string]$Root) {
-    $logs = Join-Path $Root 'logs'
-    New-Item -ItemType Directory -Force $logs | Out-Null
-    & icacls.exe $logs /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "icacls ended with $LASTEXITCODE for $logs" }
+# The programs run as the desktop user without administrator rights, but the installer makes the
+# folders as one. S-1-5-32-545 is the group Users in every language of Windows.
+function Grant-UserAccess([string]$Folder) {
+    New-Item -ItemType Directory -Force $Folder | Out-Null
+    & icacls.exe $Folder /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls ended with $LASTEXITCODE for $Folder" }
 }
 
-# In the session of the desktop user, because the graphics card belongs to it. Priority 4 is the
-# normal class: the default of a task is below normal, and high would take time from Arena.
-function Register-EngineTask([string]$Exe, [string]$Root, [string]$User) {
+# The engine and the ears. In the session of the desktop user, because the graphics card belongs
+# to it. Priority 4 is the normal class: the default of a task is below normal, and high would
+# take time from Arena.
+function Register-ProgramTask([string]$Task, [string]$Exe, [string]$Root, [string]$User) {
     $action = New-ScheduledTaskAction -Execute $Exe -Argument "--root `"$Root`"" -WorkingDirectory (Split-Path $Exe)
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
     $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 4
-    Register-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:EngineTask -Action $action `
+    Register-ScheduledTask -TaskPath $script:TaskPath -TaskName $Task -Action $action `
         -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 }
 
@@ -142,15 +162,18 @@ function Register-TrayTask([string]$Exe, [string]$User) {
         -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 }
 
-# Every minute, as SYSTEM: starts the engine when it does not run. The engine recovers from its
-# own errors; this is for the case that the whole process is gone.
+# Every minute, as SYSTEM: starts the engine and the ears when they do not run. Both recover from
+# their own errors; this is for the case that the whole process is gone.
 function Register-WatchdogTask([string]$Root) {
     $script = Join-Path $Root 'watchdog.ps1'
     Set-Content -Path $script -Value @"
 `$ErrorActionPreference = 'Stop'
-if (-not (Get-Process -Name 'wall-songs' -ErrorAction SilentlyContinue)) {
-    Add-Content -Path '$Root\logs\watchdog.log' -Value ('{0:yyyy-MM-ddTHH:mm:ss} the engine does not run, starting it' -f (Get-Date))
-    Start-ScheduledTask -TaskPath '$($script:TaskPath)' -TaskName '$($script:EngineTask)'
+`$programs = [ordered]@{ 'wall-songs' = '$($script:EngineTask)'; 'wall-songs-ears' = '$($script:EarsTask)' }
+foreach (`$name in `$programs.Keys) {
+    if (-not (Get-Process -Name `$name -ErrorAction SilentlyContinue)) {
+        Add-Content -Path '$Root\logs\watchdog.log' -Value ('{0:yyyy-MM-ddTHH:mm:ss} {1} does not run, starting it' -f (Get-Date), `$name)
+        Start-ScheduledTask -TaskPath '$($script:TaskPath)' -TaskName `$programs[`$name]
+    }
 }
 "@
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
@@ -163,36 +186,39 @@ if (-not (Get-Process -Name 'wall-songs' -ErrorAction SilentlyContinue)) {
         -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 }
 
-# The page and the NDI stream for the local network only. The rule names the exe, whose folder
-# changes with the version.
-function Set-FirewallRule([string]$Exe) {
-    Remove-NetFirewallRule -Name $script:FirewallRule -ErrorAction SilentlyContinue
-    New-NetFirewallRule -Name $script:FirewallRule -DisplayName 'wall-songs' -Direction Inbound `
+# The page, the NDI stream and the Dante device for the local network only. A rule names the exe;
+# the folder of the engine changes with the version.
+function Set-FirewallRule([string]$Name, [string]$Exe) {
+    Remove-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue
+    New-NetFirewallRule -Name $Name -DisplayName $Name -Direction Inbound `
         -Action Allow -Program $Exe -RemoteAddress LocalSubnet -Profile Any | Out-Null
 }
 
 # Points the tasks and the firewall at one version.
 function Register-Version([string]$Root, [string]$Version, [string]$User) {
     $exe = Join-Path $Root "app\$Version\wall-songs.exe"
-    Set-FirewallRule -Exe $exe
-    Register-EngineTask -Exe $exe -Root $Root -User $User
+    $ears = Join-Path $Root 'ears\wall-songs-ears.exe'
+    Set-FirewallRule -Name $script:FirewallRule -Exe $exe
+    Set-FirewallRule -Name $script:EarsFirewallRule -Exe $ears
+    Register-ProgramTask -Task $script:EngineTask -Exe $exe -Root $Root -User $User
+    Register-ProgramTask -Task $script:EarsTask -Exe $ears -Root $Root -User $User
     Register-TrayTask -Exe (Join-Path $Root "app\$Version\wall-songs-tray.exe") -User $User
     Register-WatchdogTask -Root $Root
 }
 
 function Start-WallSongs {
-    foreach ($task in $script:EngineTask, $script:TrayTask) {
+    foreach ($task in $script:EngineTask, $script:EarsTask, $script:TrayTask) {
         Start-ScheduledTask -TaskPath $script:TaskPath -TaskName $task
     }
 }
 
-# Stops the engine and the icon and waits until they are gone: until then their files are locked.
-# The watchdog goes first, or it would start the engine again meanwhile.
+# Stops all programs and waits until they are gone: until then their files are locked. The
+# watchdog goes first, or it would start them again meanwhile.
 function Stop-WallSongs([string]$Root, [int]$WaitS = 15) {
-    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:TrayTask) {
+    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:TrayTask) {
         Disable-ScheduledTask -TaskPath $script:TaskPath -TaskName $task -ErrorAction SilentlyContinue | Out-Null
     }
-    foreach ($p in Get-Process -Name 'wall-songs', 'wall-songs-tray' -ErrorAction SilentlyContinue) {
+    foreach ($p in Get-Process -Name 'wall-songs', 'wall-songs-ears', 'wall-songs-tray' -ErrorAction SilentlyContinue) {
         Write-InstallLog $Root "stopping $($p.ProcessName), process $($p.Id)"
         Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
         $end = (Get-Date).AddSeconds($WaitS)
@@ -222,16 +248,17 @@ function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
 }
 
 function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$WaitS = 60) {
-    foreach ($exe in 'wall-songs.exe', 'wall-songs-tray.exe') {
+    foreach ($exe in 'wall-songs.exe', 'wall-songs-ears.exe', 'wall-songs-tray.exe') {
         if (-not (Test-Path (Join-Path $Source $exe))) { throw "$Source has no $exe" }
     }
     $version = Get-ExeVersion (Join-Path $Source 'wall-songs.exe')
     $previous = Get-CurrentVersion $Root
     Write-InstallLog $Root "installing $version for $User, before it: '$previous'"
-    Grant-LogAccess $Root
+    Grant-UserAccess (Join-Path $Root 'logs')
     try {
         Stop-WallSongs $Root
         Install-AppFiles -Source $Source -Root $Root -Version $version | Out-Null
+        Install-Ears -Source $Source -Root $Root
         Register-Version -Root $Root -Version $version -User $User
         Start-WallSongs
         $status = Wait-WallSongs -Root $Root -Version $version -WaitS $WaitS
@@ -240,6 +267,7 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
         if ($previous -and (Test-Path (Join-Path $Root "app\$previous\wall-songs.exe"))) {
             Write-InstallLog $Root "going back to $previous"
             Stop-WallSongs $Root
+            Install-Ears -Source (Join-Path $Root "app\$previous") -Root $Root
             Register-Version -Root $Root -Version $previous -User $User
             Start-WallSongs
         }
@@ -253,10 +281,10 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
 # Takes wall-songs out of the machine. The songs, the configuration and the logs stay.
 function Uninstall-WallSongs([string]$Root) {
     Stop-WallSongs $Root
-    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:TrayTask) {
+    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:TrayTask) {
         Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
     }
-    Remove-NetFirewallRule -Name $script:FirewallRule -ErrorAction SilentlyContinue
+    Remove-NetFirewallRule -Name $script:FirewallRule, $script:EarsFirewallRule -ErrorAction SilentlyContinue
     Write-InstallLog $Root "removed the tasks and the firewall rule; $Root stays"
 }
 

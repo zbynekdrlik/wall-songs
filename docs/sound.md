@@ -1,0 +1,50 @@
+# The sound of the band
+
+The motions of the texts follow the band. A program of its own, `wall-songs-ears`, is a Dante
+device on the songs PC: it receives two channels, makes values out of them (how strong the low,
+middle and high tones are, the hits of the kick and the snare, the mood) and tells the service
+about 375 times a second. The sound itself never leaves it.
+
+It is a program of its own because the Dante network lets programs in by their whole path. It stays
+at `<root>\ears\wall-songs-ears.exe` in every version, while the service has a folder per version.
+
+## Configuration
+
+`config.toml`, taken over without a restart of the ears:
+
+```toml
+[sound]
+device = "wall-songs"
+interface = "Dante"
+channels = ["L", "R"]
+rate = 96000
+```
+
+| Key | Meaning |
+|---|---|
+| `device` | the name of the device in the Dante network |
+| `interface` | the network card of the Dante network, by its name in the system or by its address |
+| `channels` | the names of the receiving channels; what they receive is patched in Dante Controller |
+| `rate` | the samples a second of the Dante network |
+| `slot` | the set of ports, when it is agreed with the other Dante devices of the computer; without it the first free one |
+
+Without `[sound]` there is no sound and the page says so. The patch and everything else that Dante
+Controller tells the device is kept in `<root>\ears\state` and survives an update.
+
+## What the page says
+
+| `sound.state` in `GET /api/status` | Meaning |
+|---|---|
+| `unset` | no `[sound]` in the configuration |
+| `missing` | the ears do not run; the watchdog starts them within a minute |
+| `foreign` | the ears are of another version than the service: install again |
+| `waiting` | the network card is not there |
+| `refused` | the Dante network does not let the program in: its path is not on the list |
+| `failed` | the device does not start, with the reason; it is tried again |
+| `unconnected` | the device runs, but no channel is patched |
+| `hearing` | the band is heard; `level` says how strong it is now |
+| `file`, `madeup` | a replay with and without a file of sound (`docs/notes.md`) |
+
+When phrases have been coming for 10 s without any sound, the page says that the band is not heard.
+
+The log of the ears is `logs/ears.<date>.log`.
