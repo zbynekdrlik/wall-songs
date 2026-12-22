@@ -4,6 +4,7 @@
 //! of their own ([`stand`]). What comes from outside ([`input`]) goes through one queue
 //! ([`notes`]), and [`cues`] decides what is on because of it.
 
+pub mod bench;
 pub mod board;
 pub mod choices;
 pub mod clip;
@@ -18,6 +19,7 @@ pub mod input;
 pub mod library;
 pub mod live;
 pub mod logs;
+pub mod mcp;
 pub mod notes;
 pub mod pace;
 pub mod presenter;

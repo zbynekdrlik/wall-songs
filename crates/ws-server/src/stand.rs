@@ -138,7 +138,7 @@ impl Stand {
 /// Writes on the board what became of the files.
 fn tell(board: &Board, library: &Library) {
     board.songs(library.state());
-    board.event(|event| event.files(library.files()));
+    board.event(|event| event.files(library.files(), library.decks().clone()));
 }
 
 impl Drop for Stand {

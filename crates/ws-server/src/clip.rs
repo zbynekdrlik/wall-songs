@@ -8,12 +8,12 @@ use crate::config::Config;
 use crate::cues::Want;
 use crate::library::{Library, Prepared};
 use crate::run::Run;
-use crate::show::pulse;
+use crate::show::{phrase, place};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ws_engine::{Renderer, Still};
-use ws_model::{Playing, Track};
+use ws_model::Track;
 
 /// As many as the five digits of a file name can count.
 const MOST: f64 = 99_999.0;
@@ -190,18 +190,12 @@ impl Clip {
         config: &Config,
         mut each: impl FnMut(u32, Still) -> Result<(), String>,
     ) -> Result<(), String> {
-        let (from, length, phrase) = match self.part {
+        let (from, length, one) = match self.part {
             Part::Times { from, to } => (from, to - from, None),
             Part::Phrase(track, number) => {
                 let song = self.song(library, &Want::Alone)?;
                 let song = song.song();
-                let mut phrases = song.track(track).iter();
-                let at = phrases
-                    .position(|phrase| phrase.number == number)
-                    .ok_or_else(|| {
-                        let track = track.name();
-                        format!("song {} has no {track} phrase {number}", song.number)
-                    })?;
+                let at = place(song, track, number)?;
                 let length = song.track(track)[at].seconds_alone(song.bpm);
                 (0.0, length, Some((track, at)))
             }
@@ -223,14 +217,9 @@ impl Clip {
                 song = self.song(library, run.want())?;
                 renderer = open(&song)?;
             }
-            let scene = match phrase {
+            let scene = match one {
                 None => run.scene(&song),
-                Some((alone, at)) => {
-                    let playing = |track| (track == alone).then(|| Playing::new(at, seconds));
-                    let bpm = song.song().bpm;
-                    let sound = run.sound().unwrap_or_else(|| pulse(seconds, bpm));
-                    song.content.scene(&Track::ALL.map(playing), &sound)
-                }
+                Some(alone) => phrase(&song, alone, seconds, run.sound()),
             };
             let picture = renderer.still(&scene).map_err(|e| e.to_string())?;
             each(i + 1, picture.on_black())?;
@@ -264,8 +253,9 @@ fn save(picture: &Still, path: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::command::{Command, parse};
+    use crate::show::pulse;
     use crate::testing::{Folder, tone};
-    use ws_model::{Sound, Stage};
+    use ws_model::{Playing, Sound, Stage};
 
     fn read(line: &str) -> Result<Clip, String> {
         match parse(line.split_whitespace().map(String::from))?.command {

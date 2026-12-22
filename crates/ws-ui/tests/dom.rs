@@ -81,7 +81,7 @@ async fn the_page_follows_the_state() {
     assert_eq!(song(0).class_name(), "good");
     assert_eq!(song(0).text_content().unwrap(), "900KoledaPripravená.");
     assert_eq!(song(1).class_name(), "bad");
-    let without = "054Nová <i>Nemá žiadny text, ani v Presenteri.";
+    let without = "054Nová <i>Nemá žiadny text.";
     assert_eq!(song(1).text_content().unwrap(), without);
     assert!(text("event").contains("bez čísla skladby: Bez čísla"));
 

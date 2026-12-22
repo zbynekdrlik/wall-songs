@@ -1,9 +1,11 @@
 //! The two pages, the state for them, and the taps of the operator. A tap goes into the same
-//! queue as the notes; nothing else here can change what is drawn.
+//! queue as the notes; nothing else here can change what is drawn. Beside them are the tools for
+//! an AI ([`mcp`](crate::mcp)).
 
 use crate::board::Board;
 use crate::input::{Arrived, Inlet, Input};
 use crate::live::{Shown, meaning};
+use crate::mcp;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
@@ -32,9 +34,10 @@ struct Shared {
     inlet: Inlet,
 }
 
-pub fn router(board: Arc<Board>, inlet: Inlet) -> Router {
+pub fn router(board: Arc<Board>, inlet: Inlet, root: std::path::PathBuf) -> Router {
     let page = || async { file("index.html") };
     Router::new()
+        .route_service("/mcp", mcp::service(board.clone(), root))
         .route("/api/status", get(status))
         .route("/api/ws", get(follow))
         .route("/api/live/ws", get(follow_live))

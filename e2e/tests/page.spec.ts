@@ -160,6 +160,7 @@ test("the page says how ready every song of the next event is", async ({ page, i
     `number = ${number}\ntitle = "Koleda"\nbpm = 90\n[[main]]\nnumber = 1\ntext = "${text}"\n`;
   idle.write("songs/900.toml", song(900, "Narodil sa Kristus Pán"));
   idle.write("songs/901.toml", song(901, "Radujme sa dnes"));
+  idle.write("decks.toml", "6 = 900\n7 = 901\n");
   site.setlist = [
     "MODE GO LIVE 1 !!!",
     "900 Narodil sa {A 127 4/4}",
@@ -192,7 +193,7 @@ test("the page says how ready every song of the next event is", async ({ page, i
     "900Narodil saPripravená.",
     "901Radujme saAnimovaný text má iné slová ako slajdy, navyše: dnes, chýba: veseľme.",
     "902Čas radostiNemá animovaný text, ukážu sa slajdy z Presentera.",
-    "054Bez textuNemá žiadny text, ani v Presenteri.",
+    "054Bez textuNemá žiadny text.",
   ]);
   await expect(songs.last()).toHaveClass("bad");
   // Their slides are prepared before anybody chooses them.
@@ -208,11 +209,16 @@ test("the page says how ready every song of the next event is", async ({ page, i
   // Somebody writes the text, and the operator puts another song into the event.
   idle.write("songs/54.toml", song(54, "Haj, haj"));
   await expect(songs.last()).toHaveText(
+    "054Bez textuMá animovaný text, ale chýba v decks.toml, takže ju nota z Abletonu nespustí.",
+  );
+  await expect(songs.last()).toHaveClass("bad");
+  idle.write("decks.toml", "6 = 900\n7 = 901\n8 = 54\n");
+  await expect(songs.last()).toHaveText(
     "054Bez textuPripravená, slová sa nedali porovnať s Presenterom.",
   );
   await expect(page.getByTestId("kinds")).not.toContainText("Bez textu");
   site.setlist[2] = "904 Pridaná {C 60 4/4}";
-  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text, ani v Presenteri.");
+  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text.");
 
   // AbleSet does not know the event any more: said, and the list stays.
   site.setlist = [];

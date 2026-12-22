@@ -446,6 +446,38 @@ mod tests {
         assert_eq!(numbers(&mut told).await, [900, 902]);
     }
 
+    /// AbleSet closes a connection that was silent for five seconds, just as long as the pause
+    /// between two questions. The next one must not run into that.
+    #[tokio::test]
+    async fn a_connection_that_is_closed_meanwhile_is_no_trouble() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let setlist = setlist(&[("MODE GO LIVE 1 !!!", ON), ("900 a", ON)]);
+        let answered = Arc::new(Mutex::new(0));
+        let count = answered.clone();
+        tokio::spawn(async move {
+            let length = setlist.len();
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+            loop {
+                let (mut connection, _) = listener.accept().await.unwrap();
+                let mut question = [0; 4096];
+                assert!(connection.read(&mut question).await.unwrap() > 0);
+                let answer = format!("{head}{setlist}");
+                connection.write_all(answer.as_bytes()).await.unwrap();
+                *count.lock().unwrap() += 1;
+                // It keeps the connection, and ends it when the next question comes.
+                tokio::spawn(async move { connection.read(&mut question).await });
+            }
+        });
+        let mut told = follow_quickly(&address);
+        assert_eq!(numbers(&mut told).await, [900]);
+        while *answered.lock().unwrap() < 5 {
+            assert!(told.try_recv().is_err(), "the event is known all the time");
+            sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     #[tokio::test]
     async fn without_a_mark_the_whole_setlist_is_read_every_time() {
         let ableset = AbleSet::with(&[("MODE GO LIVE 1 !!!", ON), ("900 a", ON)]);

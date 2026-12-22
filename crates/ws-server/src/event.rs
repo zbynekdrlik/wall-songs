@@ -6,6 +6,8 @@
 
 use crate::board::Board;
 use crate::config::{Config, PresenterConfig};
+use crate::decks::Decks;
+use futures_util::future::join_all;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -18,8 +20,9 @@ use ws_api::{Event, EventSong, EventState, Readiness};
 use ws_rig::ableset::{self, Told};
 use ws_rig::presenter::{Presentation, Reader};
 
-/// How often the slides are looked at: one of them may have been corrected.
-const LOOK: Duration = Duration::from_secs(5);
+/// How often the slides are looked at: one of them may have been corrected. Each time Presenter
+/// gives its list and every song of the event, also while the band plays.
+const LOOK: Duration = Duration::from_secs(15);
 
 /// What a song file says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,8 +40,17 @@ pub type Files = BTreeMap<u16, File>;
 /// that is not here was not asked for yet.
 pub type Slides = BTreeMap<u16, Option<Arc<Presentation>>>;
 
+/// What Presenter said when it was asked for the slides of the songs.
+#[derive(Debug, Default)]
+pub struct Answer {
+    /// A song whose slides could not be read is not here.
+    pub slides: Slides,
+    /// Why some are not here, or all.
+    pub trouble: Option<String>,
+}
+
 /// What would be on the wall if the band played this song now.
-pub fn readiness(number: u16, files: &Files, slides: &Slides) -> Readiness {
+pub fn readiness(number: u16, files: &Files, decks: &Decks, slides: &Slides) -> Readiness {
     let ours = match files.get(&number) {
         Some(File::Broken(why)) => return Readiness::Broken { why: why.clone() },
         Some(File::Phrases(texts)) => words(texts.iter().map(String::as_str)),
@@ -51,6 +63,8 @@ pub fn readiness(number: u16, files: &Files, slides: &Slides) -> Readiness {
         (true, true) if presentation.is_none() => Readiness::Unknown,
         (true, true) => Readiness::Textless,
         (true, false) => Readiness::Slides,
+        // The slides do not need a note, but whoever made the animated text expects to see it.
+        (false, _) if !decks.has(number) => Readiness::Deckless,
         (false, true) => Readiness::Ready { compared: false },
         (false, false) => {
             let (added, missing) = (without(&ours, &theirs), without(&theirs, &ours));
@@ -91,8 +105,8 @@ fn without(words: &[String], others: &[String]) -> Vec<String> {
 #[derive(Default)]
 pub struct Desk {
     told: Event,
-    /// `None` until they are read.
-    files: Option<Files>,
+    /// `None` until they are read. With the songs that a note can ask for.
+    files: Option<(Files, Decks)>,
     slides: Slides,
 }
 
@@ -129,26 +143,27 @@ impl Desk {
         }
     }
 
-    pub fn files(&mut self, files: Files) {
-        self.files = Some(files);
+    pub fn files(&mut self, files: Files, decks: Decks) {
+        self.files = Some((files, decks));
         self.judge();
     }
 
-    /// The slides of the songs of the event, or why Presenter does not give them now.
-    pub fn slides(&mut self, slides: Result<Slides, String>) {
-        match slides {
-            Ok(slides) => (self.slides, self.told.slides_error) = (slides, None),
-            Err(why) => self.told.slides_error = Some(why),
-        }
+    /// What Presenter does not say now is as it was known last. `true` when there is another
+    /// trouble than before, or none any more.
+    pub fn slides(&mut self, answer: Answer) -> bool {
+        self.slides.extend(answer.slides);
         self.judge();
+        let is_new = self.told.slides_error != answer.trouble;
+        self.told.slides_error = answer.trouble;
+        is_new
     }
 
     fn judge(&mut self) {
-        let Some(files) = &self.files else {
+        let Some((files, decks)) = &self.files else {
             return;
         };
         for song in &mut self.told.songs {
-            song.readiness = readiness(song.number, files, &self.slides);
+            song.readiness = readiness(song.number, files, decks, &self.slides);
         }
     }
 
@@ -160,7 +175,7 @@ impl Desk {
     /// The presentations that will be shown at the event: those of the songs without an animated
     /// text.
     pub fn ahead(&self) -> Vec<Arc<Presentation>> {
-        let Some(files) = &self.files else {
+        let Some((files, _)) = &self.files else {
             return Vec::new();
         };
         let numbers = self.numbers().into_iter();
@@ -220,29 +235,35 @@ async fn follow_slides(
     mut event: watch::Receiver<()>,
     mut ahead: impl FnMut(Vec<Arc<Presentation>>),
 ) -> Infallible {
-    let nowhere = || "config.toml has no address of Presenter".to_string();
-    let address = presenter.url.as_ref().ok_or_else(nowhere);
-    let reader = address.and_then(|url| Reader::new(url));
-    let (mut before, mut trouble) = (Vec::new(), None);
+    let reader = presenter.url.as_ref().map(|url| Reader::new(url));
+    let mut before = Vec::new();
     loop {
         event.borrow_and_update();
         let numbers = board.event(|event| event.numbers());
-        let slides = match &reader {
-            Ok(reader) => read(reader, &presenter.library, &numbers).await,
-            Err(why) => Err(why.clone()),
+        let answer = match &reader {
+            Some(Ok(reader)) => read(reader, &presenter.library, &numbers).await,
+            Some(Err(why)) => Answer {
+                slides: Slides::new(),
+                trouble: Some(why.clone()),
+            },
+            // Nothing can be shown from a Presenter that nobody follows.
+            None => Answer {
+                slides: numbers.iter().map(|number| (*number, None)).collect(),
+                trouble: Some(
+                    "config.toml has no address of Presenter, it is read at the start".into(),
+                ),
+            },
         };
-        let why = slides.as_ref().err().cloned();
-        if trouble != why {
-            match &why {
-                Some(why) => warn!(why, "the slides of the next event are not known now"),
-                None => info!("the slides of the next event are known again"),
-            }
-            trouble = why;
-        }
-        let now = board.event(|event| {
-            event.slides(slides);
-            event.ahead()
+        let (trouble, now) = board.event(|event| {
+            let is_new = event.slides(answer);
+            let trouble = is_new.then(|| event.told().slides_error.clone());
+            (trouble, event.ahead())
         });
+        match trouble {
+            Some(Some(why)) => warn!(why, "slides of the next event are not known now"),
+            Some(None) => info!("the slides of the next event are known again"),
+            None => {}
+        }
         if now != before {
             let names: Vec<&str> = now.iter().map(|text| text.name.as_str()).collect();
             info!(?names, "texts of Presenter to prepare for the next event");
@@ -257,23 +278,45 @@ async fn follow_slides(
     }
 }
 
-/// The presentations of these songs in the library of the band.
-async fn read(reader: &Reader, library: &str, numbers: &BTreeSet<u16>) -> Result<Slides, String> {
+/// The presentations of these songs in the library of the band. One that cannot be read does not
+/// stop the others. An event has a few songs, so they are asked for together: a Presenter that
+/// hangs costs the patience for one answer, not for each song.
+async fn read(reader: &Reader, library: &str, numbers: &BTreeSet<u16>) -> Answer {
+    let mut answer = Answer::default();
     if numbers.is_empty() {
-        return Ok(Slides::new());
+        return answer;
     }
-    let list = reader.list(library).await?;
-    let mut slides = Slides::new();
-    for number in numbers {
+    let list = match reader.list(library).await {
+        Ok(list) => list,
+        Err(why) => {
+            answer.trouble = Some(why);
+            return answer;
+        }
+    };
+    let list = &list;
+    let asked = numbers.iter().map(|&number| async move {
         // When two have the same number, the first one counts, as when the song is on.
-        let listed = list.iter().find(|listed| listed.number() == Some(*number));
-        let presentation = match listed {
-            Some(listed) => Some(Arc::new(reader.read(&listed.id).await?)),
-            None => None,
+        let listed = list.iter().find(|listed| listed.number() == Some(number));
+        let slides = match listed {
+            Some(listed) => reader.read(&listed.id).await.map(|p| Some(Arc::new(p))),
+            None => Ok(None),
         };
-        slides.insert(*number, presentation);
+        (number, slides)
+    });
+    let (mut unread, mut first) = (Vec::new(), None);
+    for (number, slides) in join_all(asked).await {
+        match slides {
+            Ok(slides) => {
+                answer.slides.insert(number, slides);
+            }
+            Err(why) => {
+                unread.push(number.to_string());
+                first.get_or_insert(why);
+            }
+        }
     }
-    Ok(slides)
+    answer.trouble = first.map(|why| format!("song {}: {why}", unread.join(", ")));
+    answer
 }
 
 #[cfg(test)]

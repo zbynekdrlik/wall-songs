@@ -16,6 +16,7 @@ ws-model = { path = "crates/ws-model" }
 ws-ndi = { path = "crates/ws-ndi" }
 ws-rig = { path = "crates/ws-rig" }
 axum = "0.8.9"
+rmcp = { version = "3.17", default-features = false }
 ws-sound = { path = "crates/ws-sound" }
 hound = "3.5.1"
 serde = { version = "1", features = ["derive"] }

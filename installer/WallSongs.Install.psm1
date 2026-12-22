@@ -121,12 +121,16 @@ function Complete-Install([string]$Root, [string]$Version) {
 }
 
 # The engine runs as the desktop user without administrator rights, but the installer makes the
-# folder as one. S-1-5-32-545 is the group Users in every language of Windows.
-function Grant-LogAccess([string]$Root) {
-    $logs = Join-Path $Root 'logs'
-    New-Item -ItemType Directory -Force $logs | Out-Null
-    & icacls.exe $logs /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "icacls ended with $LASTEXITCODE for $logs" }
+# folders as one, and an administrator may have copied songs there. The engine writes its logs, and
+# the songs that an AI gives it. The files that are there already inherit the right.
+# S-1-5-32-545 is the group Users in every language of Windows.
+function Grant-WriteAccess([string]$Root) {
+    foreach ($name in 'logs', 'songs') {
+        $dir = Join-Path $Root $name
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        & icacls.exe $dir /grant '*S-1-5-32-545:(OI)(CI)M' /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls ended with $LASTEXITCODE for $dir" }
+    }
 }
 
 # In the session of the desktop user, because the graphics card belongs to it. Priority 4 is the
@@ -238,7 +242,7 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
     $version = Get-ExeVersion (Join-Path $Source 'wall-songs.exe')
     $previous = Get-CurrentVersion $Root
     Write-InstallLog $Root "installing $version for $User, before it: '$previous'"
-    Grant-LogAccess $Root
+    Grant-WriteAccess $Root
     try {
         Stop-WallSongs $Root
         Install-AppFiles -Source $Source -Root $Root -Version $version | Out-Null

@@ -20,6 +20,7 @@ pub struct Status {
     #[serde(default)]
     pub presenter: Presenter,
     pub songs: Songs,
+    #[serde(default)]
     pub event: Event,
 }
 
@@ -262,6 +263,8 @@ pub enum Readiness {
     Broken { why: String },
     /// Neither a file with phrases nor slides in Presenter.
     Textless,
+    /// There is an animated text, but no deck stands for the song, so no note can start it.
+    Deckless,
     /// No file with phrases, and Presenter cannot say whether it has slides.
     Unknown,
     /// No animated text; the slides of Presenter are shown.
@@ -279,9 +282,10 @@ pub enum Readiness {
 }
 
 impl Readiness {
-    /// The band could play it now and there would be no text, or a file waits for a repair.
+    /// The band could play it now and its text would not be there, or a file waits for a repair.
     pub fn is_alarm(&self) -> bool {
-        matches!(self, Readiness::Broken { .. } | Readiness::Textless)
+        use Readiness::{Broken, Deckless, Textless};
+        matches!(self, Broken { .. } | Textless | Deckless)
     }
 }
 
@@ -327,12 +331,13 @@ impl Status {
         self.presenter.state == PresenterState::Lost
     }
 
-    /// The nearest event has a song that would have no text.
+    /// The nearest event has a song that would have no text, or nobody can say whether it has one.
     fn unprepared(&self) -> bool {
-        self.event
-            .songs
-            .iter()
-            .any(|song| song.readiness.is_alarm())
+        let untold = |song: &EventSong| {
+            song.readiness == Readiness::Unknown && self.event.slides_error.is_some()
+        };
+        let mut songs = self.event.songs.iter();
+        songs.any(|song| song.readiness.is_alarm() || untold(song))
     }
 
     /// The state in one short line for the operator (Slovak, like the whole page).
@@ -476,6 +481,7 @@ mod tests {
         for (readiness, health) in [
             (Readiness::Broken { why }, Health::Attention),
             (Readiness::Textless, Health::Attention),
+            (Readiness::Deckless, Health::Attention),
             (Readiness::Unknown, Health::Good),
             (Readiness::Slides, Health::Good),
             (differs, Health::Good),
@@ -485,6 +491,15 @@ mod tests {
             assert_eq!(status.health(), health, "{readiness:?}");
             let told = status.headline() == "Obraz sa vysiela, ale skladba akcie nie je pripravená";
             assert_eq!(told, health == Health::Attention, "{readiness:?}");
+        }
+        // As long as nobody can say whether a song has slides, it may have no text.
+        status.event.slides_error = Some("no answer".into());
+        for (readiness, health) in [
+            (Readiness::Unknown, Health::Attention),
+            (Readiness::Slides, Health::Good),
+        ] {
+            status.event.songs = vec![ready.clone(), song(2, readiness)];
+            assert_eq!(status.health(), health);
         }
         // No note at all is the worse trouble.
         status.event.songs = vec![song(1, Readiness::Textless)];
@@ -556,5 +571,14 @@ mod tests {
         assert_eq!(event["songs"][0]["readiness"]["why"], "a");
         assert_eq!(event["songs"][1]["readiness"]["state"], "slides");
         assert_eq!(serde_json::from_value::<Status>(json).unwrap(), status);
+
+        // A page or an icon that is newer than the service: it says nothing about these yet.
+        let mut older = serde_json::to_value(&status).unwrap();
+        for part in ["presenter", "event"] {
+            older.as_object_mut().unwrap().remove(part);
+        }
+        let older: Status = serde_json::from_value(older).unwrap();
+        assert_eq!(older.event, Event::default());
+        assert_eq!(older.songs, status.songs);
     }
 }

@@ -12,13 +12,34 @@ use std::time::Instant;
 use tracing::{info, warn};
 use ws_api::Lead;
 use ws_engine::{Drawn, GpuError, Renderer, Scene};
-use ws_model::{Hit, Hits, Song, Sound, Track};
+use ws_model::{Hit, Hits, Playing, Song, Sound, Track};
 
 /// The picture of a song that plays by itself, `seconds` after the start. Without a sound it
 /// follows a made-up drum.
 pub fn alone(song: &Prepared, seconds: f64, sound: Option<Sound>) -> Scene {
     let sound = sound.unwrap_or_else(|| pulse(seconds, song.song().bpm));
     song.content.scene(&song.score.stage_at(seconds), &sound)
+}
+
+/// The picture of one phrase alone, by its place in its track, `seconds` after its start. Without a
+/// sound it follows a made-up drum.
+pub fn phrase(
+    song: &Prepared,
+    (track, place): (Track, usize),
+    seconds: f64,
+    sound: Option<Sound>,
+) -> Scene {
+    let sound = sound.unwrap_or_else(|| pulse(seconds, song.song().bpm));
+    let stage = Track::ALL.map(|other| (other == track).then(|| Playing::new(place, seconds)));
+    song.content.scene(&stage, &sound)
+}
+
+/// The place of a phrase in its track.
+pub fn place(song: &Song, track: Track, number: u16) -> Result<usize, String> {
+    let mut phrases = song.track(track).iter();
+    let place = phrases.position(|phrase| phrase.number == number);
+    let name = track.name();
+    place.ok_or_else(|| format!("song {} has no {name} phrase {number}", song.number))
 }
 
 /// The picture of a song at `now` when notes or Presenter lead. It is there because of `want`.
