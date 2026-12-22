@@ -466,12 +466,12 @@ fn slides_and_notes_of_a_file_are_played_together() {
     root.write("songs/163.toml", ONLY_STYLE);
     let mut service = root.replay(
         "0   text 163 Nesiem vám noviny\n\
-         3   deck 6             # a song with phrases of its own\n\
-         3   main 1\n\
-         6   text 163 Nesiem vám noviny\n\
-         7   text oznam Vitajte\\nmedzi nami\n\
-         10  text 900 Haj\n\
-         10  second 2\n",
+         3   text oznam Vitajte\\nmedzi nami\n\
+         6   deck 6             # a song with phrases of its own\n\
+         6   main 1\n\
+         7   text 163 Nesiem vám noviny\n\
+         9   text 900 Haj\n\
+         9   second 2\n",
     );
     let slide = service.until(showing("Nesiem vám noviny"));
     assert_eq!(slide.engine.lead, Lead::Presenter);
@@ -479,13 +479,15 @@ fn slides_and_notes_of_a_file_are_played_together() {
     let of_file = |s: &Status| s.engine.tempo.map(|tempo| tempo.file);
     assert_eq!(of_file(&slide), Some(Some(90.0)));
     assert_eq!(slide.presenter.state, PresenterState::Off);
-    let notes = service.until(showing("Narodil sa Kristus Pán"));
-    assert_eq!(notes.engine.lead, Lead::Notes);
     let foreign = service.until(showing("Vitajte\nmedzi nami"));
     assert_eq!(foreign.engine.song.as_deref(), Some("oznam (záznam)"));
     assert_eq!(of_file(&foreign), Some(None), "it has no file");
-    // The song has phrases: the words of Presenter are not shown.
-    let last = service.until(showing("Veseľme sa!"));
+    let notes = service.until(showing("Narodil sa Kristus Pán"));
+    assert_eq!(notes.engine.lead, Lead::Notes);
+    // A stray slide of another song changes nothing, and that of this song is not shown: it has
+    // phrases of its own.
+    let last = service.until(|s| s.engine.showing != ["Narodil sa Kristus Pán"]);
+    assert_eq!(last.engine.showing, ["Veseľme sa!"]);
     assert_eq!(last.engine.song.as_deref(), Some("900 Koleda"));
     let log = log_of(&root.path);
     let changes = log.lines().filter(|l| l.contains("the song is on"));

@@ -9,7 +9,7 @@ use crate::input::{Arrived, Input};
 use crate::library::Index;
 use crate::tempo::{Taps, Tempo};
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use ws_midi::{Heard, Note};
 use ws_model::{Playing, SecondPlace, Song, Stage, Track};
 use ws_rig::presenter::Slide;
@@ -17,6 +17,12 @@ use ws_rig::presenter::Slide;
 /// How long a phrase takes to leave when the other track takes its place, and a slide when the
 /// next one comes or none.
 pub const LEAVE_SECONDS: f64 = 0.15;
+
+/// While Ableton plays a song by its notes, a slide of another song waits until no note has come
+/// for this long. The phrases of a song mostly follow each other faster, so a stray click in
+/// Presenter changes nothing on the stage; and who goes on by hand after the song waits no longer
+/// than this.
+const SILENCE: Duration = Duration::from_secs(20);
 
 /// What a note asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,7 +131,7 @@ struct Begun {
 enum Named {
     /// A note, by the deck of Arena.
     Deck(u16),
-    /// Presenter, by choosing a presentation.
+    /// Presenter, by a slide with a text.
     Presentation { id: String, number: Option<u16> },
 }
 
@@ -135,6 +141,11 @@ impl Named {
             Named::Deck(deck) => index.decks.song(*deck),
             Named::Presentation { number, .. } => *number,
         }
+    }
+
+    fn has_phrases(&self, index: &Index) -> bool {
+        let number = self.number(index);
+        number.is_some_and(|number| index.has_phrases(number))
     }
 
     /// Whether the other one is the same song.
@@ -152,14 +163,20 @@ pub struct Cues {
     /// A phrase was asked for before any song.
     unknown: bool,
     song: Option<Named>,
+    /// The deck Ableton named last: its phrase notes and its taps belong there.
+    deck: Option<u16>,
+    /// The last note for the song that was on.
+    noted: Option<Instant>,
+    /// The song of the slide that is on in Presenter, and when it takes the place of this one.
+    claim: Option<(Named, Instant)>,
+    /// The presentation that is chosen in Presenter, and since when.
+    chosen: Option<(String, Instant)>,
     /// The phrases of this song in the order they were asked for, as far back as they matter.
     begun: Vec<Begun>,
     /// What Presenter has on, and since when.
     slide: Option<(Instant, Slide)>,
     /// The slide before it, and when that one went.
     before: Option<(Instant, Slide, Instant)>,
-    /// The deck Ableton named last: its taps are for that song.
-    deck: Option<u16>,
     taps: Taps,
     /// From its last full count.
     tempo: Option<Tempo>,
@@ -183,6 +200,7 @@ impl Cues {
     pub fn advance(&mut self, now: Instant, index: &Index) -> Vec<Due> {
         let mut due = Vec::new();
         while let Some(Arrived { at, input }) = self.waiting.pop_front_if(|next| next.at <= now) {
+            self.settle(at, index);
             match input {
                 Input::Note(note) => {
                     if is_tap(&note) {
@@ -202,6 +220,7 @@ impl Cues {
                 Input::Live(_) | Input::Ahead(_) => {}
             }
         }
+        self.settle(now, index);
         due
     }
 
@@ -213,6 +232,7 @@ impl Cues {
                     self.taps.another_song(at);
                     self.tempo = None;
                 }
+                (self.noted, self.claim) = (Some(at), None);
                 self.name(Named::Deck(deck), index)
             }
             Cue::Phrase(..) if self.song.is_none() => {
@@ -220,6 +240,14 @@ impl Cues {
                 Effect::NoSong
             }
             Cue::Phrase(track, number) => {
+                // Ableton is still playing its song: whatever else is on goes.
+                let deck = self.deck.map(Named::Deck);
+                if let Some(deck) = deck.filter(|deck| deck.has_phrases(index)) {
+                    self.name(deck, index);
+                }
+                if self.song.as_ref().is_some_and(|on| on.has_phrases(index)) {
+                    (self.noted, self.claim) = (Some(at), None);
+                }
                 self.begun.push(Begun { track, number, at });
                 // What was before the last phrase of the other track cannot be seen any more.
                 let other = self.begun.iter().rposition(|b| b.track != track);
@@ -229,7 +257,7 @@ impl Cues {
         }
     }
 
-    /// The latest one to name a song counts, Ableton or Presenter. Mostly both name the same.
+    /// Goes on to this song. Mostly Ableton and Presenter name the same.
     fn name(&mut self, song: Named, index: &Index) -> Effect {
         let deck = self.deck.map(Named::Deck);
         self.in_tempo = deck.is_some_and(|deck| deck.is(&song, index));
@@ -243,17 +271,42 @@ impl Cues {
     }
 
     fn take_slide(&mut self, slide: Slide, at: Instant, index: &Index) {
-        let before = self.slide.take();
-        // Presenter names a song only when it goes to another one. Its last slides of a song can
-        // still come after Ableton has named the next.
-        let same = |before: &(Instant, Slide)| before.1.presentation == slide.presentation;
-        let same = before.as_ref().is_some_and(same);
+        let before = self.slide.replace((at, slide.clone()));
         self.before = before.map(|(since, slide)| (since, slide, at));
-        if let (false, Some(id)) = (same, &slide.presentation) {
-            let (id, number) = (id.clone(), slide.number);
-            self.name(Named::Presentation { id, number }, index);
+        self.claim = None;
+        let Some(id) = slide.presentation else {
+            self.chosen = None;
+            return;
+        };
+        let since = match self.chosen.take() {
+            Some((chosen, since)) if chosen == id => since,
+            _ => at,
+        };
+        self.chosen = Some((id.clone(), since));
+        let number = slide.number;
+        let song = Named::Presentation { id, number };
+        // To choose a presentation is not to show it, and nobody sees an empty slide.
+        if slide.text.is_empty() || self.song.as_ref().is_some_and(|on| on.is(&song, index)) {
+            return;
         }
-        self.slide = Some((at, slide));
+        let waits = self.song.as_ref().is_some_and(|on| {
+            // The last slides of a song can still come after Ableton has named the next one.
+            let late = self.noted.is_some_and(|noted| since <= noted);
+            on.has_phrases(index) || (late && on.number(index).is_some())
+        });
+        let silent = self.noted.filter(|_| waits).map(|noted| noted + SILENCE);
+        self.claim = Some((song, silent.map_or(at, |silent| silent.max(at))));
+        self.settle(at, index);
+    }
+
+    /// The song of the slide takes over when its time has come. The slide starts then.
+    fn settle(&mut self, now: Instant, index: &Index) {
+        if let Some((song, from)) = self.claim.take_if(|(_, from)| *from <= now) {
+            self.name(song, index);
+            if let Some((since, _)) = &mut self.slide {
+                *since = from.max(*since);
+            }
+        }
     }
 
     /// The one place that decides whose text is on: a song file with phrases is led by notes,
@@ -647,12 +700,16 @@ mod tests {
 
     /// As it came from Ableton on 22 December 2026: with every phrase comes note 99 of its
     /// channel, which in Arena brings that track to the front.
+    fn to_the_front(track: Track) -> Note {
+        let phrase = Cue::Phrase(track, 1).note().unwrap();
+        Note {
+            number: 99,
+            ..phrase
+        }
+    }
+
     #[test]
     fn the_note_that_brings_a_track_to_the_front_is_not_a_phrase() {
-        let to_the_front = |track| Note {
-            number: 99,
-            ..Cue::Phrase(track, 1).note().unwrap()
-        };
         let mut run = Run::new(&[(0, main(3))]);
         run.push_note(0, to_the_front(Track::Main));
         run.push(2000, second(1));
@@ -1006,29 +1063,148 @@ mod tests {
     }
 
     #[test]
-    fn the_latest_to_name_a_song_counts() {
+    fn the_last_slides_of_a_song_do_not_bring_it_back() {
         let mut run = Run::silent();
         run.slide(0, Some("163"), "Haj");
-        // Ableton goes on, Presenter comes later. Its last slides of the song before do not
-        // bring that song back.
         run.push(1000, Cue::Deck(8));
         assert_eq!(run.want(1000), text(None, Some(12)));
         assert_eq!(run.slides(1000), [None, None]);
         run.slide(1100, Some("163"), "Radujme sa!");
-        run.slide(1200, None, "");
-        run.slide(1300, None, "");
-        assert_eq!(run.want(1300), text(None, Some(12)));
-        run.slide(1400, Some("12"), "Haj");
-        assert_eq!(run.slides(1410), [Some(("Haj", 10, 100)), None]);
-        // Presenter goes first; the note of the same song changes nothing.
+        assert_eq!(run.want(1100), text(None, Some(12)));
+        run.slide(1200, Some("12"), "");
+        run.slide(1300, Some("12"), "Haj");
+        assert_eq!(run.slides(1310), [Some(("Haj", 10, 100)), None]);
+        // Who stays with the old song shows it again after a while: then it is meant.
+        run.push(2000, Cue::Deck(5));
+        run.slide(2500, Some("12"), "Radujme sa!");
+        assert_eq!(run.want(21_999), text(None, Some(163)));
+        assert_eq!(run.want(22_000), text(Some("12"), Some(12)));
+        assert_eq!(run.slides(22_010), [Some(("Radujme sa!", 10, 100)), None]);
+    }
+
+    #[test]
+    fn the_same_song_named_by_the_other_one_changes_nothing() {
+        let mut run = Run::silent();
         run.slide(2000, Some("163"), "Haj");
         run.push(2500, Cue::Deck(5));
+        run.advance(2499);
         assert_eq!(run.advance(2500), [(Cue::Deck(5), Effect::SameSong)]);
         assert_eq!(run.slides(2500), [Some(("Haj", 500, 100)), None]);
-        // Nor does another presentation of the same song.
+        // Nor does another presentation of it.
         run.slide(3000, Some("163b"), "Haj");
         assert_eq!(run.slides(3010), [Some(("Haj", 10, 100)), None]);
         assert_eq!(run.want(3010), text(Some("163b"), Some(163)));
+    }
+
+    #[test]
+    fn a_presentation_takes_over_only_with_a_text() {
+        let mut run = Run::silent();
+        run.slide(0, Some("163"), "");
+        assert_eq!(run.want(0), Want::Alone, "it is only chosen");
+        run.slide(100, Some("163"), "Haj");
+        assert_eq!(run.want(100), text(Some("163"), Some(163)));
+        run.slide(200, Some("foreign"), "");
+        run.slide(300, None, "");
+        assert_eq!(run.want(300), text(None, Some(163)));
+        // The first slide with a text is not the first slide.
+        run.slide(400, Some("foreign"), "");
+        run.slide(500, Some("foreign"), "Haj");
+        assert_eq!(run.slides(510), [Some(("Haj", 10, 100)), None]);
+    }
+
+    #[test]
+    fn a_stray_click_during_a_song_changes_nothing() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.slide(5_000, Some("163"), "Haj");
+        run.push(10_000, main(1));
+        for at in [5_000, 9_999, 10_000, 13_999, 30_000, 90_000] {
+            assert_eq!(run.want(at), NOTES, "at {at}");
+        }
+        // The next slide of the wrong song neither.
+        run.push(100_000, main(3));
+        run.slide(100_100, Some("163"), "Radujme sa!");
+        run.push(119_999, second(1));
+        assert_eq!(run.want(150_000), NOTES);
+        assert_eq!(run.on(150_000, true), [None, Some((0, 30_001, 100))]);
+    }
+
+    /// The tracks take turns, and somebody looks for another song in Presenter all the time.
+    #[test]
+    fn a_whole_song_as_ableton_plays_it_keeps_the_wall() {
+        let mut run = Run::new(&[]);
+        let phrases = [main(1), second(1), main(3), second(2)];
+        for (turn, phrase) in phrases.into_iter().cycle().take(24).enumerate() {
+            let at = 1_000 + turn as u64 * 9_000;
+            let Cue::Phrase(track, _) = phrase else {
+                unreachable!()
+            };
+            run.push(at, phrase);
+            run.push_note(at, to_the_front(track));
+            assert_eq!(run.want(at), NOTES, "at {at}");
+            let on = run.on(at, true);
+            assert!(on[track as usize].is_some(), "at {at}: {on:?}");
+            run.slide(at + 4_000, Some("163"), "Haj");
+            assert_eq!(run.want(at + 8_999), NOTES, "at {at}");
+        }
+        // The last phrase came at 208 seconds.
+        assert_eq!(run.want(227_999), NOTES);
+        assert_eq!(run.want(228_000), text(Some("163"), Some(163)));
+    }
+
+    #[test]
+    fn presenter_goes_on_by_hand_after_a_song_of_ableton() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.slide(12_000, Some("163"), "Haj");
+        run.slide(19_000, Some("163"), "Radujme sa!");
+        assert_eq!(run.want(19_999), NOTES);
+        // It starts when it is on the wall, not when it was clicked.
+        assert_eq!(run.want(20_000), text(Some("163"), Some(163)));
+        assert_eq!(run.slides(20_013), [Some(("Radujme sa!", 13, 100)), None]);
+        // From then on every slide and every song is on at once.
+        run.slide(21_000, Some("163"), "Haj");
+        assert_eq!(run.slides(21_200), [Some(("Haj", 200, 100)), None]);
+        run.slide(22_000, Some("foreign"), "Haj");
+        assert_eq!(run.slides(22_010), [Some(("Haj", 10, 100)), None]);
+        // After a longer silence nothing waits.
+        let mut run = Run::new(&[(0, main(3))]);
+        run.slide(20_000, Some("163"), "Haj");
+        assert_eq!(run.slides(20_000), [Some(("Haj", 0, 100)), None]);
+        // An empty slide takes the wish back.
+        let mut run = Run::new(&[(0, main(3))]);
+        run.slide(12_000, Some("163"), "Haj");
+        run.slide(13_000, Some("163"), "");
+        assert_eq!(run.want(60_000), NOTES);
+    }
+
+    #[test]
+    fn the_next_phrase_of_ableton_wins_the_wall_back() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.slide(30_000, Some("163"), "Haj");
+        assert_eq!(run.want(30_000), text(Some("163"), Some(163)));
+        run.push(31_000, second(1));
+        assert_eq!(run.advance(31_000), [(second(1), Effect::Taken)]);
+        assert_eq!(run.want(31_000), NOTES);
+        assert_eq!(run.on(31_500, true), [None, Some((0, 500, 100))]);
+        // The slide is still on in Presenter, but it does not come back by itself.
+        assert_eq!(run.want(90_000), NOTES);
+        // Another song with phrases that Presenter named goes too.
+        run.slide(100_000, Some("901"), "Haj");
+        assert_eq!(run.want(100_000), Want::Phrases(901));
+        run.push(101_000, main(3));
+        assert_eq!(run.on(101_010, true), [Some((1, 10, 100)), None]);
+        assert_eq!(run.want(101_010), NOTES);
+    }
+
+    #[test]
+    fn a_phrase_note_of_a_song_without_phrases_takes_nothing_back() {
+        let mut run = Run::silent();
+        run.push(0, Cue::Deck(5));
+        run.slide(1000, Some("foreign"), "Haj");
+        assert_eq!(run.want(1000), text(Some("foreign"), None), "at once");
+        run.push(2000, main(1));
+        assert_eq!(run.want(2000), text(Some("foreign"), None));
+        run.slide(3000, Some("12"), "Haj");
+        assert_eq!(run.want(3000), text(Some("12"), Some(12)));
     }
 
     #[test]
@@ -1037,10 +1213,11 @@ mod tests {
         run.slide(500, Some("900"), "Haj");
         assert_eq!(run.on(1000, true)[0], Some((1, 1000, 100)));
         // Another song ends them, and coming back does not start them again.
-        run.slide(2000, Some("163"), "Haj");
-        run.slide(3000, Some("900"), "Haj");
-        assert_eq!(run.want(3000), NOTES);
-        assert_eq!(run.on(3000, true), [None, None]);
+        run.slide(25_000, Some("163"), "Haj");
+        run.slide(26_000, Some("900"), "Haj");
+        assert_eq!(run.want(25_999), text(Some("163"), Some(163)));
+        assert_eq!(run.on(26_000, true), [None, None]);
+        assert_eq!(run.want(26_000), NOTES);
     }
 
     #[test]

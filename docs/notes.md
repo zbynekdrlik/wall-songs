@@ -51,7 +51,8 @@ library = "NEW LEVEL"
 
 - The slide that is on in Presenter is on here, as a whole and with its line breaks, in the style of the song. A new slide sends the old one away; an empty slide leaves the picture empty.
 - A song file with phrases is led by notes, and Presenter's text of that song is not shown. Every other song is led by Presenter, and phrase notes do nothing for it. A file that has only a style gives its style to the text.
-- Which song is on says the latest one to name it: the song note of Ableton, or Presenter when it goes to another presentation.
+- Who really does something on the stage leads. The song note of Ableton changes the song at once; Presenter changes it with the first slide of another song that has a text, not by only choosing a presentation.
+- While Ableton plays the phrases of a song, a slide of another song waits: it comes on when no note has come for 20 seconds, and the next phrase of Ableton cancels it. So a stray click in Presenter changes nothing during a song, and after it you can go on by hand. If Presenter did take over, the next phrase of Ableton brings its song back.
 - Only in `library` does the number of a presentation mean the song with that number here and in Ableton. A presentation of another library is shown too, in the style of the event.
 - A slide that is edited while it is on is on again as soon as its new text is prepared.
 - The texts of the songs of the nearest event are prepared ahead when `[ableset]` has an address, so their first slide costs no empty picture.
