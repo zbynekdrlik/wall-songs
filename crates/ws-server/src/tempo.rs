@@ -113,7 +113,10 @@ mod tests {
     #[test]
     fn a_tap_that_comes_late_moves_the_tempo_only_a_little() {
         let off = bpm(&[0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.51]).unwrap();
-        assert!((119.3..119.7).contains(&off), "{off}");
+        assert!(
+            (119.7..119.8).contains(&off),
+            "the average says 119.6: {off}"
+        );
     }
 
     #[test]

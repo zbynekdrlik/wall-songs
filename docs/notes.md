@@ -14,11 +14,7 @@ Ableton sends the notes it has always sent to Arena. wall-songs listens to the s
 
 Channels count from 1, notes from 0. The number of a phrase is the `number` in its song file, so it is the column of Arena. Other channels are only recorded.
 
-## The tempo
-
-At the start of a song Ableton taps its tempo, eight times, one tap a beat, the same way as for Arena. From the fourth tap on the song goes by it: when the band plays 131 beats a minute and the song file says 128, the motions, the beats and the lengths of the phrases run that much faster. The taps give the tempo to a few hundredths of a beat a minute. Half and double taps mean the same tempo.
-
-Without taps the song goes by the `bpm` of its file. The page shows which of the two it is, and says when they are more than three percent apart.
+Note 99 on channels 14 and 9 is no phrase: in Arena it brings that track to the front. Ableton sends it with every phrase; here a phrase does that by itself.
 
 Which song is in which deck is written in `decks.toml`, in the folder with `config.toml`:
 
@@ -36,6 +32,12 @@ Which song is in which deck is written in `decks.toml`, in the folder with `conf
 - Until the first note the `song` of `config.toml` plays by itself, both tracks at once.
 
 All files in `songs` are on the graphics card from the start, so a change of the song costs no picture. A broken file is named on the page and the others play. Changed songs, themes and `decks.toml` are taken over within about two seconds.
+
+## The tempo
+
+At the start of a song Ableton taps its tempo, eight times, one tap a beat, the same way as for Arena. From the fourth tap on the song goes by it: when the band plays 131 beats a minute and the song file says 128, the motions, the beats and the lengths of the phrases run that much faster. The taps give the tempo to a few hundredths of a beat a minute. Half and double taps mean the same tempo.
+
+Without taps the song goes by the `bpm` of its file. The page shows which of the two it is, and says when they are more than three percent apart.
 
 ## A run without Ableton
 

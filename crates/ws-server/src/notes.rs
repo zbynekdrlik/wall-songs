@@ -143,7 +143,7 @@ fn write_down(
     mut recorder: Option<impl Write>,
     board: &Board,
 ) {
-    let mut failed = false;
+    let mut trouble = Trouble::default();
     for Heard { at, note } in notes {
         let arrived = clock.date(at, || SystemTime::now() - at.elapsed());
         match Cue::of(&note) {
@@ -153,14 +153,21 @@ fn write_down(
         board.midi(|midi| midi.notes += u64::from(note.velocity > 0));
         if let Some(file) = &mut recorder {
             let written = file.write_all(line(&arrived, &note).as_bytes());
-            // A full disk is told once, not at every note.
-            if let Err(e) = &written
-                && !failed
-            {
+            if let Some(e) = trouble.news(written.err()) {
                 error!(error = %e, "the notes cannot be recorded");
             }
-            failed = written.is_err();
         }
+    }
+}
+
+/// Tells a trouble that goes on only once: a full disk not at every note.
+#[derive(Default)]
+struct Trouble(bool);
+
+impl Trouble {
+    fn news<E>(&mut self, error: Option<E>) -> Option<E> {
+        let before = std::mem::replace(&mut self.0, error.is_some());
+        error.filter(|_| !before)
     }
 }
 
@@ -248,6 +255,32 @@ mod tests {
         let (drawn, board) = send(&[PRESSED, PRESSED], &disk);
         assert_eq!(drawn.len(), 2);
         assert_eq!(board.status().midi.notes, 2);
+    }
+
+    #[test]
+    fn a_trouble_is_told_when_it_begins_and_when_it_begins_again() {
+        let mut trouble = Trouble::default();
+        let told = [None, Some(1), Some(2), None, Some(3)].map(|e| trouble.news(e));
+        assert_eq!(told, [None, Some(1), None, None, Some(3)]);
+    }
+
+    #[test]
+    fn a_note_that_waited_is_written_with_the_time_it_arrived() {
+        let hour = Duration::from_secs(3600);
+        let now = Instant::now();
+        let (send, notes) = channel();
+        for at in [now - hour, now] {
+            send.send(Heard { at, note: PRESSED }).unwrap();
+        }
+        drop(send);
+        let disk = Disk::default();
+        // Both come after a long pause, so the date is asked for each of them.
+        let clock = Clock::start(now - 3 * hour, SystemTime::UNIX_EPOCH);
+        write_down(&notes, clock, Some(disk.clone()), &Board::default());
+        let written = disk.0.lock().unwrap().0.clone();
+        let Recording(read) = Recording::parse(&written).unwrap();
+        let apart = read[1].0.as_secs_f64();
+        assert!((apart - 3600.0).abs() < 1.0, "{written}");
     }
 
     #[test]
