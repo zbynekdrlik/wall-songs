@@ -415,7 +415,8 @@ mod tests {
     #[test]
     fn a_word_and_its_letters_grow_around_the_middle_of_a_capital() {
         let text = laid("HHHH\nHH", 0.5);
-        for (index, middle) in text.words.iter().enumerate() {
+        for (index, own_word) in text.words.iter().enumerate() {
+            let middle = own_word.centre;
             let [left, bottom, right, top] = ink(&word(&text, index));
             let drawn = [(left + right) / 2.0, (bottom + top) / 2.0];
             let off = [middle[0] - drawn[0], middle[1] - drawn[1]];
