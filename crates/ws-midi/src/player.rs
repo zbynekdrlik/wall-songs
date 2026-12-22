@@ -8,7 +8,8 @@ const ASK: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Played {
-    Begun,
+    /// The moment from which the times of the list count.
+    Begun(Instant),
     Ended,
 }
 
@@ -27,8 +28,8 @@ pub fn play<T: Send + 'static>(
                 return;
             }
         }
-        told(Played::Begun);
         let start = Instant::now();
+        told(Played::Begun(start));
         for (time, entry) in list {
             let at = start + time;
             if stop.after(at.saturating_duration_since(Instant::now())) {
@@ -77,11 +78,13 @@ mod tests {
             "it is not ready yet"
         );
         ready.store(true, Ordering::Relaxed);
-        assert_eq!(told.recv_timeout(PATIENCE), Ok(Played::Begun));
+        let Ok(Played::Begun(start)) = told.recv_timeout(PATIENCE) else {
+            panic!("it does not begin");
+        };
         let got = [(); 4].map(|()| heard.recv_timeout(PATIENCE).unwrap());
         assert_eq!(told.recv_timeout(PATIENCE), Ok(Played::Ended));
         assert_eq!(got.map(|(_, note, _)| note.number), [1, 2, 3, 4]);
-        assert_eq!(got.map(|(at, ..)| at - got[0].0), times);
+        assert_eq!(got.map(|(at, ..)| at - start), times);
         for (at, _, came) in got {
             assert!(came >= at, "never before its time");
         }
@@ -97,7 +100,8 @@ mod tests {
             |_, _| panic!("it was stopped"),
             move |played| tell.send(played).unwrap(),
         );
-        assert_eq!(told.recv_timeout(PATIENCE), Ok(Played::Begun));
+        let begun = told.recv_timeout(PATIENCE);
+        assert!(matches!(begun, Ok(Played::Begun(_))), "{begun:?}");
         drop(player);
         assert!(start.elapsed() < PATIENCE);
         assert!(told.recv().is_err(), "it did not get to the end");

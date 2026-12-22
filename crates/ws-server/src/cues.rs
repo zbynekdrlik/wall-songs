@@ -183,7 +183,9 @@ pub struct Cues {
     chosen: Option<(String, Instant)>,
     /// The phrases of this song in the order they were asked for, as far back as they matter.
     begun: Vec<Begun>,
-    /// What Presenter has on, or the slide the operator tapped after it.
+    /// What Presenter told last.
+    told: Option<Slide>,
+    /// That slide, or the one the operator tapped after it.
     slide: Option<Shown>,
     before: Option<Shown>,
     /// Where the song that is on has its text from, when the operator said so.
@@ -345,6 +347,13 @@ impl Cues {
     }
 
     fn take_slide(&mut self, slide: Slide, at: Instant, index: &Index) {
+        let told = self.told.replace(slide.clone());
+        if told.is_some_and(|told| is_told_again(&told, &slide)) {
+            if let Some(((chosen, _), id)) = self.chosen.as_mut().zip(slide.presentation) {
+                *chosen = id;
+            }
+            return;
+        }
         self.put(slide.clone(), at);
         self.claim = None;
         let Some(id) = slide.presentation else {
@@ -478,9 +487,9 @@ impl Cues {
         [&self.slide, &self.before].map(|shown| shown.as_ref().and_then(playing))
     }
 
-    /// The tempo that Ableton tapped for the song that is on.
+    /// The tempo that Ableton tapped for the song that is on, or before it named any.
     pub fn tempo(&self) -> Option<Tempo> {
-        self.tempo.filter(|_| self.in_tempo)
+        self.tempo.filter(|_| self.in_tempo || self.song.is_none())
     }
 
     /// Seconds of `song` as it is written: the band may play it faster or slower than its file
@@ -545,6 +554,15 @@ impl Cues {
 fn position(song: &Song, begun: &Begun) -> Option<usize> {
     let mut phrases = song.track(begun.track).iter();
     phrases.position(|phrase| phrase.number == begun.number)
+}
+
+/// After a restart Presenter tells what is on, which is known already: from a recording, that has
+/// the text of a slide but not its id. The slide goes on and does not come again.
+fn is_told_again(told: &Slide, slide: &Slide) -> bool {
+    let numbers = told.number.is_some() && told.number == slide.number;
+    let same_song = numbers || told.presentation == slide.presentation;
+    let recorded = told.id.is_none() && slide.id.is_some();
+    recorded && same_song && told.text == slide.text
 }
 
 /// How much of its way out is done, from 0 to 1, by what began at `at` and has to go at `until`;

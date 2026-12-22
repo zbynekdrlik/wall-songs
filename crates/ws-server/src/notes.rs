@@ -8,8 +8,8 @@ use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::recording::{Clock, Recording, line};
 use std::io::Write;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime};
 use tracing::{debug, error, info, warn};
@@ -23,8 +23,13 @@ const KEPT_DAYS: usize = 30;
 pub enum Source {
     /// The MIDI port whose name starts like this.
     Port(String),
-    /// A file with its name; it is played once, as soon as every song is prepared.
-    File(String, Recording),
+    /// A file; it is played once, as soon as every song is prepared.
+    File {
+        name: String,
+        notes: Recording,
+        /// Gets the moment when it begins.
+        start: Arc<OnceLock<Instant>>,
+    },
 }
 
 /// The running source of the notes. It stops when this is dropped.
@@ -85,7 +90,11 @@ pub fn start(
                 ws_midi::listen(System, wanted, hear, move |port| tell_port(&told, port))
             })
         }
-        Source::File(name, Recording { list, .. }) => {
+        Source::File {
+            name,
+            notes: Recording { list, .. },
+            start,
+        } => {
             board.midi(|midi| midi.port = Some(name.clone()));
             let asked = board.clone();
             let ready = move || {
@@ -97,9 +106,13 @@ pub fn start(
                 let hear = move |at, input| inlet(Arrived { at, input });
                 ws_midi::play(list, ready, hear, move |played| {
                     info!(name, ?played, "notes from a file");
+                    if let Played::Begun(at) = played {
+                        // It begins once, so nothing can be there yet.
+                        start.get_or_init(|| at);
+                    }
                     told.midi(|midi| {
                         midi.state = match played {
-                            Played::Begun => MidiState::Replay,
+                            Played::Begun(_) => MidiState::Replay,
                             Played::Ended => MidiState::Ended,
                         }
                     });

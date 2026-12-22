@@ -17,6 +17,7 @@ ws-midi = { workspace = true }
 ws-model = { workspace = true }
 ws-ndi = { workspace = true }
 ws-rig = { workspace = true }
+ws-sound = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { workspace = true }
@@ -32,6 +33,7 @@ unicode-normalization = { workspace = true }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+hound = { workspace = true }
 png = "0.18"
 tokio-tungstenite = { workspace = true }
 

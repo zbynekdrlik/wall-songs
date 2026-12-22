@@ -5,6 +5,7 @@
 
 use axum::Json;
 use axum::extract::ws::{Message, WebSocketUpgrade};
+use axum::http::StatusCode;
 use axum::routing::get;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -347,6 +348,31 @@ fn notes_start_the_phrases_of_both_tracks() {
     }
 }
 
+/// What the service recorded so many seconds ago.
+fn recorded(root: &Root, lines: &[(u64, &str)]) {
+    let now = time::OffsetDateTime::now_utc();
+    let line = |(seconds, what): &(u64, &str)| {
+        let date = now - Duration::from_secs(*seconds);
+        let date = date.format(&time::format_description::well_known::Rfc3339);
+        format!("{} {what}\n", date.unwrap())
+    };
+    let text: String = lines.iter().map(line).collect();
+    std::fs::create_dir(root.path.join("logs")).unwrap();
+    root.write(&format!("logs/notes.{}.txt", now.date()), &text);
+}
+
+#[test]
+fn after_a_restart_the_song_that_was_on_goes_on() {
+    let root = Root::with_songs("resume");
+    let notes = [(60, "12 4 100  # deck 6"), (20, "14 2 100  # main 3")];
+    recorded(&root, &notes);
+    let mut service = root.start();
+    let status = service.until(showing("Radujme sa!"));
+    assert_eq!(status.engine.lead, Lead::Notes);
+    assert_eq!(status.engine.song.as_deref(), Some("900 Koleda"));
+    assert_eq!(status.midi.notes, 0, "none came since");
+}
+
 #[test]
 fn a_change_of_the_song_costs_no_picture() {
     let root = Root::with_songs("change");
@@ -451,7 +477,11 @@ impl Presenter {
             .route("/live/ws", get(live))
             .route(
                 "/stage/snapshot",
-                get(async move || Json(snapshot(first.borrow().unwrap_or(0)))),
+                get(async move || {
+                    let on = *first.borrow();
+                    on.map(|on| Json(snapshot(on)))
+                        .ok_or(StatusCode::SERVICE_UNAVAILABLE)
+                }),
             )
             .route("/presentations/p", get(async move || whole()));
         let serving = tokio::runtime::Runtime::new().unwrap();
@@ -516,6 +546,36 @@ fn a_slide_of_presenter_is_on_and_stays_when_presenter_goes() {
     for line in [" text 163 Radujme sa!\n", " text 163\n"] {
         assert!(recorded.contains(line), "{line}: {recorded}");
     }
+}
+
+#[test]
+fn after_a_restart_the_slide_that_was_on_goes_on() {
+    let presenter = Presenter::start();
+    presenter.on.send(None).unwrap();
+    let root = Root::with_songs("resume-slide");
+    let mut config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    config += &format!("\n[presenter]\nurl = \"{}\"\n", presenter.address);
+    root.write("config.toml", &config);
+    recorded(&root, &[(20, "text 163 Narodil sa Kristus Pán")]);
+    let mut service = root.start();
+    let known = service.until(showing("Narodil sa Kristus Pán"));
+    assert_eq!(known.engine.lead, Lead::Presenter);
+    assert_eq!(known.engine.song.as_deref(), Some("163 (záznam)"));
+    // Presenter tells all of it now. What is on stays on while that is prepared.
+    presenter.on.send(Some(0)).unwrap();
+    let told = service.until(|s| s.engine.song.as_deref() == Some("163 Koleda"));
+    assert_eq!(told.engine.showing, ["Narodil sa Kristus Pán"]);
+    let log = log_of(&root.path);
+    let changes: Vec<_> = log
+        .lines()
+        .filter(|l| l.contains("the song is on"))
+        .collect();
+    assert!(!changes.is_empty(), "{log}");
+    for change in changes {
+        assert!(change.contains("empty_pictures=0"), "{change}");
+    }
+    presenter.on.send(Some(1)).unwrap();
+    service.until(showing("Radujme sa!"));
 }
 
 #[test]
@@ -714,6 +774,54 @@ fn a_still_is_written_without_a_service() {
         Some(1),
         "a song that cannot be read"
     );
+}
+
+#[test]
+fn a_still_follows_the_sound_of_a_file() {
+    let root = Root::new("still-sound");
+    root.write(
+        "song.toml",
+        "number = 7\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 1\n\
+         text = \"Radujme sa!\"\nmotion = \"breathe\"",
+    );
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: 44_100,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let sound = root.path.join("band.wav");
+    let mut file = hound::WavWriter::create(&sound, spec).unwrap();
+    // One second of silence and one of a deep tone, on both channels.
+    for i in 0..2 * 44_100 {
+        let wave = (f64::from(i) / 44_100.0 * 60.0 * std::f64::consts::TAU).sin();
+        let sample = if i < 44_100 {
+            0
+        } else {
+            (wave * 16_000.0) as i16
+        };
+        file.write_sample(sample).unwrap();
+        file.write_sample(sample).unwrap();
+    }
+    file.finalize().unwrap();
+    let still = |at: &str, sound: Option<&Path>| {
+        let out = root.path.join("a.png");
+        let mut run = Command::new(PROGRAM);
+        run.args(["still", "--at", at, "--out"]).arg(&out);
+        run.arg("--root").arg(&root.path);
+        if let Some(sound) = sound {
+            run.arg("--sound").arg(sound);
+        }
+        let done = run.output().unwrap();
+        let picture = done.status.success().then(|| std::fs::read(out).unwrap());
+        picture.ok_or(String::from_utf8(done.stderr).unwrap())
+    };
+    let [silence, tone] = ["0.5", "1.5"].map(|at| still(at, Some(&sound)).unwrap());
+    assert!(tone != silence, "the text follows the deep tone");
+    let drum = still("1.5", None).unwrap();
+    assert!(drum != tone && drum != silence, "the made-up drum");
+    let error = still("1.5", Some(Path::new("/nowhere.wav"))).unwrap_err();
+    assert!(error.starts_with("/nowhere.wav: "), "{error}");
 }
 
 /// One picture of `CAROL` without its second track, by itself or as the notes lead it.

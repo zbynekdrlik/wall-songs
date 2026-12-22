@@ -1046,7 +1046,7 @@ pub(crate) mod tests {
         };
         let after = now();
         let colour = |song: &Prepared| {
-            let scene = crate::show::alone(song, 1.0);
+            let scene = crate::show::alone(song, 1.0, None);
             scene.glyphs[0].fill
         };
         for (before, after) in before.iter().zip(&after) {
@@ -1154,7 +1154,7 @@ pub(crate) mod tests {
         let root = Root::new("nothing");
         let library = root.open(&Config::default());
         let nothing = library.nothing().unwrap();
-        assert!(crate::show::alone(&nothing, 1.0).glyphs.is_empty());
+        assert!(crate::show::alone(&nothing, 1.0, None).glyphs.is_empty());
     }
 
     fn presentation(id: &str, number: Option<u16>, texts: &[&str]) -> Arc<Presentation> {

@@ -3,6 +3,7 @@
 
 use crate::choices::Choices;
 use crate::input::{Input, Tap};
+use crate::recording::Recording;
 use std::sync::Arc;
 use ws_model::motion::Uses;
 use ws_model::{Phrase, SecondPlace, Song, StylePatch};
@@ -11,8 +12,8 @@ use ws_rig::presenter::Presentation;
 /// The tempo of a song that has no file: Presenter does not know any.
 const BPM: f64 = 120.0;
 
-/// The presentations to keep ready and how they move. Their `number` is that of a song of the band, or `None`:
-/// other libraries use the same numbers for other songs.
+/// The presentations to keep ready and how they move. Their `number` is that of a song of the
+/// band, or `None`: other libraries use the same numbers for other songs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Texts {
     /// The one that is chosen in Presenter.
@@ -30,6 +31,15 @@ pub fn key_of(presentation: &Presentation) -> String {
 }
 
 impl Texts {
+    /// The texts of a file, there before it is played.
+    pub fn recorded(recording: &Recording, choices: Choices) -> Texts {
+        Texts {
+            live: None,
+            ahead: recording.texts.clone(),
+            choices,
+        }
+    }
+
     /// `true` when this was for the texts and something has to be prepared for it.
     pub fn take(&mut self, input: &Input) -> bool {
         match input {

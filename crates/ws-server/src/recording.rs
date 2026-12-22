@@ -68,12 +68,7 @@ impl Recording {
                 if list.last().is_some_and(|(before, _)| at < *before) {
                     return Err("this is earlier than the line before".into());
                 }
-                let input = match word(what) {
-                    ("text", text) => Input::Slide(slide(text, &mut texts)?),
-                    ("tap", what) => Input::Tap(tap(what, &mut texts)?),
-                    _ => Input::Note(note(what)?),
-                };
-                Ok((at, input))
+                Ok((at, input(what, &mut texts)?))
             });
             list.push(entry.map_err(|e| format!("line {}: {e}", i + 1))?);
         }
@@ -89,6 +84,15 @@ fn word(written: &str) -> (&str, &str) {
         .split_once(char::is_whitespace)
         .unwrap_or((written, ""));
     (word, rest.trim())
+}
+
+/// What follows the time in a line.
+fn input(written: &str, texts: &mut Vec<Presentation>) -> Result<Input, String> {
+    Ok(match word(written) {
+        ("text", text) => Input::Slide(slide(text, texts)?),
+        ("tap", what) => Input::Tap(tap(what, texts)?),
+        _ => Input::Note(note(written)?),
+    })
 }
 
 /// What follows the word `tap`.
@@ -272,6 +276,15 @@ fn tap_line(tap: &Tap) -> String {
             format!("type {song} {}", name.as_deref().unwrap_or("-"))
         }
     }
+}
+
+/// What a line that wall-songs wrote itself says, and when that arrived; `None` for any other.
+pub fn dated(line: &str, texts: &mut Vec<Presentation>) -> Option<(SystemTime, Input)> {
+    let (time, what) = word(line);
+    let Ok(Time::Date(date)) = Time::parse(time) else {
+        return None;
+    };
+    Some((date.into(), input(what, texts).ok()?))
 }
 
 /// The line of something that arrived; `None` for what is not on by itself.

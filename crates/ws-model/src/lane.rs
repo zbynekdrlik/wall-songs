@@ -3,7 +3,7 @@
 //! out what it means for one phrase.
 
 use crate::ease::Ease;
-use crate::sound::Band;
+use crate::sound::{Band, Drum};
 use serde::Deserialize;
 
 /// A length of time.
@@ -152,6 +152,8 @@ pub enum Drive {
     Leave(Vec<Key>),
     /// Follows the sound: `quiet` in silence, `loud` at full strength.
     Sound { band: Band, quiet: f32, loud: f32 },
+    /// Keys from every hit of a drum, as large as the hit is strong.
+    Hits { drum: Drum, keys: Vec<Key> },
 }
 
 /// Which words or letters a lane moves, and which of them first.
@@ -211,6 +213,7 @@ struct LaneFile {
     order: Option<Order>,
     keys: Option<Vec<Key>>,
     repeat: Option<At>,
+    on: Option<Drum>,
     leave: Option<Vec<Key>>,
     sound: Option<Band>,
     quiet: Option<f32>,
@@ -243,9 +246,12 @@ impl TryFrom<LaneFile> for Lane {
         };
         let order = file.order.unwrap_or_default();
         let drive = match (file.keys, file.leave, file.sound, file.quiet, file.loud) {
-            (Some(keys), None, None, None, None) => Drive::Keys {
-                keys,
-                repeat: file.repeat,
+            (Some(keys), None, None, None, None) => match file.on {
+                Some(drum) => Drive::Hits { drum, keys },
+                None => Drive::Keys {
+                    keys,
+                    repeat: file.repeat,
+                },
             },
             (None, Some(keys), None, None, None) => Drive::Leave(keys),
             (None, None, Some(band), Some(quiet), Some(loud)) => {
@@ -256,8 +262,11 @@ impl TryFrom<LaneFile> for Lane {
             }
             _ => return Err("a lane needs `keys`, `leave`, or `sound` with `quiet` and `loud`"),
         };
+        if file.on.is_some() && !matches!(drive, Drive::Hits { .. }) {
+            return Err("`on` is for `keys`, counted from the hit");
+        }
         if file.repeat.is_some() && !matches!(drive, Drive::Keys { .. }) {
-            return Err("`repeat` is for `keys`");
+            return Err("`repeat` is for `keys` without `on`");
         }
 
         let set = file.set;
@@ -350,6 +359,8 @@ mod tests {
             panic!("{glow:?}");
         };
         assert_eq!((keys.len(), repeat), (1, Some(At::Beat(1.0))));
+        let hits = lane(&format!("set = \"y\"\non = \"snare\"\n{KEYS}"));
+        assert!(matches!(hits.drive, Drive::Hits { drum: Drum::Snare, keys } if keys.len() == 1));
         let leave = lane("set = \"opacity\"\nleave = [{ beat = -1, to = 1, ease = \"over\" }]");
         assert!(matches!(leave.drive, Drive::Leave(keys) if keys[0].ease == Ease::Over));
     }
@@ -386,6 +397,16 @@ mod tests {
                 "repeat = { beat = 1 }\nleave = [{ beat = 0, to = 1 }]",
                 "`repeat` is for",
             ),
+            ("on = \"kick\"\nrepeat = { beat = 1 }\nKEYS", "without `on`"),
+            (
+                "on = \"snare\"\nleave = [{ beat = 0, to = 1 }]",
+                "`on` is for",
+            ),
+            (
+                "on = \"snare\"\nsound = \"low\"\nquiet = 0\nloud = 1",
+                "`on` is for",
+            ),
+            ("on = \"tom\"\nKEYS", "unknown variant `tom`"),
             ("from = \"left\"\nKEYS", "`from` is for"),
             ("length = 3\nKEYS", "`length` is for"),
             ("every = { beat = 1 }\nKEYS", "`every` is for"),

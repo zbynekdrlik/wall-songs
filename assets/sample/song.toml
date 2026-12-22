@@ -37,11 +37,12 @@ beats = 8
 motion = [{ use = "land", speed = 0.5 }, "sparkle", "blow"]
 lock = { colour = "#ffd166" }
 
+# With the band: a jump on every bass drum, a crack on every snare.
 [[main]]
 number = 3
 text = "Veseľme sa!"
 beats = 8
-motion = ["focus", { use = "float", strength = 1.5 }, "melt"]
+motion = ["focus", "punch", "crack", { use = "float", strength = 0.5 }, "melt"]
 
 # The bells are the motion of this song that is defined above.
 [[main]]

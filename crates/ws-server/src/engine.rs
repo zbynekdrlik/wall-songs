@@ -4,6 +4,7 @@
 use crate::board::Board;
 use crate::config::Config;
 use crate::cues::{Cue, Cues, Due as Taken, Effect};
+use crate::hearing::Hearing;
 use crate::input::Arrived;
 use crate::library::{Index, Library};
 use crate::live::shown;
@@ -52,24 +53,13 @@ impl Drop for Running {
 }
 
 /// Starts the engine and keeps it running: after a failure it reads its files and opens the
-/// graphics card again. `arriving` says what is on; what it said stays known over a failure.
-/// `texts` are ready before anything arrives.
-pub fn start(
-    root: PathBuf,
-    board: Arc<Board>,
-    arriving: Receiver<Arrived>,
-    texts: Texts,
-) -> std::io::Result<Running> {
+/// graphics card again. What `outside` said stays known over a failure.
+pub fn start(root: PathBuf, board: Arc<Board>, mut outside: Outside) -> std::io::Result<Running> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
     let thread = std::thread::Builder::new()
         .name("engine".into())
         .spawn(move || {
-            let mut outside = Outside {
-                arriving,
-                cues: Cues::default(),
-                texts,
-            };
             while !stopped.load(Ordering::Relaxed) {
                 board.starting();
                 if let Err(e) = run(&root, &board, &stopped, &mut outside) {
@@ -85,11 +75,14 @@ pub fn start(
     })
 }
 
-/// What came from outside so far.
-struct Outside {
+/// What comes from outside, and what came so far.
+pub struct Outside {
     arriving: Receiver<Arrived>,
+    /// From before this start.
+    before: Vec<Arrived>,
     cues: Cues,
     texts: Texts,
+    hearing: Hearing,
 }
 
 fn run(
@@ -100,6 +93,7 @@ fn run(
 ) -> Result<(), String> {
     let config = Config::load(root)?;
     let mut library = Library::open(root, &config)?;
+    outside.go_on(&library.index());
     // After a failure: what arrived meanwhile.
     outside.take();
     library.set_texts(&outside.texts);
@@ -159,7 +153,7 @@ fn run(
         }
         let seconds = due.at.as_secs_f64();
         let job = show
-            .draw(cues, due.instant, seconds)
+            .draw(cues, due.instant, seconds, outside.hearing.at(due.instant))
             .map_err(|e| e.to_string())?
             .map(|drawn| Job {
                 drawn,
@@ -203,6 +197,36 @@ fn run(
 }
 
 impl Outside {
+    /// `arriving` says what is on, `before` what was on when wall-songs ended. The `texts` are
+    /// ready before anything arrives, and the motions follow `hearing`.
+    pub fn new(
+        arriving: Receiver<Arrived>,
+        before: Vec<Arrived>,
+        texts: Texts,
+        hearing: Hearing,
+    ) -> Outside {
+        Outside {
+            arriving,
+            before,
+            cues: Cues::default(),
+            texts,
+            hearing,
+        }
+    }
+
+    /// Goes on with what was on before this start, before anything new is looked at. It is no news:
+    /// nobody counts or logs it again.
+    fn go_on(&mut self, index: &Index) {
+        let Some(last) = self.before.last().map(|last| last.at) else {
+            return;
+        };
+        for arrived in self.before.drain(..) {
+            self.cues.push(arrived);
+        }
+        self.cues.advance(last, index);
+        info!(song = ?self.cues.want(index), "goes on with what was on before the start");
+    }
+
     /// Takes what arrived. `true` when other presentations are to be kept ready or in another way.
     fn take(&mut self) -> bool {
         let mut other = false;

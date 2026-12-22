@@ -7,7 +7,7 @@ use crate::lane::{Delay, Drive, Key, Lane, Order, Property};
 use crate::look::{Look, Shape, Spot};
 use crate::motion::{Lanes, Library, Use, Uses};
 use crate::random::noise;
-use crate::sound::{Band, Sound};
+use crate::sound::{Band, Drum, Hit, Sound};
 
 /// How long a text takes to leave when something else takes its place.
 pub const LEAVE_SECONDS: f64 = 0.15;
@@ -21,6 +21,21 @@ pub struct Moment {
     /// Something else took its place: how much of its way out is done, from 0 to 1. Its lanes
     /// that leave run then, all of them in the time there is.
     pub leaving: Option<f64>,
+}
+
+impl Moment {
+    /// The same phrase so many seconds before, with the sound of then as far as it is known.
+    pub fn earlier(&self, seconds: f64) -> Moment {
+        Moment {
+            seconds: self.seconds - seconds,
+            sound: self.sound.earlier(seconds),
+            // Before something took its place it did not leave.
+            leaving: self
+                .leaving
+                .map(|done| done - seconds / LEAVE_SECONDS)
+                .filter(|done| *done >= 0.0),
+        }
+    }
 }
 
 /// What a phrase is, as far as its lanes care.
@@ -67,6 +82,12 @@ enum Source {
         band: Band,
         quiet: f32,
         loud: f32,
+    },
+    Hits {
+        drum: Drum,
+        points: Vec<Point>,
+        /// The value without a hit: it changes nothing.
+        plain: f32,
     },
 }
 
@@ -156,12 +177,33 @@ impl Moves {
         self.look(&self.letters, letter, moment)
     }
 
+    /// Only the sparks of a letter of a word, everything together.
+    pub fn sparkles(&self, word: usize, letter: usize, moment: &Moment) -> f32 {
+        [
+            (&self.whole, 0),
+            (&self.words, word),
+            (&self.letters, letter),
+        ]
+        .into_iter()
+        .flat_map(|(moves, part)| moves.iter().map(move |one| (one, part)))
+        .filter(|(one, _)| one.set == Property::Sparkles)
+        .filter_map(|(one, part)| one.value(part, moment, self.left(moment)))
+        .map(|value| value.max(0.0))
+        .sum()
+    }
+
+    /// The rest of the way out, when something else took the place of the phrase.
+    fn left(&self, moment: &Moment) -> Option<f64> {
+        let left = |done| (1.0 - done) * self.way_out;
+        moment.leaving.map(left)
+    }
+
     fn look(&self, moves: &[Move], part: usize, moment: &Moment) -> Look {
         let spot = Spot {
             part,
             seconds: moment.seconds,
         };
-        let left = moment.leaving.map(|done| (1.0 - done) * self.way_out);
+        let left = self.left(moment);
         let mut look = Look::PLAIN;
         for one in moves {
             if let Some(value) = one.value(part, moment, left) {
@@ -230,6 +272,11 @@ impl Move {
                 .collect();
             check(&points).map(|()| points)
         };
+        let delayed = || {
+            let start = used.delay.seconds(frame.bpm);
+            let known = start.is_finite().then_some(start);
+            known.ok_or("`delay` must be a number")
+        };
         let (source, start) = match &lane.drive {
             Drive::Keys { keys, repeat } => {
                 let repeat = repeat.map(seconds);
@@ -237,11 +284,7 @@ impl Move {
                     return Err("`repeat` must be more than zero".into());
                 }
                 let points = points(keys)?;
-                let start = used.delay.seconds(frame.bpm);
-                if !start.is_finite() {
-                    return Err("`delay` must be a number".into());
-                }
-                (Source::Keys { points, repeat }, start)
+                (Source::Keys { points, repeat }, delayed()?)
             }
             Drive::Leave(keys) => {
                 let source = Source::Leave {
@@ -258,6 +301,22 @@ impl Move {
                 }
                 let band = *band;
                 (Source::Sound { band, quiet, loud }, 0.0)
+            }
+            Drive::Hits { drum, keys } => {
+                let points = points(keys)?;
+                let plain = lane.set.neutral().unwrap_or(1.0);
+                if points.last().is_some_and(|last| last.to != plain) {
+                    return Err(format!(
+                        "after a hit it has to come back: the last key must be {plain}"
+                    ));
+                }
+                let drum = *drum;
+                let source = Source::Hits {
+                    drum,
+                    points,
+                    plain,
+                };
+                (source, delayed()?)
             }
         };
         let mut starts = vec![None; parts];
@@ -305,6 +364,24 @@ impl Move {
             }
             Source::Sound { band, quiet, loud } => {
                 Some(quiet + (loud - quiet) * moment.sound.band(*band))
+            }
+            Source::Hits {
+                drum,
+                points,
+                plain,
+            } => {
+                let hits = moment.sound.hits(*drum).0.into_iter().flatten();
+                let change = |hit: Hit| {
+                    let since = hit.seconds - start;
+                    let value = (since >= 0.0).then(|| value_at(points, since))??;
+                    Some((value - plain) * hit.strength.clamp(0.0, 1.0))
+                };
+                // While one hit still runs and the next is there, the stronger one counts, so
+                // that a roll does not pile up; to each side for itself, so that nothing jumps.
+                let (down, up) = hits
+                    .filter_map(change)
+                    .fold((0.0f32, 0.0f32), |ends, c| (ends.0.min(c), ends.1.max(c)));
+                Some(plain + down + up)
             }
         }
     }
@@ -481,6 +558,132 @@ mod tests {
             ..Sound::SILENCE
         };
         assert_eq!(with(treble), 0.2, "another band changes nothing");
+    }
+
+    /// So many seconds after hits of the bass drum of this strength, the newest first.
+    fn kicked(hits: &[(f64, f32)]) -> Moment {
+        let mut sound = Sound::SILENCE;
+        for (place, (seconds, strength)) in sound.kick.0.iter_mut().zip(hits) {
+            let (seconds, strength) = (*seconds, *strength);
+            *place = Some(Hit { seconds, strength });
+        }
+        Moment { sound, ..at(7.0) }
+    }
+
+    #[test]
+    fn a_lane_starts_at_every_hit_as_large_as_the_hit() {
+        let jump = words(
+            "set = \"scale\"\non = \"kick\"\n\
+             keys = [{ second = 0, to = 3 }, { second = 1, to = 1 }]",
+        );
+        let scale = |moment: &Moment| jump.word(0, moment).place.scale;
+        assert_eq!(scale(&at(7.0)), 1.0, "without a hit");
+        assert_eq!(scale(&kicked(&[(0.0, 1.0)])), 3.0);
+        assert_eq!(scale(&kicked(&[(0.5, 1.0)])), 2.0);
+        assert_eq!(scale(&kicked(&[(0.5, 0.5)])), 1.5, "a softer one");
+        assert_eq!(scale(&kicked(&[(0.5, 7.0)])), 2.0, "as strong as can be");
+        assert_eq!(scale(&kicked(&[(1.5, 1.0)])), 1.0, "over");
+        // The stronger one counts while two are there; they do not pile up.
+        assert_eq!(scale(&kicked(&[(0.25, 0.4), (0.5, 1.0)])), 2.0);
+        assert_eq!(scale(&kicked(&[(0.25, 1.0), (0.5, 1.0)])), 2.5);
+        // Another drum changes nothing.
+        let mut other = kicked(&[]);
+        other.sound.snare = kicked(&[(0.0, 1.0)]).sound.kick;
+        assert_eq!(scale(&other), 1.0);
+    }
+
+    #[test]
+    fn a_hit_runs_through_the_words_and_the_next_one_does_not_cut_it_off() {
+        let run = words(
+            "set = \"x\"\non = \"kick\"\neach = { second = 0.25 }\n\
+             keys = [{ second = 0, to = 1 }, { second = 0.5, to = -1 }, { second = 1, to = 0 }]",
+        );
+        let xs = |moment: &Moment| [0, 1, 2, 3].map(|word| run.word(word, moment).place.shift[0]);
+        assert_eq!(xs(&kicked(&[(0.25, 1.0)])), [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(xs(&kicked(&[(0.75, 1.0)])), [-0.5, -1.0, 0.0, 1.0]);
+        // The next hit starts at the first word while the last one is at the end.
+        let both = xs(&kicked(&[(0.0, 1.0), (0.75, 1.0)]));
+        assert_eq!(both, [0.5, -1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_motion_with_a_delay_is_an_echo_of_the_hit() {
+        let echo = Use {
+            delay: crate::lane::At::Beat(1.0),
+            strength: 0.5,
+            ..Use::of("go")
+        };
+        let motions: Motions = toml::from_str(
+            "[go]\nabout = \"\"\n[[go.whole]]\nset = \"x\"\non = \"kick\"\n\
+             keys = [{ second = 0, to = 1 }, { second = 1, to = 0 }]",
+        )
+        .unwrap();
+        let library = Library::shipped().with(&motions);
+        let moves = Moves::new(&Uses(vec![echo]), &library, &Lanes::default(), &FRAME).unwrap();
+        let x = |seconds| moves.whole(&kicked(&[(seconds, 1.0)])).place.shift[0];
+        assert_eq!([x(0.25), x(0.5), x(1.0)], [0.0, 0.5, 0.25]);
+    }
+
+    #[test]
+    fn the_shipped_hits_are_strong_short_and_can_be_read() {
+        let shipped = |name: &str| {
+            let uses = Uses(vec![Use::of(name)]);
+            Moves::new(&uses, &Library::shipped(), &Lanes::default(), &FRAME).unwrap()
+        };
+        let both = |hits: &[(f64, f32)]| {
+            let mut moment = kicked(hits);
+            moment.sound.snare = moment.sound.kick;
+            moment
+        };
+        for name in ["punch", "flash", "crack", "ripple"] {
+            let moves = shipped(name);
+            let looks = |moment: &Moment| {
+                let letters = (0..FRAME.letters).map(|letter| moves.letter(letter, moment));
+                let mut looks = vec![moves.whole(moment), moves.word(0, moment)];
+                looks.extend(letters);
+                looks
+            };
+            let still = |moment: &Moment| looks(moment).iter().all(|look| *look == Look::PLAIN);
+            assert!(still(&at(7.0)), "{name} without the band");
+            assert!(!still(&both(&[(0.05, 1.0)])), "{name} at the hit");
+            assert!(still(&both(&[(0.7, 1.0)])), "{name} is over");
+            for step in 0..70 {
+                for look in looks(&both(&[(f64::from(step) / 100.0, 1.0)])) {
+                    let (place, paint) = (look.place, look.paint);
+                    assert!((1.0..=1.2).contains(&place.scale), "{name}: {place:?}");
+                    assert!(place.shift.iter().all(|s| s.abs() < 0.3), "{name}");
+                    assert_eq!((paint.opacity, look.covered), (1.0, [0.0; 4]), "{name}");
+                }
+            }
+        }
+        // The mood: an outline that can be read, then everything.
+        let wake = shipped("wake");
+        let paint = |mood| {
+            let sound = Sound {
+                mood,
+                ..Sound::SILENCE
+            };
+            wake.whole(&Moment { sound, ..at(7.0) }).paint
+        };
+        assert_eq!((paint(0.0).outline, paint(0.0).fill), (1.0, 0.3));
+        assert_eq!((paint(1.0).outline, paint(1.0).fill), (0.0, 1.0));
+        assert!(paint(1.0).glow > paint(0.5).glow && paint(0.5).glow > paint(0.0).glow);
+    }
+
+    #[test]
+    fn the_sparks_of_a_letter_are_those_of_all_its_levels() {
+        let sparkling = own(
+            "[[whole]]\nset = \"sparkles\"\nkeys = [{ second = 0, to = 0.25 }]\n\
+             [[whole]]\nset = \"glow\"\nkeys = [{ second = 0, to = 5 }]\n\
+             [[words]]\nset = \"sparkles\"\nonly = 2\nkeys = [{ second = 0, to = 0.5 }]\n\
+             [[letters]]\nset = \"sparkles\"\nonly = 3\nkeys = [{ second = 0, to = 1 }]\n\
+             [[letters]]\nset = \"sparkles\"\nkeys = [{ second = 0, to = -9 }]",
+        )
+        .unwrap();
+        let sparkles = |word, letter| sparkling.sparkles(word, letter, &at(1.0));
+        assert_eq!(sparkles(0, 0), 0.25);
+        assert_eq!(sparkles(1, 3), 0.75);
+        assert_eq!(sparkles(1, 2), 1.75);
     }
 
     #[test]
@@ -757,6 +960,19 @@ mod tests {
                 "set = \"x\"\nsound = \"mid\"\nquiet = 0\nloud = inf",
                 "numbers",
             ),
+            (
+                "set = \"scale\"\non = \"kick\"\nkeys = [{ beat = 0, to = 2 }]",
+                "the last key must be 1",
+            ),
+            (
+                "set = \"x\"\non = \"kick\"\nkeys = [{ beat = 0, to = 1 }]",
+                "the last key must be 0",
+            ),
+            (
+                "set = \"opacity\"\non = \"kick\"\nkeys = [{ beat = 0, to = 0 }]",
+                "the last key must be 1",
+            ),
+            ("set = \"x\"\non = \"kick\"\nkeys = []", "no keys"),
         ] {
             let error = own(&format!("[[whole]]\n{lane}")).unwrap_err();
             assert!(error.contains("`whole` lane 1"), "{error}");
