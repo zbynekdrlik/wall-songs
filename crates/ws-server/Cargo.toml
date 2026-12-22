@@ -16,6 +16,7 @@ ws-engine = { workspace = true }
 ws-midi = { workspace = true }
 ws-model = { workspace = true }
 ws-ndi = { workspace = true }
+ws-sound = { workspace = true }
 axum = { version = "0.8.9", features = ["ws"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { workspace = true }
@@ -30,6 +31,7 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+hound = { workspace = true }
 png = "0.18"
 tokio-tungstenite = "0.30"
 

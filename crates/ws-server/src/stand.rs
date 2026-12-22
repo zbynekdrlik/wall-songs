@@ -77,7 +77,7 @@ impl Stand {
             Renderer::new(&song.content, width, height).map_err(|e| e.to_string())?;
         // The graphics card gets its programs with the first letters, which takes a while.
         renderer
-            .still(&show::alone(&song, 1.0))
+            .still(&show::alone(&song, 1.0, None))
             .map_err(|e| e.to_string())?;
         info!(
             song = song.title(),

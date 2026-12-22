@@ -10,14 +10,18 @@ pub mod config;
 pub mod cues;
 pub mod decks;
 pub mod engine;
+pub mod hearing;
 pub mod library;
 pub mod logs;
 pub mod notes;
 pub mod pace;
 pub mod recording;
+pub mod run;
 pub mod show;
 pub mod stand;
 pub mod tempo;
+#[cfg(test)]
+mod testing;
 pub mod times;
 pub mod web;
 
