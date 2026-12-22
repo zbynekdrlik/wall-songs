@@ -6,6 +6,7 @@ use crate::board::Board;
 use crate::cues::Want;
 use crate::library::{Index, Key, Library, Prepared};
 use crate::show;
+use crate::texts::Texts;
 use crate::times::milliseconds;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -35,6 +36,8 @@ pub enum News {
 
 enum Request {
     Want(Want),
+    /// The presentations to keep ready.
+    Keep(Texts),
     /// Letters nobody draws any more. They are let go of here, not on the drawing thread.
     Drop(Loaded),
 }
@@ -45,6 +48,7 @@ pub struct First {
     pub song: Arc<Prepared>,
     /// The file of the song; `None` when there was none to show and the song is an empty one.
     pub file: Option<Key>,
+    pub index: Index,
 }
 
 /// The drawing thread's side. Nothing here waits, except the end.
@@ -64,7 +68,8 @@ impl Stand {
         board: Arc<Board>,
     ) -> Result<(Stand, First), String> {
         let start = Instant::now();
-        let file = library.key(want).ok().flatten();
+        let index = library.index();
+        let file = index.key(&want).cloned();
         let ready = file.and_then(|file| Some((library.prepared(&file)?, Some(file))));
         let (song, file) = match ready {
             Some(ready) => ready,
@@ -94,7 +99,7 @@ impl Stand {
             board,
             news: tell,
             wanted: want,
-            index: None,
+            index: Some(index.clone()),
             why: None,
         };
         let thread = std::thread::Builder::new()
@@ -110,6 +115,7 @@ impl Stand {
             renderer,
             song,
             file,
+            index,
         };
         Ok((stand, first))
     }
@@ -117,6 +123,10 @@ impl Stand {
     /// This song goes before the others, if it is not loaded yet.
     pub fn want(&self, want: Want) {
         self.request(Request::Want(want));
+    }
+
+    pub fn keep(&self, texts: Texts) {
+        self.request(Request::Keep(texts));
     }
 
     pub fn let_go(&self, loaded: Loaded) {
@@ -180,6 +190,11 @@ impl Work {
                                 // the same as the last one seen here.
                                 self.why = None;
                             }
+                            Request::Keep(texts) => {
+                                if self.library.set_texts(&texts) {
+                                    self.board.songs(self.library.state());
+                                }
+                            }
                             Request::Drop(loaded) => drop(loaded),
                         }
                     }
@@ -203,7 +218,7 @@ impl Work {
             self.index = Some(index.clone());
             self.say(News::Index(index));
         }
-        let why = (self.wanted, self.library.why(self.wanted));
+        let why = (self.wanted.clone(), self.library.why(&self.wanted));
         if self.why.as_ref() != Some(&why) {
             self.why = Some(why.clone());
             self.say(News::Why(why.0, why.1));
@@ -213,7 +228,7 @@ impl Work {
     /// Prepares and loads the wanted song or, when it is there, the next one. `false` when there
     /// is nothing left to do.
     fn load_one(&mut self) -> bool {
-        let wanted = self.library.key(self.wanted).ok().flatten();
+        let wanted = self.library.key(&self.wanted);
         let wanted = wanted.filter(|file| self.library.is_waiting(file));
         let Some(file) = wanted.or_else(|| self.library.next()) else {
             return false;
@@ -270,7 +285,7 @@ mod tests {
         let library = Library::open("/nowhere".as_ref(), &Config::default()).unwrap();
         let board = Arc::new(Board::default());
         let want = Want::Deck(8);
-        let (stand, first) = Stand::start(library, want, [64, 36], board).unwrap();
+        let (stand, first) = Stand::start(library, want.clone(), [64, 36], board).unwrap();
         assert_eq!(first.file, None);
         let told = why(&stand);
         assert_eq!(told.0, want);

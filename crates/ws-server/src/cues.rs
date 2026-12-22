@@ -1,15 +1,20 @@
-//! What Ableton's notes mean, and what is on because of them. There is no clock here: what is on
-//! at a moment follows from the notes that arrived up to that moment, so a recorded run gives the
-//! same pictures again.
+//! What Ableton's notes and Presenter's slides mean, and what is on because of them. There is no
+//! clock here: what is on at a moment follows from what arrived up to that moment, so a recorded
+//! run gives the same pictures again.
 //!
-//! The rules, with their reasons, are in the design on zbynekdrlik/wall-songs#4.
+//! The rules, with their reasons, are in the designs on zbynekdrlik/wall-songs#4 (notes) and
+//! zbynekdrlik/wall-songs#6 (slides).
 
+use crate::input::{Arrived, Input};
+use crate::library::Index;
 use std::collections::VecDeque;
 use std::time::Instant;
 use ws_midi::{Heard, Note};
 use ws_model::{Playing, SecondPlace, Song, Stage, Track};
+use ws_rig::presenter::Slide;
 
-/// How long a phrase takes to leave when the other track takes its place.
+/// How long a phrase takes to leave when the other track takes its place, and a slide when the
+/// next one comes or none.
 pub const LEAVE_SECONDS: f64 = 0.15;
 
 /// What a note asks for.
@@ -74,14 +79,30 @@ pub enum Effect {
     NoSong,
 }
 
-/// Which song has to be there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What has to be there to be shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Want {
-    /// No note came yet: the song that plays by itself, when there is one.
+    /// Nobody named a song yet: the one that plays by itself, when there is one.
     Alone,
-    /// Notes come, but the one of the song was not among them.
+    /// Phrases are asked for, but nobody said of which song.
     Unknown,
+    /// Ableton named a deck without a song, and Presenter has nothing on.
     Deck(u16),
+    /// The tuned phrases of a song file, started by notes.
+    Phrases(u16),
+    /// The text of Presenter: of the presentation with this id, or of the song with this number
+    /// as long as Presenter has something else on.
+    Text {
+        id: Option<String>,
+        number: Option<u16>,
+    },
+}
+
+/// Something that arrived and what became of it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Due {
+    Cue(Heard, Cue, Effect),
+    Slide(Instant, Slide),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,45 +112,75 @@ struct Begun {
     at: Instant,
 }
 
-/// The notes so far.
+/// Who named the song that is on, and how.
+#[derive(Debug, Clone, PartialEq)]
+enum Named {
+    /// A note, by the deck of Arena.
+    Deck(u16),
+    /// Presenter, by choosing a presentation.
+    Presentation { id: String, number: Option<u16> },
+}
+
+impl Named {
+    fn number(&self, index: &Index) -> Option<u16> {
+        match self {
+            Named::Deck(deck) => index.decks.song(*deck),
+            Named::Presentation { number, .. } => *number,
+        }
+    }
+}
+
+/// What came so far.
 #[derive(Debug, Default)]
 pub struct Cues {
     /// Arrived, but after the moment of the last picture.
-    waiting: VecDeque<Heard>,
-    heard: bool,
-    deck: Option<u16>,
+    waiting: VecDeque<Arrived>,
+    /// A phrase was asked for before any song.
+    unknown: bool,
+    song: Option<Named>,
     /// The phrases of this song in the order they were asked for, as far back as they matter.
     begun: Vec<Begun>,
+    /// What Presenter has on, and since when.
+    slide: Option<(Instant, Slide)>,
+    /// The slide before it, and when that one went.
+    before: Option<(Instant, Slide, Instant)>,
 }
 
 impl Cues {
-    /// Adds a note; notes come in the order of their times.
-    pub fn push(&mut self, heard: Heard) {
-        self.waiting.push_back(heard);
+    /// Adds what arrived, in the order of the times. Only notes and slides say what is on.
+    pub fn push(&mut self, arrived: Arrived) {
+        self.waiting.push_back(arrived);
     }
 
-    /// Goes on to `now` and returns the cues that were due. A note that arrived later waits for
-    /// the next picture; its phrase is then that much further.
-    pub fn advance(&mut self, now: Instant) -> Vec<(Heard, Cue, Effect)> {
+    /// Goes on to `now` and returns what was due. What arrived later waits for the next picture;
+    /// its phrase is then that much further.
+    pub fn advance(&mut self, now: Instant, index: &Index) -> Vec<Due> {
         let mut due = Vec::new();
-        while let Some(heard) = self.waiting.pop_front_if(|heard| heard.at <= now) {
-            if let Some(cue) = Cue::of(&heard.note) {
-                due.push((heard, cue, self.take(cue, heard.at)));
+        while let Some(Arrived { at, input }) = self.waiting.pop_front_if(|next| next.at <= now) {
+            match input {
+                Input::Note(note) => {
+                    if let Some(cue) = Cue::of(&note) {
+                        let effect = self.take(cue, at, index);
+                        due.push(Due::Cue(Heard { at, note }, cue, effect));
+                    }
+                }
+                Input::Slide(slide) => {
+                    self.take_slide(slide.clone(), at, index);
+                    due.push(Due::Slide(at, slide));
+                }
+                Input::Live(_) | Input::Ahead(_) => {}
             }
         }
         due
     }
 
-    fn take(&mut self, cue: Cue, at: Instant) -> Effect {
-        self.heard = true;
+    fn take(&mut self, cue: Cue, at: Instant, index: &Index) -> Effect {
         match cue {
-            Cue::Deck(deck) if self.deck == Some(deck) => Effect::SameSong,
-            Cue::Deck(deck) => {
-                self.deck = Some(deck);
-                self.begun.clear();
-                Effect::Taken
+            Cue::Deck(deck) => self.name(Named::Deck(deck), index),
+            Cue::Phrase(..) if self.song.is_none() => {
+                self.unknown = true;
+                Effect::NoSong
             }
-            Cue::Phrase(..) if self.deck.is_none() => Effect::NoSong,
             Cue::Phrase(track, number) => {
                 self.begun.push(Begun { track, number, at });
                 // What was before the last phrase of both tracks cannot be seen any more.
@@ -141,17 +192,106 @@ impl Cues {
         }
     }
 
-    pub fn want(&self) -> Want {
-        match self.deck {
-            Some(deck) => Want::Deck(deck),
-            None if self.heard => Want::Unknown,
-            None => Want::Alone,
+    /// The latest one to name a song counts, Ableton or Presenter. Mostly both name the same.
+    fn name(&mut self, song: Named, index: &Index) -> Effect {
+        if let Some(on) = &self.song {
+            let numbers = [on, &song].map(|song| song.number(index));
+            if *on == song || (numbers[0].is_some() && numbers[0] == numbers[1]) {
+                return Effect::SameSong;
+            }
         }
+        self.song = Some(song);
+        self.begun.clear();
+        self.before = None;
+        Effect::Taken
+    }
+
+    fn take_slide(&mut self, slide: Slide, at: Instant, index: &Index) {
+        let before = self.slide.take();
+        // Presenter names a song only when it goes to another one. Its last slides of a song can
+        // still come after Ableton has named the next.
+        let same = |before: &(Instant, Slide)| before.1.presentation == slide.presentation;
+        let same = before.as_ref().is_some_and(same);
+        self.before = before.map(|(since, slide)| (since, slide, at));
+        if let (false, Some(id)) = (same, &slide.presentation) {
+            let (id, number) = (id.clone(), slide.number);
+            self.name(Named::Presentation { id, number }, index);
+        }
+        self.slide = Some((at, slide));
+    }
+
+    /// The one place that decides whose text is on: a song file with phrases is led by notes,
+    /// every other song has its text from Presenter.
+    pub fn want(&self, index: &Index) -> Want {
+        let Some(song) = &self.song else {
+            return if self.unknown {
+                Want::Unknown
+            } else {
+                Want::Alone
+            };
+        };
+        let on = self.slide.as_ref().map(|(_, slide)| slide);
+        match (song.number(index), song) {
+            (Some(number), _) if index.has_phrases(number) => Want::Phrases(number),
+            (Some(number), _) => {
+                // The slide before counts too: it still leaves when nothing is chosen any more.
+                let before = self.before.as_ref().map(|(_, slide, _)| slide);
+                let mut slides = on.into_iter().chain(before);
+                let slide = slides.find(|slide| slide.number == Some(number));
+                Want::Text {
+                    id: slide.and_then(|slide| slide.presentation.clone()),
+                    number: Some(number),
+                }
+            }
+            (None, Named::Presentation { id, .. }) => Want::Text {
+                id: Some(id.clone()),
+                number: None,
+            },
+            // Nobody here knows the deck, but Presenter knows what is sung.
+            (None, Named::Deck(deck)) => match on.and_then(|on| on.presentation.clone()) {
+                Some(id) => Want::Text {
+                    id: Some(id),
+                    number: None,
+                },
+                None => Want::Deck(*deck),
+            },
+        }
+    }
+
+    /// What is on of `song`, which is there because of `want`.
+    pub fn stage(&self, want: &Want, song: &Song, now: Instant) -> Stage {
+        match want {
+            Want::Phrases(_) => self.phrases(song, now),
+            Want::Text { id: Some(id), .. } => self.slides(id, song, now),
+            _ => [None, None],
+        }
+    }
+
+    /// The slide that is on, on the main track, and beside it the one that has just gone.
+    fn slides(&self, id: &str, song: &Song, now: Instant) -> Stage {
+        let playing = |slide: &Slide, since| {
+            let is_it = slide.presentation.as_deref() == Some(id);
+            // A slide that was changed a moment ago is on as soon as its text is prepared.
+            let mut phrases = song.main.iter();
+            let phrase = phrases.position(|phrase| is_it && phrase.text == slide.text)?;
+            Some(Playing::new(phrase, seconds(since, now)))
+        };
+        let on = self.slide.as_ref();
+        let on = on.and_then(|(since, slide)| playing(slide, *since));
+        let gone = self.before.as_ref().and_then(|(since, slide, until)| {
+            let strength = 1.0 - seconds(*until, now) / LEAVE_SECONDS;
+            let playing = playing(slide, *since).filter(|_| strength > 0.0)?;
+            Some(Playing {
+                strength: strength as f32,
+                ..playing
+            })
+        });
+        [on, gone]
     }
 
     /// The phrases of `song` that are on. When both tracks stand in the same place of the wall, a
     /// phrase that starts sends away the one of the other track.
-    pub fn stage(&self, song: &Song, now: Instant) -> Stage {
+    fn phrases(&self, song: &Song, now: Instant) -> Stage {
         let one_place = song.second_place == SecondPlace::Centre;
         Track::ALL.map(|track| {
             let last = self.begun.iter().rposition(|b| b.track == track)?;
@@ -176,15 +316,23 @@ impl Cues {
         })
     }
 
-    /// Seconds since the latest phrase of `song` started: its beats are counted from there.
-    pub fn since_phrase(&self, song: &Song, now: Instant) -> Option<f64> {
+    /// Seconds since the latest phrase or slide of `song` started: its beats are counted from
+    /// there.
+    pub fn since_phrase(&self, want: &Want, song: &Song, now: Instant) -> Option<f64> {
+        if let Want::Text { .. } = want {
+            let [on, _] = self.stage(want, song, now);
+            return on.map(|on| on.seconds);
+        }
         let mut begun = self.begun.iter().rev();
         let latest = begun.find(|begun| position(song, begun).is_some())?;
         Some(seconds(latest.at, now))
     }
 
     /// The phrases asked for last that `song` does not have.
-    pub fn missing(&self, song: &Song) -> Vec<Cue> {
+    pub fn missing(&self, want: &Want, song: &Song) -> Vec<Cue> {
+        if !matches!(want, Want::Phrases(_)) {
+            return Vec::new();
+        }
         let last = |track| self.begun.iter().rfind(|b| b.track == track);
         let begun = Track::ALL.into_iter().filter_map(last);
         begun
@@ -206,6 +354,8 @@ fn seconds(from: Instant, to: Instant) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decks::Decks;
+    use crate::library::{InFile, Key};
     use std::time::Duration;
 
     const MS: fn(u64) -> Duration = Duration::from_millis;
@@ -236,6 +386,23 @@ mod tests {
         Song::from_toml(&(head + PHRASES)).unwrap()
     }
 
+    /// The songs of the decks: 900 and 901 have a file with phrases, that of 163 has only a
+    /// style, 12 has no file, and nobody knows deck 9.
+    fn index() -> Index {
+        let file = |number: u16, has_phrases| {
+            let key = Key::File(format!("songs/{number}.toml").into());
+            (number, InFile { key, has_phrases })
+        };
+        Index {
+            decks: Decks::parse("6 = 900\n7 = 901\n5 = 163\n8 = 12").unwrap(),
+            songs: [file(900, true), file(901, true), file(163, false)].into(),
+            ..Index::default()
+        }
+    }
+
+    /// The song files are led by notes.
+    const NOTES: Want = Want::Phrases(900);
+
     struct Run {
         song: Song,
         start: Instant,
@@ -262,20 +429,33 @@ mod tests {
         }
 
         fn push_note(&mut self, at: u64, note: Note) {
+            self.push_input(at, Input::Note(note));
+        }
+
+        fn push_input(&mut self, at: u64, input: Input) {
             let at = self.start + MS(at);
-            self.cues.push(Heard { at, note });
+            self.cues.push(Arrived { at, input });
         }
 
         fn advance(&mut self, at: u64) -> Vec<(Cue, Effect)> {
-            let due = self.cues.advance(self.start + MS(at));
-            due.into_iter().map(|(_, cue, e)| (cue, e)).collect()
+            let due = self.cues.advance(self.start + MS(at), &index());
+            let cue = |due| match due {
+                Due::Cue(_, cue, effect) => Some((cue, effect)),
+                Due::Slide(..) => None,
+            };
+            due.into_iter().filter_map(cue).collect()
+        }
+
+        fn want(&mut self, at: u64) -> Want {
+            self.advance(at);
+            self.cues.want(&index())
         }
 
         /// Position in the track, milliseconds and percent of the strength, by track.
         fn on(&mut self, at: u64, one_place: bool) -> [Option<(usize, u64, u64)>; 2] {
             self.advance(at);
             let song = song(if one_place { "centre" } else { "below" });
-            let stage = self.cues.stage(&song, self.start + MS(at));
+            let stage = self.cues.stage(&NOTES, &song, self.start + MS(at));
             stage.map(|on| {
                 let on = on?;
                 let ms = (on.seconds * 1000.0).round() as u64;
@@ -417,11 +597,11 @@ mod tests {
         for one_place in [true, false] {
             let mut run = Run::new(&[(0, main(3)), (1000, main(2))]);
             assert_eq!(run.on(1000, one_place), [None, None]);
-            assert_eq!(run.cues.missing(&run.song), [main(2)]);
+            assert_eq!(run.cues.missing(&NOTES, &run.song), [main(2)]);
             // Arena: an empty column on one layer, the new text on the other one.
             let mut run = Run::new(&[(0, main(3)), (1000, second(1)), (1000, main(2))]);
             assert_eq!(run.on(1500, one_place), [None, Some((0, 500, 100))]);
-            assert_eq!(run.cues.missing(&run.song), [main(2)]);
+            assert_eq!(run.cues.missing(&NOTES, &run.song), [main(2)]);
         }
     }
 
@@ -436,8 +616,8 @@ mod tests {
     fn another_song_is_empty_until_its_first_phrase() {
         let mut run = Run::new(&[(0, main(3)), (0, second(1)), (1000, Cue::Deck(7))]);
         assert_eq!(run.on(1000, false), [None, None]);
-        assert_eq!(run.cues.want(), Want::Deck(7));
-        assert_eq!(run.cues.missing(&run.song), []);
+        assert_eq!(run.want(1000), Want::Phrases(901));
+        assert_eq!(run.cues.missing(&NOTES, &run.song), []);
         run.push(1200, main(1));
         assert_eq!(run.on(1300, false), [Some((0, 100, 100)), None]);
     }
@@ -470,13 +650,15 @@ mod tests {
 
     #[test]
     fn until_a_song_is_named_there_is_nothing_to_play() {
-        let mut cues = Cues::default();
-        assert_eq!(cues.want(), Want::Alone);
-        let at = Instant::now();
+        let mut run = Run {
+            cues: Cues::default(),
+            ..Run::new(&[])
+        };
+        assert_eq!(run.want(0), Want::Alone);
         let mut hear = |note| {
-            cues.push(Heard { at, note });
-            let due = cues.advance(at);
-            (due.first().map(|(_, _, effect)| *effect), cues.want())
+            run.push_note(0, note);
+            let due = run.advance(0);
+            (due.first().map(|(_, effect)| *effect), run.want(0))
         };
         let background = Note {
             channel: 13,
@@ -491,8 +673,8 @@ mod tests {
         let phrase = main(1).note().unwrap();
         assert_eq!(hear(phrase), (Some(Effect::NoSong), Want::Unknown));
         let deck = Cue::Deck(6).note().unwrap();
-        assert_eq!(hear(deck), (Some(Effect::Taken), Want::Deck(6)));
-        assert_eq!(cues.stage(&song("below"), at), [None, None]);
+        assert_eq!(hear(deck), (Some(Effect::Taken), NOTES));
+        assert_eq!(run.on(0, false), [None, None]);
     }
 
     #[test]
@@ -500,13 +682,17 @@ mod tests {
         let mut run = Run::new(&[(0, main(3)), (400, second(1)), (900, main(2))]);
         let mut since = |at| {
             run.advance(at);
-            let since = run.cues.since_phrase(&run.song, run.start + MS(at));
+            let since = {
+                let now = run.start + MS(at);
+                run.cues.since_phrase(&NOTES, &run.song, now)
+            };
             since.map(|s| (s * 1000.0).round() as u64)
         };
         assert_eq!(since(300), Some(300));
         assert_eq!(since(500), Some(100));
         assert_eq!(since(1000), Some(600), "the last one does not exist");
-        assert_eq!(Run::new(&[]).cues.since_phrase(&run.song, run.start), None);
+        let nothing = Run::new(&[]).cues;
+        assert_eq!(nothing.since_phrase(&NOTES, &run.song, run.start), None);
     }
 
     #[test]
@@ -517,5 +703,172 @@ mod tests {
         let mut run = Run::new(&turns);
         assert_eq!(run.on(4_999, true), [Some((1, 19, 94)), Some((0, 9, 100))]);
         assert_eq!(run.cues.begun.len(), 2);
+    }
+
+    /// Slides of Presenter, `None` as their presentation when none is chosen.
+    impl Run {
+        /// Nothing came yet.
+        fn silent() -> Run {
+            Run {
+                cues: Cues::default(),
+                ..Run::new(&[])
+            }
+        }
+
+        fn slide(&mut self, at: u64, presentation: Option<&str>, text: &str) {
+            let slide = Slide {
+                presentation: presentation.map(String::from),
+                // As the ids are written here: `163` and `163b` are the song 163 in the library
+                // of the band, `foreign` is from another one.
+                number: presentation.and_then(|id| id.trim_end_matches('b').parse().ok()),
+                text: text.into(),
+                ..Slide::default()
+            };
+            self.push_input(at, Input::Slide(slide));
+        }
+
+        /// What is on of the presentation that is wanted: text, milliseconds, percent.
+        fn slides(&mut self, at: u64) -> [Option<(&'static str, u64, u64)>; 2] {
+            const TEXTS: [&str; 3] = ["Haj", "Radujme sa!", "Veseľme sa!"];
+            let want = self.want(at);
+            let phrases = TEXTS.iter().zip(1..);
+            let phrases = phrases.map(|(text, number)| ws_model::Phrase::new(number, text));
+            let song = Song {
+                main: phrases.clone().collect(),
+                second: phrases.collect(),
+                ..song("centre")
+            };
+            let now = self.start + MS(at);
+            let ms = |seconds: f64| (seconds * 1000.0).round() as u64;
+            let stage = self.cues.stage(&want, &song, now);
+            let since = self.cues.since_phrase(&want, &song, now);
+            assert_eq!(since.map(ms), stage[0].map(|on| ms(on.seconds)));
+            assert_eq!(self.cues.missing(&want, &song), []);
+            stage.map(|on| {
+                let on = on?;
+                let strength = (on.strength * 100.0).round() as u64;
+                Some((TEXTS[on.phrase], ms(on.seconds), strength))
+            })
+        }
+    }
+
+    fn text(id: Option<&str>, number: Option<u16>) -> Want {
+        let id = id.map(String::from);
+        Want::Text { id, number }
+    }
+
+    #[test]
+    fn a_song_with_phrases_is_led_by_notes_and_any_other_by_presenter() {
+        let mut run = Run::silent();
+        run.slide(0, Some("163"), "Haj");
+        assert_eq!(run.want(0), text(Some("163"), Some(163)), "only a style");
+        run.slide(10, Some("12"), "Haj");
+        assert_eq!(run.want(10), text(Some("12"), Some(12)), "no file");
+        run.slide(20, Some("foreign"), "Haj");
+        assert_eq!(run.want(20), text(Some("foreign"), None));
+        // The tuned phrases are not covered by the same words in Presenter.
+        run.slide(30, Some("900"), "Haj");
+        assert_eq!(run.want(30), NOTES);
+        run.push(40, main(3));
+        assert_eq!(run.on(50, true), [Some((1, 10, 100)), None]);
+    }
+
+    #[test]
+    fn a_slide_replaces_the_one_before_and_that_one_leaves() {
+        let mut run = Run::silent();
+        run.slide(0, Some("163"), "Haj");
+        assert_eq!(run.slides(13), [Some(("Haj", 13, 100)), None]);
+        run.slide(1000, Some("163"), "Radujme sa!");
+        assert_eq!(run.slides(999), [Some(("Haj", 999, 100)), None]);
+        let both = [Some(("Radujme sa!", 75, 100)), Some(("Haj", 1075, 50))];
+        assert_eq!(run.slides(1075), both);
+        assert_eq!(run.slides(1150), [Some(("Radujme sa!", 150, 100)), None]);
+        // An empty slide, and nothing chosen at all.
+        run.slide(2000, Some("163"), "");
+        let leaves = [None, Some(("Radujme sa!", 1075, 50))];
+        assert_eq!(run.slides(2075), leaves);
+        assert_eq!(run.slides(2150), [None, None]);
+        run.slide(3000, Some("163"), "Haj");
+        run.slide(4000, None, "");
+        assert_eq!(run.slides(4075), [None, Some(("Haj", 1075, 50))]);
+        assert_eq!(run.slides(4150), [None, None]);
+        // It comes back; the song is still the same.
+        run.slide(5000, Some("163"), "Haj");
+        assert_eq!(run.slides(5010), [Some(("Haj", 10, 100)), None]);
+    }
+
+    #[test]
+    fn a_changed_slide_waits_until_its_text_is_prepared() {
+        let mut run = Run::silent();
+        run.slide(0, Some("163"), "Haj");
+        run.slide(1000, Some("163"), "not prepared yet");
+        assert_eq!(run.slides(1075), [None, Some(("Haj", 1075, 50))]);
+        assert_eq!(run.slides(1200), [None, None]);
+    }
+
+    #[test]
+    fn the_latest_to_name_a_song_counts() {
+        let mut run = Run::silent();
+        run.slide(0, Some("163"), "Haj");
+        // Ableton goes on, Presenter comes later. Its last slides of the song before do not
+        // bring that song back.
+        run.push(1000, Cue::Deck(8));
+        assert_eq!(run.want(1000), text(None, Some(12)));
+        assert_eq!(run.slides(1000), [None, None]);
+        run.slide(1100, Some("163"), "Radujme sa!");
+        run.slide(1200, None, "");
+        run.slide(1300, None, "");
+        assert_eq!(run.want(1300), text(None, Some(12)));
+        run.slide(1400, Some("12"), "Haj");
+        assert_eq!(run.slides(1410), [Some(("Haj", 10, 100)), None]);
+        // Presenter goes first; the note of the same song changes nothing.
+        run.slide(2000, Some("163"), "Haj");
+        run.push(2500, Cue::Deck(5));
+        assert_eq!(run.advance(2500), [(Cue::Deck(5), Effect::SameSong)]);
+        assert_eq!(run.slides(2500), [Some(("Haj", 500, 100)), None]);
+        // Nor does another presentation of the same song.
+        run.slide(3000, Some("163b"), "Haj");
+        assert_eq!(run.slides(3010), [Some(("Haj", 10, 100)), None]);
+        assert_eq!(run.want(3010), text(Some("163b"), Some(163)));
+    }
+
+    #[test]
+    fn presenter_naming_the_song_that_plays_leaves_its_phrases_on() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.slide(500, Some("900"), "Haj");
+        assert_eq!(run.on(1000, true)[0], Some((1, 1000, 100)));
+        // Another song ends them, and coming back does not start them again.
+        run.slide(2000, Some("163"), "Haj");
+        run.slide(3000, Some("900"), "Haj");
+        assert_eq!(run.want(3000), NOTES);
+        assert_eq!(run.on(3000, true), [None, None]);
+    }
+
+    #[test]
+    fn a_presentation_of_another_library_is_never_our_song() {
+        let mut run = Run::silent();
+        run.slide(0, Some("foreign"), "Haj");
+        assert_eq!(run.slides(10), [Some(("Haj", 10, 100)), None]);
+        // Two songs without a number are two songs.
+        run.slide(100, Some("other"), "Haj");
+        assert_eq!(run.want(100), text(Some("other"), None));
+        assert_eq!(run.slides(110), [Some(("Haj", 10, 100)), None]);
+        run.push(200, Cue::Deck(5));
+        assert_eq!(run.advance(200), [(Cue::Deck(5), Effect::Taken)]);
+        assert_eq!(run.want(200), text(None, Some(163)));
+    }
+
+    #[test]
+    fn an_unknown_deck_shows_what_presenter_has() {
+        let mut run = Run::silent();
+        run.push(0, Cue::Deck(9));
+        assert_eq!(run.want(0), Want::Deck(9));
+        run.slide(100, Some("foreign"), "Haj");
+        assert_eq!(run.want(100), text(Some("foreign"), None));
+        run.push(200, Cue::Deck(9));
+        assert_eq!(run.want(200), text(Some("foreign"), None));
+        assert_eq!(run.slides(210), [Some(("Haj", 110, 100)), None]);
+        run.slide(300, None, "");
+        assert_eq!(run.want(300), Want::Deck(9));
     }
 }

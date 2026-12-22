@@ -1,11 +1,18 @@
-//! Notes in a text file: written while they arrive, or by hand for a preview without Ableton.
+//! What arrived, in a text file: written while it arrives, or by hand for a preview without
+//! Ableton and Presenter.
 //!
 //! ```text
 //! # A line is a time and a note; what follows # is a remark.
 //! 0       deck 6      # the song in deck 6
 //! 4.5     main 1      # phrase 1 of the main track, 4.5 seconds after the start
 //! 1:07.5  second 2    # after a minute and 7.5 seconds
+//! 1:20    text 20 Radujme sa!\nVeseľme sa!
+//! 1:30    text 20
 //! ```
+//!
+//! The last two are slides of Presenter: the song and its text up to the end of the line, `\n`
+//! starts a new line and `\\` is a `\`. Without a text nothing is on. A word instead of the number
+//! is a presentation that is not a song of the band, `text -` is none at all.
 //!
 //! wall-songs itself writes the full date and time and the note as it came:
 //! `2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6` (channel, number, velocity; velocity 0 is a
@@ -13,16 +20,23 @@
 //! has one kind of time. A file with dates starts at its first note.
 
 use crate::cues::Cue;
+use crate::input::Input;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use ws_midi::Note;
 use ws_model::Track;
+use ws_rig::presenter::{Page, Presentation, Slide};
 
-/// Notes with their times from the start, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Recording(pub Vec<(Duration, Note)>);
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Recording {
+    /// Notes and slides with their times from the start, in order.
+    pub list: Vec<(Duration, Input)>,
+    /// The presentations of the slides, made of what is on in the file.
+    pub texts: Vec<Arc<Presentation>>,
+}
 
 impl Recording {
     pub fn read(path: &Path) -> Result<Recording, String> {
@@ -32,24 +46,85 @@ impl Recording {
     }
 
     pub fn parse(text: &str) -> Result<Recording, String> {
-        let mut notes: Vec<(Duration, Note)> = Vec::new();
+        let mut list: Vec<(Duration, Input)> = Vec::new();
+        let mut texts = Vec::new();
         let mut first = None;
         for (i, line) in text.lines().enumerate() {
-            let line = line.split('#').next().unwrap_or_default();
-            let mut words = line.split_whitespace();
-            let Some(time) = words.next() else { continue };
-            let rest: Vec<&str> = words.collect();
+            let line = line.trim();
+            let (time, what) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+            if time.is_empty() || time.starts_with('#') {
+                continue;
+            }
             let entry = Time::parse(time).and_then(|time| {
                 let at = time.since(*first.get_or_insert(time))?;
-                if notes.last().is_some_and(|(before, _)| at < *before) {
+                if list.last().is_some_and(|(before, _)| at < *before) {
                     return Err("this is earlier than the line before".into());
                 }
-                Ok((at, note(&rest)?))
+                let what = what.trim_start();
+                let input = match what.strip_prefix("text") {
+                    Some(text) if text.is_empty() || text.starts_with(char::is_whitespace) => {
+                        Input::Slide(slide(text.trim(), &mut texts)?)
+                    }
+                    _ => Input::Note(note(what)?),
+                };
+                Ok((at, input))
             });
-            notes.push(entry.map_err(|e| format!("line {}: {e}", i + 1))?);
+            list.push(entry.map_err(|e| format!("line {}: {e}", i + 1))?);
         }
-        Ok(Recording(notes))
+        let texts = texts.into_iter().map(Arc::new).collect();
+        Ok(Recording { list, texts })
     }
+}
+
+/// The song and the text of a slide. Its presentation gets it as one more page.
+fn slide(written: &str, texts: &mut Vec<Presentation>) -> Result<Slide, String> {
+    let (song, text) = written
+        .split_once(char::is_whitespace)
+        .unwrap_or((written, ""));
+    let text = unescape(text.trim());
+    if song.is_empty() || (song == "-" && !text.is_empty()) {
+        return Err("a text belongs to a song: `text 20 Radujme sa!`".into());
+    }
+    if song == "-" {
+        return Ok(Slide::default());
+    }
+    let number = song.parse::<u16>().ok();
+    let id = number.map_or_else(|| song.to_string(), |number| number.to_string());
+    let known = texts.iter().position(|known| known.id == id);
+    let known = known.unwrap_or_else(|| {
+        texts.push(Presentation {
+            id: id.clone(),
+            name: format!("{song} (záznam)"),
+            number,
+            ..Presentation::default()
+        });
+        texts.len() - 1
+    });
+    let pages = &mut texts[known].pages;
+    let page = (!text.is_empty()).then(|| (pages.len() + 1).to_string());
+    if let Some(page) = &page {
+        pages.push(Page {
+            id: page.clone(),
+            text: text.clone(),
+        });
+    }
+    Ok(Slide {
+        presentation: Some(id),
+        library: None,
+        number,
+        id: page,
+        text,
+    })
+}
+
+fn escape(text: &str) -> String {
+    text.replace('\\', r"\\").replace('\n', r"\n")
+}
+
+fn unescape(text: &str) -> String {
+    let mut parts = text.split(r"\\").map(|part| part.replace(r"\n", "\n"));
+    let first = parts.next().unwrap_or_default();
+    parts.fold(first, |text, part| text + "\\" + &part)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,23 +165,25 @@ impl Time {
     }
 }
 
-/// `deck 6`, `main 1`, `second 2`, or channel, number and velocity.
-fn note(words: &[&str]) -> Result<Note, String> {
+/// `deck 6`, `main 1`, `second 2`, or channel, number and velocity; then perhaps a remark.
+fn note(written: &str) -> Result<Note, String> {
+    let written = written.split('#').next().unwrap_or_default();
+    let words: Vec<&str> = written.split_whitespace().collect();
     let wrong = || {
         let written = words.join(" ");
         format!(
-            "{written:?} is not a note; it is `deck 6`, `main 1`, `second 2` \
-             or `channel number velocity`"
+            "{written:?} is not a note; it is `deck 6`, `main 1`, `second 2`, \
+             `channel number velocity` or `text 20 …`"
         )
     };
     let number = |text: &str, range: std::ops::RangeInclusive<u8>| {
         let number = text.parse::<u8>().ok().filter(|n| range.contains(n));
         number.ok_or_else(wrong)
     };
-    match words {
+    match words[..] {
         [what, which] => {
             let which = which.parse::<u16>().map_err(|_| wrong())?;
-            let cue = match *what {
+            let cue = match what {
                 "deck" => Cue::Deck(which),
                 "main" => Cue::Phrase(Track::Main, which),
                 "second" => Cue::Phrase(Track::Second, which),
@@ -124,17 +201,32 @@ fn note(words: &[&str]) -> Result<Note, String> {
     }
 }
 
-/// The line of a note that arrived.
-pub fn line(time: &str, note: &Note) -> String {
-    let Note {
-        channel,
-        number,
-        velocity,
-    } = note;
-    match Cue::of(note) {
-        Some(cue) => format!("{time} {channel} {number} {velocity}  # {cue}\n"),
-        None => format!("{time} {channel} {number} {velocity}\n"),
-    }
+/// The line of something that arrived; `None` for what is not on by itself.
+pub fn line(time: &str, input: &Input) -> Option<String> {
+    let line = match input {
+        Input::Note(note) => {
+            let Note {
+                channel,
+                number,
+                velocity,
+            } = note;
+            match Cue::of(note) {
+                Some(cue) => format!("{time} {channel} {number} {velocity}  # {cue}"),
+                None => format!("{time} {channel} {number} {velocity}"),
+            }
+        }
+        Input::Slide(slide) => {
+            let song = match (&slide.presentation, slide.number) {
+                (None, _) => "-".into(),
+                (Some(_), Some(number)) => number.to_string(),
+                (Some(id), None) => id.clone(),
+            };
+            let line = format!("{time} text {song} {}", escape(&slide.text));
+            line.trim_end().into()
+        }
+        Input::Live(_) | Input::Ahead(_) => return None,
+    };
+    Some(line + "\n")
 }
 
 /// After such a pause the clock may be set again without disturbing the times within a song.
@@ -176,9 +268,12 @@ mod tests {
     const MS: fn(u64) -> Duration = Duration::from_millis;
 
     fn cues(text: &str) -> Vec<(Duration, String)> {
-        let Recording(notes) = Recording::parse(text).unwrap();
-        let cue = |note| Cue::of(&note).unwrap().to_string();
-        notes.into_iter().map(|(at, n)| (at, cue(n))).collect()
+        let cue = |input| match input {
+            Input::Note(note) => Cue::of(&note).unwrap().to_string(),
+            other => panic!("not a note: {other:?}"),
+        };
+        let list = Recording::parse(text).unwrap().list;
+        list.into_iter().map(|(at, n)| (at, cue(n))).collect()
     }
 
     #[test]
@@ -233,12 +328,61 @@ mod tests {
             // A computer whose clock is right: it shows the same as the steady one.
             let at = first + time;
             let right = clock.set.1 + (at - clock.set.0);
-            text += &line(&clock.date(at, || right), note);
+            text += &line(&clock.date(at, || right), &Input::Note(*note)).unwrap();
         }
-        let expected = times.into_iter().zip(notes).collect();
-        assert_eq!(Recording::parse(&text), Ok(Recording(expected)), "{text}");
+        let expected: Vec<_> = times.into_iter().zip(notes.map(Input::Note)).collect();
+        assert_eq!(Recording::parse(&text).unwrap().list, expected, "{text}");
         assert!(text.contains(" 12 4 100  # deck 6\n"), "{text}");
         assert!(text.ends_with(" 13 5 64\n"), "it means nothing: {text}");
+    }
+
+    #[test]
+    fn slides_are_written_and_read_with_their_texts() {
+        let slide = |song: &str, number, page: Option<&str>, text: &str| {
+            Input::Slide(Slide {
+                presentation: Some(song.into()),
+                library: None,
+                number,
+                id: page.map(String::from),
+                text: text.into(),
+            })
+        };
+        let lines = r"
+            0    text 020 Nám, nám\nnarodil sa # 1
+            1    text 20
+            2    text 20  Haj \\ haj \\n
+            3    text oznam Radujme sa!
+            4    text 20 Nám, nám\nnarodil sa # 1
+            5    text -";
+        let read = Recording::parse(lines).unwrap();
+        // A # belongs to the text here.
+        let first = "Nám, nám\nnarodil sa # 1";
+        let expected = [
+            slide("20", Some(20), Some("1"), first),
+            slide("20", Some(20), None, ""),
+            slide("20", Some(20), Some("2"), r"Haj \ haj \n"),
+            slide("oznam", None, Some("1"), "Radujme sa!"),
+            slide("20", Some(20), Some("3"), first),
+            Input::Slide(Slide::default()),
+        ];
+        let list: Vec<_> = read.list.iter().map(|(_, input)| input.clone()).collect();
+        assert_eq!(list, expected);
+        let texts = |i: usize| {
+            let pages = read.texts[i].pages.iter();
+            pages.map(|page| &*page.text).collect::<Vec<_>>()
+        };
+        assert_eq!(texts(0), [first, r"Haj \ haj \n", first]);
+        assert_eq!(texts(1), ["Radujme sa!"]);
+        let numbers: Vec<_> = read.texts.iter().map(|text| text.number).collect();
+        assert_eq!(numbers, [Some(20), None]);
+
+        // Written while they arrive, they are read back the same.
+        let written: String = (0..)
+            .zip(&list)
+            .map(|(s, input)| line(&s.to_string(), input).unwrap())
+            .collect();
+        assert_eq!(Recording::parse(&written).unwrap().list, read.list);
+        assert_eq!(line("0", &Input::Ahead(Vec::new())), None);
     }
 
     #[test]
@@ -283,11 +427,14 @@ mod tests {
             ("0 1 128 100", "is not a note"),
             ("0 1 1 128", "is not a note"),
             ("0 1 1 1 1", "is not a note"),
+            ("0 text", "a text belongs to a song"),
+            ("0 text - Haj", "a text belongs to a song"),
+            ("0 texts 20 Haj", "is not a note"),
         ] {
             let error = Recording::parse(text).unwrap_err();
             assert!(error.contains(reason), "{text}: {error}");
         }
-        assert_eq!(Recording::parse("# nothing\n"), Ok(Recording(Vec::new())));
+        assert_eq!(Recording::parse("# nothing\n"), Ok(Recording::default()));
         let error = Recording::read(Path::new("/nowhere/notes.txt")).unwrap_err();
         assert!(error.contains("notes.txt"), "{error}");
     }

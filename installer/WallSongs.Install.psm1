@@ -68,6 +68,12 @@ function Get-DefaultConfig {
 # How the name of the MIDI port begins on which the notes of Ableton come.
 # [midi]
 # port = "Ableton-FOH"
+
+# Presenter gives the text of every song that has no phrases of its own here. Without the
+# address it is not followed. In library are the songs whose numbers are also those of Ableton.
+# [presenter]
+# url = "http://presenter.example"
+# library = "NEW LEVEL"
 '@
 }
 

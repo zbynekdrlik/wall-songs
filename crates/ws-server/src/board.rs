@@ -5,7 +5,7 @@ use crate::VERSION;
 use crate::cues::Cue;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
-use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Songs, Status};
+use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Presenter, Songs, Status};
 use ws_midi::Heard;
 use ws_model::Track;
 
@@ -16,6 +16,7 @@ pub struct Board {
     midi: Mutex<Midi>,
     /// The last note that meant something, and what.
     cue: Mutex<Option<(Heard, Cue)>>,
+    presenter: Mutex<Presenter>,
     songs: Mutex<Songs>,
 }
 
@@ -27,6 +28,7 @@ impl Default for Board {
             output: Mutex::default(),
             midi: Mutex::default(),
             cue: Mutex::default(),
+            presenter: Mutex::default(),
             songs: Mutex::default(),
         }
     }
@@ -48,6 +50,7 @@ impl Board {
                 last: lock(&self.cue).map(last_note),
                 ..lock(&self.midi).clone()
             },
+            presenter: lock(&self.presenter).clone(),
             songs: lock(&self.songs).clone(),
         }
     }
@@ -62,6 +65,10 @@ impl Board {
 
     pub fn midi(&self, write: impl FnOnce(&mut Midi)) {
         write(&mut lock(&self.midi));
+    }
+
+    pub fn presenter(&self, write: impl FnOnce(&mut Presenter)) {
+        write(&mut lock(&self.presenter));
     }
 
     /// A note asked for a song or a phrase.

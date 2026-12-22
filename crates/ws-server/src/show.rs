@@ -1,9 +1,10 @@
-//! What the pictures show: the song the notes ask for with its phrases, a song that plays by
-//! itself until the first note, or nothing. Changing the song never waits for it.
+//! What the pictures show: the song that is asked for with its phrases or slides, a song that
+//! plays by itself until then, or nothing. Changing the song never waits for it.
 
 use crate::cues::{Cues, Want};
 use crate::library::{Index, Key, Prepared};
 use crate::stand::{First, Loaded, News, Stand};
+use crate::texts::Texts;
 use crate::times::milliseconds;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -19,13 +20,14 @@ pub fn alone(song: &Prepared, seconds: f64) -> Scene {
     song.content.scene(&song.score.stage_at(seconds), &sound)
 }
 
-/// The picture of a song at `now` when the notes lead.
-pub fn led(song: &Prepared, cues: &Cues, now: Instant) -> Scene {
+/// The picture of a song at `now` when notes or Presenter lead. It is there because of `want`.
+pub fn led(song: &Prepared, cues: &Cues, want: &Want, now: Instant) -> Scene {
     // Until the sound of the band comes in: a drum on the beats of the phrase, so that a picture
     // depends on the notes and the time and on nothing else.
-    let sound = cues.since_phrase(song.song(), now);
+    let sound = cues.since_phrase(want, song.song(), now);
     let sound = sound.map_or(Sound::SILENCE, |s| pulse(s, song.song().bpm));
-    song.content.scene(&cues.stage(song.song(), now), &sound)
+    let stage = cues.stage(want, song.song(), now);
+    song.content.scene(&stage, &sound)
 }
 
 /// The texts of a stage, by track.
@@ -75,6 +77,7 @@ impl Show {
             renderer,
             song,
             file,
+            index,
         } = first;
         Show {
             there: file.is_some(),
@@ -83,7 +86,7 @@ impl Show {
             song,
             file,
             shelf: BTreeMap::new(),
-            index: Index::default(),
+            index,
             want,
             why: None,
             asked: Instant::now(),
@@ -91,7 +94,17 @@ impl Show {
         }
     }
 
-    /// Goes on to another song when the notes do, and takes over what was loaded. `true` when
+    /// What there is, as far as it is known here.
+    pub fn index(&self) -> &Index {
+        &self.index
+    }
+
+    /// Other presentations are to be kept ready.
+    pub fn keep(&self, texts: Texts) {
+        self.stand.keep(texts);
+    }
+
+    /// Goes on to another song when it is asked for, and takes over what was loaded. `true` when
     /// something changed.
     pub fn follow(&mut self, want: Want) -> bool {
         let mut changed = false;
@@ -116,9 +129,9 @@ impl Show {
             }
         }
         if want != self.want {
+            self.stand.want(want.clone());
             (self.want, self.there, self.why) = (want, false, None);
             (self.asked, self.waited) = (Instant::now(), 0);
-            self.stand.want(want);
             changed = true;
         }
         if changed {
@@ -149,7 +162,7 @@ impl Show {
 
     /// Takes the wanted song from the shelf if it is not the one that is drawn.
     fn turn(&mut self) {
-        let Some(file) = self.index.key(self.want).cloned() else {
+        let Some(file) = self.index.key(&self.want).cloned() else {
             // A song that is on stays on when its file goes away. Only the sample leaves, when
             // the first real song comes.
             self.there &= self.want != Want::Alone;
@@ -191,7 +204,7 @@ impl Show {
         let scene = match self.want {
             _ if !self.there => Scene::default(),
             Want::Alone => alone(&self.song, seconds),
-            _ => led(&self.song, cues, now),
+            _ => led(&self.song, cues, &self.want, now),
         };
         self.renderer.draw(&scene)
     }
@@ -209,6 +222,7 @@ impl Show {
         match self.want {
             Want::Alone if self.there => Lead::Alone,
             Want::Alone => Lead::Waiting,
+            Want::Text { .. } => Lead::Presenter,
             _ => Lead::Notes,
         }
     }
@@ -229,7 +243,7 @@ impl Show {
         let song = prepared.song();
         let on = match self.want {
             Want::Alone => prepared.score.stage_at(seconds).map(|p| Some(p?.phrase)),
-            _ => cues.stage(song, now).map(|p| Some(p?.phrase)),
+            _ => cues.stage(&self.want, song, now).map(|p| Some(p?.phrase)),
         };
         texts(song, on)
     }
@@ -240,18 +254,20 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::cues::Cue;
+    use crate::input::{Arrived, Input};
     use crate::library::{Library, SAMPLE_THEME, prepare};
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
     use ws_engine::Fonts;
-    use ws_midi::Heard;
     use ws_model::Theme;
 
     fn sample() -> Arc<Prepared> {
         let mut library = Library::open(Path::new("/nowhere"), &Config::default()).unwrap();
-        library.song(Want::Alone).unwrap().unwrap()
+        library.song(&Want::Alone).unwrap().unwrap()
     }
+
+    const NOTES: Want = Want::Phrases(900);
 
     /// The sample song with these phrases, in milliseconds from the start.
     fn notes(start: Instant, phrases: &[(u64, Track, u16)]) -> Cues {
@@ -259,13 +275,14 @@ mod tests {
         let mut push = |ms, cue: Cue| {
             let at = start + Duration::from_millis(ms);
             let note = cue.note().unwrap();
-            cues.push(Heard { at, note });
+            let input = Input::Note(note);
+            cues.push(Arrived { at, input });
         };
         push(0, Cue::Deck(6));
         for (ms, track, number) in phrases {
             push(*ms, Cue::Phrase(*track, *number));
         }
-        cues.advance(start + Duration::from_secs(3600));
+        cues.advance(start + Duration::from_secs(3600), &Index::default());
         cues
     }
 
@@ -293,11 +310,11 @@ mod tests {
         let cues = notes(start, &[(20_000, Track::Main, 3)]);
         for ms in [0, 500, 1_250, 3_750] {
             let now = start + Duration::from_millis(20_000 + ms);
-            let by_note = led(&song, &cues, now);
+            let by_note = led(&song, &cues, &NOTES, now);
             assert_eq!(by_note, alone(&song, 8.0 + ms as f64 / 1000.0), "{ms} ms");
         }
         let nothing = notes(start, &[]);
-        assert_eq!(led(&song, &nothing, start), Scene::default());
+        assert_eq!(led(&song, &nothing, &NOTES, start), Scene::default());
     }
 
     #[test]
@@ -328,7 +345,7 @@ mod tests {
             );
             let song = Song::from_toml(&song).unwrap();
             let song = prepare(song, &theme, &fonts).unwrap();
-            led(&song, &cues, start + Duration::from_secs(seconds))
+            led(&song, &cues, &NOTES, start + Duration::from_secs(seconds))
         };
         let still = picture("", "", 3);
         assert!(!still.glyphs.is_empty());

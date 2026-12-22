@@ -13,6 +13,8 @@ pub struct Status {
     pub engine: Engine,
     pub output: Output,
     pub midi: Midi,
+    #[serde(default)]
+    pub presenter: Presenter,
     pub songs: Songs,
 }
 
@@ -35,7 +37,10 @@ pub enum Lead {
     Waiting,
     /// A song plays by itself until the first note.
     Alone,
+    /// The notes of Ableton start the phrases of a song file.
     Notes,
+    /// The slide that is on in Presenter is on here.
+    Presenter,
 }
 
 /// The drawing. Counters and times are since the engine last started.
@@ -149,7 +154,29 @@ pub enum Asks {
     Second(u16),
 }
 
-/// The song files of the root folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PresenterState {
+    /// It is not followed: there is no address in the configuration.
+    #[default]
+    Off,
+    Connecting,
+    Connected,
+    /// It is tried again all the time; what is on stays.
+    Lost,
+}
+
+/// Where the slides come from.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Presenter {
+    pub state: PresenterState,
+    /// Why it is not connected.
+    pub error: Option<String>,
+    /// The name of the presentation that is chosen there.
+    pub presentation: Option<String>,
+}
+
+/// The song files of the root folder and the texts of Presenter.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Songs {
     /// The numbers of the songs that can be drawn at once.
@@ -185,7 +212,9 @@ impl Status {
     pub fn health(&self) -> Health {
         match (self.engine.state, self.output.state) {
             (EngineState::Failed, _) => Health::Bad,
-            (EngineState::Drawing, OutputState::Sending) if !self.deaf() => Health::Good,
+            (EngineState::Drawing, OutputState::Sending) if !self.deaf() && !self.blind() => {
+                Health::Good
+            }
             _ => Health::Attention,
         }
     }
@@ -193,6 +222,11 @@ impl Status {
     /// No note can come in.
     fn deaf(&self) -> bool {
         self.midi.state == MidiState::Missing
+    }
+
+    /// No slide can come in, although it should.
+    fn blind(&self) -> bool {
+        self.presenter.state == PresenterState::Lost
     }
 
     /// The state in one short line for the operator (Slovak, like the whole page).
@@ -203,6 +237,9 @@ impl Status {
             (EngineState::Drawing, OutputState::Sending) if self.deaf() => {
                 "Obraz sa vysiela, ale chýba MIDI port"
             }
+            (EngineState::Drawing, OutputState::Sending) if self.blind() => {
+                "Obraz sa vysiela, ale Presenter neodpovedá"
+            }
             (EngineState::Drawing, OutputState::Sending) => "Obraz sa vysiela",
             (EngineState::Drawing, OutputState::Starting) => "Kreslí, vysielanie sa spúšťa",
             (EngineState::Drawing, OutputState::Unavailable) => "Kreslí, ale nevysiela",
@@ -211,9 +248,13 @@ impl Status {
 
     /// The reasons behind a state that is not good.
     pub fn errors(&self) -> impl Iterator<Item = &str> {
-        [&self.engine.error, &self.output.error, &self.midi.error]
-            .into_iter()
-            .filter_map(|error| error.as_deref())
+        let errors = [
+            &self.engine.error,
+            &self.output.error,
+            &self.midi.error,
+            &self.presenter.error,
+        ];
+        errors.into_iter().filter_map(|error| error.as_deref())
     }
 }
 
@@ -237,6 +278,7 @@ mod tests {
                 state: MidiState::Open,
                 ..Default::default()
             },
+            presenter: Presenter::default(),
             songs: Songs::default(),
         }
     }
@@ -285,14 +327,34 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_presenter_needs_attention_and_one_that_is_off_does_not() {
+        for (state, health) in [
+            (PresenterState::Off, Health::Good),
+            (PresenterState::Connecting, Health::Good),
+            (PresenterState::Connected, Health::Good),
+            (PresenterState::Lost, Health::Attention),
+        ] {
+            let mut status = status(EngineState::Drawing, OutputState::Sending);
+            status.presenter.state = state;
+            assert_eq!(status.health(), health, "{state:?}");
+            let told = status.headline() == "Obraz sa vysiela, ale Presenter neodpovedá";
+            assert_eq!(told, state == PresenterState::Lost);
+            // Without notes nothing goes on at all.
+            status.midi.state = MidiState::Missing;
+            assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
+        }
+    }
+
+    #[test]
     fn all_errors_are_told() {
         let mut all = status(EngineState::Failed, OutputState::Unavailable);
         assert_eq!(all.errors().count(), 0);
         all.engine.error = Some("no card".into());
         all.output.error = Some("no NDI".into());
         all.midi.error = Some("no port".into());
+        all.presenter.error = Some("no answer".into());
         let told: Vec<_> = all.errors().collect();
-        assert_eq!(told, ["no card", "no NDI", "no port"]);
+        assert_eq!(told, ["no card", "no NDI", "no port", "no answer"]);
     }
 
     #[test]
@@ -312,6 +374,7 @@ mod tests {
         assert_eq!(json["engine"]["lead"], "waiting");
         assert_eq!(json["midi"]["state"], "open");
         assert_eq!(json["midi"]["last"]["asks"]["deck"], 6);
+        assert_eq!(json["presenter"]["state"], "off");
         assert_eq!(serde_json::from_value::<Status>(json).unwrap(), status);
     }
 }

@@ -1,4 +1,4 @@
-# How Ableton leads the texts
+# How Ableton and Presenter lead the texts
 
 Ableton sends the notes it has always sent to Arena. wall-songs listens to the same MIDI port, `Ableton-FOH`, and never sends anything there. Another port: `port` under `[midi]` in `config.toml`; the beginning of its name is enough. `wall-songs ports` lists the ports of the computer.
 
@@ -25,25 +25,47 @@ Which song is in which deck is written in `decks.toml`, in the folder with `conf
 - A phrase stays until the next one of its track, or as long as its `beats` say. When both tracks stand in the same place, a phrase also sends away the one of the other track.
 - A phrase that the song does not have empties its own track, as an empty column does in Arena.
 - A released key changes nothing.
-- A deck without a song or without a usable file gives an empty picture; the page says why.
+- A song without a file, or with a file that has no phrases, has its text from Presenter (below). When Presenter does not have it either, the picture is empty and the page says why.
 - Until the first note the `song` of `config.toml` plays by itself, both tracks at once.
 
 All files in `songs` are on the graphics card from the start, so a change of the song costs no picture. A broken file is named on the page and the others play. Changed songs, themes and `decks.toml` are taken over within about two seconds.
 
-## A run without Ableton
+## Texts from Presenter
 
-`wall-songs replay notes.txt` plays notes from a file instead of the port. `wall-songs still --notes notes.txt --at 5.5 --out picture.png` draws one moment of it.
+The address is in `config.toml`; without it Presenter is not followed. wall-songs only listens there and never changes anything.
+
+```toml
+[presenter]
+url = "http://presenter.example"
+library = "NEW LEVEL"
+```
+
+- The slide that is on in Presenter is on here, as a whole and with its line breaks, in the style of the song. A new slide sends the old one away; an empty slide leaves the picture empty.
+- A song file with phrases is led by notes, and Presenter's text of that song is not shown. Every other song is led by Presenter, and phrase notes do nothing for it. A file that has only a style gives its style to the text.
+- Which song is on says the latest one to name it: the song note of Ableton, or Presenter when it goes to another presentation.
+- Only in `library` does the number of a presentation mean the song with that number here and in Ableton. A presentation of another library is shown too, in the style of the event.
+- A slide that is edited while it is on is on again as soon as its new text is prepared.
+- When Presenter cannot be reached, what is on stays, the page says why, and wall-songs keeps trying.
+
+## A run without Ableton and Presenter
+
+`wall-songs replay notes.txt` plays notes and slides from a file instead of the port and Presenter. `wall-songs still --notes notes.txt --at 5.5 --out picture.png` draws one moment of it.
 
 ```text
 # A line is a time and a note; what follows # is a remark.
 0       deck 6      # the song in deck 6
 4.5     main 1      # phrase 1 of the main track, 4.5 seconds after the start
 1:07.5  second 2    # after a minute and 7.5 seconds
+1:20    text 163 Radujme sa!\nVeseľme sa!
+1:30    text 163
+1:40    text -
 ```
+
+`text` is a slide of Presenter: the number of its song and its text up to the end of the line. `\n` starts a new line, `\\` is a `\`, and a `#` belongs to the text. Without a text the slide is empty; `text -` means that nothing is chosen in Presenter. A word instead of the number stands for a presentation that is not a song of the band. The texts of the file are prepared before it starts.
 
 The complete example is [`assets/sample/notes.txt`](../assets/sample/notes.txt).
 
-Every note that arrives is recorded in `logs/notes.<date>.txt`, with the full date and as it came: channel, number, velocity; velocity 0 is a released key.
+Every note and slide that arrives is recorded in `logs/notes.<date>.txt`, with the full date. A note is there as it came: channel, number, velocity; velocity 0 is a released key.
 
 ```text
 2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6

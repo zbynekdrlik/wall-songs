@@ -69,6 +69,7 @@ test("the page shows the version and what the engine does", async ({ page, servi
   await expect(row(page, "MIDI")).toHaveText("no-port-here, port chýba, skúša sa znova");
   await expect(row(page, "Riadi")).toHaveText("nikto, skladba hrá sama do prvej noty");
   await expect(row(page, "Posledná nota")).toHaveText("–");
+  await expect(row(page, "Presenter")).toHaveText("nesleduje sa");
 
   // The numbers move without a reload.
   const before = await numberIn(page, "Nakreslené");

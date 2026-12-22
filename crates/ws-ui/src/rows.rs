@@ -1,6 +1,8 @@
 //! The state in words and numbers for the operator.
 
-use ws_api::{Asks, LastNote, Lead, Midi, MidiState, Songs, Spread, Status};
+use ws_api::{
+    Asks, LastNote, Lead, Midi, MidiState, Presenter, PresenterState, Songs, Spread, Status,
+};
 
 /// Name and value of every line of the table.
 pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
@@ -15,6 +17,7 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
             "Posledná nota",
             status.midi.last.as_ref().map_or("–".into(), last_note),
         ),
+        ("Presenter", presenter(&status.presenter)),
         ("Pripravené skladby", ready(&status.songs)),
         (
             "Obraz",
@@ -64,6 +67,17 @@ fn lead(lead: Lead) -> &'static str {
         Lead::Waiting => "nikto, čaká sa na prvú notu",
         Lead::Alone => "nikto, skladba hrá sama do prvej noty",
         Lead::Notes => "noty",
+        Lead::Presenter => "Presenter",
+    }
+}
+
+fn presenter(presenter: &Presenter) -> String {
+    let name = presenter.presentation.as_deref();
+    match presenter.state {
+        PresenterState::Off => "nesleduje sa".into(),
+        PresenterState::Connecting => "pripája sa".into(),
+        PresenterState::Connected => format!("pripojený, {}", name.unwrap_or("nič nie je vybraté")),
+        PresenterState::Lost => "neodpovedá, skúša sa znova".into(),
     }
 }
 
@@ -96,6 +110,10 @@ fn last_note(last: &LastNote) -> String {
 fn ready(songs: &Songs) -> String {
     let numbers: Vec<_> = songs.ready.iter().map(u16::to_string).collect();
     let mut text = or_dash(numbers.join(", "));
+    if !songs.texts.is_empty() {
+        text.push_str("\ntexty z Presentera: ");
+        text.push_str(&songs.texts.join(", "));
+    }
     if songs.preparing {
         text.push_str("\nďalšie sa pripravujú");
     }
@@ -173,6 +191,7 @@ mod tests {
                 ..Output::default()
             },
             midi: Midi::default(),
+            presenter: Presenter::default(),
             songs: Songs::default(),
         }
     }
@@ -232,6 +251,22 @@ mod tests {
         assert!(value(&status, "Riadi").contains("hrá sama"));
         status.engine.lead = Lead::Notes;
         assert_eq!(value(&status, "Riadi"), "noty");
+        status.engine.lead = Lead::Presenter;
+        assert_eq!(value(&status, "Riadi"), "Presenter");
+    }
+
+    #[test]
+    fn presenter_is_told_with_its_state() {
+        let mut status = status();
+        assert_eq!(value(&status, "Presenter"), "nesleduje sa");
+        status.presenter.state = PresenterState::Connecting;
+        assert_eq!(value(&status, "Presenter"), "pripája sa");
+        status.presenter.state = PresenterState::Connected;
+        assert_eq!(value(&status, "Presenter"), "pripojený, nič nie je vybraté");
+        status.presenter.presentation = Some("020 Koleda".into());
+        assert_eq!(value(&status, "Presenter"), "pripojený, 020 Koleda");
+        status.presenter.state = PresenterState::Lost;
+        assert_eq!(value(&status, "Presenter"), "neodpovedá, skúša sa znova");
     }
 
     #[test]
@@ -278,6 +313,7 @@ mod tests {
         assert!(rows(&status).iter().all(|row| row.0 != "Chybné súbory"));
         status.songs = Songs {
             ready: vec![54, 900],
+            texts: Vec::new(),
             preparing: true,
             broken: vec!["songs/7.toml: a".into(), "decks.toml: b".into()],
         };
@@ -287,6 +323,11 @@ mod tests {
         );
         status.songs.preparing = false;
         assert_eq!(value(&status, "Pripravené skladby"), "54, 900");
+        status.songs.texts = vec!["020 Koleda".into(), "Oznam".into()];
+        assert_eq!(
+            value(&status, "Pripravené skladby"),
+            "54, 900\ntexty z Presentera: 020 Koleda, Oznam"
+        );
         assert_eq!(
             value(&status, "Chybné súbory"),
             "songs/7.toml: a\ndecks.toml: b"
