@@ -547,33 +547,43 @@ fn the_same_moment_is_the_same_bytes_whatever_was_drawn_before() {
     assert!(sum_of_alpha(&other) > sum_of_alpha(&first) * 1.5);
 }
 
-#[test]
-fn an_edge_stays_straight_when_a_letter_is_much_larger_than_in_the_texture() {
-    let _turn = turn();
+/// How far the slanted left side of a V is from a straight line, in pixels of the output.
+fn unevenness(scale: f32, width: u32, height: u32) -> f64 {
     let content = content(
         &theme("#ffffff", "#ffffff"),
-        "[[main]]\nnumber = 1\ntext = \"V\"\n[[main.whole]]\nset = \"scale\"\n\
-         keys = [{ beat = 0, to = 3.5 }]",
+        &format!(
+            "[[main]]\nnumber = 1\ntext = \"V\"\n[[main.whole]]\nset = \"scale\"\n\
+             keys = [{{ beat = 0, to = {scale} }}]"
+        ),
     );
-    let still = render(&content, &on(0, 0.0), &Sound::SILENCE);
+    let mut renderer = Renderer::new(&content, width, height).unwrap();
+    let still = renderer
+        .still(&content.scene(&on(0, 0.0), &Sound::SILENCE))
+        .unwrap();
     let [_, top, _, bottom] = opaque_box(&still).unwrap();
-    // Where the slanted left side crosses half of the alpha, between two pixels.
+    // Where the side crosses half of the alpha, between two pixels.
     let edge = |y: u32| {
         let alpha = |x: u32| f64::from(still.pixel(x, y)[3]);
-        let x = (1..WIDTH).find(|x| alpha(*x) >= 127.5).unwrap();
+        let x = (1..width).find(|x| alpha(*x) >= 127.5).unwrap();
         f64::from(x) - (alpha(x) - 127.5) / (alpha(x) - alpha(x - 1))
     };
     let (from, to) = (top + (bottom - top) / 5, bottom - (bottom - top) / 5);
     let (first, last) = (edge(from), edge(to));
-    assert!(last > first + 20.0, "the side is slanted: {first} {last}");
-    for y in from..=to {
+    assert!(last > first + 2.0, "the side is slanted: {first} {last}");
+    let off = |y: u32| {
         let straight = first + (last - first) * f64::from(y - from) / f64::from(to - from);
-        assert!(
-            (edge(y) - straight).abs() < 1.0,
-            "{y}: {}",
-            edge(y) - straight
-        );
-    }
+        (edge(y) - straight).abs()
+    };
+    (from..=to).map(off).fold(0.0, f64::max)
+}
+
+#[test]
+fn an_edge_stays_straight_in_every_size() {
+    let _turn = turn();
+    let larger = unevenness(3.5, WIDTH, HEIGHT);
+    let smaller = unevenness(1.0, WIDTH / 3, HEIGHT / 3);
+    assert!(larger < 1.0, "larger than in the texture: {larger}");
+    assert!(smaller < 0.2, "smaller than in the texture: {smaller}");
 }
 
 #[test]
