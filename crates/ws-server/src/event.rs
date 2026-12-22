@@ -6,6 +6,7 @@
 
 use crate::board::Board;
 use crate::config::{Config, PresenterConfig};
+use futures_util::future::join_all;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -38,8 +39,14 @@ pub type Files = BTreeMap<u16, File>;
 /// that is not here was not asked for yet.
 pub type Slides = BTreeMap<u16, Option<Arc<Presentation>>>;
 
-/// What Presenter answers for each song, or why it does not.
-pub type Answers = BTreeMap<u16, Result<Option<Arc<Presentation>>, String>>;
+/// What Presenter said when it was asked for the slides of the songs.
+#[derive(Debug, Default)]
+pub struct Answer {
+    /// A song whose slides could not be read is not here.
+    pub slides: Slides,
+    /// Why some are not here, or all.
+    pub trouble: Option<String>,
+}
 
 /// What would be on the wall if the band played this song now.
 pub fn readiness(number: u16, files: &Files, slides: &Slides) -> Readiness {
@@ -138,29 +145,13 @@ impl Desk {
         self.judge();
     }
 
-    /// The slides of the songs of the event, or why Presenter says nothing now. What it does not
-    /// say is as it was known last. `true` when there is another trouble than before, or none any
-    /// more.
-    pub fn slides(&mut self, answers: Result<Answers, String>) -> bool {
-        let mut trouble = None;
-        match answers {
-            Ok(answers) => {
-                let mut before = std::mem::take(&mut self.slides);
-                for (number, answer) in answers {
-                    let slides = answer.or_else(|why| {
-                        trouble.get_or_insert(format!("song {number}: {why}"));
-                        before.remove(&number).ok_or(())
-                    });
-                    if let Ok(slides) = slides {
-                        self.slides.insert(number, slides);
-                    }
-                }
-            }
-            Err(why) => trouble = Some(why),
-        }
+    /// What Presenter does not say now is as it was known last. `true` when there is another
+    /// trouble than before, or none any more.
+    pub fn slides(&mut self, answer: Answer) -> bool {
+        self.slides.extend(answer.slides);
         self.judge();
-        let is_new = self.told.slides_error != trouble;
-        self.told.slides_error = trouble;
+        let is_new = self.told.slides_error != answer.trouble;
+        self.told.slides_error = answer.trouble;
         is_new
     }
 
@@ -246,14 +237,20 @@ async fn follow_slides(
     loop {
         event.borrow_and_update();
         let numbers = board.event(|event| event.numbers());
-        let answers = match &reader {
+        let answer = match &reader {
             Some(Ok(reader)) => read(reader, &presenter.library, &numbers).await,
-            Some(Err(why)) => Err(why.clone()),
+            Some(Err(why)) => Answer {
+                slides: Slides::new(),
+                trouble: Some(why.clone()),
+            },
             // Nothing can be shown from a Presenter that nobody follows.
-            None => Ok(numbers.iter().map(|number| (*number, Ok(None))).collect()),
+            None => Answer {
+                slides: numbers.iter().map(|number| (*number, None)).collect(),
+                trouble: Some("config.toml has no address of Presenter".into()),
+            },
         };
         let (trouble, now) = board.event(|event| {
-            let is_new = event.slides(answers);
+            let is_new = event.slides(answer);
             let trouble = is_new.then(|| event.told().slides_error.clone());
             (trouble, event.ahead())
         });
@@ -276,24 +273,44 @@ async fn follow_slides(
     }
 }
 
-/// The presentations of these songs in the library of the band. One that cannot be read does not
-/// stop the others.
-async fn read(reader: &Reader, library: &str, numbers: &BTreeSet<u16>) -> Result<Answers, String> {
+/// The presentations of these songs in the library of the band. They are asked for together: one
+/// that cannot be read does not stop the others, and one that hangs does not hold them up.
+async fn read(reader: &Reader, library: &str, numbers: &BTreeSet<u16>) -> Answer {
+    let mut answer = Answer::default();
     if numbers.is_empty() {
-        return Ok(Answers::new());
+        return answer;
     }
-    let list = reader.list(library).await?;
-    let mut answers = Answers::new();
-    for number in numbers {
+    let list = match reader.list(library).await {
+        Ok(list) => list,
+        Err(why) => {
+            answer.trouble = Some(why);
+            return answer;
+        }
+    };
+    let list = &list;
+    let asked = numbers.iter().map(|&number| async move {
         // When two have the same number, the first one counts, as when the song is on.
-        let listed = list.iter().find(|listed| listed.number() == Some(*number));
-        let answer = match listed {
+        let listed = list.iter().find(|listed| listed.number() == Some(number));
+        let slides = match listed {
             Some(listed) => reader.read(&listed.id).await.map(|p| Some(Arc::new(p))),
             None => Ok(None),
         };
-        answers.insert(*number, answer);
+        (number, slides)
+    });
+    let (mut unread, mut first) = (Vec::new(), None);
+    for (number, slides) in join_all(asked).await {
+        match slides {
+            Ok(slides) => {
+                answer.slides.insert(number, slides);
+            }
+            Err(why) => {
+                unread.push(number.to_string());
+                first.get_or_insert(why);
+            }
+        }
     }
-    Ok(answers)
+    answer.trouble = first.map(|why| format!("song {}: {why}", unread.join(", ")));
+    answer
 }
 
 #[cfg(test)]

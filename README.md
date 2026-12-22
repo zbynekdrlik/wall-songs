@@ -27,7 +27,7 @@ How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.
 
 ## The next event
 
-With the addresses of AbleSet and Presenter in `config.toml` the page lists the songs that the band plays next, in their order, and says for each of them what would be on the wall. Only one state is an alarm: a song without any text, or with a file that cannot be used. The others are a hint for whoever prepares the songs: a song that has no animated text yet is shown from its slides, and one whose words differ from the slides may have a mistake on either side.
+With the addresses of AbleSet and Presenter in `config.toml` the page lists the songs that the band plays next, in their order, and says for each of them what would be on the wall. It is an alarm when a song has no text at all, when its file cannot be used, or when nobody can say because Presenter does not give its slides. The others are a hint for whoever prepares the songs: a song that has no animated text yet is shown from its slides, and one whose words differ from the slides may have a mistake on either side.
 
 The event is what is switched on in AbleSet between `MODE GO LIVE 1 !!!` and `MODE REC STOP`. wall-songs only reads there and in Presenter; it never writes and never starts anything.
 

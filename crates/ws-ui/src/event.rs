@@ -62,7 +62,7 @@ pub fn summary(event: &Event) -> Vec<(&'static str, String)> {
 pub fn sentence(readiness: &Readiness) -> String {
     match readiness {
         Readiness::Broken { why } => format!("Súbor skladby sa nedá použiť: {why}"),
-        Readiness::Textless => "Nemá žiadny text, ani v Presenteri.".into(),
+        Readiness::Textless => "Nemá žiadny text.".into(),
         Readiness::Unknown => "Nemá animovaný text a nevie sa, či je v Presenteri.".into(),
         Readiness::Slides => "Nemá animovaný text, ukážu sa slajdy z Presentera.".into(),
         Readiness::Differs { added, missing } => {
@@ -113,9 +113,7 @@ pub fn remarks(event: &Event) -> Vec<String> {
     }
     if event.slides_error.is_some() {
         let why = why(&event.slides_error);
-        remarks.push(format!(
-            "Slajdy z Presentera sa teraz nedajú prečítať: {why}"
-        ));
+        remarks.push(format!("Presenter teraz nedal všetky slajdy: {why}"));
     }
     if !event.unknown.is_empty() {
         let names = event.unknown.join(", ");
@@ -222,7 +220,7 @@ mod tests {
                 Readiness::Broken { why },
                 "Súbor skladby sa nedá použiť: songs/54.toml: x",
             ),
-            (Readiness::Textless, "Nemá žiadny text, ani v Presenteri."),
+            (Readiness::Textless, "Nemá žiadny text."),
             (
                 Readiness::Unknown,
                 "Nemá animovaný text a nevie sa, či je v Presenteri.",
@@ -288,7 +286,7 @@ mod tests {
             event.unknown = vec!["Nová".into(), "Iná".into()];
         });
         let expected = [
-            "Slajdy z Presentera sa teraz nedajú prečítať: vypnutý",
+            "Presenter teraz nedal všetky slajdy: vypnutý",
             "V zozname sú aj položky bez čísla skladby: Nová, Iná",
         ];
         assert_eq!(others, expected);

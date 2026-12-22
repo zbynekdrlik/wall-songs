@@ -192,7 +192,7 @@ test("the page says how ready every song of the next event is", async ({ page, i
     "900Narodil saPripravená.",
     "901Radujme saAnimovaný text má iné slová ako slajdy, navyše: dnes, chýba: veseľme.",
     "902Čas radostiNemá animovaný text, ukážu sa slajdy z Presentera.",
-    "054Bez textuNemá žiadny text, ani v Presenteri.",
+    "054Bez textuNemá žiadny text.",
   ]);
   await expect(songs.last()).toHaveClass("bad");
   // Their slides are prepared before anybody chooses them.
@@ -212,7 +212,7 @@ test("the page says how ready every song of the next event is", async ({ page, i
   );
   await expect(page.getByTestId("kinds")).not.toContainText("Bez textu");
   site.setlist[2] = "904 Pridaná {C 60 4/4}";
-  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text, ani v Presenteri.");
+  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text.");
 
   // AbleSet does not know the event any more: said, and the list stays.
   site.setlist = [];

@@ -128,8 +128,8 @@ fn a_song_has_a_size_that_can_be_drawn() {
     assert_eq!(refused, "the song has more than 262144 bytes");
     // Letters are counted as a reader counts them, on both tracks.
     let second = |count: usize| {
-        let letters = "á".repeat(count);
-        song(900, "Pán") + &format!("\n[[second]]\nnumber = 4\ntext = \"{letters}\"")
+        let words = "áááá ".repeat(count / 4) + &"á".repeat(count % 4);
+        song(900, "Pán") + &format!("\n[[second]]\nnumber = 4\ntext = \"{words}\"")
     };
     assert!(bench.write(&second(LETTERS)).is_ok());
     let refused = bench.write(&second(LETTERS + 1)).unwrap_err();
@@ -306,36 +306,44 @@ fn light(picture: &Still, [left, top, width, height]: [u32; 4]) -> u64 {
 
 // Pictures are compared with `==`, because `assert_eq!` would print all of their bytes.
 
+/// The picture of a phrase at a time.
+fn drawn(bench: &Bench, phrase: &Phrase, second: f64) -> Still {
+    let drawn = bench.picture(phrase, second).unwrap();
+    assert_eq!(drawn.seconds, [second]);
+    let picture = decoded(&drawn.png);
+    assert_eq!((picture.width, picture.height), (1280, 192));
+    picture
+}
+
 #[test]
-fn a_phrase_is_drawn_alone_at_its_time() {
+fn a_phrase_is_drawn_at_its_time() {
+    let root = Root::new("time");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", DAWN);
+    let bench = root.bench();
+    let first = phrase(Track::Main, 1);
+    let light = |second| light(&drawn(&bench, &first, second), [0, 0, 1280, 192]);
+    assert_eq!(light(0.0), 0);
+    assert!(light(4.0) > 0);
+}
+
+#[test]
+fn the_right_phrase_is_drawn_also_from_a_draft() {
     let root = Root::new("picture");
     root.write("config.toml", WALL);
     root.write("songs/900.toml", DAWN);
     let bench = root.bench();
-    let draw = |phrase: &Phrase, second| {
-        let drawn = bench.picture(phrase, second).unwrap();
-        assert_eq!(drawn.seconds, [second]);
-        let picture = decoded(&drawn.png);
-        assert_eq!((picture.width, picture.height), (1280, 192));
-        picture
-    };
-    let whole = [0, 0, 1280, 192];
-    let first = phrase(Track::Main, 1);
-    assert_eq!(light(&draw(&first, 0.0), whole), 0);
-    let dawn = draw(&first, 4.0);
-    assert!(light(&dawn, whole) > 0);
-
-    // The number counts, not the place in the list, and the track.
-    let third = draw(&phrase(Track::Main, 3), 4.0);
-    let second = draw(&phrase(Track::Second, 1), 4.0);
-    assert!(third != dawn && second != dawn && third != second);
-
-    // A draft is drawn and not saved.
+    let third = drawn(&bench, &phrase(Track::Main, 3), 4.0);
+    assert!(third != drawn(&bench, &phrase(Track::Second, 1), 4.0));
+    // The number counts, not the place in the list. A draft is drawn and not saved.
     let draft = Phrase {
         draft: Some(swapped(DAWN, "Narodil sa Kristus Pán", "Radujme sa!")),
-        ..first
+        ..phrase(Track::Main, 1)
     };
-    assert!(draw(&draft, 4.0) == third, "the same text at the same time");
+    assert!(
+        drawn(&bench, &draft, 4.0) == third,
+        "the same text and time"
+    );
     assert_eq!(root.read("songs/900.toml"), DAWN);
     assert_eq!(root.songs(), ["900.toml"]);
 }

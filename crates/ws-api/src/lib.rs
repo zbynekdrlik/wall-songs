@@ -300,12 +300,13 @@ impl Status {
         self.presenter.state == PresenterState::Lost
     }
 
-    /// The nearest event has a song that would have no text.
+    /// The nearest event has a song that would have no text, or nobody can say whether it has one.
     fn unprepared(&self) -> bool {
-        self.event
-            .songs
-            .iter()
-            .any(|song| song.readiness.is_alarm())
+        let untold = |song: &EventSong| {
+            song.readiness == Readiness::Unknown && self.event.slides_error.is_some()
+        };
+        let mut songs = self.event.songs.iter();
+        songs.any(|song| song.readiness.is_alarm() || untold(song))
     }
 
     /// The state in one short line for the operator (Slovak, like the whole page).
@@ -458,6 +459,15 @@ mod tests {
             assert_eq!(status.health(), health, "{readiness:?}");
             let told = status.headline() == "Obraz sa vysiela, ale skladba akcie nie je pripravená";
             assert_eq!(told, health == Health::Attention, "{readiness:?}");
+        }
+        // As long as nobody can say whether a song has slides, it may have no text.
+        status.event.slides_error = Some("no answer".into());
+        for (readiness, health) in [
+            (Readiness::Unknown, Health::Attention),
+            (Readiness::Slides, Health::Good),
+        ] {
+            status.event.songs = vec![ready.clone(), song(2, readiness)];
+            assert_eq!(status.health(), health);
         }
         // No note at all is the worse trouble.
         status.event.songs = vec![song(1, Readiness::Textless)];

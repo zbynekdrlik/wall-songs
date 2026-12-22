@@ -102,11 +102,16 @@ fn the_words_count_and_not_how_they_are_cut_written_or_repeated() {
 }
 
 /// Presenter answered for every song.
-fn answered(slides: Slides) -> Result<Answers, String> {
-    let answers = slides.into_iter();
-    Ok(answers
-        .map(|(number, slides)| (number, Ok(slides)))
-        .collect())
+fn answered(slides: Slides) -> Answer {
+    let trouble = None;
+    Answer { slides, trouble }
+}
+
+fn trouble(why: &str) -> Answer {
+    Answer {
+        slides: Slides::new(),
+        trouble: Some(why.into()),
+    }
 }
 
 fn event(numbers: &[u16]) -> Told {
@@ -157,7 +162,7 @@ fn every_news_changes_the_readiness() {
 
     // What was known last counts until something is known again.
     desk.setlist(Told::Lost("switched off".into()));
-    let off = || Err("switched off too".into());
+    let off = || trouble("switched off too");
     assert!(desk.slides(off()));
     assert!(!desk.slides(off()), "it is known already");
     let told = desk.told();
@@ -166,27 +171,21 @@ fn every_news_changes_the_readiness() {
     assert_eq!(told.slides_error.as_deref(), Some("switched off too"));
     assert_eq!(judged(&desk)[..2], [(901, Readiness::Slides), (900, ALONE)]);
     desk.setlist(event(&[900, 902]));
-    assert!(desk.slides(Ok(Answers::new())), "the trouble is over");
+    assert!(desk.slides(Answer::default()), "the trouble is over");
     let told = desk.told();
     assert_eq!((&told.error, &told.slides_error), (&None, &None));
     assert_eq!(judged(&desk), [(900, ALONE), (902, Readiness::Unknown)]);
 }
 
 #[test]
-fn a_presentation_that_cannot_be_read_does_not_stop_the_others() {
+fn what_presenter_does_not_say_is_as_it_was_known_last() {
     let mut desk = Desk::default();
     desk.files(Files::new());
     desk.setlist(event(&[900, 901, 902]));
     desk.slides(answered(Slides::from([(900, presentation(900, &[JOY]))])));
-    let bad = |why: &str| Err(why.to_string());
-    let answers = [
-        (900, bad("x")),
-        (901, bad("y")),
-        (902, Ok(presentation(902, &[JOY]))),
-    ];
-    assert!(desk.slides(Ok(answers.into())));
-    assert_eq!(desk.told().slides_error.as_deref(), Some("song 900: x"));
-    // The first one is as it was known last, nothing was ever known about the second one.
+    let slides = Slides::from([(902, presentation(902, &[JOY]))]);
+    let trouble = Some("x".to_string());
+    assert!(desk.slides(Answer { slides, trouble }));
     let expected = [
         (900, Readiness::Slides),
         (901, Readiness::Unknown),
@@ -226,8 +225,8 @@ struct Site {
     setlist: Vec<&'static str>,
     library: Vec<(&'static str, &'static str)>,
     presenter_is_off: bool,
-    /// The place of a presentation in the library that cannot be read.
-    broken: Option<usize>,
+    /// The places of the presentations in the library that cannot be read.
+    broken: Vec<usize>,
     reads: u32,
 }
 
@@ -266,7 +265,7 @@ async fn whole(
 ) -> Result<Json<Value>, StatusCode> {
     let mut site = site.lock().unwrap();
     site.reads += 1;
-    if site.broken == Some(id) {
+    if site.broken.contains(&id) {
         return Err(StatusCode::INTERNAL_SERVER_ERROR);
     }
     let (name, text) = site.library[id];
@@ -344,12 +343,17 @@ fn text(name: &str, text: &str) -> (String, String) {
 #[tokio::test]
 async fn the_texts_of_the_event_are_told_and_again_when_they_are_corrected() {
     let site = Site {
-        setlist: vec!["901 Druhá", "900 Koleda {A 127 4/4}", "902 Tretia"],
-        library: vec![("900 Koleda", JOY), ("901 Druhá", BORN), ("901 Znova", JOY)],
+        setlist: vec!["901 Druhá", "900 Koleda {A 127 4/4}", "902 Tretia", "903 X"],
+        library: vec![
+            ("900 Koleda", JOY),
+            ("901 Druhá", BORN),
+            ("901 Znova", JOY),
+            ("903 X", JOY),
+        ],
         ..Site::default()
     };
     let mut followed = Followed::start(site, true).await;
-    let ours = Files::from([(901, file(&[BORN]))]);
+    let ours = Files::from([(901, file(&[BORN])), (903, file(&[JOY]))]);
     followed.board.event(|event| event.files(ours));
     let known = |event: &Event| {
         event
@@ -362,7 +366,7 @@ async fn the_texts_of_the_event_are_told_and_again_when_they_are_corrected() {
     // The first 901 counts, and 902 of another library is another song.
     assert_eq!(
         readiness,
-        [COMPARED, Readiness::Slides, Readiness::Textless]
+        [COMPARED, Readiness::Slides, Readiness::Textless, COMPARED]
     );
     assert_eq!(told.slides_error, None);
     assert_eq!(followed.next().await, [text("900 Koleda", JOY)]);
@@ -385,12 +389,12 @@ async fn the_texts_of_the_event_are_told_and_again_when_they_are_corrected() {
     followed.set(|site| site.presenter_is_off = false);
     followed.until(|event| event.slides_error.is_none()).await;
 
-    // One that is broken stays as it was, and a correction of another one is still seen.
-    followed.set(|site| site.broken = Some(1));
+    // Broken ones stay as they were, and a correction of another one is still seen.
+    followed.set(|site| site.broken = vec![1, 3]);
     let told = followed.until(|event| event.slides_error.is_some()).await;
     let why = told.slides_error.unwrap();
     assert!(
-        why.starts_with("song 901: ") && why.contains("500"),
+        why.starts_with("song 901, 903: ") && why.contains("500"),
         "{why}"
     );
     assert_eq!(told.songs[0].readiness, COMPARED);
@@ -398,7 +402,11 @@ async fn the_texts_of_the_event_are_told_and_again_when_they_are_corrected() {
     assert_eq!(followed.next().await, [text("900 Koleda", JOY)]);
 
     // The file gets its own text: the slides are not needed any more.
-    let ours = Files::from([(900, file(&[JOY])), (901, file(&[BORN]))]);
+    let ours = Files::from([
+        (900, file(&[JOY])),
+        (901, file(&[BORN])),
+        (903, file(&[JOY])),
+    ]);
     followed.board.event(|event| event.files(ours));
     assert_eq!(followed.next().await, []);
 }
@@ -417,7 +425,9 @@ async fn without_presenter_the_event_is_still_known() {
         songs.any(|song| song.readiness == Readiness::Textless)
     };
     let told = followed.until(textless).await;
-    assert_eq!((told.state, told.slides_error), (EventState::Known, None));
+    assert_eq!(told.state, EventState::Known);
+    let why = "config.toml has no address of Presenter";
+    assert_eq!(told.slides_error.as_deref(), Some(why));
     assert!(followed.ahead.try_recv().is_err());
 }
 
