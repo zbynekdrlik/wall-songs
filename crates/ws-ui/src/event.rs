@@ -113,7 +113,7 @@ pub fn remarks(event: &Event) -> Vec<String> {
     }
     if event.slides_error.is_some() {
         let why = why(&event.slides_error);
-        remarks.push(format!("Presenter teraz nedal všetky slajdy: {why}"));
+        remarks.push(format!("Presenter nedal všetky slajdy: {why}"));
     }
     if !event.unknown.is_empty() {
         let names = event.unknown.join(", ");
@@ -286,7 +286,7 @@ mod tests {
             event.unknown = vec!["Nová".into(), "Iná".into()];
         });
         let expected = [
-            "Presenter teraz nedal všetky slajdy: vypnutý",
+            "Presenter nedal všetky slajdy: vypnutý",
             "V zozname sú aj položky bez čísla skladby: Nová, Iná",
         ];
         assert_eq!(others, expected);

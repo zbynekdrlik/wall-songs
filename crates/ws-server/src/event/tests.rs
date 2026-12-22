@@ -426,7 +426,7 @@ async fn without_presenter_the_event_is_still_known() {
     };
     let told = followed.until(textless).await;
     assert_eq!(told.state, EventState::Known);
-    let why = "config.toml has no address of Presenter";
+    let why = "config.toml has no address of Presenter, it is read at the start";
     assert_eq!(told.slides_error.as_deref(), Some(why));
     assert!(followed.ahead.try_recv().is_err());
 }

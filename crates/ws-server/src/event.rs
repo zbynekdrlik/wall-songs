@@ -246,7 +246,9 @@ async fn follow_slides(
             // Nothing can be shown from a Presenter that nobody follows.
             None => Answer {
                 slides: numbers.iter().map(|number| (*number, None)).collect(),
-                trouble: Some("config.toml has no address of Presenter".into()),
+                trouble: Some(
+                    "config.toml has no address of Presenter, it is read at the start".into(),
+                ),
             },
         };
         let (trouble, now) = board.event(|event| {
@@ -273,8 +275,9 @@ async fn follow_slides(
     }
 }
 
-/// The presentations of these songs in the library of the band. They are asked for together: one
-/// that cannot be read does not stop the others, and one that hangs does not hold them up.
+/// The presentations of these songs in the library of the band. One that cannot be read does not
+/// stop the others. An event has a few songs, so they are asked for together: a Presenter that
+/// hangs costs the patience for one answer, not for each song.
 async fn read(reader: &Reader, library: &str, numbers: &BTreeSet<u16>) -> Answer {
     let mut answer = Answer::default();
     if numbers.is_empty() {
