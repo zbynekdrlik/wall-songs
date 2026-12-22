@@ -305,62 +305,77 @@ mod tests {
             .map(|(what, value, ..)| format!("{what} ({value})"))
     }
 
-    #[test]
-    fn every_shipped_motion_can_be_read_soon_and_stays_so() {
+    /// What is wrong with a text that moves like this: it can be read 0.4 seconds after it came,
+    /// and from then on.
+    fn unreadable_for(uses: &Uses) -> Vec<String> {
         /// Seconds from the note of a phrase until all of it can be read.
         const SOON: f64 = 0.4;
         /// Pictures at 60 a second that may be torn on purpose while it is on.
         const TORN: u32 = 12;
-
+        let loud = Sound {
+            low: 1.0,
+            mid: 1.0,
+            high: 1.0,
+            level: 1.0,
+            mood: 1.0,
+            ..Sound::SILENCE
+        };
         let mut problems = Vec::new();
-        for name in Library::shipped().0.keys() {
-            for bpm in [60.0, 90.0, 140.0] {
-                let frame = Frame {
-                    words: 8,
-                    letters: 40,
-                    bpm,
-                    seconds: Some(8.0),
+        for (bpm, sound) in [60.0, 90.0, 140.0]
+            .into_iter()
+            .flat_map(|bpm| [(bpm, Sound::SILENCE), (bpm, loud)])
+        {
+            let frame = Frame {
+                words: 8,
+                letters: 40,
+                bpm,
+                seconds: Some(8.0),
+            };
+            let moves = Moves::new(uses, &Library::shipped(), &Lanes::default(), &frame).unwrap();
+            let problem = |picture: u32| {
+                let moment = Moment {
+                    seconds: SOON + f64::from(picture) / 60.0,
+                    sound,
+                    leaving: None,
                 };
-                let uses = Uses(vec![Use::of(name)]);
-                let moves = Moves::new(&uses, &Library::shipped(), &Lanes::default(), &frame);
-                let moves = moves.unwrap();
-                let loud = Sound {
-                    low: 1.0,
-                    mid: 1.0,
-                    high: 1.0,
-                    level: 1.0,
-                    mood: 1.0,
-                    ..Sound::SILENCE
-                };
-                for sound in [Sound::SILENCE, loud] {
-                    let problem = |picture: u32| {
-                        let moment = Moment {
-                            seconds: SOON + f64::from(picture) / 60.0,
-                            sound,
-                        };
-                        let whole = moves.whole(&moment);
-                        (0..frame.letters).find_map(|letter| {
-                            let word = moves.word(letter * frame.words / frame.letters, &moment);
-                            unreadable([whole, word, moves.letter(letter, &moment)])
-                        })
-                    };
-                    if let Some(problem) = problem(0) {
-                        problems.push(format!("{name} at {bpm}: {problem} after {SOON} s"));
-                        continue;
-                    }
-                    let mut torn = 0;
-                    for picture in 1..300 {
-                        let problem = problem(picture);
-                        torn = if problem.is_some() { torn + 1 } else { 0 };
-                        if let Some(problem) = problem.filter(|_| torn > TORN) {
-                            problems.push(format!("{name} at {bpm}: {problem} for too long"));
-                            break;
-                        }
-                    }
+                let whole = moves.whole(&moment);
+                (0..frame.letters).find_map(|letter| {
+                    let word = moves.word(letter * frame.words / frame.letters, &moment);
+                    unreadable([whole, word, moves.letter(letter, &moment)])
+                })
+            };
+            if let Some(problem) = problem(0) {
+                problems.push(format!("at {bpm}: {problem} after {SOON} s"));
+                continue;
+            }
+            let mut torn = 0;
+            for picture in 1..300 {
+                let problem = problem(picture);
+                torn = if problem.is_some() { torn + 1 } else { 0 };
+                if let Some(problem) = problem.filter(|_| torn > TORN) {
+                    problems.push(format!("at {bpm}: {problem} for too long"));
+                    break;
                 }
             }
         }
-        assert!(problems.is_empty(), "{problems:#?}");
+        problems
+    }
+
+    #[test]
+    fn every_shipped_motion_can_be_read_soon_and_stays_so() {
+        for name in Library::shipped().0.keys() {
+            let problems = unreadable_for(&Uses(vec![Use::of(name)]));
+            assert!(problems.is_empty(), "{name}: {problems:#?}");
+        }
+    }
+
+    #[test]
+    fn every_shipped_type_can_be_read_soon_and_stays_so() {
+        let theme = include_str!("../../../assets/sample/theme.toml");
+        for one in crate::Theme::from_toml(theme).unwrap().types {
+            let problems = unreadable_for(&one.motion);
+            assert!(problems.is_empty(), "{}: {problems:#?}", one.name);
+        }
     }
 
     #[test]
