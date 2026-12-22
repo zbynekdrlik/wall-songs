@@ -24,6 +24,11 @@ impl Decks {
         Ok(Decks(decks))
     }
 
+    /// Every deck with its song.
+    pub fn iter(&self) -> impl Iterator<Item = (u16, u16)> {
+        self.0.iter().map(|(deck, song)| (*deck, *song))
+    }
+
     pub fn song(&self, deck: u16) -> Option<u16> {
         self.0.get(&deck).copied()
     }

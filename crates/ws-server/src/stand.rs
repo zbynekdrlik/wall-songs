@@ -1,102 +1,102 @@
-//! Everything slow about a song happens here, beside the drawing: reading and preparing the files
-//! and opening the graphics card for a song. The drawing thread says which song it wants, goes on
-//! drawing, and one of its next pictures finds the finished song.
-//!
-//! A [`Renderer`] belongs to one song and has a graphics device of its own, which takes a few
-//! hundred megabytes of graphics memory. So at most two are open: the one that draws, and either
-//! the one before (going back to it is immediate) or the next one while it is being opened.
+//! Everything slow about the songs happens here, beside the drawing: reading and preparing the
+//! files and putting their letters on the graphics card. Every song goes to the drawing thread as
+//! soon as it is ready and stays there, so a change of the song waits for nobody.
 
 use crate::board::Board;
 use crate::cues::Want;
-use crate::library::{Library, Prepared};
+use crate::library::{Index, Library, Prepared};
 use crate::show;
 use crate::times::milliseconds;
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tracing::{error, info};
-use ws_engine::Renderer;
+use ws_engine::{Letters, Loader, Renderer};
 
 /// How often the files are looked at.
 const LOOK: Duration = Duration::from_secs(2);
 
-/// A song with a renderer that has drawn its first, slowest picture.
-pub struct Open {
+/// A song whose letters are on the graphics card.
+pub struct Loaded {
     pub song: Arc<Prepared>,
-    pub renderer: Renderer,
+    pub letters: Letters,
 }
 
-impl Open {
-    fn new(song: Arc<Prepared>, [width, height]: [u32; 2]) -> Result<Open, String> {
-        let start = Instant::now();
-        let mut renderer =
-            Renderer::new(&song.content, width, height).map_err(|e| e.to_string())?;
-        // The graphics card gets its programs with the first letters.
-        renderer
-            .still(&show::alone(&song, 1.0))
-            .map_err(|e| e.to_string())?;
-        info!(
-            song = song.title(),
-            open_ms = milliseconds(start.elapsed()),
-            "song open"
-        );
-        Ok(Open { song, renderer })
-    }
-}
-
-/// What the stand says to a wanted song.
-pub enum Answer {
-    Open(Box<Open>),
-    /// The renderer that draws already is the right one.
-    Keep,
-    /// There is nothing to show, and the reason when something is wrong. If that changes, another
-    /// answer comes.
-    Without(Option<String>),
+/// What the drawing thread gets to know.
+pub enum News {
+    /// Which file is which song now.
+    Index(Index),
+    /// The song of a file, new or in a newer version.
+    Song(PathBuf, Loaded),
+    /// Why the wanted song cannot be shown; `None` when nothing is wrong.
+    Why(Want, Option<String>),
 }
 
 enum Request {
     Want(Want),
-    Back(Box<Open>),
+    /// Letters nobody draws any more. They are let go of here, not on the drawing thread.
+    Drop(Loaded),
+}
+
+/// What the drawing starts with.
+pub struct First {
+    pub renderer: Renderer,
+    pub song: Arc<Prepared>,
+    /// The file of the song; `None` when there was none to show and the song is an empty one.
+    pub file: Option<PathBuf>,
 }
 
 /// The drawing thread's side. Nothing here waits, except the end.
 pub struct Stand {
     requests: Option<Sender<Request>>,
-    answers: Receiver<(Want, Answer)>,
+    news: Receiver<News>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Stand {
-    /// Opens what is wanted first and waits for it, because there is nothing to draw with before.
-    /// The other songs are prepared after that.
+    /// Prepares the song that is wanted first and opens the graphics card with it; there is
+    /// nothing to draw with before that. The other songs follow beside the drawing.
     pub fn start(
         mut library: Library,
         want: Want,
-        size: [u32; 2],
+        [width, height]: [u32; 2],
         board: Arc<Board>,
-    ) -> Result<(Stand, Open, Answer), String> {
-        let (song, first) = match library.song(want) {
-            Ok(Some(song)) => (song, Answer::Keep),
-            Ok(None) => (library.nothing()?, Answer::Without(None)),
-            Err(why) => (library.nothing()?, Answer::Without(Some(why))),
+    ) -> Result<(Stand, First), String> {
+        let start = Instant::now();
+        let file = library.file(want).ok().flatten();
+        let ready = file.and_then(|file| Some((library.prepared(&file)?, Some(file))));
+        let (song, file) = match ready {
+            Some(ready) => ready,
+            None => (library.nothing()?, None),
         };
-        let open = Open::new(song, size)?;
+        let mut renderer =
+            Renderer::new(&song.content, width, height).map_err(|e| e.to_string())?;
+        // The graphics card gets its programs with the first letters, which takes a while.
+        renderer
+            .still(&show::alone(&song, 1.0))
+            .map_err(|e| e.to_string())?;
+        info!(
+            song = song.title(),
+            after_ms = milliseconds(start.elapsed()),
+            "graphics card open"
+        );
+        if let Some(file) = &file {
+            library.loaded(file, &song, None);
+        }
         board.songs(library.state());
+
         let (requests, asked) = channel();
-        let (answer, answers) = channel();
+        let (tell, news) = channel();
         let work = Work {
             library,
-            size,
+            loader: renderer.loader(),
             board,
-            answers: answer,
+            news: tell,
             wanted: want,
-            answered: match &first {
-                Answer::Without(why) => Answered::Without(why.clone()),
-                _ => Answered::With(open.song.clone()),
-            },
-            held: open.song.clone(),
-            spare: None,
+            index: None,
+            why: None,
         };
         let thread = std::thread::Builder::new()
             .name("stand".into())
@@ -104,31 +104,36 @@ impl Stand {
             .map_err(|e| e.to_string())?;
         let stand = Stand {
             requests: Some(requests),
-            answers,
+            news,
             thread: Some(thread),
         };
-        Ok((stand, open, first))
+        let first = First {
+            renderer,
+            song,
+            file,
+        };
+        Ok((stand, first))
     }
 
+    /// This song goes before the others, if it is not loaded yet.
     pub fn want(&self, want: Want) {
         self.request(Request::Want(want));
     }
 
-    /// Returns a renderer that does not draw any more. It is closed over there, not here.
-    pub fn give_back(&self, open: Box<Open>) {
-        self.request(Request::Back(open));
+    pub fn let_go(&self, loaded: Loaded) {
+        self.request(Request::Drop(loaded));
     }
 
     fn request(&self, request: Request) {
         let sent = self.requests.as_ref().map(|r| r.send(request));
         if !matches!(sent, Some(Ok(()))) {
-            error!("the thread that opens the songs is gone");
+            error!("the thread that loads the songs is gone");
         }
     }
 
-    /// The next answer, if there is one already.
-    pub fn answer(&self) -> Option<(Want, Answer)> {
-        self.answers.try_recv().ok()
+    /// The next news, if there are some already.
+    pub fn news(&self) -> Option<News> {
+        self.news.try_recv().ok()
     }
 }
 
@@ -138,41 +143,45 @@ impl Drop for Stand {
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {
-            error!("the thread that opens the songs panicked");
+            error!("the thread that loads the songs panicked");
         }
     }
 }
 
-/// The last answer to the wanted song.
-enum Answered {
-    Not,
-    With(Arc<Prepared>),
-    Without(Option<String>),
-}
-
 struct Work {
     library: Library,
-    size: [u32; 2],
+    loader: Loader,
     board: Arc<Board>,
-    answers: Sender<(Want, Answer)>,
+    news: Sender<News>,
     wanted: Want,
-    answered: Answered,
-    /// The song whose renderer the drawing thread has, or gets with the last answer.
-    held: Arc<Prepared>,
-    spare: Option<Box<Open>>,
+    /// What was told last.
+    index: Option<Index>,
+    why: Option<(Want, Option<String>)>,
 }
 
 impl Work {
     fn run(mut self, requests: &Receiver<Request>) {
         let mut looked = Instant::now();
         loop {
-            // Only the last wish counts.
-            loop {
-                match requests.try_recv() {
-                    Ok(request) => self.note(request),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return,
+            self.tell();
+            // One song at a time, so that a wish is heard between two of them.
+            let wait = if self.load_one() {
+                Duration::ZERO
+            } else {
+                LOOK.saturating_sub(looked.elapsed())
+            };
+            match requests.recv_timeout(wait) {
+                Ok(request) => {
+                    // Only the last wish counts.
+                    for request in std::iter::once(request).chain(requests.try_iter()) {
+                        match request {
+                            Request::Want(want) => self.wanted = want,
+                            Request::Drop(loaded) => drop(loaded),
+                        }
+                    }
                 }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
             }
             if looked.elapsed() >= LOOK {
                 looked = Instant::now();
@@ -180,78 +189,56 @@ impl Work {
                     self.board.songs(self.library.state());
                 }
             }
-            // The wanted song goes before all the others. When it cannot be opened, it is tried
-            // again at the next look.
-            if self.serve() && self.library.prepare_next() {
-                self.board.songs(self.library.state());
-                continue;
-            }
-            match requests.recv_timeout(LOOK.saturating_sub(looked.elapsed())) {
-                Ok(request) => self.note(request),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
         }
     }
 
-    fn note(&mut self, request: Request) {
-        match request {
-            Request::Want(want) => (self.wanted, self.answered) = (want, Answered::Not),
-            Request::Back(open) => self.spare = Some(open),
+    /// Tells which file is which song and why the wanted one is not there, when that is new.
+    fn tell(&mut self) {
+        let index = self.library.index();
+        if self.index.as_ref() != Some(&index) {
+            self.index = Some(index.clone());
+            self.say(News::Index(index));
+        }
+        let why = (self.wanted, self.library.why(self.wanted));
+        if self.why.as_ref() != Some(&why) {
+            self.why = Some(why.clone());
+            self.say(News::Why(why.0, why.1));
         }
     }
 
-    /// Answers the wish if there is something new to say; `false` when a song cannot be opened.
-    fn serve(&mut self) -> bool {
-        let answer = match self.library.song(self.wanted) {
-            Ok(Some(song)) => {
-                if matches!(&self.answered, Answered::With(known) if Arc::ptr_eq(known, &song)) {
-                    return true;
-                }
-                match self.open(song.clone()) {
-                    Ok(answer) => {
-                        self.answered = Answered::With(song);
-                        answer
-                    }
-                    Err(e) => {
-                        error!(song = song.title(), error = e, "a song cannot be opened");
-                        self.say(Answer::Without(Some(format!("{}: {e}", song.title()))));
-                        return false;
-                    }
-                }
-            }
-            // A song that is on stays on when its file goes away.
-            _ if matches!(self.answered, Answered::With(_)) => return true,
-            nothing => {
-                let why = nothing.err();
-                if matches!(&self.answered, Answered::Without(known) if *known == why) {
-                    return true;
-                }
-                self.answered = Answered::Without(why.clone());
-                Answer::Without(why)
-            }
+    /// Prepares and loads the wanted song or, when it is there, the next one. `false` when there
+    /// is nothing left to do.
+    fn load_one(&mut self) -> bool {
+        let wanted = self.library.file(self.wanted).ok().flatten();
+        let wanted = wanted.filter(|file| self.library.is_waiting(file));
+        let Some(file) = wanted.or_else(|| self.library.next()) else {
+            return false;
         };
-        self.say(answer);
+        if let Some(song) = self.library.prepared(&file) {
+            let start = Instant::now();
+            match self.loader.load(&song.content) {
+                Ok(letters) => {
+                    info!(
+                        song = song.title(),
+                        load_ms = milliseconds(start.elapsed()),
+                        "song loaded"
+                    );
+                    self.library.loaded(&file, &song, None);
+                    self.say(News::Song(file, Loaded { song, letters }));
+                }
+                Err(e) => {
+                    let e = e.to_string();
+                    error!(song = song.title(), error = e, "a song cannot be loaded");
+                    self.library.loaded(&file, &song, Some(e));
+                }
+            }
+        }
         self.board.songs(self.library.state());
         true
     }
 
-    fn open(&mut self, song: Arc<Prepared>) -> Result<Answer, String> {
-        if Arc::ptr_eq(&self.held, &song) {
-            return Ok(Answer::Keep);
-        }
-        // The other one is closed before the next one is opened.
-        let spare = self.spare.take();
-        let open = match spare.filter(|spare| Arc::ptr_eq(&spare.song, &song)) {
-            Some(spare) => spare,
-            None => Box::new(Open::new(song.clone(), self.size)?),
-        };
-        self.held = song;
-        Ok(Answer::Open(open))
-    }
-
-    fn say(&self, answer: Answer) {
+    fn say(&self, news: News) {
         // The drawing may have ended just now; the next request tells it.
-        let _ = self.answers.send((self.wanted, answer));
+        let _ = self.news.send(news);
     }
 }

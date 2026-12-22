@@ -86,8 +86,8 @@ fn run(
     listen(notes, cues, Instant::now(), board);
     let want = cues.want();
     let size = [config.width, config.height];
-    let (stand, open, first) = Stand::start(library, want, size, board.clone())?;
-    let mut show = Show::new(stand, open, want, first);
+    let (stand, first) = Stand::start(library, want, size, board.clone())?;
+    let mut show = Show::new(stand, first, want);
     info!(
         song = show.song().map(|song| song.title()),
         adapter = show.adapter(),

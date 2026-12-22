@@ -2,13 +2,16 @@
 //! itself until the first note, or nothing. Changing the song never waits for it.
 
 use crate::cues::{Cues, Want};
-use crate::library::Prepared;
-use crate::stand::{Answer, Open, Stand};
+use crate::library::{Index, Prepared};
+use crate::stand::{First, Loaded, News, Stand};
 use crate::times::milliseconds;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 use tracing::{info, warn};
 use ws_api::Lead;
-use ws_engine::{Drawn, GpuError, Scene};
+use ws_engine::{Drawn, GpuError, Renderer, Scene};
 use ws_model::{Song, Sound, Track};
 
 /// The picture of a song that plays by itself, `seconds` after the start.
@@ -50,9 +53,15 @@ fn pulse(seconds: f64, bpm: f64) -> Sound {
 /// The drawing thread's side of the songs.
 pub struct Show {
     stand: Stand,
-    open: Box<Open>,
+    renderer: Renderer,
+    /// The song whose letters the renderer draws, and its file; without one it is an empty song.
+    song: Arc<Prepared>,
+    file: Option<PathBuf>,
+    /// The others that are loaded.
+    shelf: BTreeMap<PathBuf, Loaded>,
+    index: Index,
     want: Want,
-    /// `open` is the wanted song.
+    /// `song` is the wanted one.
     there: bool,
     /// Why it is not, when something is wrong.
     why: Option<String>,
@@ -62,65 +71,113 @@ pub struct Show {
 }
 
 impl Show {
-    pub fn new(stand: Stand, open: Open, want: Want, first: Answer) -> Show {
-        let (there, why) = match first {
-            Answer::Without(why) => (false, why),
-            _ => (true, None),
-        };
+    pub fn new(stand: Stand, first: First, want: Want) -> Show {
+        let First {
+            renderer,
+            song,
+            file,
+        } = first;
         Show {
+            there: file.is_some(),
             stand,
-            open: Box::new(open),
+            renderer,
+            song,
+            file,
+            shelf: BTreeMap::new(),
+            index: Index::default(),
             want,
-            there,
-            why,
+            why: None,
             asked: Instant::now(),
             waited: 0,
         }
     }
 
-    /// Asks for another song when the notes do, and takes over what is ready. `true` when
+    /// Goes on to another song when the notes do, and takes over what was loaded. `true` when
     /// something changed.
     pub fn follow(&mut self, want: Want) -> bool {
         let mut changed = false;
+        while let Some(news) = self.stand.news() {
+            changed = true;
+            match news {
+                News::Index(index) => self.index = index,
+                News::Song(file, loaded) => self.take(file, loaded),
+                News::Why(want, why) if want == self.want => {
+                    if let Some(why) = &why {
+                        warn!(why, "nothing to show");
+                    }
+                    self.why = why;
+                }
+                News::Why(..) => {}
+            }
+        }
+        if changed {
+            let files = &self.index.files;
+            for (_, gone) in self.shelf.extract_if(.., |file, _| !files.contains(file)) {
+                self.stand.let_go(gone);
+            }
+        }
         if want != self.want {
             (self.want, self.there, self.why) = (want, false, None);
             (self.asked, self.waited) = (Instant::now(), 0);
             self.stand.want(want);
             changed = true;
         }
-        while let Some((wanted, answer)) = self.stand.answer() {
-            changed = true;
-            // An answer to an earlier wish can still carry a renderer; the right one follows.
-            let there = wanted == self.want;
-            match answer {
-                Answer::Open(open) => {
-                    let before = std::mem::replace(&mut self.open, open);
-                    self.stand.give_back(before);
-                    self.arrived(there);
-                }
-                Answer::Keep => self.arrived(there),
-                Answer::Without(why) if there => {
-                    if let Some(why) = &why {
-                        warn!(why, "nothing to show");
-                    }
-                    (self.there, self.why) = (false, why);
-                }
-                Answer::Without(_) => {}
-            }
+        if changed {
+            self.turn();
         }
         changed
     }
 
-    fn arrived(&mut self, there: bool) {
-        (self.there, self.why) = (there, None);
-        if there {
-            info!(
-                song = self.open.song.title(),
-                after_ms = milliseconds(self.asked.elapsed()),
-                empty_pictures = self.waited,
-                "the song is on"
-            );
+    /// Puts a loaded song on the shelf, or on the wall if an older version of it is there.
+    fn take(&mut self, file: PathBuf, loaded: Loaded) {
+        let old = if self.file.as_ref() == Some(&file) {
+            Some(self.swap(loaded))
+        } else {
+            self.shelf.insert(file, loaded)
+        };
+        if let Some(old) = old {
+            self.stand.let_go(old);
         }
+    }
+
+    /// The song and its letters always change together.
+    fn swap(&mut self, loaded: Loaded) -> Loaded {
+        Loaded {
+            letters: self.renderer.change(loaded.letters),
+            song: std::mem::replace(&mut self.song, loaded.song),
+        }
+    }
+
+    /// Takes the wanted song from the shelf if it is not the one that is drawn.
+    fn turn(&mut self) {
+        let Some(file) = self.index.file(self.want).cloned() else {
+            // A song that is on stays on when its file goes away. Only the sample leaves, when
+            // the first real song comes.
+            self.there &= self.want != Want::Alone;
+            return;
+        };
+        if self.file.as_ref() != Some(&file) {
+            let Some(loaded) = self.shelf.remove(&file) else {
+                self.there = false;
+                return;
+            };
+            let before = self.swap(loaded);
+            match self.file.replace(file) {
+                Some(file) if self.index.files.contains(&file) => {
+                    self.shelf.insert(file, before);
+                }
+                _ => self.stand.let_go(before),
+            }
+        } else if self.there {
+            return;
+        }
+        self.there = true;
+        info!(
+            song = self.song.title(),
+            after_ms = milliseconds(self.asked.elapsed()),
+            empty_pictures = self.waited,
+            "the song is on"
+        );
     }
 
     /// Starts drawing the picture of `now`; `seconds` is the time since the engine started, for a
@@ -132,22 +189,21 @@ impl Show {
         seconds: f64,
     ) -> Result<Option<Drawn>, GpuError> {
         self.waited += u64::from(!self.there);
-        let song = &self.open.song;
         let scene = match self.want {
-            _ if !self.there => song.content.scene(&[None, None], &Sound::SILENCE),
-            Want::Alone => alone(song, seconds),
-            _ => led(song, cues, now),
+            _ if !self.there => Scene::default(),
+            Want::Alone => alone(&self.song, seconds),
+            _ => led(&self.song, cues, now),
         };
-        self.open.renderer.draw(&scene)
+        self.renderer.draw(&scene)
     }
 
     /// The wanted song, once it is there.
     pub fn song(&self) -> Option<&Prepared> {
-        self.there.then_some(&*self.open.song)
+        self.there.then_some(&*self.song)
     }
 
     pub fn adapter(&self) -> &str {
-        self.open.renderer.adapter()
+        self.renderer.adapter()
     }
 
     pub fn lead(&self) -> Lead {
@@ -162,7 +218,8 @@ impl Show {
     pub fn notes(&self) -> Vec<String> {
         let written = self.song().map(|song| song.notes.iter());
         let written = written.into_iter().flatten();
-        self.why.iter().chain(written).cloned().collect()
+        let why = self.why.iter().filter(|_| !self.there);
+        why.chain(written).cloned().collect()
     }
 
     /// The texts that are on, by track.
