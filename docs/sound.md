@@ -39,12 +39,15 @@ Controller tells the device is kept in `<root>\ears\state` and survives an updat
 | `missing` | the ears do not run; the watchdog starts them within a minute |
 | `foreign` | the ears are of another version than the service: install again |
 | `waiting` | the network card is not there |
-| `refused` | the Dante network does not let the program in: its path is not on the list |
+| `refused` | the Dante network does not let the program in: its path is not on the list (error 10013). It is tried again every 5 seconds, so it goes on by itself once the path is there |
 | `failed` | the device does not start, with the reason; it is tried again |
 | `unconnected` | the device runs, but no channel is patched |
 | `hearing` | the band is heard; `level` says how strong it is now |
 | `file`, `madeup` | a replay with and without a file of sound (`docs/notes.md`) |
 
 When phrases have been coming for 10 s without any sound, the page says that the band is not heard.
+
+Only one of them runs at a time: a second one would be another device with the same name, so it
+ends at once and says why.
 
 The log of the ears is `logs/ears.<date>.log`.

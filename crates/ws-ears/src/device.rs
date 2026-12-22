@@ -2,9 +2,11 @@
 //! told in one of the states of the messages.
 
 use dlink::{
-    Block, Config, Kept, KeptState, Link, Map, Phase, Place, Process, SubState, SubStatus, slots,
+    Block, Config, HostError, Kept, KeptState, Link, Map, Phase, Place, Process, SubState,
+    SubStatus, slots,
 };
-use std::net::Ipv4Addr;
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
 use tracing::{info, warn};
@@ -37,8 +39,15 @@ impl Device {
         let (settings, state_file) = (settings.clone(), folder.join("dante.toml"));
         let place = place(&settings.interface);
         let start = move |place: &Place| {
-            let config = config(&settings, &state_file, ports(&settings, place));
-            let split = config.split().map_err(dlink::HostError::Setup)?;
+            let ports = ports(&settings, place);
+            if ports.0.is_none()
+                && let Some(address) = address(place)
+                && let Some(why) = refused(|port| UdpSocket::bind((address, port)))
+            {
+                return Err(HostError::Run(why));
+            }
+            let config = config(&settings, &state_file, ports);
+            let split = config.split().map_err(HostError::Setup)?;
             let listener = Listener::new(settings.rate, split.rx_path_ns, hear.clone());
             let map = Map {
                 rx: (0..settings.channels.len()).collect(),
@@ -86,6 +95,18 @@ fn ports(settings: &Settings, place: &Place) -> Ports {
         Some(address) => slots::pick(&Place::Ip(address), None, None),
         None => (None, None),
     }
+}
+
+/// Whether the ports are not free because the network does not let this program in. One that
+/// another device holds already is told as taken, so all of them are tried.
+fn refused(bind: impl Fn(u16) -> std::io::Result<UdpSocket>) -> Option<String> {
+    let ports = (0..slots::SLOTS).map(|slot| slots::slot(slot).0.arc);
+    let error = ports
+        .filter_map(|port| bind(port).err())
+        .find(|e| e.kind() == ErrorKind::PermissionDenied)?;
+    Some(format!(
+        "the Dante network does not let this program in, its path has to be on the list: {error}"
+    ))
 }
 
 fn address(place: &Place) -> Option<Ipv4Addr> {
@@ -240,6 +261,24 @@ mod tests {
         assert!(ports_here.is_some() && process.is_some());
         let nowhere = ports(&settings, &place("no such card"));
         assert!(nowhere.0.is_none() && nowhere.1.is_none());
+    }
+
+    #[test]
+    fn a_closed_network_is_told_from_ports_that_are_taken() {
+        let error = |what: ErrorKind| Err(std::io::Error::from(what));
+        assert_eq!(refused(|_| error(ErrorKind::AddrInUse)), None);
+        // Another device of the computer has the first ports.
+        let closed = |port| match port {
+            4440 => error(ErrorKind::AddrInUse),
+            _ => error(ErrorKind::PermissionDenied),
+        };
+        assert!(refused(closed).unwrap().contains("not let this program in"));
+        assert_eq!(refused(|_| UdpSocket::bind("127.0.0.1:0")), None);
+        // Windows says it with a number, which makes the state.
+        if cfg!(windows) {
+            let error = |_| Err(std::io::Error::from_raw_os_error(10013));
+            assert!(refused(error).unwrap().contains(REFUSED[0]));
+        }
     }
 
     #[test]

@@ -59,6 +59,7 @@ fn run(root: &Path) -> Result<(), String> {
     info!(version = VERSION, root = %root.display(), "wall-songs-ears starting");
     let folder = root.join("ears").join("state");
     std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let _alone = alone(&folder.join("running"))?;
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     let (hear, heard) = sync_channel(ROOM);
     let mut ears = Ears {
@@ -90,6 +91,17 @@ fn run(root: &Path) -> Result<(), String> {
         let pause = if ears.device.is_some() { PAUSE } else { IDLE };
         std::thread::sleep(pause);
     }
+}
+
+/// Holds the file until the program ends. A second one would be another device with the same name
+/// in the Dante network.
+fn alone(path: &Path) -> Result<std::fs::File, String> {
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    file.try_lock().map_err(|e| {
+        let path = path.display();
+        format!("wall-songs-ears is running already, or {path} cannot be locked: {e}")
+    })?;
+    Ok(file)
 }
 
 /// Whether the moment `next` has come; then the next one is `every` later.

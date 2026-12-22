@@ -74,6 +74,11 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     let ears = Ears::start("follows");
     let first = ears.hear();
     assert_eq!((first.state, first.sound), (State::Unset, None));
+    let mut second = Command::new(PROGRAM);
+    let second = second.arg("--root").arg(&ears.root).output().unwrap();
+    assert_eq!(second.status.code(), Some(1));
+    let said = String::from_utf8(second.stderr).unwrap();
+    assert!(said.contains("running already"), "{said}");
 
     ears.configure("[sound]\ndevice = \"wall-test\"\ninterface = \"no such card\"");
     ears.until(|message| message.state == State::Waiting);
