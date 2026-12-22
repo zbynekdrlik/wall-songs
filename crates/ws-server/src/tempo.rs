@@ -63,8 +63,8 @@ impl Tempo {
     /// a beat, means the same tempo: the nearest one counts.
     pub fn faster_than(self, bpm: f64) -> f64 {
         let far = |ratio: &f64| ratio.log2().abs();
-        [0.5, 1.0, 2.0]
-            .map(|times| self.bpm * times / bpm)
+        [self.bpm / 2.0, self.bpm, self.bpm * 2.0]
+            .map(|tapped| tapped / bpm)
             .into_iter()
             .min_by(|a, b| far(a).total_cmp(&far(b)))
             .unwrap_or(1.0)
