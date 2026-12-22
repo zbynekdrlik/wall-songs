@@ -146,7 +146,7 @@ fn uptime(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, Output};
+    use ws_api::{Engine, Event, Output};
 
     fn status() -> Status {
         Status {
@@ -174,6 +174,7 @@ mod tests {
             },
             midi: Midi::default(),
             songs: Songs::default(),
+            event: Event::default(),
         }
     }
 

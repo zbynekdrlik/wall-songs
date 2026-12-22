@@ -49,6 +49,7 @@ impl Board {
                 ..lock(&self.midi).clone()
             },
             songs: lock(&self.songs).clone(),
+            event: ws_api::Event::default(),
         }
     }
 
