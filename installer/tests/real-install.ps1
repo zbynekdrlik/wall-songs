@@ -7,6 +7,7 @@ param([Parameter(Mandatory)] [string]$Bundle)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (Test-Path (Join-Path $env:ProgramData 'wall-songs')) { throw 'wall-songs is installed here' }
+$Bundle = (Resolve-Path $Bundle).Path
 Import-Module (Join-Path $Bundle 'WallSongs.Install.psm1') -Force
 $root = Join-Path $env:RUNNER_TEMP 'wall-songs root'
 $version = Get-ExeVersion (Join-Path $Bundle 'wall-songs.exe')

@@ -21,4 +21,4 @@ Import-Module (Join-Path $PSScriptRoot 'WallSongs.Install.psm1') -Force
 if (-not $env:NDI_RUNTIME_DIR_V6) {
     Write-Warning 'NDI 6 Runtime does not seem to be installed (https://ndi.video): nothing will be sent.'
 }
-Install-WallSongs -Source $Source -Root $Root -User $User | ConvertTo-Json -Depth 5
+Install-WallSongs -Source (Resolve-Path $Source).Path -Root $Root -User $User | ConvertTo-Json -Depth 5

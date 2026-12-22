@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}", components: rustfmt }
       - run: cargo fmt --all --check
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: The version is higher than on main
         run: python3 scripts/check_version.py origin/main
@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST }}
@@ -69,7 +69,7 @@ jobs:
           export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
           export CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver"
           cargo test -p ws-ui --target wasm32-unknown-unknown --test dom
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: page, path: crates/ws-ui/dist, if-no-files-found: error }
 
   test:
@@ -77,8 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: page, path: crates/ws-ui/dist }
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}", components: clippy }
@@ -95,8 +95,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: page, path: crates/ws-ui/dist }
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}", components: llvm-tools }
@@ -119,9 +119,9 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: page, path: crates/ws-ui/dist }
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}" }
@@ -131,26 +131,27 @@ jobs:
       - name: Software graphics card (lavapipe)
         run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
       - name: Mutants of the diff
+        env: { NEXTEST_PROFILE: mutants }
         # The page is not in git, but the build needs it: hence --gitignore=false.
         run: |
           git diff origin/main...HEAD -- '*.rs' > "$RUNNER_TEMP/pr.diff"
           if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then echo "no Rust in this change"; exit 0; fi
           cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/4 \
-            --baseline=skip --timeout 60 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
+            --sharding round-robin --baseline=skip --timeout 90 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
 
   e2e:
     needs: [ui]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: page, path: crates/ws-ui/dist }
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}" }
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
       - name: Software graphics card (lavapipe)
         run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
       - run: cargo build -p ws-server
@@ -166,8 +167,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: page, path: crates/ws-ui/dist }
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}", components: clippy }
@@ -193,14 +194,14 @@ jobs:
       - name: Install the bundle, let the watchdog work, remove it
         shell: powershell
         run: ./installer/tests/real-install.ps1 -Bundle bundle
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: wall-songs-windows, path: bundle, if-no-files-found: error }
 
   installer:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Pester in Windows PowerShell 5.1, as on the songs PC
         shell: powershell
         run: |
