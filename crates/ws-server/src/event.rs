@@ -91,7 +91,8 @@ fn without(words: &[String], others: &[String]) -> Vec<String> {
 #[derive(Default)]
 pub struct Desk {
     told: Event,
-    files: Files,
+    /// `None` until they are read.
+    files: Option<Files>,
     slides: Slides,
 }
 
@@ -114,12 +115,13 @@ impl Desk {
                 let songs = event.songs.into_iter();
                 self.told.songs = songs
                     .map(|song| EventSong {
-                        readiness: readiness(song.number, &self.files, &self.slides),
                         number: song.number,
                         title: song.title,
                         bpm: song.bpm,
+                        readiness: Readiness::Unknown,
                     })
                     .collect();
+                self.judge();
             }
             Told::Lost(why) => {
                 (self.told.state, self.told.error) = (EventState::Lost, Some(why));
@@ -128,7 +130,7 @@ impl Desk {
     }
 
     pub fn files(&mut self, files: Files) {
-        self.files = files;
+        self.files = Some(files);
         self.judge();
     }
 
@@ -142,8 +144,11 @@ impl Desk {
     }
 
     fn judge(&mut self) {
+        let Some(files) = &self.files else {
+            return;
+        };
         for song in &mut self.told.songs {
-            song.readiness = readiness(song.number, &self.files, &self.slides);
+            song.readiness = readiness(song.number, files, &self.slides);
         }
     }
 
@@ -155,8 +160,11 @@ impl Desk {
     /// The presentations that will be shown at the event: those of the songs without an animated
     /// text.
     pub fn ahead(&self) -> Vec<Arc<Presentation>> {
+        let Some(files) = &self.files else {
+            return Vec::new();
+        };
         let numbers = self.numbers().into_iter();
-        let shown = numbers.filter(|number| match self.files.get(number) {
+        let shown = numbers.filter(|number| match files.get(number) {
             Some(File::Phrases(texts)) => texts.is_empty(),
             Some(File::Broken(_)) | None => true,
         });

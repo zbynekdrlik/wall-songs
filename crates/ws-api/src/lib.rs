@@ -200,7 +200,7 @@ pub struct EventSong {
 }
 
 /// What would be on the wall if the band played the song now. The worst first.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", tag = "state")]
 pub enum Readiness {
     /// Its file cannot be used. An older version may still play, until the next start.

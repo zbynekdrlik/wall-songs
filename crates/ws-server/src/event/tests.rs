@@ -166,6 +166,11 @@ fn every_news_changes_the_readiness() {
 fn the_slides_of_every_song_without_an_animated_text_are_prepared() {
     let mut desk = Desk::default();
     desk.setlist(event(&[904, 900, 901, 902, 903, 900]));
+    let slides = Slides::from([(904, presentation(904, &[JOY]))]);
+    desk.slides(Ok(slides));
+    // The files may have a text for it: they were not read yet.
+    assert_eq!(desk.ahead(), []);
+    assert_eq!(judged(&desk)[0], (904, Readiness::Unknown));
     desk.files(Files::from([
         (900, file(&[])),
         (901, file(&[JOY])),
@@ -318,12 +323,7 @@ async fn the_texts_of_the_event_are_told_and_again_when_they_are_corrected() {
         [COMPARED, Readiness::Slides, Readiness::Textless]
     );
     assert_eq!(told.slides_error, None);
-    let mut texts = followed.next().await;
-    if texts.len() == 2 {
-        // They were read before the file was known.
-        texts = followed.next().await;
-    }
-    assert_eq!(texts, [text("900 Koleda", JOY)]);
+    assert_eq!(followed.next().await, [text("900 Koleda", JOY)]);
 
     // Nothing is told while nothing changes, however often it is looked at.
     let reads = followed.site.lock().unwrap().reads;
@@ -356,6 +356,7 @@ async fn without_presenter_the_event_is_still_known() {
         ..Site::default()
     };
     let mut followed = Followed::start(site, false).await;
+    followed.board.event(|event| event.files(Files::new()));
     let told = followed.until(|event| event.slides_error.is_some()).await;
     assert_eq!(
         told.slides_error.unwrap(),
@@ -384,6 +385,7 @@ async fn a_new_event_is_read_at_once() {
         .with_state(site);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let board = Arc::new(Board::default());
+    board.event(|desk| desk.files(Files::new()));
     let (changed, event_changed) = watch::channel(());
     let (tell, mut ahead) = unbounded_channel();
     let told = board.clone();

@@ -279,6 +279,7 @@ mod tests {
         assert!(rows(&status).iter().all(|row| row.0 != "Chybné súbory"));
         status.songs = Songs {
             ready: vec![54, 900],
+            texts: vec![],
             preparing: true,
             broken: vec!["songs/7.toml: a".into(), "decks.toml: b".into()],
         };
