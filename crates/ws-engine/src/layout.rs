@@ -18,8 +18,14 @@ pub struct Area {
 const MAX_ROWS: usize = 4;
 /// The free room between two rows, in heights of a capital letter.
 const ROW_GAP: f32 = 0.14;
-/// One more row has to make the letters larger by at least this much.
+/// One more row has to be better by at least this much.
 const WORTH_A_ROW: f32 = 1.03;
+/// How much more even rows are worth when each of them ends with a thought, and at most. With
+/// the largest number the letters become a quarter smaller for it.
+const THOUGHT: f32 = 2.0;
+const MOST_EVEN: f32 = 1.5;
+/// A single row is as good as even ones when its letters have this much of their full size.
+const LARGE: f32 = 0.7;
 
 pub struct ShapedWord {
     pub text: String,
@@ -143,15 +149,34 @@ pub fn lay(
         };
         lines.iter().map(of_line).collect()
     } else {
+        // Large letters count, and rows that are about as wide as each other: a short word alone
+        // between two long rows looks like a mistake. The end of a thought is a good place to
+        // break, also when the rows are less even there.
+        let worth = |rows: &[std::ops::Range<usize>]| {
+            let widths = || rows.iter().map(width_of);
+            let widest = widths().fold(f32::MIN_POSITIVE, f32::max);
+            let even = match rows.len() {
+                // Smaller letters give way to larger ones, also on uneven rows.
+                1 => (fit(rows) * capital / (area.capital * size * LARGE)).min(1.0),
+                _ => widths().fold(widest, f32::min) / widest,
+            };
+            let breaks = &rows[..rows.len() - 1];
+            let ends = breaks
+                .iter()
+                .filter(|row| ends_a_thought(words[row.end - 1]));
+            let thoughts = ends.count() as f32 / breaks.len().max(1) as f32;
+            fit(rows) * (1.0 + (even * (1.0 + THOUGHT * thoughts)).min(MOST_EVEN))
+        };
         let chunks = chunks(&words);
-        let widths: Vec<f32> = chunks.iter().map(width_of).collect();
         let mut best: Vec<std::ops::Range<usize>> = std::iter::once(0..words.len()).collect();
         for count in 2..=MAX_ROWS.min(chunks.len()) {
-            let rows: Vec<_> = split(&widths, space, count)
-                .into_iter()
-                .map(|row| chunks[row.start].start..chunks[row.end - 1].end)
-                .collect();
-            if fit(&rows) > fit(&best) * WORTH_A_ROW {
+            let rows = splits(chunks.len(), count).into_iter().map(|starts| {
+                let ends = starts[1..].iter().copied().chain([chunks.len()]);
+                let row = |(from, to): (&usize, usize)| chunks[*from].start..chunks[to - 1].end;
+                starts.iter().zip(ends).map(row).collect::<Vec<_>>()
+            });
+            let rows = rows.max_by(|a, b| worth(a).total_cmp(&worth(b)));
+            if let Some(rows) = rows.filter(|rows| worth(rows) > worth(&best) * WORTH_A_ROW) {
                 best = rows;
             }
         }
@@ -265,35 +290,25 @@ fn chunks(words: &[&ShapedWord]) -> Vec<std::ops::Range<usize>> {
     chunks
 }
 
-/// Splits the widths into `rows` rows so that the widest one is as narrow as possible.
-fn split(widths: &[f32], space: f32, rows: usize) -> Vec<std::ops::Range<usize>> {
-    // With the space after the last word, which changes nothing when rows are compared.
-    let width =
-        |from: usize, to: usize| widths[from..to].iter().sum::<f32>() + space * (to - from) as f32;
-    let count = widths.len();
-    // best[row][to]: the narrowest widest row when `row + 1` rows hold the first `to` widths,
-    // and where the last of them starts.
-    let mut best = vec![vec![(f32::INFINITY, 0); count + 1]; rows];
-    for (to, narrowest) in best[0].iter_mut().enumerate().skip(1) {
-        *narrowest = (width(0, to), 0);
+/// Whether one may take a breath after this word.
+fn ends_a_thought(word: &ShapedWord) -> bool {
+    word.text
+        .ends_with([',', '.', ';', ':', '!', '?', '…', '–'])
+}
+
+/// Every way to give `count` chunks to `rows` rows, as the first chunk of each row.
+fn splits(count: usize, rows: usize) -> Vec<Vec<usize>> {
+    if rows == 1 {
+        return vec![vec![0]];
     }
-    for row in 1..rows {
-        for to in row + 1..=count {
-            best[row][to] = (row..to)
-                .map(|from| (best[row - 1][from].0.max(width(from, to)), from))
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .expect("from row to `to` there is at least one place");
-        }
-    }
-    let mut to = count;
-    let mut result = Vec::new();
-    for row in (0..rows).rev() {
-        let from = best[row][to].1;
-        result.push(from..to);
-        to = from;
-    }
-    result.reverse();
-    result
+    let with_last = |last: usize| {
+        let before = splits(last, rows - 1).into_iter();
+        before.map(move |mut starts| {
+            starts.push(last);
+            starts
+        })
+    };
+    (rows - 1..count).flat_map(with_last).collect()
 }
 
 #[cfg(test)]
@@ -312,6 +327,10 @@ mod tests {
     }
 
     fn laid_in(face: &Face, text: &str, size: f32) -> Laid {
+        laid_where(&AREA, face, text, size)
+    }
+
+    fn laid_where(area: &Area, face: &Face, text: &str, size: f32) -> Laid {
         let lines: Vec<Vec<String>> = text
             .lines()
             .map(|l| l.split_whitespace().map(String::from).collect())
@@ -320,7 +339,7 @@ mod tests {
         let keys = shaped.iter().flatten().flat_map(|w| &w.glyphs);
         let keys = keys.map(|g| (0, g.glyph)).collect();
         let atlas = Atlas::new(std::slice::from_ref(face), keys).unwrap();
-        lay(&shaped, face, 0, &atlas, &AREA, size)
+        lay(&shaped, face, 0, &atlas, area, size)
     }
 
     /// Left, bottom, right and top end of what is drawn.
@@ -449,6 +468,38 @@ mod tests {
         assert_eq!(rows_in(0.95), [1, 1]);
     }
 
+    /// The rows of a text in a room of this size.
+    fn rows_in(size: [f32; 2], text: &str) -> Vec<usize> {
+        let area = Area { size, ..AREA };
+        rows(&laid_where(&area, &Fonts::built_in().fallback(), text, 1.0))
+    }
+
+    #[test]
+    fn a_short_word_does_not_stand_alone_between_two_long_rows() {
+        // As with a wide font: only the width limits the size.
+        let rows_of = |text| rows_in([800.0, 670.0], text);
+        assert_eq!(rows_of("V JASLIACH AJ VO CHLIEVE"), [2, 2, 1]);
+        // Where the long word is in the middle, three rows are the largest and look well.
+        assert_eq!(rows_of("DNES NARODENÝ KRÁĽ"), [1, 1, 1]);
+        // Alone on a row above a long word it is better than small letters.
+        assert_eq!(rows_of("NÁM NAJRADOSTNEJŠIE"), [1, 1]);
+    }
+
+    #[test]
+    fn a_row_ends_where_a_thought_ends_when_that_costs_little() {
+        // There is room for two rows.
+        let rows_of = |text| rows_in([800.0, 330.0], text);
+        assert_eq!(rows_of("JASLIČKY SÚ TAM, NÁŠ PÁN"), [3, 2]);
+        assert_eq!(rows_of("SPIEVAJ, NÁŠ PÁN JE TU"), [1, 4]);
+        // Without the comma the rows are even.
+        assert_eq!(rows_of("JASLIČKY SÚ TAM NÁŠ PÁN"), [2, 3]);
+        assert_eq!(rows_of("SPIEVAJ NÁŠ PÁN JE TU"), [2, 3]);
+        // Not for much smaller letters, and not for a row with almost nothing in it.
+        let long = "SVIETI HVIEZDA SVETLO, SVIETI HVIEZDA SVETLO";
+        assert_eq!(rows_in([800.0, 1200.0], long), [2, 2, 2]);
+        assert_eq!(rows_of("Ó, SVÄTÁ TICHÁ NOC"), [2, 2]);
+    }
+
     #[test]
     fn letters_joined_into_one_glyph_grow_around_the_middle_of_the_word() {
         let glyph = |x, at| Shaped {
@@ -488,14 +539,10 @@ mod tests {
     }
 
     #[test]
-    fn a_split_makes_the_widest_row_as_narrow_as_it_can_be() {
-        assert_eq!(split(&[5.0, 1.0, 1.0, 1.0, 1.0], 0.5, 2), [0..1, 1..5]);
-        assert_eq!(split(&[1.0, 1.0, 1.0, 1.0, 5.0], 0.5, 2), [0..4, 4..5]);
-        assert_eq!(split(&[1.0; 6], 0.1, 3), [0..2, 2..4, 4..6]);
-        assert!(split(&[2.0, 2.0], 0.0, 1).iter().eq([&(0..2)]));
-        // The spaces count: 3 + 3 spaces of 2 is wider than 2 + 2 spaces.
-        assert_eq!(split(&[1.0, 1.0, 1.0, 3.0], 2.0, 2), [0..2, 2..4]);
-        assert_eq!(split(&[1.0, 1.0, 1.0, 3.0], 1.8, 2), [0..2, 2..4]);
+    fn every_way_to_break_a_text_is_looked_at() {
+        assert_eq!(splits(3, 1), [[0]]);
+        assert_eq!(splits(4, 2), [[0, 1], [0, 2], [0, 3]]);
+        assert_eq!(splits(4, 3), [[0, 1, 2], [0, 1, 3], [0, 2, 3]]);
     }
 
     #[test]

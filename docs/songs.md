@@ -27,6 +27,8 @@ The phrases of `[[second]]` stand in the same place and size as those of `[[main
 
 A motion is made once and used by name. Most phrases need nothing more: one motion for how the text comes, one for while it is on, one for how it leaves. The motions that come with wall-songs, each with a sentence on what it looks like, are in [`assets/motions.toml`](../assets/motions.toml).
 
+All of a text can be read 0.4 seconds after its note, with every one of them and in every tempo, because the hall sings from the wall. A phrase that should grow as it is sung says so: `motion = { use = "wipe", speed = 0.2 }`.
+
 Five of them hit with the band: `punch`, `flash` and `ripple` with the bass drum, `crack` with the snare, and `wake` grows with the mood of the song. For example `motion = ["land", "punch", "crack", "leave"]`. Together with them `breathe` is hardly seen.
 
 A song or the theme of an event can define its own ones. The nearest one counts: song, then event, then wall-songs. So a changed `slam` in the theme changes every song of the event that uses it.
@@ -54,7 +56,7 @@ What a phrase can change about a motion it uses:
 | | |
 |---|---|
 | `strength` | How far everything goes; 0.5 is half as far. What makes the text visible stays. |
-| `speed` | 2 takes half of the time. |
+| `speed` | 2 takes half of the time, 0.5 twice as long. |
 | `delay` | It starts later, `{ beat = 2 }`; what hits with a drum becomes an echo of it. |
 | `seed` | Another disorder of the letters, any whole number. |
 | `without` | Leaves out some of its properties, `["glow"]`, to write one's own. |
