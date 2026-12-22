@@ -29,12 +29,12 @@ number = 1
 text = "Narodil sa Kristus Pán"
 beats = 8
 
-# Each word lands on a beat, and at the end the wind takes the letters.
+# The words land one after another, and at the end the wind takes the letters.
 [[main]]
 number = 2
 text = "Radujme sa!"
 beats = 8
-motion = [{ use = "land", speed = 0.5 }, "sparkle", "blow"]
+motion = ["land", "sparkle", "blow"]
 lock = { colour = "#ffd166" }
 
 # With the band: a jump on every bass drum, a crack on every snare.
