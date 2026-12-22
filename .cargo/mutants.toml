@@ -13,6 +13,8 @@ exclude_globs = [
 exclude_re = [
   # Whether there is an address depends on the network of the machine that runs the test.
   "of_this_pc",
+  # Which of several graphics cards is taken shows only on a machine that has several.
+  "delete field power_preference",
   # Flags that have no bit in common: `|` and `^` are the same.
   "gpu.rs.* replace \\| with \\^",
   # At a tie both parabolas give the same distance.
