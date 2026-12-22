@@ -175,7 +175,12 @@ impl Work {
                     // Only the last wish counts.
                     for request in std::iter::once(request).chain(requests.try_iter()) {
                         match request {
-                            Request::Want(want) => self.wanted = want,
+                            Request::Want(want) => {
+                                self.wanted = want;
+                                // The drawing knows no reason for a new wish, also when it is
+                                // the same as the last one seen here.
+                                self.why = None;
+                            }
                             Request::Drop(loaded) => drop(loaded),
                         }
                     }
@@ -240,5 +245,40 @@ impl Work {
     fn say(&self, news: News) {
         // The drawing may have ended just now; the next request tells it.
         let _ = self.news.send(news);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    /// The next reason that is told.
+    fn why(stand: &Stand) -> (Want, Option<String>) {
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            match stand.news() {
+                Some(News::Why(want, why)) => return (want, why),
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(5)),
+            }
+            assert!(Instant::now() < end, "nothing is told");
+        }
+    }
+
+    #[test]
+    fn the_reason_is_told_again_when_the_same_song_is_wanted_again() {
+        let library = Library::open("/nowhere".as_ref(), &Config::default()).unwrap();
+        let board = Arc::new(Board::default());
+        let want = Want::Deck(8);
+        let (stand, first) = Stand::start(library, want, [64, 36], board).unwrap();
+        assert_eq!(first.file, None);
+        let told = why(&stand);
+        assert_eq!(told.0, want);
+        assert!(told.1.is_some());
+        // The drawing forgets the reason with every wish. When the stand is busy it sees only the
+        // last one, which is the same as before.
+        stand.want(want);
+        assert_eq!(why(&stand), told);
     }
 }
