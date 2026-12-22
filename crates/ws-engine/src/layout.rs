@@ -478,7 +478,8 @@ mod tests {
         assert_eq!(rows_of("JASLIČKY SÚ TAM NÁŠ PÁN"), [2, 3]);
         assert_eq!(rows_of("SPIEVAJ NÁŠ PÁN JE TU"), [2, 3]);
         // Not for much smaller letters, and not for a row with almost nothing in it.
-        assert_eq!(rows_of("HEJ, PASTIERI BETLEHEMSKÍ SPIEVAJTE"), [2, 2]);
+        let long = "SVIETI HVIEZDA SVETLO, SVIETI HVIEZDA SVETLO";
+        assert_eq!(rows_in([800.0, 1200.0], long), [2, 2, 2]);
         assert_eq!(rows_of("Ó, SVÄTÁ TICHÁ NOC"), [2, 2]);
     }
 
