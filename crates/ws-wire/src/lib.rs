@@ -25,3 +25,15 @@ pub fn default_root() -> std::path::PathBuf {
             .join(".local/share/wall-songs")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_usual_root_is_a_directory_of_its_own() {
+        let root = super::default_root();
+        assert!(
+            root.is_absolute() && root.ends_with("wall-songs"),
+            "{root:?}"
+        );
+    }
+}

@@ -72,14 +72,12 @@ fn run(root: &Path) -> Result<(), String> {
     let (mut look, mut tell) = (Instant::now(), Instant::now());
     loop {
         let now = Instant::now();
-        if now >= look {
-            look = now + LOOK;
+        if due(&mut look, LOOK, now) {
             ears.look();
         }
         // Values and hits are all in the newest ones.
         let sound = heard.try_iter().last();
-        if sound.is_some() || now >= tell {
-            tell = now + EVERY;
+        if sound.is_some() || due(&mut tell, EVERY, now) {
             let message = Message {
                 state: ears.state.clone(),
                 device: ears.file.sound.as_ref().map(|sound| sound.device.clone()),
@@ -92,6 +90,15 @@ fn run(root: &Path) -> Result<(), String> {
         let pause = if ears.device.is_some() { PAUSE } else { IDLE };
         std::thread::sleep(pause);
     }
+}
+
+/// Whether the moment `next` has come; then the next one is `every` later.
+fn due(next: &mut Instant, every: Duration, now: Instant) -> bool {
+    let due = now >= *next;
+    if due {
+        *next = now + every;
+    }
+    due
 }
 
 struct Ears {
@@ -129,5 +136,22 @@ impl Ears {
             self.device = Some(device);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn something_that_is_due_is_due_again_after_its_time() {
+        let start = Instant::now();
+        let mut next = start;
+        let mut at = |ms| due(&mut next, LOOK, start + Duration::from_millis(ms));
+        assert!(at(0));
+        assert!(!at(1) && !at(999));
+        assert!(at(1_500), "a second later at the latest");
+        assert!(!at(2_499));
+        assert!(at(2_500));
     }
 }

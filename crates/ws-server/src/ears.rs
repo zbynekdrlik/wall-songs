@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
@@ -15,6 +15,9 @@ use ws_wire::{EVERY, Message, State, clock};
 
 /// After so long without a message the other program does not run.
 const GONE: Duration = Duration::from_secs(2);
+/// Values that wait to be drawn, for more than two seconds. While the engine is started again
+/// nobody takes them; then the rest is left out.
+const ROOM: usize = 1_000;
 /// More than any message has.
 const LONGEST: usize = 4_096;
 
@@ -43,7 +46,7 @@ pub fn start(
     wanted: bool,
     board: &Arc<Board>,
 ) -> (Option<Ears>, Receiver<(Instant, Sound)>) {
-    let (tell, news) = channel();
+    let (tell, news) = sync_channel(ROOM);
     let ears = listen(port, wanted, tell, board).inspect_err(|e| {
         error!(port, error = %e, "the ears cannot be heard");
         board.sound(|sound| {
@@ -57,7 +60,7 @@ pub fn start(
 fn listen(
     port: u16,
     wanted: bool,
-    tell: Sender<(Instant, Sound)>,
+    tell: SyncSender<(Instant, Sound)>,
     board: &Arc<Board>,
 ) -> std::io::Result<Ears> {
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, port))?;
@@ -76,7 +79,7 @@ fn listen(
 fn take(
     socket: &UdpSocket,
     wanted: bool,
-    tell: &Sender<(Instant, Sound)>,
+    tell: &SyncSender<(Instant, Sound)>,
     board: &Board,
     stop: &AtomicBool,
 ) {
@@ -85,18 +88,19 @@ fn take(
     while !stop.load(Ordering::Relaxed) {
         let read = match socket.recv(&mut bytes) {
             Ok(length) => Some(Message::read(&bytes[..length])),
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => None,
             Err(e) => {
-                warn!(error = %e, "a message of the ears is lost");
-                std::thread::sleep(EVERY);
+                // Windows and Linux have different words for "nothing came in time".
+                if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
+                    warn!(error = %e, "a message of the ears is lost");
+                    std::thread::sleep(EVERY);
+                }
                 None
             }
         };
         if let Some(Ok(message)) = &read
             && let Some((at, sound)) = message.sound
         {
-            // Nobody draws any more: the service ends.
-            let _ = tell.send((clock::instant(at), sound));
+            let _ = tell.try_send((clock::instant(at), sound));
         }
         if let Some(told) = news.hear(read, Instant::now()) {
             info!(state = ?told.state, source = told.source, error = told.error, "the sound");

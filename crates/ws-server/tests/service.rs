@@ -397,7 +397,9 @@ fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
 
     let gone = service.until(|s| s.sound.state == SoundState::Missing && s.sound.level == 0.0);
     service.until(|s| s.engine.pictures > gone.engine.pictures);
-    assert!(log_of(&root.path).contains("state=Hearing"));
+    let log = log_of(&root.path);
+    assert!(log.contains("state=Hearing"), "{log}");
+    assert!(!log.contains("is lost"), "silence is no failure: {log}");
 }
 
 #[test]

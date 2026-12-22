@@ -1,7 +1,9 @@
 //! The Dante device: it is kept running, its sound goes through an ear, and how it is doing is
 //! told in one of the states of the messages.
 
-use dlink::{Block, Config, Kept, KeptState, Link, Map, Phase, Place, Process, SubState, slots};
+use dlink::{
+    Block, Config, Kept, KeptState, Link, Map, Phase, Place, Process, SubState, SubStatus, slots,
+};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::SyncSender;
@@ -52,11 +54,15 @@ impl Device {
     pub fn state(&self) -> State {
         let connected = self.0.with(|link| {
             let channels = link.rx_channels();
-            let mut states = channels.iter().filter_map(|channel| channel.status);
-            states.any(|status| status.state() == SubState::Connected)
+            connected(channels.iter().filter_map(|channel| channel.status))
         });
         state(&self.0.state(), connected.unwrap_or(false))
     }
+}
+
+/// One channel is enough to hear something.
+fn connected(mut channels: impl Iterator<Item = SubStatus>) -> bool {
+    channels.any(|status| status.state() == SubState::Connected)
 }
 
 /// A network card is named the way the system names it, or by its address.
@@ -208,6 +214,32 @@ mod tests {
         ] {
             assert_eq!(state(&kept(phase, error), connected), expected, "{error:?}");
         }
+    }
+
+    #[test]
+    fn one_channel_with_sound_is_enough() {
+        let of = |state| {
+            let status = SubStatus::ALL.iter().find(|status| status.state() == state);
+            *status.unwrap()
+        };
+        let (good, bad) = (of(SubState::Connected), of(SubState::Error));
+        for (channels, expected) in [
+            (vec![], false),
+            (vec![bad, of(SubState::Pending)], false),
+            (vec![bad, good], true),
+        ] {
+            let told = format!("{channels:?}");
+            assert_eq!(connected(channels.into_iter()), expected, "{told}");
+        }
+    }
+
+    #[test]
+    fn without_a_slot_the_first_free_ports_are_taken() {
+        let settings = settings("");
+        let (ports_here, process) = ports(&settings, &place("127.0.0.1"));
+        assert!(ports_here.is_some() && process.is_some());
+        let nowhere = ports(&settings, &place("no such card"));
+        assert!(nowhere.0.is_none() && nowhere.1.is_none());
     }
 
     #[test]
