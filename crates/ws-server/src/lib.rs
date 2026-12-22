@@ -19,6 +19,7 @@ pub mod recording;
 pub mod run;
 pub mod show;
 pub mod stand;
+pub mod tempo;
 #[cfg(test)]
 mod testing;
 pub mod times;

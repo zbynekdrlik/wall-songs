@@ -24,6 +24,9 @@ impl Device {
         folder: &Path,
         hear: SyncSender<Heard>,
     ) -> Result<Device, String> {
+        if settings.channels.is_empty() {
+            return Err("channels = [] receives nothing".into());
+        }
         if let Some(slot) = settings.slot
             && slot >= slots::SLOTS
         {
@@ -223,15 +226,16 @@ mod tests {
     }
 
     #[test]
-    fn a_slot_that_no_device_can_have_is_refused() {
+    fn a_device_that_cannot_be_is_refused() {
         let folder = std::env::temp_dir();
         let (hear, _heard) = sync_channel(1);
-        let start = |slot| {
-            let settings = settings(&format!("slot = {slot}"));
+        let start = |more: &str| {
+            let settings = settings(more);
             Device::start(&settings, &folder, hear.clone()).map(|device| device.state())
         };
-        assert_eq!(start(14), Ok(State::Waiting), "there is no such card");
-        assert_eq!(start(15), Err("slot = 15 is not under 15".into()));
+        assert_eq!(start("slot = 14"), Ok(State::Waiting), "no such card");
+        assert_eq!(start("slot = 15"), Err("slot = 15 is not under 15".into()));
+        assert!(start("channels = []").unwrap_err().contains("channels"));
     }
 
     #[test]

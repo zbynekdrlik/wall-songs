@@ -201,10 +201,7 @@ impl Clip {
             }
         };
         let fps = f64::from(config.fps);
-        let count = (length * fps).round().max(1.0);
-        if count > MOST {
-            return Err(format!("{count} pictures are too many for one clip"));
-        }
+        let count = count(length * fps)?;
         if let Some(end) = run.quiet_from().filter(|end| *end < from + length) {
             eprintln!("the sound ends after {end:.1} s, the rest of the clip has none");
         }
@@ -214,7 +211,7 @@ impl Clip {
         let mut want = run.go_to(from)?;
         let mut song = songs(want)?;
         let mut renderer = open(&song)?;
-        for i in 0..count as u32 {
+        for i in 0..count {
             let seconds = from + f64::from(i) / fps;
             let now = run.go_to(seconds)?;
             if now != want {
@@ -236,6 +233,15 @@ impl Clip {
         }
         Ok(())
     }
+}
+
+/// How many pictures there are, at least one.
+fn count(pictures: f64) -> Result<u32, String> {
+    let count = pictures.round().max(1.0);
+    if count > MOST {
+        return Err(format!("{count} pictures are too many for one clip"));
+    }
+    Ok(count as u32)
 }
 
 fn number<T: std::str::FromStr>(argument: &str, text: &str) -> Result<T, String> {
@@ -491,6 +497,13 @@ mod tests {
             let error = adapt(line).unwrap_err();
             assert!(error.contains(reason), "{line}: {error}");
         }
+    }
+
+    #[test]
+    fn a_clip_has_as_many_pictures_as_a_file_name_can_count() {
+        assert_eq!([count(0.0), count(2.4), count(2.6)], [Ok(1), Ok(2), Ok(3)]);
+        assert_eq!(count(99_999.0), Ok(99_999));
+        assert!(count(100_000.0).unwrap_err().contains("100000"));
     }
 
     #[test]
