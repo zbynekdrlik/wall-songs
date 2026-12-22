@@ -32,7 +32,11 @@ All files in `songs` are on the graphics card from the start, so a change of the
 
 ## A run without Ableton
 
-`wall-songs replay notes.txt` plays notes from a file instead of the port. `wall-songs still --notes notes.txt --at 5.5 --out picture.png` draws one moment of it.
+`wall-songs replay notes.txt` plays notes from a file instead of the port. `wall-songs still --notes notes.txt --at 5.5 --out picture.png` draws one moment of it, and `wall-songs clip --notes notes.txt --from 0 --to 60 --out pictures` a stretch, from song to song as on the wall.
+
+All three take the sound of the run as well, `--sound band.wav`; the motions then follow it as they do live. It is a WAV file with 32 000 samples a second or more, 16, 24 or 32 bits, any number of channels. Without it they follow a made-up drum on the beats.
+
+Notes and sound start together: second 0 of the WAV is second 0 of the notes, for notes with dates that is the first note. When the recording of the sound began earlier, write its moment before the first note, as a key that is released: `2026-12-22T18:02:05.3Z 16 0 0`. The run then begins there. With `clip --phrase` the phrase starts with the file.
 
 ```text
 # A line is a time and a note; what follows # is a remark.

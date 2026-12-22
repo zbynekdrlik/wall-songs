@@ -14,18 +14,20 @@ use ws_api::Lead;
 use ws_engine::{Drawn, GpuError, Renderer, Scene};
 use ws_model::{Song, Sound, Track};
 
-/// The picture of a song that plays by itself, `seconds` after the start.
-pub fn alone(song: &Prepared, seconds: f64) -> Scene {
-    let sound = pulse(seconds, song.song().bpm);
+/// The picture of a song that plays by itself, `seconds` after the start. Without a sound it
+/// follows a made-up drum.
+pub fn alone(song: &Prepared, seconds: f64, sound: Option<Sound>) -> Scene {
+    let sound = sound.unwrap_or_else(|| pulse(seconds, song.song().bpm));
     song.content.scene(&song.score.stage_at(seconds), &sound)
 }
 
-/// The picture of a song at `now` when the notes lead.
-pub fn led(song: &Prepared, cues: &Cues, now: Instant) -> Scene {
-    // Until the sound of the band comes in: a drum on the beats of the phrase, so that a picture
-    // depends on the notes and the time and on nothing else.
-    let sound = cues.since_phrase(song.song(), now);
-    let sound = sound.map_or(Sound::SILENCE, |s| pulse(s, song.song().bpm));
+/// The picture of a song at `now` when the notes lead. Without a sound the made-up drum plays on
+/// the beats of the phrase.
+pub fn led(song: &Prepared, cues: &Cues, now: Instant, sound: Option<Sound>) -> Scene {
+    let sound = sound.unwrap_or_else(|| {
+        let phrase = cues.since_phrase(song.song(), now);
+        phrase.map_or(Sound::SILENCE, |s| pulse(s, song.song().bpm))
+    });
     song.content.scene(&cues.stage(song.song(), now), &sound)
 }
 
@@ -188,12 +190,13 @@ impl Show {
         cues: &Cues,
         now: Instant,
         seconds: f64,
+        sound: Option<Sound>,
     ) -> Result<Option<Drawn>, GpuError> {
         self.waited += u64::from(!self.there);
         let scene = match self.want {
             _ if !self.there => Scene::default(),
-            Want::Alone => alone(&self.song, seconds),
-            _ => led(&self.song, cues, now),
+            Want::Alone => alone(&self.song, seconds, sound),
+            _ => led(&self.song, cues, now, sound),
         };
         self.renderer.draw(&scene)
     }
@@ -271,6 +274,14 @@ mod tests {
         cues
     }
 
+    const LOUD: Sound = Sound {
+        low: 1.0,
+        mid: 1.0,
+        high: 1.0,
+        level: 1.0,
+        ..Sound::SILENCE
+    };
+
     #[test]
     fn a_song_that_plays_by_itself_goes_through_its_phrases() {
         let song = sample();
@@ -283,8 +294,9 @@ mod tests {
             ["Narodil sa Kristus Pán", "Nám, nám narodil sa"]
         );
         assert_eq!(showing(9.0), ["Veseľme sa!"], "the second track is over");
-        assert!(alone(&song, 2.0).glyphs.len() > 5);
-        assert_eq!(alone(&song, 1.3), alone(&song, 1.3));
+        let picture = |seconds| alone(&song, seconds, None);
+        assert!(picture(2.0).glyphs.len() > 5);
+        assert_eq!(picture(1.3), picture(1.3));
     }
 
     #[test]
@@ -295,11 +307,31 @@ mod tests {
         let cues = notes(start, &[(20_000, Track::Main, 3)]);
         for ms in [0, 500, 1_250, 3_750] {
             let now = start + Duration::from_millis(20_000 + ms);
-            let by_note = led(&song, &cues, now);
-            assert_eq!(by_note, alone(&song, 8.0 + ms as f64 / 1000.0), "{ms} ms");
+            let seconds = 8.0 + ms as f64 / 1000.0;
+            for sound in [None, Some(LOUD)] {
+                let by_note = led(&song, &cues, now, sound);
+                assert_eq!(by_note, alone(&song, seconds, sound), "{ms} ms");
+            }
         }
         let nothing = notes(start, &[]);
-        assert_eq!(led(&song, &nothing, start), Scene::default());
+        assert_eq!(led(&song, &nothing, start, None), Scene::default());
+    }
+
+    #[test]
+    fn the_made_up_drum_plays_only_where_there_is_no_sound() {
+        let song = sample();
+        // The first phrase breathes with the low tones; its note comes at the start.
+        let start = Instant::now();
+        let cues = notes(start, &[(0, Track::Main, 1)]);
+        let now = start + Duration::from_millis(2_100);
+        let by_itself = |sound: Option<Sound>| alone(&song, 2.1, sound);
+        let by_notes = |sound: Option<Sound>| led(&song, &cues, now, sound);
+        let pictures: [&dyn Fn(Option<Sound>) -> Scene; 2] = [&by_itself, &by_notes];
+        for picture in pictures {
+            assert_eq!(picture(None), picture(Some(pulse(2.1, 120.0))));
+            assert_ne!(picture(None), picture(Some(Sound::SILENCE)));
+            assert_ne!(picture(Some(LOUD)), picture(Some(Sound::SILENCE)));
+        }
     }
 
     #[test]
@@ -330,7 +362,7 @@ mod tests {
             );
             let song = Song::from_toml(&song).unwrap();
             let song = prepare(song, &theme, &fonts).unwrap();
-            led(&song, &cues, start + Duration::from_secs(seconds))
+            led(&song, &cues, start + Duration::from_secs(seconds), None)
         };
         let still = picture("", "", 3);
         assert!(!still.glyphs.is_empty());

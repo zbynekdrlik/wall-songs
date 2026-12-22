@@ -4,6 +4,7 @@
 use crate::board::Board;
 use crate::config::Config;
 use crate::cues::{Cue, Cues, Effect};
+use crate::hearing::Hearing;
 use crate::library::Library;
 use crate::pace::{Due, Every, Pace};
 use crate::show::Show;
@@ -50,8 +51,14 @@ impl Drop for Running {
 }
 
 /// Starts the engine and keeps it running: after a failure it reads its files and opens the
-/// graphics card again. `notes` say what is on; what they said stays known over a failure.
-pub fn start(root: PathBuf, board: Arc<Board>, notes: Receiver<Heard>) -> std::io::Result<Running> {
+/// graphics card again. `notes` say what is on; what they said stays known over a failure. The
+/// motions follow `hearing`.
+pub fn start(
+    root: PathBuf,
+    board: Arc<Board>,
+    notes: Receiver<Heard>,
+    hearing: Hearing,
+) -> std::io::Result<Running> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
     let thread = std::thread::Builder::new()
@@ -60,7 +67,7 @@ pub fn start(root: PathBuf, board: Arc<Board>, notes: Receiver<Heard>) -> std::i
             let mut cues = Cues::default();
             while !stopped.load(Ordering::Relaxed) {
                 board.starting();
-                if let Err(e) = run(&root, &board, &stopped, &notes, &mut cues) {
+                if let Err(e) = run(&root, &board, &stopped, &notes, &mut cues, &hearing) {
                     error!(error = e, "the engine failed, it starts again in a moment");
                     board.failed(e);
                     std::thread::park_timeout(PAUSE);
@@ -79,6 +86,7 @@ fn run(
     stop: &AtomicBool,
     notes: &Receiver<Heard>,
     cues: &mut Cues,
+    hearing: &Hearing,
 ) -> Result<(), String> {
     let config = Config::load(root)?;
     let library = Library::open(root, &config)?;
@@ -128,7 +136,7 @@ fn run(
         }
         let seconds = due.at.as_secs_f64();
         let job = show
-            .draw(cues, due.instant, seconds)
+            .draw(cues, due.instant, seconds, hearing.at(due.instant))
             .map_err(|e| e.to_string())?
             .map(|drawn| Job {
                 drawn,
