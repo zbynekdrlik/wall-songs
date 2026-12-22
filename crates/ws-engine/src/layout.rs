@@ -453,31 +453,33 @@ mod tests {
         assert_eq!(rows_in(0.95), [1, 1]);
     }
 
-    /// The rows of a text where the width is what limits its size, as with a wide font.
-    fn rows_of(text: &str) -> Vec<usize> {
-        let area = Area {
-            size: [800.0, 670.0],
-            ..AREA
-        };
+    /// The rows of a text in a room of this size.
+    fn rows_in(size: [f32; 2], text: &str) -> Vec<usize> {
+        let area = Area { size, ..AREA };
         rows(&laid_where(&area, &Fonts::built_in().fallback(), text, 1.0))
     }
 
     #[test]
     fn a_short_word_does_not_stand_alone_between_two_long_rows() {
-        assert_eq!(rows_of("V JASLIACH AJ VO CHLIEVE").len(), 2);
+        // As with a wide font: only the width limits the size.
+        let rows_of = |text| rows_in([800.0, 670.0], text);
+        assert_eq!(rows_of("V JASLIACH AJ VO CHLIEVE"), [2, 2, 1]);
         // Where the long word is in the middle, three rows are the largest and look well.
         assert_eq!(rows_of("DNES NARODENÝ KRÁĽ"), [1, 1, 1]);
     }
 
     #[test]
     fn a_row_ends_where_a_thought_ends_when_that_costs_little() {
+        // There is room for two rows.
+        let rows_of = |text| rows_in([800.0, 330.0], text);
         assert_eq!(rows_of("JASLIČKY SÚ TAM, NÁŠ PÁN"), [3, 2]);
         assert_eq!(rows_of("SPIEVAJ, NÁŠ PÁN JE TU"), [1, 4]);
         // Without the comma the rows are even.
         assert_eq!(rows_of("JASLIČKY SÚ TAM NÁŠ PÁN"), [2, 3]);
+        assert_eq!(rows_of("SPIEVAJ NÁŠ PÁN JE TU"), [2, 3]);
         // Not for much smaller letters, and not for a row with almost nothing in it.
-        assert_eq!(rows_of("HEJ, PASTIERI BETLEHEMSKÍ, SPIEVAJTE")[0], 2);
-        assert_ne!(rows_of("Ó, SVÄTÁ NOC")[0], 1);
+        assert_eq!(rows_of("HEJ, PASTIERI BETLEHEMSKÍ SPIEVAJTE"), [2, 2]);
+        assert_eq!(rows_of("Ó, SVÄTÁ TICHÁ NOC"), [2, 2]);
     }
 
     #[test]
