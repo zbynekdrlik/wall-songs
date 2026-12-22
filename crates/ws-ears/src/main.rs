@@ -151,7 +151,10 @@ impl Ears {
     fn look(&mut self) {
         let trouble = self.follow().err();
         if trouble != self.trouble {
-            warn!(trouble, "the configuration");
+            match &trouble {
+                Some(trouble) => warn!(trouble, "the configuration"),
+                None => info!("the configuration is good again"),
+            }
             self.trouble.clone_from(&trouble);
         }
         // A device that runs goes on with what it was told before the file was broken.

@@ -12,7 +12,8 @@ const STEPS: f64 = 375.0;
 /// is quieter moves the texts less and less. In the first song that was recorded the band plays at
 /// -20 and what is there before it comes in at -50; that has to look calm.
 const QUIET: f64 = -30.0;
-/// The mood of a chorus, in decibels under full scale, until one was heard.
+/// The mood of a chorus, in decibels under full scale, until one was heard: the choruses of that
+/// first song come up to it.
 const USUAL: f64 = -24.0;
 /// `low`, `mid` and `high` against the whole: a part that is further under it than this is not
 /// really there, however long it lasts.

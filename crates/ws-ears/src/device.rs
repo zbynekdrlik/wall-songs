@@ -8,6 +8,8 @@ use dlink::{
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::SyncSender;
 use tracing::{info, warn};
 use ws_model::Sound;
@@ -18,7 +20,11 @@ use ws_wire::{Settings, State, clock};
 pub type Heard = (i64, Sound);
 
 /// The device of the configuration. It stops when this is dropped.
-pub struct Device(Kept);
+pub struct Device {
+    kept: Kept,
+    way: Arc<Way>,
+    channels: usize,
+}
 
 impl Device {
     /// Returns at once; the device comes when its network card is there and is tried again until
@@ -38,6 +44,13 @@ impl Device {
         }
         let (settings, state_file) = (settings.clone(), folder.join("dante.toml"));
         let place = place(&settings.interface);
+        let split = config(&settings, &state_file, (None, None)).split()?;
+        let way = Arc::new(Way {
+            rate: settings.rate,
+            handover: split.rx_path_ns - split.latency_ns,
+            now: AtomicI64::new(split.rx_path_ns as i64),
+        });
+        let (channels, listened) = (settings.channels.len(), way.clone());
         let start = move |place: &Place| {
             let ports = ports(&settings, place);
             if ports.0.is_none()
@@ -46,26 +59,57 @@ impl Device {
             {
                 return Err(HostError::Run(why));
             }
+            info!(device = settings.device, ports = ?ports.0, "the Dante device starts");
             let config = config(&settings, &state_file, ports);
-            let split = config.split().map_err(HostError::Setup)?;
-            let listener = Listener::new(settings.rate, split.rx_path_ns, hear.clone());
+            let listener = Listener::new(listened.clone(), hear.clone());
             let map = Map {
                 rx: (0..settings.channels.len()).collect(),
                 tx: Vec::new(),
             };
             Link::start(&config, place, map, listener)
         };
-        Kept::spawn(place, start)
-            .map(Device)
-            .map_err(|e| e.to_string())
+        let kept = Kept::spawn(place, start).map_err(|e| e.to_string())?;
+        Ok(Device {
+            kept,
+            way,
+            channels,
+        })
     }
 
+    /// How it is doing. It also has to be asked now and then for the moments of the values to be
+    /// right: another latency can come from Dante Controller or from who sends the sound.
     pub fn state(&self) -> State {
-        let connected = self.0.with(|link| {
+        let connected = self.kept.with(|link| {
+            let rx = &link.media().rx;
+            let later = (0..self.channels).map(|channel| rx.delay(channel)).max();
+            if let Some(latency) = rx.playout() {
+                self.way.is(latency + later.unwrap_or(0));
+            }
             let channels = link.rx_channels();
             connected(channels.iter().filter_map(|channel| channel.status))
         });
-        state(&self.0.state(), connected.unwrap_or(false))
+        state(&self.kept.state(), connected.unwrap_or(false))
+    }
+}
+
+/// How long the sound is on its way: from the moment it was played until the device wants it to be
+/// used.
+struct Way {
+    rate: u32,
+    /// The part that is always the same, in nanoseconds.
+    handover: u64,
+    /// All of it, in nanoseconds.
+    now: AtomicI64,
+}
+
+impl Way {
+    /// The device waits for the sound for so many samples.
+    fn is(&self, samples: u64) {
+        let now = self.handover + samples * 1_000_000_000 / u64::from(self.rate);
+        let now = i64::try_from(now).unwrap_or(0);
+        if self.now.swap(now, Ordering::Relaxed) != now {
+            info!(ms = now as f64 / 1e6, "the sound has another way now");
+        }
     }
 }
 
@@ -135,7 +179,6 @@ fn config(settings: &Settings, state_file: &PathBuf, (ports, process): Ports) ->
     if let Some(process) = process {
         config = config.process_id(process);
     }
-    info!(device = settings.device, ?ports, "the Dante device starts");
     config
 }
 
@@ -163,17 +206,16 @@ struct Listener {
     ear: Ear,
     /// Nanoseconds from one sample to the next.
     sample: f64,
-    /// From the moment a sample was played until the device wants it to be used, in nanoseconds.
-    path: i64,
+    way: Arc<Way>,
     hear: SyncSender<Heard>,
 }
 
 impl Listener {
-    fn new(rate: u32, path: u64, hear: SyncSender<Heard>) -> Listener {
+    fn new(way: Arc<Way>, hear: SyncSender<Heard>) -> Listener {
         Listener {
-            ear: Ear::new(rate),
-            sample: 1e9 / f64::from(rate),
-            path: i64::try_from(path).unwrap_or(0),
+            ear: Ear::new(way.rate),
+            sample: 1e9 / f64::from(way.rate),
+            way,
             hear,
         }
     }
@@ -182,7 +224,8 @@ impl Listener {
 impl Process for Listener {
     fn process(&mut self, block: &mut Block<'_>) {
         // Without the clock of the network a block has no time; then it is taken as just played.
-        let start = block.play_at().unwrap_or_else(clock::now) - self.path;
+        let way = self.way.now.load(Ordering::Relaxed);
+        let start = block.play_at().unwrap_or_else(clock::now) - way;
         let channels = block.inputs();
         for i in 0..block.frames() {
             let sum: f64 = (0..channels).map(|channel| block.input(channel)[i]).sum();
@@ -321,13 +364,22 @@ mod tests {
     fn the_values_have_the_moment_when_the_sound_was_played() {
         const FRAMES: usize = 128;
         let (hear, heard) = sync_channel(1_000);
-        let path = 15_000_000;
-        let mut listener = Listener::new(48_000, path, hear);
+        let way = Arc::new(Way {
+            rate: 48_000,
+            handover: 1_000_000,
+            now: AtomicI64::new(0),
+        });
+        let mut listener = Listener::new(way.clone(), hear);
+        // 14 ms, and one more in the end.
+        way.is(48 * 14);
         // Half a second of a quiet deep tone, half as strong and upside down on the second channel.
         let mut out = [];
         let mut ear = Ear::new(48_000);
         let mut expected = Vec::new();
         for number in 0..188_u32 {
+            if number == 100 {
+                way.is(48 * 15);
+            }
             let mut input = [0.0; 2 * FRAMES];
             for i in 0..FRAMES {
                 let seconds = (f64::from(number) * FRAMES as f64 + i as f64) / 48_000.0;
@@ -343,7 +395,12 @@ mod tests {
         assert_eq!(heard.len(), 188, "one a block");
         for ((at, _), number) in heard.iter().zip(0..) {
             // The last sample of the block.
-            let expected = 985_000_000 + (number * 128 + 127) * 1_000_000 / 48;
+            let start = if number < 100 {
+                985_000_000
+            } else {
+                984_000_000
+            };
+            let expected = start + (number * 128 + 127) * 1_000_000 / 48;
             assert!((at - expected).abs() < 1_000, "{at} {expected}");
         }
         let sounds: Vec<Sound> = heard.into_iter().map(|(_, sound)| sound).collect();
@@ -358,7 +415,12 @@ mod tests {
     #[test]
     fn a_block_without_a_time_was_just_played() {
         let (hear, heard) = sync_channel(1);
-        let mut listener = Listener::new(48_000, 1_000, hear);
+        let way = Way {
+            rate: 48_000,
+            handover: 0,
+            now: AtomicI64::new(1_000),
+        };
+        let mut listener = Listener::new(Arc::new(way), hear);
         let mut out = [];
         let input = [0.0; 256];
         let before = clock::now();

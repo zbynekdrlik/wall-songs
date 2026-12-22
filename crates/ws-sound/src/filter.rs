@@ -288,7 +288,8 @@ mod tests {
         }
         assert_eq!((strength.now(), bass.now()), (0.0, 0.0));
         // A sound that is only just there stays, on both sides of nothing.
-        assert_eq!([1e-29, -1e-29, 1e-31].map(rest), [1e-29, -1e-29, 0.0]);
+        let sounds = [1e-29, -1e-29, 1e-30, 1e-31];
+        assert_eq!(sounds.map(rest), [1e-29, -1e-29, 1e-30, 0.0]);
     }
 
     #[test]

@@ -11,7 +11,7 @@ pub struct Sound {
     pub high: f32,
     /// The whole sound together.
     pub level: f32,
-    /// How loud the last few seconds were: tells a quiet verse from a full chorus.
+    /// How full the band sounded in the last few seconds: tells a verse from a chorus.
     pub mood: f32,
     pub kick: Hits,
     pub snare: Hits,

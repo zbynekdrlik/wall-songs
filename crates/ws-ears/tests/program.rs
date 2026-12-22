@@ -48,6 +48,19 @@ impl Ears {
             .collect()
     }
 
+    /// The log as soon as it has this text; it is written a moment later than it happens.
+    fn log_with(&self, text: &str) -> String {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let log = self.log();
+            if log.contains(text) {
+                return log;
+            }
+            assert!(Instant::now() < end, "no {text:?} in {log}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn hear(&self) -> Message {
         let mut bytes = [0; 2_000];
         let length = self.service.recv(&mut bytes).unwrap();
@@ -87,11 +100,7 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     let said = String::from_utf8(second.stderr).unwrap();
     assert!(said.contains("running already"), "{said}");
     // On Windows nobody sees what it prints.
-    let log = ears.log();
-    assert!(
-        log.contains("the ears end") && log.contains("running already"),
-        "{log}"
-    );
+    ears.log_with("the ears end error=\"wall-songs-ears is running already");
 
     ears.configure("[sound]\ndevice = \"wall-test\"\ninterface = \"no such card\"");
     ears.until(|message| message.state == State::Waiting);
@@ -111,6 +120,21 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
 
     // What Dante Controller has told the device is read from the place that no update touches.
     let state = ears.root.join("ears/state/dante.toml");
+    ears.configure("");
+    ears.until(|message| message.state == State::Unset);
+    let usual = dlink::Config::new("wall-test", "x").rx(["L", "R"]);
+    let usual = usual.sample_rate(96_000).split().unwrap().latency_ns;
+    let told = format!(
+        "name = \"wall-test\"\nrx = [\"L\", \"R\"]\ntx = []\n\
+         latency_ns = 40_000_000\nconfig_latency_ns = {usual}"
+    );
+    std::fs::write(&state, told).unwrap();
+    ears.configure("[sound]\ndevice = \"wall-test\"\ninterface = \"127.0.0.1\"");
+    ears.until(|message| message.state == State::Unconnected && message.sound.is_some());
+    // The 40 ms and the block of 128 samples. With its own latency nothing had to be corrected.
+    let log = ears.log_with("the sound has another way now ms=41.33");
+    assert_eq!(log.matches("another way").count(), 1, "{log}");
+
     std::fs::write(&state, "nonsense").unwrap();
     ears.configure("[sound]\ndevice = \"wall-other\"\ninterface = \"127.0.0.1\"");
     ears.until(|message| matches!(message.state, State::Failed(_)));
@@ -125,13 +149,13 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     ears.configure("[sound]\ndevice = \"wall-test\"\ninterface = \"127.0.0.1\"");
     ears.until(|message| message.state == State::Unconnected);
     ears.configure("[sound]\ndevice = 1");
-    let end = Instant::now() + PATIENCE;
-    while !ears.log().contains("trouble=\"config.toml: ") {
-        assert!(Instant::now() < end, "{}", ears.log());
-        assert_eq!(ears.hear().state, State::Unconnected);
-    }
+    ears.log_with("trouble=\"config.toml: ");
+    let now = clock::now();
+    let after = ears.until(|message| message.sound.is_some_and(|(at, _)| at > now));
+    assert_eq!(after.state, State::Unconnected);
     ears.configure("");
     ears.until(|message| message.state == State::Unset);
+    ears.log_with("the configuration is good again");
     ears.configure("[sound]\ndevice = 1");
     ears.until(|message| {
         let State::Failed(why) = &message.state else {
@@ -141,8 +165,7 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     });
     ears.configure("");
     ears.until(|message| message.state == State::Unset);
-    let log = ears.log();
-    assert!(log.contains("wall-songs-ears starting") && log.contains("Unconnected"));
+    ears.log_with("wall-songs-ears starting");
 }
 
 #[test]

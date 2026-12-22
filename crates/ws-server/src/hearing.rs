@@ -34,6 +34,8 @@ pub struct Hearing {
     /// The last values of the band. The first ones are one [`SHUTTER`] older than the newest.
     values: VecDeque<(Instant, Sound)>,
     level: f32,
+    /// Whether there is any sound now, if only a soft one.
+    heard: bool,
     /// The first and the last phrase that came since there was a sound.
     unheard: Option<(Instant, Instant)>,
 }
@@ -44,6 +46,7 @@ impl Hearing {
             source,
             values: VecDeque::new(),
             level: 0.0,
+            heard: false,
             unheard: None,
         }
     }
@@ -81,8 +84,12 @@ impl Hearing {
                 Some(sounds.map(|sound| sound.unwrap_or(Sound::SILENCE)))
             }
         };
-        self.level = sounds.map_or(0.0, |[now, _]| now.level);
-        if self.level >= SILENT {
+        let now = sounds.map_or(Sound::SILENCE, |[now, _]| now);
+        self.level = now.level;
+        // Soft strings move one part of the sound when the whole does not count as music yet.
+        let values = [now.low, now.mid, now.high, now.level];
+        self.heard = values.iter().any(|value| *value >= SILENT);
+        if self.heard {
             self.unheard = None;
         }
         sounds
@@ -90,7 +97,7 @@ impl Hearing {
 
     /// Ableton asked for a phrase. When it plays, there should be a sound too.
     pub fn phrase(&mut self, now: Instant) {
-        if self.level < SILENT {
+        if !self.heard {
             let first = self.unheard.map_or(now, |(first, _)| first);
             self.unheard = Some((first, now));
         }
@@ -249,6 +256,55 @@ mod tests {
         assert_eq!(picture(76, 0.01, true), 0, "there it is");
         assert_eq!(picture(77, 0.0, true), 0);
         assert_eq!(picture(79, 0.0, true), 2);
+    }
+
+    #[test]
+    fn a_sound_too_soft_for_the_whole_is_heard_all_the_same() {
+        let start = Instant::now();
+        let unheard = |sound: Sound| {
+            let (tell, news) = channel();
+            let mut hearing = Hearing::new(Source::Band(news));
+            for seconds in [0, 30] {
+                let now = start + Duration::from_secs(seconds);
+                tell.send((now, sound)).unwrap();
+                hearing.at(now);
+                hearing.phrase(now);
+            }
+            let mut told = ws_api::Sound::default();
+            hearing.tell(&mut told);
+            told.unheard_s
+        };
+        let silence = Sound::SILENCE;
+        assert_eq!(unheard(silence), 30);
+        // The mood goes on when nobody plays.
+        assert_eq!(
+            unheard(Sound {
+                mood: 0.5,
+                ..silence
+            }),
+            30
+        );
+        assert_eq!(
+            unheard(Sound {
+                low: 0.01,
+                ..silence
+            }),
+            0
+        );
+        assert_eq!(
+            unheard(Sound {
+                mid: 0.01,
+                ..silence
+            }),
+            0
+        );
+        assert_eq!(
+            unheard(Sound {
+                high: 0.01,
+                ..silence
+            }),
+            0
+        );
     }
 
     #[test]

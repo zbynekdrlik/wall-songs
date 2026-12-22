@@ -305,6 +305,21 @@ fn hits_are_counted_from_the_newest_and_grow_older() {
 }
 
 #[test]
+fn soft_drums_have_soft_hits() {
+    // The bass drum alone, softer and softer: the limit is a little under the quietest music.
+    let strength = |gain: f32| {
+        let mut mix = Mix::silence(4.0);
+        mix.each(&times(0.5, 0.5, 6), gain, &kick());
+        let hit = at(&hear(&mix.0), 3.9).kick.0[0];
+        hit.map(|hit| hit.strength)
+    };
+    assert_eq!(strength(0.05), Some(1.0));
+    let soft = strength(0.02).unwrap();
+    assert!((0.45..0.5).contains(&soft), "{soft}");
+    assert_eq!(strength(0.01), None, "no drum any more");
+}
+
+#[test]
 fn another_rate_of_samples_hears_the_same() {
     let mut mix = Mix::silence(4.0);
     mix.each(&times(0.5, 0.5, 6), 0.5, &kick());

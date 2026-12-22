@@ -105,7 +105,7 @@ What gives a lane its value, one of:
 
 - `keys`: values at times from the start of the phrase, in beats or seconds. With `repeat = { beat = 4 }` they start again and again.
 - `leave`: the same, counted back from the end of the phrase; `beat = 0` is the end.
-- `sound`: `low`, `mid`, `high`, `level` (all of it) or `mood` (how loud the last few seconds were), from the value `quiet` in silence to the value `loud`.
+- `sound`: `low`, `mid`, `high`, `level` (all of it) or `mood` (how full the band sounded in the last few seconds, between the hits of the drums as well), from the value `quiet` in silence to the value `loud`.
 
 - `on`: `kick`, the bass drum, or `snare`, together with `keys`: they count from every hit of the drum, and a soft hit does less than a strong one. Everything has to come back after the hit, so the last key is the value that changes nothing: 1 for `scale`, `opacity`, `reveal`, `fill` and `shadow`, 0 for the others. A new hit does not cut the last one off; only the fourth one after it does.
 

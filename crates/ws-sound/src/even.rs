@@ -2,8 +2,8 @@
 
 use crate::filter::{decibels, keep, ratio, towards};
 
-/// How fast the loudest is forgotten, in decibels a second: after a loud song a quiet one, 20 dB
-/// under it, has its full motion again in 20 seconds.
+/// How fast the loudest is forgotten, in decibels a second: after a loud song one that is 10 dB
+/// quieter has its full motion again in 10 seconds.
 pub const FORGET: f64 = 1.0;
 /// The mood remembers for minutes: a verse is quiet because the chorus was loud.
 const FORGET_MOOD: f64 = 1.0 / 30.0;
@@ -17,6 +17,12 @@ const FALL: f64 = 0.15;
 /// The sound of this time makes the loudness of the mood, and most of a change of that takes the
 /// same time again, in seconds. One beat of the drums after a soft verse is not a chorus yet.
 const MOOD: f64 = 1.0;
+/// A stop of the band belongs to the part of the song it is in. For so long, in seconds, a silence
+/// changes no mood.
+const STOP: f64 = 2.0;
+/// What counts as a silence, in decibels under what is as good as nothing for the mood. The
+/// softest strings between two drums are none.
+const SILENCE: f64 = -6.0;
 
 /// The loudest strength of the last while.
 #[derive(Debug, Clone)]
@@ -85,6 +91,9 @@ pub struct Mood {
     quietest: f64,
     decibels: f64,
     value: f64,
+    /// Steps of silence until now, and how many of them are only a stop.
+    silent: usize,
+    stop: usize,
 }
 
 impl Mood {
@@ -98,10 +107,18 @@ impl Mood {
             quietest,
             decibels: decibels(quietest),
             value: 0.0,
+            silent: 0,
+            stop: (STOP / step).round() as usize,
         }
     }
 
     pub fn hear(&mut self, strength: f64) -> f32 {
+        if strength > self.quietest * ratio(SILENCE) {
+            self.silent = 0;
+        } else if self.silent < self.stop {
+            self.silent += 1;
+            return self.value as f32;
+        }
         let now = decibels(strength.max(self.quietest));
         self.decibels = towards(self.decibels, now, self.keep);
         let middle = ratio(self.decibels);
@@ -182,11 +199,28 @@ mod tests {
         let middles = [-12.0, -6.0].map(settled);
         assert!((0.5..0.54).contains(&middles[0]), "{middles:?}");
         assert!((0.75..0.79).contains(&middles[1]), "{middles:?}");
-        // Silence is as far down as nothing: 18 dB under the quietest music.
+        // At the start it is as far down as nothing: 18 dB under the quietest music.
         let mut mood = Mood::new(1.0, ratio(-30.0), STEP);
         assert!((mood.decibels + 48.0).abs() < 1e-9);
         assert_eq!(mood.hear(0.0), 0.0);
         assert!((mood.decibels + 48.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_silence_changes_the_mood_only_when_it_is_no_stop() {
+        // What is as good as nothing is at -48 dB, a silence begins 6 dB under it.
+        let changes = |decibels: f64| {
+            let mut mood = Mood::new(1.0, ratio(-30.0), STEP);
+            let before = (0..1_000).map(|_| mood.hear(1.0)).last().unwrap();
+            let after = (1..400).find(|_| mood.hear(ratio(decibels)) != before);
+            // One sound, and the next stop has all of its time again.
+            mood.hear(1.0);
+            let before = mood.hear(0.0);
+            let again = (2..400).find(|_| mood.hear(0.0) != before);
+            (after, again)
+        };
+        assert_eq!(changes(-53.9), (Some(1), Some(201)));
+        assert_eq!(changes(-54.1), (Some(201), Some(201)));
     }
 
     #[test]

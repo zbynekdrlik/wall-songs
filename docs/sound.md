@@ -62,7 +62,20 @@ ends at once and says why in the log.
 
 Every value carries the moment when its sound was played, so that a hit begins in the picture where
 it is by then. The device counts back the way through the Dante network, about 15 ms with the latency
-it has by itself. Leave the latency of the device alone in Dante Controller: with another one there
-the moments are wrong by the difference.
+it has by itself, and more when Dante Controller or the sender of the sound asks for more.
+
+## What the drums are told by
+
+`crates/ws-sound/src/drums.rs` has the rules. How well they do shows
+
+```sh
+cargo run --release -p ws-sound --example measure                      # made-up music
+cargo run --release -p ws-sound --example measure -- song.wav song.txt # a recording
+```
+
+`song.txt` is the list of what is really in the recording, made without this program: a line
+`kick 27.45` or `snare 62.87` for every hit, in seconds, and a line `part 31 56 verse 1` for every
+part whose values are wanted. Without the list the hits that were heard are printed. Recordings of the
+band and their lists never go into the repository.
 
 The log of the ears is `logs/ears.<date>.log`.

@@ -10,7 +10,9 @@
 //!   with it.
 //!
 //! Where something else is loud already, a part of a drum cannot be heard. That is no reason
-//! against the drum, but then it has to be stronger.
+//! against the drum, but then it has to be stronger. One thing is given up for that: a drum
+//! machine's snare half as high as the bass drum that hits with it, or less, looks like the bass
+//! drum with a chord and is not told.
 
 use crate::even::{FORGET, Loudest};
 use crate::filter::{Bass, Strength, between, ratio};
@@ -27,7 +29,8 @@ const STAYS: f64 = 0.016;
 /// The same drum does not hit again sooner.
 const REST: f64 = 0.090;
 /// How far under the quietest music (see [`Drums::new`]) a bass drum and the hiss of a snare can
-/// be, in decibels. What is much weaker is a soft instrument and no hit.
+/// be, in decibels. What is much weaker is a soft instrument and no hit. A bass drum is most of the
+/// sound at its moment, the hiss of a snare is 12 to 18 dB under it.
 const QUIETEST: [f64; 2] = [-3.0, -18.0];
 
 /// The strengths a drum is told by.
@@ -206,6 +209,13 @@ impl Past {
     fn since(&self, steps: usize) -> impl ExactSizeIterator<Item = &Parts> {
         self.all.range(self.all.len() - 1 - steps..)
     }
+
+    /// Whether the hiss that began so many steps ago is still there. A click is gone by then.
+    fn hisses(&self, steps: usize, stays: usize) -> bool {
+        let wires = |parts: Parts| parts.wires;
+        let peak = wires(loudest(self.since(steps)));
+        steps >= stays && wires(least(self.since(stays))) > peak * ratio(-6.0)
+    }
 }
 
 /// The parts of the sound for both drums.
@@ -285,21 +295,19 @@ impl Drums {
         // A drum is one of the loud things in its range. How far it is under the whole sound at
         // most, so that a song without drums has none.
         let top = self.kick.top(now.low, loudest_whole * ratio(-12.0));
-        let begins = added.low.max(added.knock) > 0.05 * top;
+        let begins = added.low.max(added.knock) > top * ratio(-13.0);
         let kick = self.kick.step(&self.times, begins, |steps| {
             kick(loudest(past.since(steps)).over(before), before, top)
         });
         let top = self.snare.top(now.wires, loudest_whole * ratio(-24.0));
-        let begins = added.wires > 0.1 * top;
+        let begins = added.wires > top * ratio(-10.0);
         let stays = self.times.stays;
         let snare = self.snare.step(&self.times, begins, |steps| {
-            let peak = loudest(past.since(steps));
-            let body = peak.over(before);
-            let lasts = steps >= stays && least(past.since(stays)).wires > peak.wires * ratio(-6.0);
-            if !lasts && body.ring < loudest_whole * ratio(-16.0) {
+            let peak = loudest(past.since(steps)).over(before);
+            if !past.hisses(steps, stays) && !rings(peak, loudest_whole) {
                 return None;
             }
-            snare(mean(past.since(steps)).over(before), body, before, top)
+            snare(mean(past.since(steps)).over(before), peak, before, top)
         });
         [kick, snare]
     }
@@ -309,16 +317,16 @@ impl Drums {
 fn kick(added: Parts, before: Parts, top: f64) -> Option<f64> {
     // What was there already goes up and down by itself.
     let heard = |part: f64, before: f64, share: f64| if part > share * before { part } else { 0.0 };
-    let low = heard(added.low, before.low, 0.5);
-    let knock = heard(added.knock, before.knock, 0.8);
+    let low = heard(added.low, before.low, ratio(-3.0));
+    let knock = heard(added.knock, before.knock, ratio(-1.0));
     let thump = low.max(knock);
-    let click = heard(added.crack, before.crack, 0.25);
+    let click = heard(added.crack, before.crack, ratio(-6.0));
     let enough = added.low * ratio(-30.0);
     let least = if click > enough && added.knock.max(before.knock) > added.low * ratio(-7.0) {
-        0.15
+        ratio(-8.2)
     } else if added.crack.max(before.crack) > enough {
         // The click may be hidden behind something else.
-        0.45
+        ratio(-3.5)
     } else {
         return None;
     };
@@ -327,20 +335,30 @@ fn kick(added: Parts, before: Parts, top: f64) -> Option<f64> {
     (deep && thump > least * top).then_some(thump)
 }
 
-/// The same for the snare. `body` is what was added at the loudest moment, the others are the
-/// mean, because a hiss goes up and down by itself.
-fn snare(added: Parts, body: Parts, before: Parts, top: f64) -> Option<f64> {
+/// Whether something rings in what was added at the loudest moment, `whole` is the loudest of the
+/// whole sound. In a snare the ring is stronger than the hiss, in the click of a bass drum it is
+/// the other way round. When a cymbal hisses with the snare that does not show; then the ring has
+/// to be as loud as the band. The limits lie between the snares and the other drums of the first
+/// song that was recorded.
+fn rings(peak: Parts, whole: f64) -> bool {
+    let clear = (peak.wires * ratio(4.0)).max(whole * ratio(-24.0));
+    peak.ring > whole * ratio(-16.0) || peak.ring > clear
+}
+
+/// The same as [`kick`] for the snare. `peak` is what was added at the loudest moment; `added` is
+/// the mean, because a hiss goes up and down by itself.
+fn snare(added: Parts, peak: Parts, before: Parts, top: f64) -> Option<f64> {
     let Parts {
         crack, wires, air, ..
     } = added;
-    let loud = wires > 0.15 * top && wires > 0.7 * before.wires;
+    let loud = wires > top * ratio(-11.0) && wires > before.wires * ratio(-1.5);
     // Cymbals have much more at the top.
     let wide = crack > air * ratio(-17.0) || before.crack > air * ratio(-14.0);
     // Tones have less the higher they are.
     let hiss = wires > crack * ratio(-9.0) && air > wires * ratio(-12.0);
     // The click of a bass drum hisses too.
-    let not_kick = wires > body.low.max(body.knock) * ratio(-17.0);
-    let skin = body.body > wires * ratio(-12.0) || before.body > wires * ratio(-8.0);
+    let not_kick = wires > peak.low.max(peak.knock) * ratio(-17.0);
+    let skin = peak.body > wires * ratio(-12.0) || before.body > wires * ratio(-8.0);
     (loud && wide && hiss && not_kick && skin).then_some(wires)
 }
 
@@ -356,7 +374,7 @@ mod tests {
             low,
             knock,
             body,
-            // The rules of one drum do not ask for it.
+            // Only [`rings`] asks for it.
             ring: 0.0,
             crack,
             wires,
@@ -394,24 +412,29 @@ mod tests {
     fn a_bass_drum_is_a_deep_tone_with_a_click() {
         const DRUM: [f64; 6] = [0.0, -3.0, -10.0, -20.0, -30.0, -30.0];
         // What it adds, what was there before, the loudest of its range, how much it gives.
-        let cases: [(&[_], &[_], f64, Option<f64>); 27] = [
+        // A limit itself is not enough: there 0 dB are held against exactly that much.
+        let cases: [(&[_], &[_], f64, Option<f64>); 35] = [
             (&[], &[], 0.0, Some(0.0)),
             (&[(KNOCK, 2.0)], &[], 0.0, Some(2.0)),
             // Against the loudest of its range.
             (&[], &[], 8.1, Some(0.0)),
+            (&[(LOW, -8.2), (KNOCK, -9.0), (BODY, NO)], &[], 0.0, None),
             (&[], &[], 8.4, None),
             // The click is hidden: then it has to be louder.
             (&[(CRACK, NO)], &[(CRACK, -20.0)], 3.4, Some(0.0)),
             (&[(CRACK, NO)], &[(CRACK, -20.0)], 3.6, None),
             (&[], &[(CRACK, -14.1)], 5.0, Some(0.0)),
+            (&[(CRACK, -6.0)], &[(CRACK, 0.0)], 5.0, None),
             (&[], &[(CRACK, -13.9)], 5.0, None),
             // No click at all.
             (&[(CRACK, -29.9)], &[], 0.0, Some(0.0)),
+            (&[(CRACK, -30.0)], &[], 0.0, None),
             (&[(CRACK, -30.1)], &[], 0.0, None),
             (&[(CRACK, NO)], &[(CRACK, -29.9)], 0.0, Some(0.0)),
             (&[(CRACK, NO)], &[(CRACK, -30.1)], 0.0, None),
             // It begins higher than it goes on, or that is hidden.
             (&[(KNOCK, -6.9)], &[], 5.0, Some(0.0)),
+            (&[(KNOCK, -7.0)], &[], 5.0, None),
             (&[(KNOCK, -7.1)], &[], 5.0, None),
             (&[(KNOCK, -7.1)], &[], 3.0, Some(0.0)),
             (&[(KNOCK, -20.0)], &[(KNOCK, -6.9)], 5.0, Some(0.0)),
@@ -419,15 +442,29 @@ mod tests {
             // Tones that go on count only when much is added to them.
             (&[], &[(LOW, 2.9)], 0.0, Some(0.0)),
             (&[], &[(LOW, 3.1)], 0.0, Some(-3.0)),
+            (
+                &[(LOW, -3.0), (KNOCK, -5.0)],
+                &[(LOW, 0.0)],
+                0.0,
+                Some(-5.0),
+            ),
             (&[(KNOCK, 2.0)], &[(KNOCK, 2.9)], 0.0, Some(2.0)),
             (&[(KNOCK, 2.0)], &[(KNOCK, 3.1)], 0.0, Some(0.0)),
+            (
+                &[(LOW, -3.0), (KNOCK, -1.0)],
+                &[(KNOCK, 0.0)],
+                0.0,
+                Some(-3.0),
+            ),
             // A guitar has more above.
             (&[(BODY, -1.1)], &[], 0.0, Some(0.0)),
             (&[(BODY, -0.9)], &[], 0.0, None),
+            (&[(LOW, 1.0), (BODY, 0.0)], &[], 0.0, None),
             (&[(BODY, 0.9), (KNOCK, 2.0)], &[], 0.0, Some(2.0)),
             (&[(BODY, 1.1), (KNOCK, 2.0)], &[], 0.0, None),
             // A deep snare has nothing under its knock.
             (&[(LOW, -13.9), (KNOCK, 0.0)], &[], 0.0, Some(0.0)),
+            (&[(LOW, -14.0), (KNOCK, 0.0)], &[], 0.0, None),
             (&[(LOW, -14.1), (KNOCK, 0.0)], &[], 0.0, None),
         ];
         for (added, before, top, expected) in cases {
@@ -449,15 +486,31 @@ mod tests {
         const DRUM: [f64; 6] = [NO, NO, -6.0, NO, NO, NO];
         // What it adds all the time and at the loudest moment, what was there before, the loudest
         // of its range, and whether it is one.
-        let cases: [(&[_], &[_], &[_], f64, bool); 22] = [
+        let cases: [(&[_], &[_], &[_], f64, bool); 31] = [
             (&[], &[], &[], 0.0, true),
-            (&[], &[], &[], 8.1, true),
-            (&[], &[], &[], 8.4, false),
-            (&[], &[], &[(WIRES, 1.5)], 0.0, true),
+            (&[], &[], &[], 10.9, true),
+            (
+                &[(WIRES, -11.0), (CRACK, -14.0), (AIR, -14.0)],
+                &[],
+                &[],
+                0.0,
+                false,
+            ),
+            (&[], &[], &[], 11.1, false),
+            (&[], &[], &[(WIRES, 1.4)], 0.0, true),
+            (&[(WIRES, -1.5)], &[], &[(WIRES, 0.0)], 0.0, false),
             (&[], &[], &[(WIRES, 1.6)], 0.0, false),
             // A cymbal has much more at the top, unless the rest is hidden.
             (&[(AIR, 10.0), (CRACK, -6.9)], &[], &[], 0.0, true),
+            (&[(AIR, 0.0), (CRACK, -17.0)], &[], &[], 0.0, false),
             (&[(AIR, 10.0), (CRACK, -7.1)], &[], &[], 0.0, false),
+            (
+                &[(AIR, 0.0), (CRACK, NO)],
+                &[],
+                &[(CRACK, -14.0)],
+                0.0,
+                false,
+            ),
             (
                 &[(AIR, 10.0), (CRACK, NO)],
                 &[],
@@ -474,27 +527,85 @@ mod tests {
             ),
             // Tones have less the higher they are.
             (&[(CRACK, 8.9)], &[], &[], 0.0, true),
+            (
+                &[(CRACK, 0.0), (WIRES, -9.0), (AIR, -9.0)],
+                &[],
+                &[],
+                0.0,
+                false,
+            ),
             (&[(CRACK, 9.1)], &[], &[], 0.0, false),
             (&[(AIR, -11.9)], &[], &[], 0.0, true),
+            (&[(AIR, -12.0)], &[], &[], 0.0, false),
             (&[(AIR, -12.1)], &[], &[], 0.0, false),
             // The click of a bass drum.
             (&[], &[(LOW, 16.9)], &[], 0.0, true),
+            (
+                &[(WIRES, -17.0), (CRACK, -20.0), (AIR, -20.0)],
+                &[(LOW, 0.0)],
+                &[],
+                -10.0,
+                false,
+            ),
             (&[], &[(LOW, 17.1)], &[], 0.0, false),
             (&[], &[(KNOCK, 16.9)], &[], 0.0, true),
             (&[], &[(KNOCK, 17.1)], &[], 0.0, false),
             // The skin, or what may hide it.
             (&[], &[(BODY, -11.9)], &[], 0.0, true),
+            (&[], &[(BODY, -12.0)], &[], 0.0, false),
             (&[], &[(BODY, -12.1)], &[], 0.0, false),
             (&[], &[(BODY, NO)], &[(BODY, -7.9)], 0.0, true),
+            (&[], &[(BODY, NO)], &[(BODY, -8.0)], 0.0, false),
             (&[], &[(BODY, NO)], &[(BODY, -8.1)], 0.0, false),
             (&[], &[(BODY, NO)], &[], 0.0, false),
         ];
-        for (added, loudest, before, top, expected) in cases {
-            let what = format!("{added:?}, {loudest:?} over {before:?}, top {top}");
-            let (added, loudest) = (parts(with(HISS, added)), parts(with(DRUM, loudest)));
-            let got = snare(added, loudest, parts(with(NOTHING, before)), ratio(top));
-            assert!(near(got, expected.then_some(1.0)), "{what}: {got:?}");
+        for (added, peak, before, top, expected) in cases {
+            let what = format!("{added:?}, {peak:?} over {before:?}, top {top}");
+            let (added, peak) = (parts(with(HISS, added)), parts(with(DRUM, peak)));
+            let got = snare(added, peak, parts(with(NOTHING, before)), ratio(top));
+            let expected = expected.then_some(added.wires);
+            assert!(near(got, expected), "{what}: {got:?}");
         }
+    }
+
+    #[test]
+    fn a_snare_rings_more_than_it_hisses_or_as_loud_as_the_band() {
+        // The ring, the hiss and the loudest of the whole sound.
+        for (ring, wires, whole, expected) in [
+            (-15.9, 0.0, 0.0, true),
+            (-16.0, 0.0, 0.0, false),
+            (-16.1, 0.0, 0.0, false),
+            (4.1, 0.0, 24.0, true),
+            (4.0, 0.0, 24.0, false),
+            (3.9, 0.0, 24.0, false),
+            (-23.9, NO, 0.0, true),
+            (-24.0, NO, 0.0, false),
+            (-24.1, NO, 0.0, false),
+        ] {
+            let peak = Parts {
+                ring: ratio(ring),
+                ..parts(with(NOTHING, &[(WIRES, wires)]))
+            };
+            let what = format!("{ring} over {wires} in {whole}");
+            assert_eq!(rings(peak, ratio(whole)), expected, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_hiss_stays_and_a_click_does_not() {
+        let hisses = |steps, stays, hiss: &[f64]| {
+            let wires = |decibels: &f64| parts(with(NOTHING, &[(WIRES, *decibels)]));
+            let past = Past {
+                all: hiss.iter().map(wires).collect(),
+                before: [9, 1],
+            };
+            past.hisses(steps, stays)
+        };
+        assert!(hisses(3, 2, &[9.0, 0.0, -5.9, -5.9, -5.9]));
+        assert!(hisses(2, 2, &[9.0, -5.9, 0.0, -5.9]));
+        assert!(!hisses(3, 2, &[9.0, 0.0, -5.9, -6.0, -5.9]));
+        assert!(!hisses(3, 2, &[9.0, 0.0, -5.9, -5.9, -6.1]));
+        assert!(!hisses(1, 2, &[0.0, 0.0, 0.0]), "it is too early to say");
     }
 
     const TIMES: Times = Times {
