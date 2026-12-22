@@ -152,6 +152,7 @@ fn run(
                 (engine.late, engine.dropped) = (counts.late, counts.dropped);
                 engine.draw = times.spread();
                 engine.showing = showing;
+                engine.tempo = show.tempo(cues);
             });
         }
         if log.due(woke) {

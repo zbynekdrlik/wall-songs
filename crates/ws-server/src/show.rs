@@ -203,6 +203,15 @@ impl Show {
         self.there.then_some(&*self.song)
     }
 
+    /// The tempo of the song that is there.
+    pub fn tempo(&self, cues: &Cues) -> Option<ws_api::Tempo> {
+        let song = self.song()?.song();
+        Some(ws_api::Tempo {
+            file: song.bpm,
+            tapped: cues.tempo().map(|tempo| tempo.bpm),
+        })
+    }
+
     pub fn adapter(&self) -> &str {
         self.renderer.adapter()
     }
