@@ -283,6 +283,31 @@ fn notes_start_the_phrases_of_both_tracks() {
 }
 
 #[test]
+fn after_a_restart_the_song_that_was_on_goes_on() {
+    let root = Root::with_songs("resume");
+    let now = time::OffsetDateTime::now_utc();
+    let before = |seconds| {
+        let date = now - Duration::from_secs(seconds);
+        date.format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    };
+    std::fs::create_dir(root.path.join("logs")).unwrap();
+    root.write(
+        &format!("logs/notes.{}.txt", now.date()),
+        &format!(
+            "{} 12 4 100  # deck 6\n{} 14 2 100  # main 3\n",
+            before(60),
+            before(20)
+        ),
+    );
+    let mut service = root.start();
+    let status = service.until(showing("Radujme sa!"));
+    assert_eq!(status.engine.lead, Lead::Notes);
+    assert_eq!(status.engine.song.as_deref(), Some("900 Koleda"));
+    assert_eq!(status.midi.notes, 0, "none came since");
+}
+
+#[test]
 fn a_change_of_the_song_costs_no_picture() {
     let root = Root::with_songs("change");
     let mut service = root.replay(

@@ -16,6 +16,7 @@ pub mod logs;
 pub mod notes;
 pub mod pace;
 pub mod recording;
+pub mod resume;
 pub mod run;
 pub mod show;
 pub mod stand;

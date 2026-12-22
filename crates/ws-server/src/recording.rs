@@ -124,6 +124,16 @@ fn note(words: &[&str]) -> Result<Note, String> {
     }
 }
 
+/// The date and the note of a line that wall-songs wrote itself; `None` for any other.
+pub fn dated(line: &str) -> Option<(SystemTime, Note)> {
+    let mut words = line.split('#').next()?.split_whitespace();
+    let Ok(Time::Date(date)) = Time::parse(words.next()?) else {
+        return None;
+    };
+    let rest: Vec<&str> = words.collect();
+    Some((date.into(), note(&rest).ok()?))
+}
+
 /// The line of a note that arrived.
 pub fn line(time: &str, note: &Note) -> String {
     let Note {
