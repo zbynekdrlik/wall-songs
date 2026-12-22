@@ -614,6 +614,11 @@ impl Library {
             .collect()
     }
 
+    /// Which song is in which deck.
+    pub fn decks(&self) -> &Decks {
+        &self.decks
+    }
+
     /// What the song files say, by the number of the song. When a song is in more than one file,
     /// the first one that can be used counts, as it does for the notes.
     pub fn files(&self) -> Files {

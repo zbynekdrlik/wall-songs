@@ -132,7 +132,8 @@ impl From<Which> for Phrase {
 impl Tools {
     /// The songs of the nearest event in the order in which they are played, and for each of them
     /// what would be on the wall now: `broken` (its file cannot be used), `textless` (no text at
-    /// all), `unknown` (no animated text, and Presenter does not answer), `slides` (no animated
+    /// all), `deckless` (an animated text, but the song is not in decks.toml, so no note of
+    /// Ableton can start it), `unknown` (no animated text, and Presenter does not answer), `slides` (no animated
     /// text, the slides of Presenter are shown), `differs` (other words than the slides) or
     /// `ready`.
     #[tool(annotations(read_only_hint = true))]

@@ -8,9 +8,10 @@ use ws_api::{Event, EventSong, EventState, Readiness};
 const WORDS: usize = 6;
 
 /// Colour and name of every kind of readiness, the worst first.
-const KINDS: [(&str, &str); 6] = [
+const KINDS: [(&str, &str); 7] = [
     ("bad", "Chyba v súbore"),
     ("bad", "Bez textu"),
+    ("bad", "Nota ju nespustí"),
     ("attention", "Nevie sa"),
     ("attention", "Len slajdy z Presentera"),
     ("attention", "Iné slová ako v Presenteri"),
@@ -22,10 +23,11 @@ fn kind(readiness: &Readiness) -> usize {
     match readiness {
         Readiness::Broken { .. } => 0,
         Readiness::Textless => 1,
-        Readiness::Unknown => 2,
-        Readiness::Slides => 3,
-        Readiness::Differs { .. } => 4,
-        Readiness::Ready { .. } => 5,
+        Readiness::Deckless => 2,
+        Readiness::Unknown => 3,
+        Readiness::Slides => 4,
+        Readiness::Differs { .. } => 5,
+        Readiness::Ready { .. } => 6,
     }
 }
 
@@ -63,6 +65,9 @@ pub fn sentence(readiness: &Readiness) -> String {
     match readiness {
         Readiness::Broken { why } => format!("Súbor skladby sa nedá použiť: {why}"),
         Readiness::Textless => "Nemá žiadny text.".into(),
+        Readiness::Deckless => {
+            "Má animovaný text, ale chýba v decks.toml, takže ju nota z Abletonu nespustí.".into()
+        }
         Readiness::Unknown => "Nemá animovaný text a nevie sa, či je v Presenteri.".into(),
         Readiness::Slides => "Nemá animovaný text, ukážu sa slajdy z Presentera.".into(),
         Readiness::Differs { added, missing } => {
@@ -192,6 +197,7 @@ mod tests {
             song(54, Readiness::Slides),
             song(7, differs(&["a"], &[])),
             song(901, Readiness::Ready { compared: false }),
+            song(906, Readiness::Deckless),
             song(903, Readiness::Textless),
             song(904, Readiness::Unknown),
             song(54, Readiness::Slides),
@@ -201,6 +207,7 @@ mod tests {
         let expected = [
             ("bad", "Chyba v súbore: 905"),
             ("bad", "Bez textu: 903"),
+            ("bad", "Nota ju nespustí: 906"),
             ("attention", "Nevie sa: 904"),
             ("attention", "Len slajdy z Presentera: 054, 008"),
             ("attention", "Iné slová ako v Presenteri: 007"),
@@ -221,6 +228,10 @@ mod tests {
                 "Súbor skladby sa nedá použiť: songs/54.toml: x",
             ),
             (Readiness::Textless, "Nemá žiadny text."),
+            (
+                Readiness::Deckless,
+                "Má animovaný text, ale chýba v decks.toml, takže ju nota z Abletonu nespustí.",
+            ),
             (
                 Readiness::Unknown,
                 "Nemá animovaný text a nevie sa, či je v Presenteri.",

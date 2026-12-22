@@ -235,6 +235,8 @@ pub enum Readiness {
     Broken { why: String },
     /// Neither a file with phrases nor slides in Presenter.
     Textless,
+    /// There is an animated text, but no deck stands for the song, so no note can start it.
+    Deckless,
     /// No file with phrases, and Presenter cannot say whether it has slides.
     Unknown,
     /// No animated text; the slides of Presenter are shown.
@@ -252,9 +254,10 @@ pub enum Readiness {
 }
 
 impl Readiness {
-    /// The band could play it now and there would be no text, or a file waits for a repair.
+    /// The band could play it now and its text would not be there, or a file waits for a repair.
     pub fn is_alarm(&self) -> bool {
-        matches!(self, Readiness::Broken { .. } | Readiness::Textless)
+        use Readiness::{Broken, Deckless, Textless};
+        matches!(self, Broken { .. } | Textless | Deckless)
     }
 }
 
@@ -450,6 +453,7 @@ mod tests {
         for (readiness, health) in [
             (Readiness::Broken { why }, Health::Attention),
             (Readiness::Textless, Health::Attention),
+            (Readiness::Deckless, Health::Attention),
             (Readiness::Unknown, Health::Good),
             (Readiness::Slides, Health::Good),
             (differs, Health::Good),

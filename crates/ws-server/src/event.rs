@@ -6,6 +6,7 @@
 
 use crate::board::Board;
 use crate::config::{Config, PresenterConfig};
+use crate::decks::Decks;
 use futures_util::future::join_all;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
@@ -49,7 +50,7 @@ pub struct Answer {
 }
 
 /// What would be on the wall if the band played this song now.
-pub fn readiness(number: u16, files: &Files, slides: &Slides) -> Readiness {
+pub fn readiness(number: u16, files: &Files, decks: &Decks, slides: &Slides) -> Readiness {
     let ours = match files.get(&number) {
         Some(File::Broken(why)) => return Readiness::Broken { why: why.clone() },
         Some(File::Phrases(texts)) => words(texts.iter().map(String::as_str)),
@@ -62,6 +63,8 @@ pub fn readiness(number: u16, files: &Files, slides: &Slides) -> Readiness {
         (true, true) if presentation.is_none() => Readiness::Unknown,
         (true, true) => Readiness::Textless,
         (true, false) => Readiness::Slides,
+        // The slides do not need a note, but whoever made the animated text expects to see it.
+        (false, _) if !decks.has(number) => Readiness::Deckless,
         (false, true) => Readiness::Ready { compared: false },
         (false, false) => {
             let (added, missing) = (without(&ours, &theirs), without(&theirs, &ours));
@@ -102,8 +105,8 @@ fn without(words: &[String], others: &[String]) -> Vec<String> {
 #[derive(Default)]
 pub struct Desk {
     told: Event,
-    /// `None` until they are read.
-    files: Option<Files>,
+    /// `None` until they are read. With the songs that a note can ask for.
+    files: Option<(Files, Decks)>,
     slides: Slides,
 }
 
@@ -140,8 +143,8 @@ impl Desk {
         }
     }
 
-    pub fn files(&mut self, files: Files) {
-        self.files = Some(files);
+    pub fn files(&mut self, files: Files, decks: Decks) {
+        self.files = Some((files, decks));
         self.judge();
     }
 
@@ -156,11 +159,11 @@ impl Desk {
     }
 
     fn judge(&mut self) {
-        let Some(files) = &self.files else {
+        let Some((files, decks)) = &self.files else {
             return;
         };
         for song in &mut self.told.songs {
-            song.readiness = readiness(song.number, files, &self.slides);
+            song.readiness = readiness(song.number, files, decks, &self.slides);
         }
     }
 
@@ -172,7 +175,7 @@ impl Desk {
     /// The presentations that will be shown at the event: those of the songs without an animated
     /// text.
     pub fn ahead(&self) -> Vec<Arc<Presentation>> {
-        let Some(files) = &self.files else {
+        let Some((files, _)) = &self.files else {
             return Vec::new();
         };
         let numbers = self.numbers().into_iter();

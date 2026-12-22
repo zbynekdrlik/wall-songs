@@ -33,11 +33,17 @@ fn presentation(number: u16, texts: &[&str]) -> Option<Arc<Presentation>> {
     }))
 }
 
+/// Every song of these tests is in a deck, but not 899.
+fn decks() -> Decks {
+    let lines = (900..=906).map(|song| format!("{} = {song}\n", song - 894));
+    Decks::parse(&lines.collect::<String>()).unwrap()
+}
+
 /// The readiness of song 900 with this file and this presentation.
 fn of(file: Option<File>, slides: Option<Option<Arc<Presentation>>>) -> Readiness {
     let files = file.map(|file| (900, file)).into_iter().collect();
     let slides = slides.map(|slides| (900, slides)).into_iter().collect();
-    readiness(900, &files, &slides)
+    readiness(900, &files, &decks(), &slides)
 }
 
 fn differs(added: &[&str], missing: &[&str]) -> Readiness {
@@ -75,7 +81,23 @@ fn what_would_be_on_the_wall_follows_from_the_file_and_the_slides() {
     // Another song says nothing about this one.
     let files = Files::from([(901, file(&[BORN]))]);
     let slides = Slides::from([(901, presentation(901, &[BORN]))]);
-    assert_eq!(readiness(900, &files, &slides), Readiness::Unknown);
+    assert_eq!(
+        readiness(900, &files, &decks(), &slides),
+        Readiness::Unknown
+    );
+}
+
+#[test]
+fn an_animated_text_that_no_note_can_start_is_not_ready() {
+    let files = |texts: &[&str]| Files::from([(899, file(texts))]);
+    let of = |files: Files, slides: Slides| readiness(899, &files, &decks(), &slides);
+    let slides = |texts: &[&str]| Slides::from([(899, presentation(899, texts))]);
+    assert_eq!(of(files(&[BORN]), Slides::new()), Readiness::Deckless);
+    assert_eq!(of(files(&[BORN]), slides(&[BORN])), Readiness::Deckless);
+    assert_eq!(of(files(&[BORN]), slides(&[JOY])), Readiness::Deckless);
+    // Presenter shows its slides without a note.
+    assert_eq!(of(files(&[]), slides(&[BORN])), Readiness::Slides);
+    assert_eq!(of(files(&[]), slides(&[])), Readiness::Textless);
 }
 
 #[test]
@@ -138,7 +160,7 @@ fn every_news_changes_the_readiness() {
     assert_eq!(*desk.told(), Event::default());
     desk.asking();
     assert_eq!(desk.told().state, EventState::Asking);
-    desk.files(Files::from([(901, file(&[JOY]))]));
+    desk.files(Files::from([(901, file(&[JOY]))]), decks());
     desk.setlist(event(&[901, 900, 901]));
     let told = desk.told();
     assert_eq!(told.state, EventState::Known);
@@ -157,7 +179,7 @@ fn every_news_changes_the_readiness() {
         judged(&desk)[..2],
         [(901, COMPARED), (900, Readiness::Textless)]
     );
-    desk.files(Files::from([(900, file(&[JOY]))]));
+    desk.files(Files::from([(900, file(&[JOY]))]), decks());
     assert_eq!(judged(&desk)[..2], [(901, Readiness::Slides), (900, ALONE)]);
 
     // What was known last counts until something is known again.
@@ -180,7 +202,7 @@ fn every_news_changes_the_readiness() {
 #[test]
 fn what_presenter_does_not_say_is_as_it_was_known_last() {
     let mut desk = Desk::default();
-    desk.files(Files::new());
+    desk.files(Files::new(), decks());
     desk.setlist(event(&[900, 901, 902]));
     desk.slides(answered(Slides::from([(900, presentation(900, &[JOY]))])));
     let slides = Slides::from([(902, presentation(902, &[JOY]))]);
@@ -204,11 +226,14 @@ fn the_slides_of_every_song_without_an_animated_text_are_prepared() {
     // The files may have a text for it: they were not read yet.
     assert_eq!(desk.ahead(), []);
     assert_eq!(judged(&desk)[0], (904, Readiness::Unknown));
-    desk.files(Files::from([
-        (900, file(&[])),
-        (901, file(&[JOY])),
-        (902, File::Broken("x".into())),
-    ]));
+    desk.files(
+        Files::from([
+            (900, file(&[])),
+            (901, file(&[JOY])),
+            (902, File::Broken("x".into())),
+        ]),
+        decks(),
+    );
     let numbers = [900, 901, 902, 904, 905];
     let slides = numbers.map(|number| (number, presentation(number, &[JOY])));
     desk.slides(answered(slides.into_iter().chain([(903, None)]).collect()));
@@ -354,7 +379,7 @@ async fn the_texts_of_the_event_are_told_and_again_when_they_are_corrected() {
     };
     let mut followed = Followed::start(site, true).await;
     let ours = Files::from([(901, file(&[BORN])), (903, file(&[JOY]))]);
-    followed.board.event(|event| event.files(ours));
+    followed.board.event(|event| event.files(ours, decks()));
     let known = |event: &Event| {
         event
             .songs
@@ -407,7 +432,7 @@ async fn the_texts_of_the_event_are_told_and_again_when_they_are_corrected() {
         (901, file(&[BORN])),
         (903, file(&[JOY])),
     ]);
-    followed.board.event(|event| event.files(ours));
+    followed.board.event(|event| event.files(ours, decks()));
     assert_eq!(followed.next().await, []);
 }
 
@@ -418,7 +443,9 @@ async fn without_presenter_the_event_is_still_known() {
         ..Site::default()
     };
     let mut followed = Followed::start(site, false).await;
-    followed.board.event(|event| event.files(Files::new()));
+    followed
+        .board
+        .event(|event| event.files(Files::new(), decks()));
     // Without its address nothing comes from there: the song has no text at all.
     let textless = |event: &Event| {
         let mut songs = event.songs.iter();
@@ -447,7 +474,7 @@ async fn a_new_event_is_read_at_once() {
         .with_state(site);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let board = Arc::new(Board::default());
-    board.event(|desk| desk.files(Files::new()));
+    board.event(|desk| desk.files(Files::new(), decks()));
     let (changed, event_changed) = watch::channel(());
     let (tell, mut ahead) = unbounded_channel();
     let told = board.clone();

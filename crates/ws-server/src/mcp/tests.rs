@@ -1,6 +1,7 @@
 //! With a client of the protocol, over HTTP, as an AI uses the tools.
 
 use super::*;
+use crate::decks::Decks;
 use crate::event::{File, Files};
 use crate::web;
 use rmcp::model::CallToolRequestParams;
@@ -138,7 +139,10 @@ async fn the_event_and_the_songs_are_told() {
         unknown: vec![],
     };
     site.board.event(|desk| {
-        desk.files(Files::from([(900, File::Broken("x".into()))]));
+        desk.files(
+            Files::from([(900, File::Broken("x".into()))]),
+            Decks::default(),
+        );
         desk.setlist(ableset::Told::Event(event));
     });
     let told: Value = serde_json::from_str(&site.told("event", json!({})).await).unwrap();
