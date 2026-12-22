@@ -28,6 +28,7 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+png = "0.18"
 tokio-tungstenite = "0.30"
 
 [lints]

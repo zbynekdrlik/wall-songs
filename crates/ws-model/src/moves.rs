@@ -1,0 +1,714 @@
+//! The lanes of one phrase made ready to be asked: named motions and own lanes together, every
+//! time in seconds, and the start of every part worked out. After this a picture costs only a
+//! look at the keys.
+
+use crate::ease::Ease;
+use crate::lane::{Delay, Drive, Key, Lane, Order, Property};
+use crate::look::{Look, Shape, Spot};
+use crate::motion::{Lanes, Library, Use, Uses};
+use crate::random::noise;
+use crate::sound::{Band, Sound};
+
+/// Everything a look may depend on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Moment {
+    /// Since the phrase began.
+    pub seconds: f64,
+    pub sound: Sound,
+}
+
+/// What a phrase is, as far as its lanes care.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub words: usize,
+    pub letters: usize,
+    pub bpm: f64,
+    /// How long the phrase is, if anyone knows.
+    pub seconds: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Moves {
+    whole: Vec<Move>,
+    words: Vec<Move>,
+    letters: Vec<Move>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Move {
+    set: Property,
+    shape: Shape,
+    source: Source,
+    /// When each part starts, in seconds; `None` for a part it does not move.
+    starts: Vec<Option<f64>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Source {
+    Keys {
+        points: Vec<Point>,
+        repeat: Option<f64>,
+    },
+    Sound {
+        band: Band,
+        quiet: f32,
+        loud: f32,
+    },
+}
+
+/// A key in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Point {
+    at: f64,
+    to: f32,
+    ease: Ease,
+}
+
+/// Where a lane comes from.
+enum Origin<'a> {
+    Phrase,
+    Motion(&'a Use),
+}
+
+impl Moves {
+    /// Puts the named motions and the phrase's own lanes together.
+    pub fn new(
+        uses: &Uses,
+        library: &Library,
+        own: &Lanes,
+        frame: &Frame,
+    ) -> Result<Moves, String> {
+        let mut moves = Moves {
+            whole: Vec::new(),
+            words: Vec::new(),
+            letters: Vec::new(),
+        };
+        for used in &uses.0 {
+            let motion = library.find(&used.name)?;
+            let told = |problem: &str| format!("motion {:?}: {problem}", used.name);
+            if let Some(problem) = used.problem() {
+                return Err(told(problem));
+            }
+            let groups = [&motion.whole, &motion.words, &motion.letters];
+            moves
+                .extend(groups, &Origin::Motion(used), frame)
+                .map_err(|problem| told(&problem))?;
+        }
+        moves.extend(
+            [&own.whole, &own.words, &own.letters],
+            &Origin::Phrase,
+            frame,
+        )?;
+        Ok(moves)
+    }
+
+    fn extend(
+        &mut self,
+        groups: [&Vec<Lane>; 3],
+        origin: &Origin,
+        frame: &Frame,
+    ) -> Result<(), String> {
+        let into = [
+            ("whole", &mut self.whole, 1),
+            ("words", &mut self.words, frame.words),
+            ("letters", &mut self.letters, frame.letters),
+        ];
+        for ((name, moves, parts), lanes) in into.into_iter().zip(groups) {
+            for (i, lane) in lanes.iter().enumerate() {
+                let told = |problem: String| format!("`{name}` lane {}: {problem}", i + 1);
+                if name == "letters" && lane.set == Property::Spacing {
+                    return Err(told("`spacing` is for `whole` and `words`".into()));
+                }
+                moves.extend(Move::new(lane, parts, origin, frame).map_err(told)?);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn whole(&self, moment: &Moment) -> Look {
+        look(&self.whole, 0, moment)
+    }
+
+    pub fn word(&self, word: usize, moment: &Moment) -> Look {
+        look(&self.words, word, moment)
+    }
+
+    /// The letters are counted through the whole phrase.
+    pub fn letter(&self, letter: usize, moment: &Moment) -> Look {
+        look(&self.letters, letter, moment)
+    }
+}
+
+fn look(moves: &[Move], part: usize, moment: &Moment) -> Look {
+    let spot = Spot {
+        part,
+        seconds: moment.seconds,
+    };
+    let mut look = Look::PLAIN;
+    for one in moves {
+        if let Some(value) = one.value(part, moment) {
+            look.add(one.set, value, &one.shape, spot);
+        }
+    }
+    look
+}
+
+impl Move {
+    /// `None` when there is nothing to do: a motion without this property, or the end of a
+    /// phrase that has none.
+    fn new(
+        lane: &Lane,
+        parts: usize,
+        origin: &Origin,
+        frame: &Frame,
+    ) -> Result<Option<Move>, String> {
+        let own = Use::of("");
+        let (used, strict) = match origin {
+            Origin::Phrase => (&own, true),
+            Origin::Motion(used) => (*used, false),
+        };
+        if used.without.contains(&lane.set) {
+            return Ok(None);
+        }
+        let seconds = |at: crate::lane::At| at.seconds(frame.bpm) / used.speed;
+        let shape = Shape {
+            from: lane.detail.from,
+            seed: lane.detail.seed.wrapping_add(used.seed),
+            every: seconds(lane.detail.every),
+            length: lane.detail.length,
+        };
+        if !(shape.every.is_finite() && shape.every > 0.0) {
+            return Err("`every` must be more than zero".into());
+        }
+        if !shape.length.is_finite() || shape.length == 0.0 {
+            return Err("`length` must not be zero".into());
+        }
+
+        let chosen = chosen(lane.parts.only.as_deref(), parts, strict)?;
+        let (Delay::Each(delay) | Delay::Across(delay)) = lane.parts.delay;
+        let delay = seconds(delay);
+        if !(delay.is_finite() && delay >= 0.0) {
+            return Err("`each` and `across` must be zero or more".into());
+        }
+        let ranks = ranks(chosen.len(), lane.parts.order, shape.seed);
+        let last = ranks.iter().copied().max().unwrap_or(0);
+        let step = match lane.parts.delay {
+            Delay::Each(_) => delay,
+            Delay::Across(_) => delay / last.max(1) as f64,
+        };
+
+        let changed = |value: f32| match lane.set.neutral() {
+            Some(neutral) => neutral + (value - neutral) * used.strength,
+            None => value,
+        };
+        let points = |keys: &[Key]| -> Result<Vec<Point>, String> {
+            let points: Vec<Point> = keys
+                .iter()
+                .map(|key| Point {
+                    at: seconds(key.at),
+                    to: changed(key.to),
+                    ease: key.ease,
+                })
+                .collect();
+            check(&points).map(|()| points)
+        };
+        let (source, start) = match &lane.drive {
+            Drive::Keys { keys, repeat } => {
+                let repeat = repeat.map(seconds);
+                if repeat.is_some_and(|r| !(r.is_finite() && r > 0.0)) {
+                    return Err("`repeat` must be more than zero".into());
+                }
+                let points = points(keys)?;
+                let start = used.delay.seconds(frame.bpm);
+                if !start.is_finite() {
+                    return Err("`delay` must be a number".into());
+                }
+                (Source::Keys { points, repeat }, start)
+            }
+            Drive::Leave(keys) => {
+                let points = points(keys)?;
+                let Some(end) = frame.seconds else {
+                    return Ok(None);
+                };
+                let source = Source::Keys {
+                    points,
+                    repeat: None,
+                };
+                // The last part is gone exactly at the end.
+                (source, end - last as f64 * step)
+            }
+            Drive::Sound { band, quiet, loud } => {
+                let (quiet, loud) = (changed(*quiet), changed(*loud));
+                if !(quiet.is_finite() && loud.is_finite()) {
+                    return Err("`quiet` and `loud` must be numbers".into());
+                }
+                let band = *band;
+                (Source::Sound { band, quiet, loud }, 0.0)
+            }
+        };
+        let mut starts = vec![None; parts];
+        for (part, rank) in chosen.into_iter().zip(ranks) {
+            starts[part] = Some(start + rank as f64 * step);
+        }
+        Ok(Some(Move {
+            set: lane.set,
+            shape,
+            source,
+            starts,
+        }))
+    }
+
+    /// The value for the part, or `None` when it is not moved.
+    fn value(&self, part: usize, moment: &Moment) -> Option<f32> {
+        let start = (*self.starts.get(part)?)?;
+        match &self.source {
+            Source::Keys { points, repeat } => {
+                let since = moment.seconds - start;
+                let since = match repeat {
+                    Some(repeat) => since.max(0.0).rem_euclid(*repeat),
+                    None => since,
+                };
+                value_at(points, since)
+            }
+            Source::Sound { band, quiet, loud } => {
+                Some(quiet + (loud - quiet) * moment.sound.band(*band))
+            }
+        }
+    }
+}
+
+/// The parts a lane moves, counted from 0. A part that is not there is a mistake in a phrase; in
+/// a motion it is only a shorter text.
+fn chosen(only: Option<&[i32]>, parts: usize, strict: bool) -> Result<Vec<usize>, String> {
+    let Some(only) = only else {
+        return Ok((0..parts).collect());
+    };
+    let mut chosen = Vec::new();
+    for &number in only {
+        let from_start = number.checked_sub(1).and_then(|n| usize::try_from(n).ok());
+        // A part before the first one becomes a number that is surely too large.
+        let from_end = || parts.wrapping_sub(number.unsigned_abs() as usize);
+        let part = from_start.unwrap_or_else(from_end);
+        if part < parts {
+            chosen.push(part);
+        } else if strict {
+            return Err(format!("`only = {number}`, but there are {parts}"));
+        }
+    }
+    Ok(chosen)
+}
+
+/// How many steps later each of `count` parts starts.
+fn ranks(count: usize, order: Order, seed: u32) -> Vec<usize> {
+    let to_the_middle = |i: usize| i.min(count - 1 - i);
+    let highest = count.saturating_sub(1) / 2;
+    match order {
+        Order::First => (0..count).collect(),
+        Order::Last => (0..count).rev().collect(),
+        Order::Ends => (0..count).map(to_the_middle).collect(),
+        Order::Middle => (0..count).map(|i| highest - to_the_middle(i)).collect(),
+        Order::Random => {
+            let mut parts: Vec<usize> = (0..count).collect();
+            parts.sort_by(|a, b| {
+                let [a, b] = [a, b].map(|part| noise(seed, *part, 10, 0));
+                a.total_cmp(&b)
+            });
+            let mut ranks = vec![0; count];
+            for (rank, part) in parts.into_iter().enumerate() {
+                ranks[part] = rank;
+            }
+            ranks
+        }
+    }
+}
+
+fn check(points: &[Point]) -> Result<(), String> {
+    if points.is_empty() {
+        return Err("there are no keys".into());
+    }
+    if points
+        .iter()
+        .any(|p| !p.at.is_finite() || !p.to.is_finite())
+    {
+        return Err("a key is not a number".into());
+    }
+    if points.windows(2).any(|pair| pair[1].at < pair[0].at) {
+        return Err("the keys do not go forward in time".into());
+    }
+    Ok(())
+}
+
+/// Before the first key its value holds, after the last key the last one.
+fn value_at(points: &[Point], seconds: f64) -> Option<f32> {
+    let next = points.iter().position(|p| p.at > seconds);
+    let (from, to) = match next {
+        Some(0) => return Some(points[0].to),
+        Some(n) => (&points[n - 1], &points[n]),
+        None => return points.last().map(|p| p.to),
+    };
+    let done = to.ease.at(((seconds - from.at) / (to.at - from.at)) as f32);
+    Some(from.to + (to.to - from.to) * done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::motion::Motions;
+
+    /// One beat is half a second.
+    const FRAME: Frame = Frame {
+        words: 4,
+        letters: 10,
+        bpm: 120.0,
+        seconds: Some(4.0),
+    };
+
+    fn lanes(text: &str) -> Lanes {
+        toml::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+    }
+
+    fn own(text: &str) -> Result<Moves, String> {
+        Moves::new(&Uses::default(), &Library::shipped(), &lanes(text), &FRAME)
+    }
+
+    fn words(lane: &str) -> Moves {
+        own(&format!("[[words]]\n{lane}")).unwrap_or_else(|e| panic!("{lane}: {e}"))
+    }
+
+    fn at(seconds: f64) -> Moment {
+        Moment {
+            seconds,
+            sound: Sound::SILENCE,
+        }
+    }
+
+    /// Where the words are at a time.
+    fn xs(moves: &Moves, seconds: f64) -> [f32; 4] {
+        [0, 1, 2, 3].map(|word| moves.word(word, &at(seconds)).place.shift[0])
+    }
+
+    /// A lane on which a word is as far as the seconds since it started.
+    const CLOCK: &str = "set = \"x\"\nkeys = [{ second = 0, to = 0 }, { second = 9, to = 9 }]";
+
+    #[test]
+    fn a_fade_goes_from_key_to_key_and_holds_outside() {
+        let fade = own(
+            "[[whole]]\nset = \"opacity\"\nkeys = [{ beat = 1, to = 0 }, { beat = 3, to = 1 }]",
+        )
+        .unwrap();
+        let opacity = |s: f64| fade.whole(&at(s)).paint.opacity;
+        assert_eq!(opacity(0.0), 0.0, "before the first key");
+        assert_eq!(opacity(0.5), 0.0, "on the first key");
+        assert_eq!(opacity(1.0), 0.5, "halfway, on beat 2");
+        assert_eq!(opacity(1.5), 1.0, "on the last key");
+        assert_eq!(opacity(9.0), 1.0, "after the last key");
+    }
+
+    #[test]
+    fn a_landing_ends_exactly_on_the_beat_of_each_word() {
+        let land = words(
+            "set = \"scale\"\neach = { beat = 1 }\n\
+             keys = [{ beat = 0.5, to = 3 }, { beat = 1, to = 1, ease = \"in\" }]",
+        );
+        let scale = |word: usize, s: f64| land.word(word, &at(s)).place.scale;
+        for word in 0..4 {
+            let beat = 0.5 * (word + 1) as f64;
+            assert_eq!(scale(word, beat), 1.0, "word {word} on its beat");
+            assert!(scale(word, beat - 0.02) > 1.05, "word {word} just before");
+            assert_eq!(
+                scale(word, beat - 0.25),
+                3.0,
+                "word {word} half a beat before"
+            );
+        }
+        assert_eq!(scale(1, 0.875), 2.75, "the middle of the way, eased");
+    }
+
+    #[test]
+    fn two_keys_at_one_time_are_a_jump() {
+        let jump = words(
+            "set = \"x\"\nkeys = [{ second = 0, to = 0 }, { second = 1, to = 0 }, { second = 1, to = 1 }]",
+        );
+        assert_eq!((xs(&jump, 0.999)[0], xs(&jump, 1.0)[0]), (0.0, 1.0));
+    }
+
+    #[test]
+    fn a_lane_follows_the_band_it_names() {
+        let glow = words("set = \"glow\"\nsound = \"low\"\nquiet = 0.2\nloud = 1.2");
+        let with = |sound: Sound| glow.word(3, &Moment { sound, ..at(7.0) }).paint.glow;
+        assert_eq!(with(Sound::SILENCE), 0.2);
+        let bass = Sound {
+            low: 0.5,
+            ..Sound::SILENCE
+        };
+        assert!((with(bass) - 0.7).abs() < 1e-6);
+        let treble = Sound {
+            high: 1.0,
+            ..Sound::SILENCE
+        };
+        assert_eq!(with(treble), 0.2, "another band changes nothing");
+    }
+
+    #[test]
+    fn the_parts_start_one_after_another_in_any_order() {
+        let started = |parts: &str| {
+            let moves = words(&format!("{CLOCK}\n{parts}"));
+            xs(&moves, 5.0).map(|x| (5.0 - x) * 10.0).map(f32::round)
+        };
+        assert_eq!(started(""), [0.0; 4]);
+        assert_eq!(started("each = { beat = 1 }"), [0.0, 5.0, 10.0, 15.0]);
+        assert_eq!(started("across = { second = 1.2 }"), [0.0, 4.0, 8.0, 12.0]);
+        let order = |order: &str| started(&format!("each = {{ second = 1 }}\norder = \"{order}\""));
+        assert_eq!(order("first"), [0.0, 10.0, 20.0, 30.0]);
+        assert_eq!(order("last"), [30.0, 20.0, 10.0, 0.0]);
+        assert_eq!(order("middle"), [10.0, 0.0, 0.0, 10.0]);
+        assert_eq!(order("ends"), [0.0, 10.0, 10.0, 0.0]);
+        let mut random = order("random");
+        let other = started("each = { second = 1 }\norder = \"random\"\nseed = 1");
+        assert_ne!(random, other);
+        random.sort_by(f32::total_cmp);
+        assert_eq!(random, [0.0, 10.0, 20.0, 30.0], "each place once");
+    }
+
+    #[test]
+    fn an_odd_number_of_parts_has_one_middle() {
+        assert_eq!(ranks(5, Order::Middle, 0), [2, 1, 0, 1, 2]);
+        assert_eq!(ranks(5, Order::Ends, 0), [0, 1, 2, 1, 0]);
+        for order in [
+            Order::First,
+            Order::Last,
+            Order::Middle,
+            Order::Ends,
+            Order::Random,
+        ] {
+            assert_eq!(ranks(0, order, 0), []);
+            assert_eq!(ranks(1, order, 0), [0]);
+        }
+    }
+
+    #[test]
+    fn only_some_parts_move_in_the_order_they_are_written() {
+        let still = |parts: &str| {
+            let moves = words(&format!("{CLOCK}\n{parts}"));
+            xs(&moves, 5.0).map(|x| x.round() as i32)
+        };
+        assert_eq!(still("only = 2"), [0, 5, 0, 0]);
+        assert_eq!(still("only = -1"), [0, 0, 0, 5]);
+        assert_eq!(still("only = -4"), [5, 0, 0, 0]);
+        assert_eq!(still("only = [4, 1]\neach = { second = 2 }"), [3, 0, 0, 5]);
+        for missing in ["5", "-5", "[1, 9]"] {
+            let lane = format!("[[words]]\n{CLOCK}\nonly = {missing}");
+            let error = own(&lane).unwrap_err();
+            assert!(error.contains("`words` lane 1: `only = "), "{error}");
+            assert!(error.contains("there are 4"), "{error}");
+        }
+    }
+
+    #[test]
+    fn keys_can_come_again_and_again() {
+        let pulse = words(
+            "set = \"x\"\neach = { second = 0.25 }\nrepeat = { beat = 2 }\n\
+             keys = [{ second = 0, to = 1 }, { second = 1, to = 0 }]",
+        );
+        assert_eq!(xs(&pulse, 0.5)[..2], [0.5, 0.75]);
+        assert_eq!(xs(&pulse, 3.5)[..2], [0.5, 0.75]);
+        assert_eq!(xs(&pulse, 0.0)[1], 1.0, "not before its start");
+        assert_eq!(xs(&pulse, 1.0)[0], 1.0, "it starts again");
+    }
+
+    #[test]
+    fn what_leaves_is_gone_exactly_at_the_end() {
+        let leave = "set = \"x\"\neach = { second = 0.5 }\n\
+                     leave = [{ beat = -2, to = 0 }, { beat = 0, to = 1 }]";
+        // The phrase is four seconds long and the last way takes one.
+        let moves = words(leave);
+        assert_eq!(xs(&moves, 4.0), [1.0; 4]);
+        assert_eq!(xs(&moves, 3.5), [1.0, 1.0, 1.0, 0.5]);
+        assert_eq!(xs(&moves, 2.0), [0.5, 0.0, 0.0, 0.0]);
+        assert_eq!(xs(&moves, 1.5), [0.0; 4]);
+        let endless = Frame {
+            seconds: None,
+            ..FRAME
+        };
+        let own = lanes(&format!("[[words]]\n{leave}"));
+        let moves = Moves::new(&Uses::default(), &Library::shipped(), &own, &endless).unwrap();
+        assert_eq!(xs(&moves, 99.0), [0.0; 4], "without an end nothing leaves");
+    }
+
+    #[test]
+    fn each_group_moves_its_own_parts() {
+        let moves = own("[[whole]]\nset = \"y\"\nkeys = [{ beat = 0, to = 1 }]\n\
+             [[words]]\nset = \"y\"\nkeys = [{ beat = 0, to = 2 }]\n\
+             [[letters]]\nset = \"y\"\nonly = 10\nkeys = [{ beat = 0, to = 3 }]")
+        .unwrap();
+        let up = |look: Look| look.place.shift[1];
+        assert_eq!(up(moves.whole(&at(0.0))), 1.0);
+        assert_eq!(up(moves.word(3, &at(0.0))), 2.0);
+        assert_eq!(up(moves.letter(9, &at(0.0))), 3.0);
+        assert_eq!(up(moves.letter(8, &at(0.0))), 0.0);
+        assert_eq!(
+            moves.word(4, &at(0.0)),
+            Look::PLAIN,
+            "there is no fifth word"
+        );
+    }
+
+    fn with_motion(uses: Vec<Use>, own: &str) -> Result<Moves, String> {
+        let motions: Motions = toml::from_str(
+            "[go]\n\
+             [[go.words]]\nset = \"x\"\neach = { second = 1 }\n\
+             keys = [{ second = 1, to = 0 }, { second = 3, to = 2 }]\n\
+             [[go.words]]\nset = \"scale\"\nkeys = [{ second = 0, to = 3 }]\n\
+             [[go.words]]\nset = \"opacity\"\nkeys = [{ second = 0, to = 0.5 }]\n\
+             [[go.words]]\nset = \"roll\"\nonly = 7\nkeys = [{ second = 0, to = 5 }]\n\
+             [[go.words]]\nset = \"tilt\"\nleave = [{ second = -2, to = 0 }, { second = 0, to = 8 }]\n\
+             [[go.words]]\nset = \"glow\"\nsound = \"low\"\nquiet = 1\nloud = 2\n\
+             [[go.words]]\nset = \"scatter\"\nseed = 1\nonly = 4\nkeys = [{ second = 0, to = 1 }]\n\
+             [bad]\n[[bad.letters]]\nset = \"spacing\"\nkeys = [{ beat = 0, to = 1 }]",
+        )
+        .unwrap();
+        let library = Library::shipped().with(&motions);
+        Moves::new(&Uses(uses), &library, &lanes(own), &FRAME)
+    }
+
+    #[test]
+    fn a_motion_is_what_its_lanes_say() {
+        let moves = with_motion(vec![Use::of("go")], "").unwrap();
+        assert_eq!(xs(&moves, 2.0)[..3], [1.0, 0.0, 0.0]);
+        assert_eq!(xs(&moves, 3.0)[..3], [2.0, 1.0, 0.0]);
+        let word = moves.word(0, &at(4.0));
+        assert_eq!((word.place.scale, word.paint.opacity), (3.0, 0.5));
+        assert_eq!((word.place.tilt, word.paint.glow), (8.0, 1.0));
+        assert_eq!(word.place.roll, 0.0, "a shorter text is not a mistake");
+    }
+
+    #[test]
+    fn a_change_works_on_every_lane_of_a_motion() {
+        let used = |used: Use| with_motion(vec![used], "").unwrap();
+        let half = used(Use {
+            strength: 0.5,
+            ..Use::of("go")
+        });
+        let word = half.word(0, &at(9.0));
+        assert_eq!((word.place.shift[0], word.place.scale), (1.0, 2.0));
+        assert_eq!((word.place.tilt, word.paint.glow), (4.0, 0.5));
+        assert_eq!(word.paint.opacity, 0.5, "it can be seen as before");
+
+        let fast = used(Use {
+            speed: 2.0,
+            ..Use::of("go")
+        });
+        assert_eq!(xs(&fast, 1.0)[..3], [1.0, 0.0, 0.0]);
+        assert_eq!(xs(&fast, 1.5)[..3], [2.0, 1.0, 0.0]);
+        assert_eq!(
+            fast.word(0, &at(3.5)).place.tilt,
+            4.0,
+            "half of the last second"
+        );
+
+        let late = used(Use {
+            delay: At::Beat(2.0),
+            ..Use::of("go")
+        });
+        assert_eq!(xs(&late, 3.0)[..3], [1.0, 0.0, 0.0]);
+        assert_eq!(late.word(0, &at(3.0)).place.tilt, 4.0, "the end is the end");
+
+        let without = used(Use {
+            without: vec![Property::Scale, Property::Glow],
+            ..Use::of("go")
+        });
+        let word = without.word(0, &at(9.0));
+        assert_eq!((word.place.scale, word.paint.glow), (1.0, 0.0));
+        assert_eq!(word.place.shift[0], 2.0);
+
+        let scattered = |seed| {
+            let changed = Use {
+                seed,
+                ..Use::of("go")
+            };
+            used(changed).word(3, &at(0.0)).place.shift[1]
+        };
+        assert_ne!(scattered(0), scattered(1));
+        let same = own("[[words]]\nset = \"scatter\"\nseed = 3\nkeys = [{ beat = 0, to = 1 }]");
+        assert_eq!(scattered(2), same.unwrap().word(3, &at(0.0)).place.shift[1]);
+    }
+
+    use crate::lane::At;
+
+    #[test]
+    fn motions_and_own_lanes_add_up() {
+        let own = "[[words]]\nset = \"scale\"\nonly = 2\nkeys = [{ beat = 0, to = 2 }]";
+        let moves = with_motion(vec![Use::of("go"), Use::of("go")], own).unwrap();
+        let scale = |word| moves.word(word, &at(0.0)).place.scale;
+        assert_eq!([scale(0), scale(1)], [9.0, 18.0]);
+    }
+
+    #[test]
+    fn a_problem_says_where_it_is() {
+        let error = with_motion(vec![Use::of("bad")], "").unwrap_err();
+        assert!(
+            error.starts_with("motion \"bad\": `letters` lane 1: `spacing`"),
+            "{error}"
+        );
+        let error = with_motion(vec![Use::of("none")], "").unwrap_err();
+        assert!(error.contains("no motion \"none\""), "{error}");
+        let stopped = Use {
+            speed: 0.0,
+            ..Use::of("go")
+        };
+        let error = with_motion(vec![stopped], "").unwrap_err();
+        assert!(error.contains("motion \"go\": `speed`"), "{error}");
+        let never = Use {
+            delay: At::Second(f64::NAN),
+            ..Use::of("go")
+        };
+        assert!(
+            with_motion(vec![never], "")
+                .unwrap_err()
+                .contains("`delay`")
+        );
+
+        for (lane, reason) in [
+            ("set = \"x\"\nkeys = []", "no keys"),
+            ("set = \"x\"\nleave = []", "no keys"),
+            (
+                "set = \"x\"\nkeys = [{ beat = nan, to = 1 }]",
+                "not a number",
+            ),
+            (
+                "set = \"x\"\nkeys = [{ beat = 0, to = inf }]",
+                "not a number",
+            ),
+            (
+                "set = \"x\"\nkeys = [{ beat = 1, to = 1 }, { second = 0.4, to = 0 }]",
+                "forward",
+            ),
+            (
+                "set = \"x\"\nsound = \"mid\"\nquiet = nan\nloud = 1",
+                "numbers",
+            ),
+            (
+                "set = \"x\"\nsound = \"mid\"\nquiet = 0\nloud = inf",
+                "numbers",
+            ),
+        ] {
+            let error = own(&format!("[[whole]]\n{lane}")).unwrap_err();
+            assert!(error.contains("`whole` lane 1"), "{error}");
+            assert!(error.contains(reason), "{lane}: {error}");
+        }
+        for (detail, reason) in [
+            ("each = { beat = -1 }", "`each`"),
+            ("across = { second = nan }", "`across`"),
+            ("repeat = { beat = 0 }", "`repeat`"),
+            ("repeat = { beat = nan }", "`repeat`"),
+            ("every = { beat = 0 }", "`every`"),
+            ("every = { second = inf }", "`every`"),
+            ("length = 0", "`length`"),
+            ("length = nan", "`length`"),
+        ] {
+            let keys = "keys = [{ beat = 0, to = 1 }]";
+            let error = own(&format!("[[words]]\nset = \"wave\"\n{detail}\n{keys}")).unwrap_err();
+            assert!(error.contains(reason), "{detail}: {error}");
+        }
+    }
+}

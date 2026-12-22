@@ -3,6 +3,7 @@
 //! go or hang and the picture does not notice.
 
 pub mod board;
+pub mod clip;
 pub mod command;
 pub mod config;
 pub mod engine;
