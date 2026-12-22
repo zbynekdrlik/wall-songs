@@ -5350,7 +5350,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-api"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -5358,7 +5358,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "dlink",
  "dstack",
@@ -5374,7 +5374,7 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "bytemuck",
  "glam",
@@ -5390,7 +5390,7 @@ dependencies = [
 
 [[package]]
 name = "ws-logs"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -5398,14 +5398,14 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "midir",
 ]
 
 [[package]]
 name = "ws-model"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -5417,7 +5417,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "grafton-ndi",
  "png",
@@ -5426,7 +5426,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "axum",
  "futures-util",
@@ -5440,7 +5440,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5472,7 +5472,7 @@ dependencies = [
 
 [[package]]
 name = "ws-sound"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "hound",
  "ws-model",
@@ -5480,7 +5480,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "arboard",
  "serde",
@@ -5497,7 +5497,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -5514,7 +5514,7 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "rustix",
  "serde",
