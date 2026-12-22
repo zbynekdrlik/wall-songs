@@ -8,14 +8,17 @@ use ws_model::{Hit, Hits, Sound};
 /// How often there are new values, in a second. A picture stays for 17 ms or 20 ms; a hit should
 /// not wait for its values as well.
 const STEPS: f64 = 375.0;
-/// The quietest sound that is still music, in decibels under full scale. The noise of a desk with
-/// nobody playing stays far under it.
-const QUIET: f64 = -36.0;
-/// How loud a chorus is, until one was heard.
-const USUAL: f64 = -18.0;
+/// The quietest sound that is still music with its full motion, in decibels under full scale. What
+/// is quieter moves the texts less and less. In the first song that was recorded the band plays at
+/// -20 and what is there before it comes in at -50; that has to look calm.
+const QUIET: f64 = -30.0;
+/// The mood of a chorus, in decibels under full scale, until one was heard.
+const USUAL: f64 = -24.0;
 /// `low`, `mid` and `high` against the whole: a part that is further under it than this is not
 /// really there, however long it lasts.
 const PARTS: [f64; 3] = [-6.0, -6.0, -20.0];
+/// `high` is not that far under the quietest music, or a soft beginning would hiss.
+const QUIET_HIGH: f64 = -12.0;
 
 /// Listens to one sound, sample by sample.
 #[derive(Debug, Clone)]
@@ -53,9 +56,9 @@ impl Ear {
             loudest: Loudest::new(0.0, FORGET, seconds),
             parts: [part(150.0, 2_000.0), part(2_000.0, 12_000.0)],
             level: Strength::new(loudness(rate), 10.0, rate),
-            drums: Drums::new(rate, seconds),
+            drums: Drums::new(rate, seconds, ratio(QUIET)),
             even: [(); 4].map(|()| Even::new(seconds)),
-            mood: Mood::new(ratio(USUAL), seconds),
+            mood: Mood::new(ratio(USUAL), ratio(QUIET), seconds),
             sound: Sound::SILENCE,
         }
     }
@@ -86,7 +89,8 @@ impl Ear {
         let level = self.level.now();
         let least = PARTS.map(|under| loudest * ratio(under));
         let strengths = [self.drums.low(), mid, high, level];
-        let least = [least[0], least[1], least[2], ratio(QUIET)];
+        let high = least[2].max(ratio(QUIET + QUIET_HIGH));
+        let least = [least[0], least[1], high, ratio(QUIET)];
         let mut values = [0.0; 4];
         for i in 0..4 {
             values[i] = self.even[i].hear(strengths[i], least[i]);
@@ -99,7 +103,7 @@ impl Ear {
             mid,
             high,
             level: level_value,
-            mood: self.mood.hear(level, ratio(QUIET)),
+            mood: self.mood.hear(level),
             kick: self.with(before.kick, kick),
             snare: self.with(before.snare, snare),
         };

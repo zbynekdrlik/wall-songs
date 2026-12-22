@@ -179,6 +179,11 @@ pub fn ratio(decibels: f64) -> f64 {
     10_f64.powf(decibels / 10.0)
 }
 
+/// A ratio of strengths in decibels.
+pub fn decibels(ratio: f64) -> f64 {
+    10.0 * ratio.log10()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

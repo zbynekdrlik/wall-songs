@@ -1,6 +1,6 @@
 //! Loud and quiet songs made even: every strength is seen against the loudest of the last while.
 
-use crate::filter::{keep, ratio, towards};
+use crate::filter::{decibels, keep, ratio, towards};
 
 /// How fast the loudest is forgotten, in decibels a second: after a loud song a quiet one, 20 dB
 /// under it, has its full motion again in 20 seconds.
@@ -9,7 +9,7 @@ pub const FORGET: f64 = 1.0;
 const FORGET_MOOD: f64 = 1.0 / 30.0;
 /// What is this far under the loudest is nothing at all, in decibels.
 const DEPTH: f64 = 18.0;
-/// Over a few seconds a band is never that much quieter than itself.
+/// The same for the mood. Over a few seconds a band is never that much quieter than itself.
 const DEPTH_MOOD: f64 = 12.0;
 /// How long a value needs to fall to a third, in seconds. Between two pictures, 17 ms, a hit
 /// loses a tenth of its strength, so none is missed.
@@ -44,7 +44,7 @@ impl Loudest {
 /// 1 for the loudest, 0 for what is `depth` decibels under it.
 fn value(strength: f64, loudest: f64, depth: f64) -> f64 {
     // Nothing at all is infinitely far under.
-    (1.0 + 10.0 * (strength / loudest).log10() / depth).max(0.0)
+    (1.0 + decibels(strength / loudest) / depth).max(0.0)
 }
 
 /// A strength as a value from 0 to 1: up at once, down slowly.
@@ -72,30 +72,41 @@ impl Even {
     }
 }
 
-/// How loud the band is over a few seconds, against the last minutes.
+/// How full the band sounds over a few seconds, against the last minutes.
+///
+/// It is the middle of the decibels and not of the strengths: the bass drum has nearly all of the
+/// strength, in the verse as in the chorus, but what makes a chorus is that it does not get quiet
+/// between the hits.
 #[derive(Debug, Clone)]
 pub struct Mood {
     loudest: Loudest,
     keep: f64,
-    strength: f64,
+    /// What is quieter than this is as good as nothing.
+    quietest: f64,
+    decibels: f64,
     value: f64,
 }
 
 impl Mood {
-    /// `usual` is the loudness of a chorus until one was heard.
-    pub fn new(usual: f64, step: f64) -> Mood {
+    /// `usual` is that of a chorus until one was heard, `quiet` the strength of the quietest
+    /// sound that is still music.
+    pub fn new(usual: f64, quiet: f64, step: f64) -> Mood {
+        let quietest = quiet * ratio(-DEPTH);
         Mood {
             loudest: Loudest::new(usual, FORGET_MOOD, step),
             keep: keep(MOOD, step),
-            strength: 0.0,
+            quietest,
+            decibels: decibels(quietest),
             value: 0.0,
         }
     }
 
-    pub fn hear(&mut self, strength: f64, least: f64) -> f32 {
-        self.strength = towards(self.strength, strength, self.keep);
-        let loudest = self.loudest.hear(self.strength, least);
-        let value = value(self.strength, loudest, DEPTH_MOOD);
+    pub fn hear(&mut self, strength: f64) -> f32 {
+        let now = decibels(strength.max(self.quietest));
+        self.decibels = towards(self.decibels, now, self.keep);
+        let middle = ratio(self.decibels);
+        let loudest = self.loudest.hear(middle, self.quietest);
+        let value = value(middle, loudest, DEPTH_MOOD);
         self.value = towards(self.value, value, self.keep);
         self.value as f32
     }
@@ -136,15 +147,15 @@ mod tests {
     #[test]
     fn the_mood_changes_over_seconds_and_remembers_for_minutes() {
         let loud = ratio(-10.0);
-        let mut mood = Mood::new(ratio(-18.0), STEP);
+        let mut mood = Mood::new(ratio(-18.0), ratio(-42.0), STEP);
         let mut after = |seconds: u32, strength: f64| {
-            let values = (0..seconds * 100).map(|_| mood.hear(strength, 1e-9));
+            let values = (0..seconds * 100).map(|_| mood.hear(strength));
             values.last().unwrap()
         };
         assert_eq!(after(10, 0.0), 0.0);
         // Louder than ever before, but it takes its time.
         let begins = after(2, loud);
-        assert!((0.8..0.9).contains(&begins), "{begins}");
+        assert!((0.45..0.55).contains(&begins), "{begins}");
         assert!(after(20, loud) > 0.999);
         // 6 dB quieter, half of the depth.
         let verse = after(10, loud * ratio(-6.0));
@@ -153,9 +164,29 @@ mod tests {
         assert!((after(90, loud * ratio(-6.0)) - 0.75).abs() < 0.05);
         assert!(after(90, loud * ratio(-6.0)) > 0.99);
         // Until something louder was heard, what is usual counts.
-        let mut mood = Mood::new(ratio(-18.0), STEP);
-        let quiet = (0..1_000).map(|_| mood.hear(ratio(-24.0), 1e-9)).last();
+        let mut mood = Mood::new(ratio(-18.0), ratio(-42.0), STEP);
+        let quiet = (0..1_000).map(|_| mood.hear(ratio(-24.0))).last();
         assert!((quiet.unwrap() - 0.5).abs() < 0.05, "{quiet:?}");
+    }
+
+    #[test]
+    fn the_mood_is_the_middle_between_the_hits_and_what_is_between_them() {
+        // Half of the time a hit, and between the hits something that is much quieter.
+        let settled = |between: f64| {
+            let mut mood = Mood::new(1.0, ratio(-30.0), STEP);
+            let sound = [1.0, ratio(between)].into_iter().cycle();
+            let values: Vec<f32> = sound.take(1_000).map(|s| mood.hear(s)).collect();
+            values[999]
+        };
+        // The middle is 6 dB down, half of the depth; the loudest is forgotten a little.
+        let middles = [-12.0, -6.0].map(settled);
+        assert!((0.5..0.54).contains(&middles[0]), "{middles:?}");
+        assert!((0.75..0.79).contains(&middles[1]), "{middles:?}");
+        // Silence is as far down as nothing: 18 dB under the quietest music.
+        let mut mood = Mood::new(1.0, ratio(-30.0), STEP);
+        assert!((mood.decibels + 48.0).abs() < 1e-9);
+        assert_eq!(mood.hear(0.0), 0.0);
+        assert!((mood.decibels + 48.0).abs() < 1e-9);
     }
 
     #[test]
