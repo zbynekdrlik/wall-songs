@@ -6,18 +6,20 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Arc, OnceLock};
+use std::time::{Instant, SystemTime};
 use tracing::{error, info};
 use ws_engine::Renderer;
 use ws_midi::{Inputs, System};
 use ws_server::clip::Clip;
 use ws_server::command::{Command, USAGE, parse};
 use ws_server::config::Config;
+use ws_server::cues::Cues;
 use ws_server::hearing::{Hearing, Source as Sound};
 use ws_server::library::Library;
 use ws_server::notes::Source;
 use ws_server::recording::Recording;
 use ws_server::run::Run;
-use ws_server::{Board, VERSION, ears, engine, notes, web};
+use ws_server::{Board, VERSION, ears, engine, notes, resume, web};
 use ws_sound::Recorded;
 use ws_wire::default_root;
 
@@ -113,16 +115,19 @@ async fn run(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> 
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
     let board = Arc::new(Board::default());
-    let (ears, (source, sound)) = match files {
-        Some(files) => (None, files),
+    let (ears, cues, (source, sound)) = match files {
+        // A file has its own beginning.
+        Some(files) => (None, Cues::default(), files),
         None => {
             let (ears, news) = ears::start(port, config.sound.is_some(), &board);
-            (ears, (Source::Port(config.midi.port), Sound::Band(news)))
+            let cues = resume::cues(root, Instant::now(), SystemTime::now());
+            let live = (Source::Port(config.midi.port), Sound::Band(news));
+            (ears, cues, live)
         }
     };
     let hearing = Hearing::new(sound);
     let (notes, heard) = notes::start(source, root, &board)?;
-    let running = engine::start(root.to_path_buf(), board.clone(), heard, hearing)
+    let running = engine::start(root.to_path_buf(), board.clone(), cues, heard, hearing)
         .map_err(|e| e.to_string())?;
     info!(port, "the page is served");
     let stopped = async {

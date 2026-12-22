@@ -56,7 +56,7 @@ Notes and sound start together: second 0 of the WAV is second 0 of the notes, fo
 
 The complete example is [`assets/sample/notes.txt`](../assets/sample/notes.txt).
 
-Every note that arrives is recorded in `logs/notes.<date>.txt`, with the full date and as it came: channel, number, velocity; velocity 0 is a released key.
+Every note that arrives is recorded in `logs/notes.<date>.txt`, with the full date and as it came: channel, number, velocity; velocity 0 is a released key. After a restart in the middle of a song the service reads there what was on: the song, its tempo and its phrases go on as if it had not been away, when the last note is not older than ten minutes.
 
 ```text
 2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6

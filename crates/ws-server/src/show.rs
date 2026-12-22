@@ -12,7 +12,7 @@ use std::time::Instant;
 use tracing::{info, warn};
 use ws_api::Lead;
 use ws_engine::{Drawn, GpuError, Renderer, Scene};
-use ws_model::{Song, Sound, Track};
+use ws_model::{Hit, Hits, Song, Sound, Track};
 
 /// The picture of a song that plays by itself, `seconds` after the start. Without a sound it
 /// follows a made-up drum.
@@ -40,16 +40,31 @@ fn texts(song: &Song, on: [Option<usize>; 2]) -> Vec<String> {
         .collect()
 }
 
-/// A drum on every beat, for a song without a band.
+/// A made-up drummer, for a song without a band: the bass drum on every beat, the snare on the
+/// second and the fourth of four.
 pub(crate) fn pulse(seconds: f64, bpm: f64) -> Sound {
-    let beat = (seconds * bpm / 60.0).rem_euclid(1.0) as f32;
-    let strength = (-4.0 * beat).exp();
+    let beats = seconds * bpm / 60.0;
+    let strength = (-4.0 * beats.rem_euclid(1.0) as f32).exp();
+    // On the beat `first`, and again after every so many beats.
+    let hits = |first: f64, every: f64| {
+        let since = beats - first;
+        let newest = (since / every).floor();
+        Hits([0.0, 1.0, 2.0, 3.0].map(|back| {
+            let number = newest - back;
+            (number >= 0.0).then(|| Hit {
+                seconds: (since - number * every) * 60.0 / bpm,
+                strength: 1.0,
+            })
+        }))
+    };
     Sound {
         low: strength,
         mid: strength * 0.5,
         high: strength * 0.25,
         level: strength * 0.6,
-        ..Sound::SILENCE
+        mood: 0.5,
+        kick: hits(0.0, 1.0),
+        snare: hits(1.0, 2.0),
     }
 }
 
@@ -265,7 +280,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use ws_engine::Fonts;
-    use ws_midi::Heard;
+    use ws_midi::{Heard, Note};
     use ws_model::Theme;
 
     fn sample() -> Arc<Prepared> {
@@ -349,6 +364,7 @@ mod tests {
 
         root.remove("songs/900.toml");
         until(&mut show, first, |show| show.index.files.len() == 1);
+        assert_eq!(title(&show).as_deref(), Some("900 t"), "what is on stays");
         assert!(show.follow(second));
         assert_eq!(title(&show).as_deref(), Some("901 t"));
         assert!(show.shelf.is_empty(), "its file is gone");
@@ -361,23 +377,49 @@ mod tests {
         let song = sample();
         let start = Instant::now();
         let cues = notes(start, &[(0, Track::Main, 1)]);
+        let now = start + Duration::from_secs(2);
         let picture = |show: &mut Show, scene: Option<Scene>| {
-            let drawn = show.draw(&cues, start, 2.0, None).unwrap().unwrap();
+            let drawn = show.draw(&cues, now, 1.0, Some(LOUD)).unwrap().unwrap();
             let drawn = drawn.wait().unwrap().rgba().to_vec();
             let expected = show.renderer.draw(&scene.unwrap_or_default()).unwrap();
             assert!(drawn == expected.unwrap().wait().unwrap().rgba());
             drawn.iter().any(|value| *value > 0)
         };
         assert!(
-            picture(&mut show, Some(alone(&song, 2.0, None))),
+            picture(&mut show, Some(alone(&song, 1.0, Some(LOUD)))),
             "by itself"
         );
         show.want = Want::Deck(6);
-        let by_notes = led(&song, &cues, start, None);
-        assert!(by_notes != alone(&song, 2.0, None));
-        picture(&mut show, Some(by_notes));
+        let by_notes = led(&song, &cues, now, Some(LOUD));
+        assert!(by_notes != alone(&song, 1.0, Some(LOUD)));
+        assert!(picture(&mut show, Some(by_notes)), "by the notes");
         show.there = false;
         assert!(!picture(&mut show, None), "nothing is there");
+    }
+
+    #[test]
+    fn the_tempo_is_that_of_the_song_that_is_there() {
+        let library = Library::open(Path::new("/nowhere"), &Config::default()).unwrap();
+        let mut show = show(library, Want::Alone);
+        let file = show.song().unwrap().song().bpm;
+        let tempo = |tapped| Some(ws_api::Tempo { file, tapped });
+        assert_eq!(show.tempo(&Cues::default()), tempo(None));
+        let start = Instant::now();
+        let mut cues = Cues::default();
+        for tap in 0..8 {
+            let at = start + Duration::from_millis(500 * tap);
+            let (channel, number, velocity) = (1, 69, 100);
+            let note = Note {
+                channel,
+                number,
+                velocity,
+            };
+            cues.push(Heard { at, note });
+        }
+        cues.advance(start + Duration::from_secs(4));
+        assert_eq!(show.tempo(&cues), tempo(Some(120.0)));
+        show.there = false;
+        assert_eq!(show.tempo(&cues), None);
     }
 
     #[test]
@@ -479,16 +521,27 @@ mod tests {
 
     #[test]
     fn the_made_up_sound_strikes_on_the_beat_and_fades_before_the_next() {
-        let strike = Sound {
-            low: 1.0,
-            mid: 0.5,
-            high: 0.25,
-            level: 0.6,
-            ..Sound::SILENCE
+        let strengths = |seconds| {
+            let sound = pulse(seconds, 120.0);
+            [sound.low, sound.mid, sound.high, sound.level, sound.mood]
         };
-        assert_eq!(pulse(0.0, 120.0), strike);
-        assert_eq!(pulse(1.5, 120.0), pulse(0.0, 120.0));
+        assert_eq!(strengths(0.0), [1.0, 0.5, 0.25, 0.6, 0.5]);
+        assert_eq!(strengths(1.5), strengths(0.0));
         assert!(pulse(0.49, 120.0).low < 0.05);
         assert!(pulse(0.1, 120.0).low > pulse(0.2, 120.0).low);
+        // The bass drum on every beat, the snare on the second and the fourth.
+        let since = |hits: Hits| hits.0.map(|hit| hit.map(|hit| hit.seconds));
+        let sound = pulse(1.75, 120.0);
+        assert_eq!(
+            since(sound.kick),
+            [Some(0.25), Some(0.75), Some(1.25), Some(1.75)]
+        );
+        assert_eq!(since(sound.snare), [Some(0.25), Some(1.25), None, None]);
+        assert_eq!(
+            since(pulse(0.25, 120.0).kick),
+            [Some(0.25), None, None, None]
+        );
+        assert_eq!(pulse(0.25, 120.0).snare, Hits::default());
+        assert_eq!(sound.kick.0[3].unwrap().strength, 1.0);
     }
 }

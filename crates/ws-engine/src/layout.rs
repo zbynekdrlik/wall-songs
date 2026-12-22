@@ -312,6 +312,10 @@ mod tests {
     }
 
     fn laid_in(face: &Face, text: &str, size: f32) -> Laid {
+        laid_where(&AREA, face, text, size)
+    }
+
+    fn laid_where(area: &Area, face: &Face, text: &str, size: f32) -> Laid {
         let lines: Vec<Vec<String>> = text
             .lines()
             .map(|l| l.split_whitespace().map(String::from).collect())
@@ -320,7 +324,7 @@ mod tests {
         let keys = shaped.iter().flatten().flat_map(|w| &w.glyphs);
         let keys = keys.map(|g| (0, g.glyph)).collect();
         let atlas = Atlas::new(std::slice::from_ref(face), keys).unwrap();
-        lay(&shaped, face, 0, &atlas, &AREA, size)
+        lay(&shaped, face, 0, &atlas, area, size)
     }
 
     /// Left, bottom, right and top end of what is drawn.
@@ -447,6 +451,33 @@ mod tests {
         assert_eq!(rows_in(1.01), [2]);
         assert_eq!(rows_in(0.98), [2], "2 % larger letters are not worth a row");
         assert_eq!(rows_in(0.95), [1, 1]);
+    }
+
+    /// The rows of a text where the width is what limits its size, as with a wide font.
+    fn rows_of(text: &str) -> Vec<usize> {
+        let area = Area {
+            size: [800.0, 670.0],
+            ..AREA
+        };
+        rows(&laid_where(&area, &Fonts::built_in().fallback(), text, 1.0))
+    }
+
+    #[test]
+    fn a_short_word_does_not_stand_alone_between_two_long_rows() {
+        assert_eq!(rows_of("V JASLIACH AJ VO CHLIEVE").len(), 2);
+        // Where the long word is in the middle, three rows are the largest and look well.
+        assert_eq!(rows_of("DNES NARODENÝ KRÁĽ"), [1, 1, 1]);
+    }
+
+    #[test]
+    fn a_row_ends_where_a_thought_ends_when_that_costs_little() {
+        assert_eq!(rows_of("JASLIČKY SÚ TAM, NÁŠ PÁN"), [3, 2]);
+        assert_eq!(rows_of("SPIEVAJ, NÁŠ PÁN JE TU"), [1, 4]);
+        // Without the comma the rows are even.
+        assert_eq!(rows_of("JASLIČKY SÚ TAM NÁŠ PÁN"), [2, 3]);
+        // Not for much smaller letters, and not for a row with almost nothing in it.
+        assert_eq!(rows_of("HEJ, PASTIERI BETLEHEMSKÍ, SPIEVAJTE")[0], 2);
+        assert_ne!(rows_of("Ó, SVÄTÁ NOC")[0], 1);
     }
 
     #[test]

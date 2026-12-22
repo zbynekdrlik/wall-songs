@@ -27,6 +27,8 @@ The phrases of `[[second]]` stand in the same place and size as those of `[[main
 
 A motion is made once and used by name. Most phrases need nothing more: one motion for how the text comes, one for while it is on, one for how it leaves. The motions that come with wall-songs, each with a sentence on what it looks like, are in [`assets/motions.toml`](../assets/motions.toml).
 
+Five of them hit with the band: `punch`, `flash` and `ripple` with the bass drum, `crack` with the snare, and `wake` grows with the mood of the song. For example `motion = ["land", "punch", "crack", "leave"]`. Together with them `breathe` is hardly seen.
+
 A song or the theme of an event can define its own ones. The nearest one counts: song, then event, then wall-songs. So a changed `slam` in the theme changes every song of the event that uses it.
 
 ```toml
@@ -53,7 +55,7 @@ What a phrase can change about a motion it uses:
 |---|---|
 | `strength` | How far everything goes; 0.5 is half as far. What makes the text visible stays. |
 | `speed` | 2 takes half of the time. |
-| `delay` | It starts later, `{ beat = 2 }`. |
+| `delay` | It starts later, `{ beat = 2 }`; what hits with a drum becomes an echo of it. |
 | `seed` | Another disorder of the letters, any whole number. |
 | `without` | Leaves out some of its properties, `["glow"]`, to write one's own. |
 
@@ -86,6 +88,12 @@ sound = "low"
 quiet = 1
 loud = 1.2
 
+[[main.letters]]                        # every hit of the snare runs through the letters
+set = "y"
+on = "snare"
+each = { second = 0.02 }
+keys = [{ second = 0, to = 0.3 }, { second = 0.25, to = 0, ease = "out" }]
+
 [[main.whole]]                          # everything fades in the last beat
 set = "opacity"
 leave = [{ beat = -1, to = 1 }, { beat = 0, to = 0, ease = "in" }]
@@ -96,6 +104,8 @@ What gives a lane its value, one of:
 - `keys`: values at times from the start of the phrase, in beats or seconds. With `repeat = { beat = 4 }` they start again and again.
 - `leave`: the same, counted back from the end of the phrase; `beat = 0` is the end.
 - `sound`: `low`, `mid`, `high`, `level` (all of it) or `mood` (how loud the last few seconds were), from the value `quiet` in silence to the value `loud`.
+
+- `on`: `kick`, the bass drum, or `snare`, together with `keys`: they count from every hit of the drum, and a soft hit does less than a strong one. Everything has to come back after the hit, so the last key is the value that changes nothing: 1 for `scale`, `opacity`, `reveal`, `fill` and `shadow`, 0 for the others. A new hit does not cut the last one off; only the fourth one after it does.
 
 The way to a key: `linear`, `in` (hits at full speed), `out` (settles), `smooth`, `snap` (almost at once), `over` (a little too far and back), `windup` (a little back first), `bounce`, `spring`, `hold` (jumps).
 
@@ -126,7 +136,7 @@ Lengths are in heights of a capital letter, so a motion looks the same on a shor
 | `shadow` | 1 is the shadow of the style |
 | `glitch`, `split` | Slices torn aside; red and blue apart |
 | `strips` | Cut into strips, from 0, whole, to 1, gone |
-| `sparkles` | Sparks on the edges, 0 to 1 |
+| `sparkles` | Sparks on the edges, 0 to 1; one that is lit lives to its end, half a second or a little more |
 
 `scatter`, `shake`, `glitch` and `order = "random"` take a `seed`. What moves fast is blurred along its way by itself.
 

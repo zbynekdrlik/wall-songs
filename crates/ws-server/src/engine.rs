@@ -51,11 +51,12 @@ impl Drop for Running {
 }
 
 /// Starts the engine and keeps it running: after a failure it reads its files and opens the
-/// graphics card again. `notes` say what is on; what they said stays known over a failure. The
-/// motions follow `hearing`.
+/// graphics card again. `notes` say what is on, beginning with `cues`; what they said stays known
+/// over a failure. The motions follow `hearing`.
 pub fn start(
     root: PathBuf,
     board: Arc<Board>,
+    mut cues: Cues,
     notes: Receiver<Heard>,
     hearing: Hearing,
 ) -> std::io::Result<Running> {
@@ -65,7 +66,6 @@ pub fn start(
     let thread = std::thread::Builder::new()
         .name("engine".into())
         .spawn(move || {
-            let mut cues = Cues::default();
             while !stopped.load(Ordering::Relaxed) {
                 board.starting();
                 if let Err(e) = run(&root, &board, &stopped, &notes, &mut cues, &mut hearing) {

@@ -87,7 +87,8 @@ impl Tempo {
             return false;
         };
         let octaves = (tapped / self.file).log2();
-        (octaves - octaves.round()).abs() > 0.03_f64.ln_1p() / std::f64::consts::LN_2
+        let the_same = 0.0..=1.03_f64.log2();
+        !the_same.contains(&(octaves - octaves.round()).abs())
     }
 }
 
