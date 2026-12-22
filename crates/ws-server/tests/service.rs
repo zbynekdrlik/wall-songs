@@ -231,8 +231,12 @@ impl Service {
     fn until(&mut self, wanted: impl Fn(&Status) -> bool) -> Status {
         let end = Instant::now() + PATIENCE;
         loop {
-            let ended = self.child.try_wait().unwrap();
-            assert!(ended.is_none(), "the service ended: {ended:?}");
+            if let Some(ended) = self.child.try_wait().unwrap() {
+                let mut why = String::new();
+                let told = self.child.stderr.as_mut().unwrap();
+                told.read_to_string(&mut why).unwrap();
+                panic!("the service ended: {ended}\n{why}");
+            }
             let status = self.status();
             match status {
                 Some(status) if wanted(&status) => return status,
