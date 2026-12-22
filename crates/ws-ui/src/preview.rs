@@ -210,6 +210,21 @@ mod tests {
     }
 
     #[test]
+    fn the_text_hears_a_drum_on_every_beat() {
+        let sound = |now| moment(now).unwrap().sound;
+        let hit = Sound {
+            low: 1.0,
+            mid: 0.5,
+            high: 0.25,
+            level: 0.6,
+            ..Sound::SILENCE
+        };
+        assert_eq!(sound(0.0), hit);
+        assert_eq!(sound(60.0 / BPM), hit);
+        assert!(sound(30.0 / BPM).low < 0.2, "it dies away");
+    }
+
+    #[test]
     fn a_look_is_written_as_css() {
         assert_eq!(geometry(&Look::PLAIN, 1.0), "");
         let look = Look {

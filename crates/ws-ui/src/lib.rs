@@ -71,3 +71,39 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
         </footer>
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ws_api::{Engine, EngineState, Event, Midi, Output, OutputState, Presenter, Songs};
+
+    #[test]
+    fn the_colour_says_how_the_service_is() {
+        assert_eq!(state_class(None), "state bad");
+        let class = |engine, output| {
+            let status = Status {
+                version: "0.1.0".into(),
+                uptime_s: 1,
+                engine: Engine {
+                    state: engine,
+                    ..Engine::default()
+                },
+                output: Output {
+                    state: output,
+                    ..Output::default()
+                },
+                midi: Midi::default(),
+                presenter: Presenter::default(),
+                songs: Songs::default(),
+                event: Event::default(),
+            };
+            state_class(Some(&status))
+        };
+        let drawing = EngineState::Drawing;
+        assert_eq!(class(drawing, OutputState::Sending), "state good");
+        let waiting = class(drawing, OutputState::Unavailable);
+        assert_eq!(waiting, "state attention");
+        let failed = class(EngineState::Failed, OutputState::Sending);
+        assert_eq!(failed, "state bad");
+    }
+}
