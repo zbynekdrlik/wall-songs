@@ -27,8 +27,9 @@ const MOTIONS: &str = include_str!("../../../assets/motions.toml");
 const INSTRUCTIONS: &str = "wall-songs draws the animated song texts of a band on an LED wall. \
     Start with `event`: it says which songs the band plays next and which of them have no \
     animated text, or other words than the slides of Presenter. `guide` says how a song file is \
-    written. Work on a draft and look at it with `draw_phrase` and `draw_row`; `write_song` puts \
-    it on the wall within seconds, also when the song is just being played.";
+    written. Work on a draft and look at it with `draw_phrase` and `draw_row`. The owner decides \
+    about the texts: show him the pictures before you save anything, because `write_song` puts it \
+    on the wall within seconds, also when the song is just being played.";
 
 #[derive(Clone)]
 pub struct Tools {
@@ -167,9 +168,11 @@ impl Tools {
         self.work(move |bench| bench.read(number, back)).await
     }
 
-    /// Saves a song. It is refused with the reason when it could not be drawn. The version before
-    /// is kept beside it, see `back` of `read_song`. The wall takes the new one within seconds.
-    #[tool(annotations(destructive_hint = false))]
+    /// Saves a song that the owner has seen as pictures. The wall takes it over within seconds.
+    /// It is refused with the reason when it cannot be made ready for drawing; what the graphics
+    /// card refuses later is named by `songs`. The version before is kept beside it, see `back`
+    /// of `read_song`.
+    #[tool(annotations(destructive_hint = true))]
     async fn write_song(
         &self,
         Parameters(WriteSong { toml }): Parameters<WriteSong>,

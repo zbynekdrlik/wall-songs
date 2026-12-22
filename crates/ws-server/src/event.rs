@@ -18,8 +18,9 @@ use ws_api::{Event, EventSong, EventState, Readiness};
 use ws_rig::ableset::{self, Told};
 use ws_rig::presenter::{Presentation, Reader};
 
-/// How often the slides are looked at: one of them may have been corrected.
-const LOOK: Duration = Duration::from_secs(5);
+/// How often the slides are looked at: one of them may have been corrected. Each time Presenter
+/// gives its list and every song of the event, also while the band plays.
+const LOOK: Duration = Duration::from_secs(15);
 
 /// What a song file says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +37,9 @@ pub type Files = BTreeMap<u16, File>;
 /// The presentations by the number of the song; `None` when Presenter has none for it. A song
 /// that is not here was not asked for yet.
 pub type Slides = BTreeMap<u16, Option<Arc<Presentation>>>;
+
+/// What Presenter answers for each song, or why it does not.
+pub type Answers = BTreeMap<u16, Result<Option<Arc<Presentation>>, String>>;
 
 /// What would be on the wall if the band played this song now.
 pub fn readiness(number: u16, files: &Files, slides: &Slides) -> Readiness {
@@ -134,13 +138,30 @@ impl Desk {
         self.judge();
     }
 
-    /// The slides of the songs of the event, or why Presenter does not give them now.
-    pub fn slides(&mut self, slides: Result<Slides, String>) {
-        match slides {
-            Ok(slides) => (self.slides, self.told.slides_error) = (slides, None),
-            Err(why) => self.told.slides_error = Some(why),
+    /// The slides of the songs of the event, or why Presenter says nothing now. What it does not
+    /// say is as it was known last. `true` when there is another trouble than before, or none any
+    /// more.
+    pub fn slides(&mut self, answers: Result<Answers, String>) -> bool {
+        let mut trouble = None;
+        match answers {
+            Ok(answers) => {
+                let mut before = std::mem::take(&mut self.slides);
+                for (number, answer) in answers {
+                    let slides = answer.or_else(|why| {
+                        trouble.get_or_insert(format!("song {number}: {why}"));
+                        before.remove(&number).ok_or(())
+                    });
+                    if let Ok(slides) = slides {
+                        self.slides.insert(number, slides);
+                    }
+                }
+            }
+            Err(why) => trouble = Some(why),
         }
         self.judge();
+        let is_new = self.told.slides_error != trouble;
+        self.told.slides_error = trouble;
+        is_new
     }
 
     fn judge(&mut self) {
@@ -220,29 +241,27 @@ async fn follow_slides(
     mut event: watch::Receiver<()>,
     mut ahead: impl FnMut(Vec<Arc<Presentation>>),
 ) -> Infallible {
-    let nowhere = || "config.toml has no address of Presenter".to_string();
-    let address = presenter.url.as_ref().ok_or_else(nowhere);
-    let reader = address.and_then(|url| Reader::new(url));
-    let (mut before, mut trouble) = (Vec::new(), None);
+    let reader = presenter.url.as_ref().map(|url| Reader::new(url));
+    let mut before = Vec::new();
     loop {
         event.borrow_and_update();
         let numbers = board.event(|event| event.numbers());
-        let slides = match &reader {
-            Ok(reader) => read(reader, &presenter.library, &numbers).await,
-            Err(why) => Err(why.clone()),
+        let answers = match &reader {
+            Some(Ok(reader)) => read(reader, &presenter.library, &numbers).await,
+            Some(Err(why)) => Err(why.clone()),
+            // Nothing can be shown from a Presenter that nobody follows.
+            None => Ok(numbers.iter().map(|number| (*number, Ok(None))).collect()),
         };
-        let why = slides.as_ref().err().cloned();
-        if trouble != why {
-            match &why {
-                Some(why) => warn!(why, "the slides of the next event are not known now"),
-                None => info!("the slides of the next event are known again"),
-            }
-            trouble = why;
-        }
-        let now = board.event(|event| {
-            event.slides(slides);
-            event.ahead()
+        let (trouble, now) = board.event(|event| {
+            let is_new = event.slides(answers);
+            let trouble = is_new.then(|| event.told().slides_error.clone());
+            (trouble, event.ahead())
         });
+        match trouble {
+            Some(Some(why)) => warn!(why, "slides of the next event are not known now"),
+            Some(None) => info!("the slides of the next event are known again"),
+            None => {}
+        }
         if now != before {
             let names: Vec<&str> = now.iter().map(|text| text.name.as_str()).collect();
             info!(?names, "texts of Presenter to prepare for the next event");
@@ -257,23 +276,24 @@ async fn follow_slides(
     }
 }
 
-/// The presentations of these songs in the library of the band.
-async fn read(reader: &Reader, library: &str, numbers: &BTreeSet<u16>) -> Result<Slides, String> {
+/// The presentations of these songs in the library of the band. One that cannot be read does not
+/// stop the others.
+async fn read(reader: &Reader, library: &str, numbers: &BTreeSet<u16>) -> Result<Answers, String> {
     if numbers.is_empty() {
-        return Ok(Slides::new());
+        return Ok(Answers::new());
     }
     let list = reader.list(library).await?;
-    let mut slides = Slides::new();
+    let mut answers = Answers::new();
     for number in numbers {
         // When two have the same number, the first one counts, as when the song is on.
         let listed = list.iter().find(|listed| listed.number() == Some(*number));
-        let presentation = match listed {
-            Some(listed) => Some(Arc::new(reader.read(&listed.id).await?)),
-            None => None,
+        let answer = match listed {
+            Some(listed) => reader.read(&listed.id).await.map(|p| Some(Arc::new(p))),
+            None => Ok(None),
         };
-        slides.insert(*number, presentation);
+        answers.insert(*number, answer);
     }
-    Ok(slides)
+    Ok(answers)
 }
 
 #[cfg(test)]

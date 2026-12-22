@@ -94,9 +94,10 @@ pub fn remarks(event: &Event) -> Vec<String> {
     let why = |error: &Option<String>| error.clone().unwrap_or_default();
     let mut remarks = Vec::new();
     match event.state {
-        EventState::Off => {
-            remarks.push("V config.toml chýba adresa AbleSetu ([ableset] url).".into())
-        }
+        EventState::Off => remarks.push(
+            "V config.toml chýba adresa AbleSetu ([ableset] url). Doplnená platí po novom štarte."
+                .into(),
+        ),
         EventState::Asking => remarks.push("Zisťuje sa v AbleSete.".into()),
         EventState::Known if event.songs.is_empty() => {
             remarks.push("V AbleSete nie je zapnutá žiadna skladba akcie.".into());
@@ -264,7 +265,9 @@ mod tests {
         let off = with(&|event| event.state = EventState::Off);
         assert_eq!(
             off,
-            ["V config.toml chýba adresa AbleSetu ([ableset] url)."]
+            [
+                "V config.toml chýba adresa AbleSetu ([ableset] url). Doplnená platí po novom štarte."
+            ]
         );
         let asking = with(&|event| event.state = EventState::Asking);
         assert_eq!(asking, ["Zisťuje sa v AbleSete."]);

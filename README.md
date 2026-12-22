@@ -19,7 +19,7 @@ Everything is in `C:\ProgramData\wall-songs`:
 | Logs of the engine, the watchdog and the installer | `logs\` |
 | The current version and the one before it | `app\<version>\` |
 
-A change of the configuration, the song or the fonts is read when the engine starts. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
+A change of the configuration or the fonts is read when the engine starts; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
 
 ## Songs
 
@@ -47,7 +47,7 @@ claude mcp add --transport http wall-songs http://<the PC>:8940/mcp
 | `draw_phrase`, `draw_row` | A phrase at one moment, or its motion as a row of pictures; also of a draft that is not saved |
 | `write_song` | Saves a song that can be drawn |
 
-A saved song is on the wall within seconds, also while it is being played. The version before stays beside it in `songs\` as `900.toml.<time>`; to go back, read it and write it again. There is no login, so everybody in the network of the PC can use the tools; web pages cannot, they are refused.
+A saved song is on the wall within seconds, also while it is being played. So the owner sees the pictures first. The version before stays beside it in `songs\` as `900.toml.<time>`; to go back, read it and write it again. There is no login, so everybody in the network of the PC can use the tools; web pages cannot, they are refused.
 
 ## A picture for a file
 

@@ -16,6 +16,7 @@ pub struct Status {
     #[serde(default)]
     pub presenter: Presenter,
     pub songs: Songs,
+    #[serde(default)]
     pub event: Event,
 }
 
@@ -511,5 +512,14 @@ mod tests {
         assert_eq!(event["songs"][0]["readiness"]["why"], "a");
         assert_eq!(event["songs"][1]["readiness"]["state"], "slides");
         assert_eq!(serde_json::from_value::<Status>(json).unwrap(), status);
+
+        // A page or an icon that is newer than the service: it says nothing about these yet.
+        let mut older = serde_json::to_value(&status).unwrap();
+        for part in ["presenter", "event"] {
+            older.as_object_mut().unwrap().remove(part);
+        }
+        let older: Status = serde_json::from_value(older).unwrap();
+        assert_eq!(older.event, Event::default());
+        assert_eq!(older.songs, status.songs);
     }
 }

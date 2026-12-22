@@ -110,9 +110,9 @@ async fn an_ai_reads_what_it_can_do_here() {
     for tool in &tools {
         assert!(tool.description.is_some(), "{}", tool.name);
         let hints = tool.annotations.as_ref().unwrap();
-        // The version before is kept, so nothing can be destroyed either.
+        // Another text on the wall in the middle of a song is not an addition.
         let (reads, destroys) = match tool.name.as_ref() {
-            "write_song" => (None, Some(false)),
+            "write_song" => (None, Some(true)),
             _ => (Some(true), None),
         };
         let told = (hints.read_only_hint, hints.destructive_hint);

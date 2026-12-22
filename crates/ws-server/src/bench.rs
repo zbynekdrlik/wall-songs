@@ -25,6 +25,11 @@ const GAP: usize = 4;
 const MOST: u32 = 12;
 /// No phrase is on for so long.
 const LONGEST: f64 = 3600.0;
+/// Bytes of a song file and letters of one phrase: far more than a song has (30 kB and 100). The
+/// time to place the letters grows much faster than their number, so a mistake in a text could
+/// keep the PC of the wall busy for minutes.
+const LARGEST: usize = 256 * 1024;
+const LETTERS: usize = 500;
 
 pub struct Bench {
     root: PathBuf,
@@ -103,7 +108,7 @@ impl Bench {
     /// beside it. The number is the one in the text.
     pub fn write(&self, text: &str) -> Result<Written, String> {
         let _alone = self.alone();
-        let song = Song::from_toml(text).map_err(|e| e.to_string())?;
+        let song = parse(text)?;
         let number = song.number;
         let library = self.open()?.1;
         let notes = library.check(song)?.notes;
@@ -202,7 +207,7 @@ impl Bench {
                 std::fs::read_to_string(&path).map_err(|e| self.told(&path, &e))?
             }
         };
-        let song = Song::from_toml(&text).map_err(|e| e.to_string())?;
+        let song = parse(&text)?;
         if song.number != number {
             return Err(format!("this is song {}, not {number}", song.number));
         }
@@ -217,6 +222,23 @@ impl Bench {
     fn told(&self, path: &Path, error: &std::io::Error) -> String {
         format!("{}: {error}", self.name(path))
     }
+}
+
+/// A song from outside.
+fn parse(text: &str) -> Result<Song, String> {
+    if text.len() > LARGEST {
+        return Err(format!("the song has more than {LARGEST} bytes"));
+    }
+    let song = Song::from_toml(text).map_err(|e| e.to_string())?;
+    for phrase in song.main.iter().chain(&song.second) {
+        if phrase.letter_count() > LETTERS {
+            return Err(format!(
+                "phrase {} has more than {LETTERS} letters",
+                phrase.number
+            ));
+        }
+    }
+    Ok(song)
 }
 
 fn no_file(song: u16) -> String {
@@ -238,30 +260,49 @@ fn versions(path: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(versions)
 }
 
-/// Replaces the file in one step, so that nobody reads a half of it, not even after the computer
-/// was switched off. Returns where the version before is.
+/// Saves a text. Returns where the version before is.
 fn save(path: &Path, text: &str) -> std::io::Result<Option<PathBuf>> {
+    let before = match std::fs::read(path) {
+        Ok(before) if before == text.as_bytes() => return Ok(None),
+        Ok(before) => Some(before),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        // It would be lost.
+        Err(e) => return Err(e),
+    };
+    replace(path, before.as_deref(), text)
+}
+
+/// Replaces the file in one step, so that nobody reads a half of it, not even after the computer
+/// was switched off, and keeps the version before beside it.
+fn replace(path: &Path, before: Option<&[u8]>, text: &str) -> std::io::Result<Option<PathBuf>> {
     let beside = |end: &str| {
         let mut name = path.as_os_str().to_owned();
         name.push(end);
         PathBuf::from(name)
     };
-    let kept = match std::fs::read(path) {
-        Ok(before) if before == text.as_bytes() => return Ok(None),
-        Ok(before) => {
-            let kept = beside(&format!(".{}", stamp(OffsetDateTime::now_utc())));
-            std::fs::write(&kept, before)?;
-            Some(kept)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
     let new = beside(".new");
-    let mut file = std::fs::File::create(&new)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    std::fs::rename(&new, path)?;
-    Ok(kept)
+    let kept = before.map(|_| beside(&format!(".{}", stamp(OffsetDateTime::now_utc()))));
+    let replaced = write(&new, text.as_bytes())
+        .and_then(|()| match (&kept, before) {
+            (Some(kept), Some(before)) => write(kept, before),
+            _ => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&new, path));
+    if replaced.is_err() {
+        // What a failed attempt leaves would look like an older version. The file may not be
+        // there, and the reason to tell is the first one.
+        for left in [&Some(new), &kept].into_iter().flatten() {
+            let _ = std::fs::remove_file(left);
+        }
+    }
+    replaced.map(|()| kept)
+}
+
+/// Writes a file as far as the disk.
+fn write(path: &Path, text: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(text)?;
+    file.sync_all()
 }
 
 /// A time that can stand in the name of a file on every system; a later one is sorted after it.

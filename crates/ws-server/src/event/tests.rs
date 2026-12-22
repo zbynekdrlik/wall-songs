@@ -101,6 +101,14 @@ fn the_words_count_and_not_how_they_are_cut_written_or_repeated() {
     assert_eq!(of(&less), differs(&[], &["haj"]));
 }
 
+/// Presenter answered for every song.
+fn answered(slides: Slides) -> Result<Answers, String> {
+    let answers = slides.into_iter();
+    Ok(answers
+        .map(|(number, slides)| (number, Ok(slides)))
+        .collect())
+}
+
 fn event(numbers: &[u16]) -> Told {
     let song = |number: &u16| Song {
         number: *number,
@@ -139,7 +147,7 @@ fn every_news_changes_the_readiness() {
     assert_eq!(desk.numbers(), [900, 901].into());
 
     let slides = Slides::from([(900, None), (901, presentation(901, &[JOY]))]);
-    desk.slides(Ok(slides));
+    assert!(!desk.slides(answered(slides)), "there is no trouble");
     assert_eq!(
         judged(&desk)[..2],
         [(901, COMPARED), (900, Readiness::Textless)]
@@ -149,17 +157,43 @@ fn every_news_changes_the_readiness() {
 
     // What was known last counts until something is known again.
     desk.setlist(Told::Lost("switched off".into()));
-    desk.slides(Err("switched off too".into()));
+    let off = || Err("switched off too".into());
+    assert!(desk.slides(off()));
+    assert!(!desk.slides(off()), "it is known already");
     let told = desk.told();
     assert_eq!(told.state, EventState::Lost);
     assert_eq!(told.error.as_deref(), Some("switched off"));
     assert_eq!(told.slides_error.as_deref(), Some("switched off too"));
     assert_eq!(judged(&desk)[..2], [(901, Readiness::Slides), (900, ALONE)]);
     desk.setlist(event(&[900, 902]));
-    desk.slides(Ok(Slides::new()));
+    assert!(desk.slides(Ok(Answers::new())), "the trouble is over");
     let told = desk.told();
     assert_eq!((&told.error, &told.slides_error), (&None, &None));
     assert_eq!(judged(&desk), [(900, ALONE), (902, Readiness::Unknown)]);
+}
+
+#[test]
+fn a_presentation_that_cannot_be_read_does_not_stop_the_others() {
+    let mut desk = Desk::default();
+    desk.files(Files::new());
+    desk.setlist(event(&[900, 901, 902]));
+    desk.slides(answered(Slides::from([(900, presentation(900, &[JOY]))])));
+    let bad = |why: &str| Err(why.to_string());
+    let answers = [
+        (900, bad("x")),
+        (901, bad("y")),
+        (902, Ok(presentation(902, &[JOY]))),
+    ];
+    assert!(desk.slides(Ok(answers.into())));
+    assert_eq!(desk.told().slides_error.as_deref(), Some("song 900: x"));
+    // The first one is as it was known last, nothing was ever known about the second one.
+    let expected = [
+        (900, Readiness::Slides),
+        (901, Readiness::Unknown),
+        (902, Readiness::Slides),
+    ];
+    assert_eq!(judged(&desk), expected);
+    assert_eq!(desk.ahead().len(), 2);
 }
 
 #[test]
@@ -167,7 +201,7 @@ fn the_slides_of_every_song_without_an_animated_text_are_prepared() {
     let mut desk = Desk::default();
     desk.setlist(event(&[904, 900, 901, 902, 903, 900]));
     let slides = Slides::from([(904, presentation(904, &[JOY]))]);
-    desk.slides(Ok(slides));
+    desk.slides(answered(slides));
     // The files may have a text for it: they were not read yet.
     assert_eq!(desk.ahead(), []);
     assert_eq!(judged(&desk)[0], (904, Readiness::Unknown));
@@ -178,7 +212,7 @@ fn the_slides_of_every_song_without_an_animated_text_are_prepared() {
     ]));
     let numbers = [900, 901, 902, 904, 905];
     let slides = numbers.map(|number| (number, presentation(number, &[JOY])));
-    desk.slides(Ok(slides.into_iter().chain([(903, None)]).collect()));
+    desk.slides(answered(slides.into_iter().chain([(903, None)]).collect()));
     let ahead = desk.ahead();
     // 900 is played twice, 903 has no slides, 905 is not in the event.
     let numbers: Vec<_> = ahead.iter().map(|text| text.number.unwrap()).collect();
@@ -192,6 +226,8 @@ struct Site {
     setlist: Vec<&'static str>,
     library: Vec<(&'static str, &'static str)>,
     presenter_is_off: bool,
+    /// The place of a presentation in the library that cannot be read.
+    broken: Option<usize>,
     reads: u32,
 }
 
@@ -224,15 +260,21 @@ async fn summary(State(site): State<Shared>) -> Result<Json<Value>, StatusCode> 
     ])))
 }
 
-async fn whole(State(site): State<Shared>, Path(id): Path<usize>) -> Json<Value> {
+async fn whole(
+    State(site): State<Shared>,
+    Path(id): Path<usize>,
+) -> Result<Json<Value>, StatusCode> {
     let mut site = site.lock().unwrap();
     site.reads += 1;
+    if site.broken == Some(id) {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
     let (name, text) = site.library[id];
     let slide = json!({ "id": "s", "content": { "main": { "value": text } } });
-    Json(json!({
+    Ok(Json(json!({
         "libraryName": "TEST",
         "presentation": { "id": id.to_string(), "name": name, "slides": [slide] },
-    }))
+    })))
 }
 
 struct Followed {
@@ -343,6 +385,18 @@ async fn the_texts_of_the_event_are_told_and_again_when_they_are_corrected() {
     followed.set(|site| site.presenter_is_off = false);
     followed.until(|event| event.slides_error.is_none()).await;
 
+    // One that is broken stays as it was, and a correction of another one is still seen.
+    followed.set(|site| site.broken = Some(1));
+    let told = followed.until(|event| event.slides_error.is_some()).await;
+    let why = told.slides_error.unwrap();
+    assert!(
+        why.starts_with("song 901: ") && why.contains("500"),
+        "{why}"
+    );
+    assert_eq!(told.songs[0].readiness, COMPARED);
+    followed.set(|site| site.library[0].1 = JOY);
+    assert_eq!(followed.next().await, [text("900 Koleda", JOY)]);
+
     // The file gets its own text: the slides are not needed any more.
     let ours = Files::from([(900, file(&[JOY])), (901, file(&[BORN]))]);
     followed.board.event(|event| event.files(ours));
@@ -357,15 +411,13 @@ async fn without_presenter_the_event_is_still_known() {
     };
     let mut followed = Followed::start(site, false).await;
     followed.board.event(|event| event.files(Files::new()));
-    let told = followed.until(|event| event.slides_error.is_some()).await;
-    assert_eq!(
-        told.slides_error.unwrap(),
-        "config.toml has no address of Presenter"
-    );
-    let told = followed
-        .until(|event| event.state == EventState::Known)
-        .await;
-    assert_eq!(told.songs[0].readiness, Readiness::Unknown);
+    // Without its address nothing comes from there: the song has no text at all.
+    let textless = |event: &Event| {
+        let mut songs = event.songs.iter();
+        songs.any(|song| song.readiness == Readiness::Textless)
+    };
+    let told = followed.until(textless).await;
+    assert_eq!((told.state, told.slides_error), (EventState::Known, None));
     assert!(followed.ahead.try_recv().is_err());
 }
 

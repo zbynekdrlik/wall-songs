@@ -116,6 +116,55 @@ fn a_song_that_cannot_be_drawn_is_refused_and_changes_nothing() {
 }
 
 #[test]
+fn a_song_has_a_size_that_can_be_drawn() {
+    let root = Root::new("size");
+    let bench = root.bench();
+    let mut text = song(900, "Pán");
+    text += "\n#";
+    text += &"x".repeat(LARGEST - text.len());
+    assert!(bench.write(&text).is_ok());
+    text.push('x');
+    let refused = bench.write(&text).unwrap_err();
+    assert_eq!(refused, "the song has more than 262144 bytes");
+    // Letters are counted as a reader counts them, on both tracks.
+    let second = |count: usize| {
+        let letters = "á".repeat(count);
+        song(900, "Pán") + &format!("\n[[second]]\nnumber = 4\ntext = \"{letters}\"")
+    };
+    assert!(bench.write(&second(LETTERS)).is_ok());
+    let refused = bench.write(&second(LETTERS + 1)).unwrap_err();
+    assert_eq!(refused, "phrase 4 has more than 500 letters");
+}
+
+#[test]
+fn a_failed_attempt_leaves_nothing_behind() {
+    let root = Root::new("failed");
+    // Nothing can take the place of a folder.
+    root.write("songs/900.toml/inside", "");
+    let path = root.0.join("songs").join("900.toml");
+    assert!(replace(&path, Some(b"before"), "after").is_err());
+    assert_eq!(root.songs(), ["900.toml"]);
+}
+
+/// Whoever cannot read a file cannot keep its version either.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Root::new("unreadable");
+    let text = song(900, "Radujme sa!");
+    root.write("songs/900.toml", &text);
+    let path = root.0.join("songs/900.toml");
+    let allow = |mode| std::fs::set_permissions(&path, PermissionsExt::from_mode(mode)).unwrap();
+    allow(0o200);
+    let refused = root.bench().write(&song(900, "Pán")).unwrap_err();
+    assert!(refused.contains("900.toml"), "{refused}");
+    allow(0o600);
+    assert_eq!(root.read("songs/900.toml"), text);
+    assert_eq!(root.songs(), ["900.toml"]);
+}
+
+#[test]
 fn what_is_done_differently_is_told() {
     let root = Root::new("notes");
     let text =
