@@ -24,6 +24,8 @@ const WORTH_A_ROW: f32 = 1.03;
 /// the largest number the letters become a quarter smaller for it.
 const THOUGHT: f32 = 2.0;
 const MOST_EVEN: f32 = 1.5;
+/// A single row is as good as even ones when its letters have this much of their full size.
+const LARGE: f32 = 0.7;
 
 pub struct ShapedWord {
     pub text: String,
@@ -153,7 +155,11 @@ pub fn lay(
         let worth = |rows: &[std::ops::Range<usize>]| {
             let widths = || rows.iter().map(width_of);
             let widest = widths().fold(f32::MIN_POSITIVE, f32::max);
-            let even = widths().fold(widest, f32::min) / widest;
+            let even = match rows.len() {
+                // Smaller letters give way to larger ones, also on uneven rows.
+                1 => (fit(rows) * capital / (area.capital * size * LARGE)).min(1.0),
+                _ => widths().fold(widest, f32::min) / widest,
+            };
             let breaks = &rows[..rows.len() - 1];
             let ends = breaks
                 .iter()

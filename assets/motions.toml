@@ -133,13 +133,13 @@ across = { second = 0.35 }
 keys = [{ second = 0, to = 0 }, { second = 0.02, to = 1, ease = "hold" }]
 
 [focus]
-about = "Comes: a blurred, wide text becomes sharp and goes on drawing together. Like the title of a film, for slow songs."
+about = "Comes: a blurred, large text becomes sharp and goes on drawing back. Like the title of a film, for slow songs."
 [[focus.whole]]
 set = "blur"
 keys = [{ second = 0, to = 0.5 }, { second = 0.35, to = 0.05, ease = "out" }, { beat = 2.5, to = 0 }]
 [[focus.whole]]
-set = "spacing"
-keys = [{ beat = 0, to = 0.35 }, { beat = 4, to = 0, ease = "snap" }]
+set = "scale"
+keys = [{ beat = 0, to = 1.18 }, { beat = 4, to = 1, ease = "out" }]
 [[focus.whole]]
 set = "opacity"
 keys = [{ second = 0, to = 0 }, { second = 0.3, to = 1, ease = "smooth" }]
@@ -163,10 +163,9 @@ about = "Comes: words appear out of their own light, quickly one after another, 
 set = "opacity"
 across = { second = 0.12 }
 keys = [{ second = 0, to = 0 }, { second = 0.3, to = 1, ease = "smooth" }]
-[[settle.words]]
+[[settle.whole]]
 set = "scale"
-across = { second = 0.12 }
-keys = [{ beat = 0, to = 1.25 }, { beat = 1.6, to = 1, ease = "out" }]
+keys = [{ beat = 0, to = 1.12 }, { beat = 1.6, to = 1, ease = "out" }]
 [[settle.words]]
 set = "glow"
 across = { second = 0.12 }
@@ -269,7 +268,7 @@ keys = [{ beat = 0, to = 0 }, { beat = 3, to = 6, ease = "smooth" }, { beat = 9,
 about = "While it is on: the text comes slowly nearer all the time, so that nothing stands still."
 [[drift.whole]]
 set = "z"
-keys = [{ second = 0, to = 0 }, { second = 30, to = 2.5 }]
+keys = [{ second = 0, to = 0 }, { second = 20, to = 1.2 }]
 
 [twitch]
 about = "While it is on: the letters twitch with the cymbals. Nervous, for hard parts."
