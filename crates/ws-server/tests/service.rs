@@ -1,14 +1,21 @@
 //! The real program, started the way the scheduled task starts it. It draws on whatever graphics
 //! card there is; NDI and the MIDI port are pointed at a place where they are not, so that every
-//! machine behaves the same. The notes come from a file, which takes the place of the port.
+//! machine behaves the same. The notes come from a file, which takes the place of the port, or
+//! the slides from a small server that answers like Presenter.
 
+use axum::Json;
+use axum::extract::ws::{Message, WebSocketUpgrade};
+use axum::routing::get;
 use futures_util::StreamExt;
+use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use ws_api::{Asks, EngineState, Health, Lead, MidiState, OutputState, Status};
+use tokio::sync::watch;
+use ws_api::{Asks, EngineState, Health, Lead, MidiState, OutputState, PresenterState, Status};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs");
 /// A software graphics card on a busy machine needs a while for the first picture.
@@ -341,6 +348,168 @@ fn a_change_of_the_song_costs_no_picture() {
     assert!(log.contains("there is no usable file of song 12"), "{log}");
 }
 
+/// Answers like Presenter: a song of the band with two slides and one without a text.
+struct Presenter {
+    /// The slide that is on; `None` when Presenter is off.
+    on: watch::Sender<Option<usize>>,
+    slides: Arc<Mutex<[&'static str; 3]>>,
+    address: String,
+    _serving: tokio::runtime::Runtime,
+}
+
+impl Presenter {
+    fn start() -> Presenter {
+        let (on, now) = watch::channel(Some(0));
+        let slides = Arc::new(Mutex::new(["Narodil sa Kristus Pán", "Radujme sa!", ""]));
+        let texts = slides.clone();
+        let shown = move |on: usize| {
+            json!({
+                "layout": { "code": "worship-snv" },
+                "presentationId": "p", "presentationName": "163 Koleda",
+                "libraryName": "NEW LEVEL", "songNumber": "163",
+                "currentSlideId": on.to_string(),
+                "current": { "main": texts.lock().unwrap()[on] },
+            })
+        };
+        let texts = slides.clone();
+        let whole = move || {
+            let texts = *texts.lock().unwrap();
+            let slides = texts.iter().enumerate().map(|(i, text)| {
+                json!({ "id": i.to_string(), "content": { "main": { "value": text } } })
+            });
+            let slides: Vec<Value> = slides.collect();
+            Json(json!({
+                "libraryName": "NEW LEVEL",
+                "presentation": { "id": "p", "name": "163 Koleda", "slides": slides },
+            }))
+        };
+        let (first, snapshot) = (now.clone(), shown.clone());
+        let live = move |socket: WebSocketUpgrade| async move {
+            socket.on_upgrade(move |mut socket| async move {
+                let mut now = now.clone();
+                loop {
+                    let on = *now.borrow_and_update();
+                    // Going away closes the socket.
+                    let Some(on) = on else { return };
+                    let mut event = json!({ "type": "stage", "snapshot": shown(on) });
+                    // The same slide until another one is on, and signs of life meanwhile.
+                    loop {
+                        let message = Message::Text(event.to_string().into());
+                        if socket.send(message).await.is_err() {
+                            return;
+                        }
+                        let pause = Duration::from_millis(1500);
+                        match tokio::time::timeout(pause, now.changed()).await {
+                            Ok(Ok(())) => break,
+                            Ok(Err(_)) => return,
+                            Err(_) => event = json!({ "type": "heartbeat" }),
+                        }
+                    }
+                }
+            })
+        };
+        let pages = axum::Router::new()
+            .route("/live/ws", get(live))
+            .route(
+                "/stage/snapshot",
+                get(async move || Json(snapshot(first.borrow().unwrap_or(0)))),
+            )
+            .route("/presentations/p", get(async move || whole()));
+        let serving = tokio::runtime::Runtime::new().unwrap();
+        let listener = serving
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        serving.spawn(async move { axum::serve(listener, pages).await.unwrap() });
+        Presenter {
+            on,
+            slides,
+            address,
+            _serving: serving,
+        }
+    }
+}
+
+/// The file of 163 says only how its text looks.
+const ONLY_STYLE: &str = "number = 163\ntitle = \"Koleda\"\nbpm = 90\n[style]\nsize = 0.5\n";
+
+#[test]
+fn a_slide_of_presenter_is_on_and_stays_when_presenter_goes() {
+    let presenter = Presenter::start();
+    let root = Root::with_songs("presenter");
+    root.write("songs/163.toml", ONLY_STYLE);
+    let mut config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    config += &format!("\n[presenter]\nurl = \"{}\"\n", presenter.address);
+    root.write("config.toml", &config);
+    let mut service = root.start();
+
+    let first = service.until(showing("Narodil sa Kristus Pán"));
+    assert_eq!(first.engine.lead, Lead::Presenter);
+    assert_eq!(first.engine.song.as_deref(), Some("163 Koleda"));
+    assert_eq!(first.songs.texts, ["163 Koleda"]);
+    assert_eq!(first.presenter.state, PresenterState::Connected);
+    assert_eq!(first.presenter.presentation.as_deref(), Some("163 Koleda"));
+
+    presenter.on.send(Some(1)).unwrap();
+    service.until(showing("Radujme sa!"));
+    presenter.on.send(Some(2)).unwrap();
+    service.until(|s| s.engine.showing.is_empty());
+
+    // Somebody corrects the slide that is on.
+    presenter.slides.lock().unwrap()[2] = "Veseľme sa!";
+    presenter.on.send(Some(2)).unwrap();
+    service.until(showing("Veseľme sa!"));
+
+    presenter.on.send(None).unwrap();
+    let lost = service.until(|s| s.presenter.state == PresenterState::Lost);
+    assert!(lost.presenter.error.is_some());
+    assert_eq!(lost.engine.showing, ["Veseľme sa!"], "what is on stays");
+
+    // It is there again after a while, with another slide.
+    presenter.on.send(Some(1)).unwrap();
+    let again = service.until(showing("Radujme sa!"));
+    assert_eq!(again.presenter.error, None);
+
+    let recorded = std::fs::read_dir(root.path.join("logs")).unwrap();
+    let recorded = recorded.map(|file| file.unwrap().path());
+    let mut recorded = recorded.filter(|path| path.to_str().unwrap().contains("notes."));
+    let recorded = std::fs::read_to_string(recorded.next().unwrap()).unwrap();
+    for line in [" text 163 Radujme sa!\n", " text 163\n"] {
+        assert!(recorded.contains(line), "{line}: {recorded}");
+    }
+}
+
+#[test]
+fn slides_and_notes_of_a_file_are_played_together() {
+    let root = Root::with_songs("slides");
+    root.write("songs/163.toml", ONLY_STYLE);
+    let mut service = root.replay(
+        "0   text 163 Nesiem vám noviny\n\
+         3   deck 6             # a song with phrases of its own\n\
+         3   main 1\n\
+         6   text 163 Nesiem vám noviny\n\
+         7   text oznam Vitajte\\nmedzi nami\n\
+         10  text 900 Haj\n\
+         10  second 2\n",
+    );
+    let slide = service.until(showing("Nesiem vám noviny"));
+    assert_eq!(slide.engine.lead, Lead::Presenter);
+    assert_eq!(slide.engine.song.as_deref(), Some("163 (záznam)"));
+    assert_eq!(slide.presenter.state, PresenterState::Off);
+    let notes = service.until(showing("Narodil sa Kristus Pán"));
+    assert_eq!(notes.engine.lead, Lead::Notes);
+    let foreign = service.until(showing("Vitajte\nmedzi nami"));
+    assert_eq!(foreign.engine.song.as_deref(), Some("oznam (záznam)"));
+    // The song has phrases: the words of Presenter are not shown.
+    let last = service.until(showing("Veseľme sa!"));
+    assert_eq!(last.engine.song.as_deref(), Some("900 Koleda"));
+    let log = log_of(&root.path);
+    let changes = log.lines().filter(|l| l.contains("the song is on"));
+    for change in changes {
+        assert!(change.contains("empty_pictures=0"), "{change}");
+    }
+}
+
 #[test]
 fn a_song_can_be_changed_while_it_is_on() {
     let root = Root::with_songs("edit");
@@ -570,6 +739,23 @@ fn a_recorded_run_is_drawn_again_exactly() {
     assert!(later != by_itself, "it moves");
     let before = still(&root, Some(recorded), "3.4");
     assert!(before != by_itself, "before the first phrase");
+}
+
+#[test]
+fn a_slide_is_drawn_like_a_phrase_with_its_text() {
+    let root = Root::with_songs("slide");
+    // 900 has phrases of its own, so its text comes from Presenter only under another number.
+    let song = "number = 163\ntitle = \"Koleda\"\nbpm = 120\nmotion = [\"rise\", \"leave\"]\n";
+    root.write("songs/163.toml", song);
+    let slides = "0 text 163 Narodil sa Kristus Pán\n10 text 163 Radujme sa!\n20 text 163\n";
+    let phrases = "0 deck 6\n0 main 1\n10 main 3\n";
+    for at in ["0.25", "9", "12"] {
+        let slide = still(&root, Some(slides), at);
+        assert!(slide == still(&root, Some(phrases), at), "at {at}");
+    }
+    let empty = still(&root, Some("0 deck 6"), "1");
+    assert!(still(&root, Some(slides), "20.1") != empty, "it is leaving");
+    assert!(still(&root, Some(slides), "20.2") == empty);
 }
 
 #[test]

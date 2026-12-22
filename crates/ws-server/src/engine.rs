@@ -3,11 +3,13 @@
 
 use crate::board::Board;
 use crate::config::Config;
-use crate::cues::{Cue, Cues, Effect};
-use crate::library::Library;
+use crate::cues::{Cue, Cues, Due as Taken, Effect};
+use crate::input::{Arrived, Input};
+use crate::library::{Index, Library};
 use crate::pace::{Due, Every, Pace};
 use crate::show::Show;
 use crate::stand::Stand;
+use crate::texts::Texts;
 use crate::times::{Times, milliseconds};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -19,7 +21,6 @@ use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 use ws_api::{EngineState, OutputState};
 use ws_engine::{Drawn, RING};
-use ws_midi::Heard;
 use ws_ndi::{Frame, Outbox, Refused, Stream};
 
 /// How often the counters go to the board.
@@ -50,17 +51,27 @@ impl Drop for Running {
 }
 
 /// Starts the engine and keeps it running: after a failure it reads its files and opens the
-/// graphics card again. `notes` say what is on; what they said stays known over a failure.
-pub fn start(root: PathBuf, board: Arc<Board>, notes: Receiver<Heard>) -> std::io::Result<Running> {
+/// graphics card again. `arriving` says what is on; what it said stays known over a failure.
+/// `texts` are ready before anything arrives.
+pub fn start(
+    root: PathBuf,
+    board: Arc<Board>,
+    arriving: Receiver<Arrived>,
+    texts: Texts,
+) -> std::io::Result<Running> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
     let thread = std::thread::Builder::new()
         .name("engine".into())
         .spawn(move || {
-            let mut cues = Cues::default();
+            let mut outside = Outside {
+                arriving,
+                cues: Cues::default(),
+                texts,
+            };
             while !stopped.load(Ordering::Relaxed) {
                 board.starting();
-                if let Err(e) = run(&root, &board, &stopped, &notes, &mut cues) {
+                if let Err(e) = run(&root, &board, &stopped, &mut outside) {
                     error!(error = e, "the engine failed, it starts again in a moment");
                     board.failed(e);
                     std::thread::park_timeout(PAUSE);
@@ -73,20 +84,29 @@ pub fn start(root: PathBuf, board: Arc<Board>, notes: Receiver<Heard>) -> std::i
     })
 }
 
+/// What came from outside so far.
+struct Outside {
+    arriving: Receiver<Arrived>,
+    cues: Cues,
+    texts: Texts,
+}
+
 fn run(
     root: &Path,
     board: &Arc<Board>,
     stop: &AtomicBool,
-    notes: &Receiver<Heard>,
-    cues: &mut Cues,
+    outside: &mut Outside,
 ) -> Result<(), String> {
     let config = Config::load(root)?;
-    let library = Library::open(root, &config)?;
-    // After a failure: what the notes said meanwhile.
-    listen(notes, cues, Instant::now(), board);
-    let want = cues.want();
+    let mut library = Library::open(root, &config)?;
+    // After a failure: what arrived meanwhile.
+    outside.take();
+    library.set_texts(&outside.texts);
+    let index = library.index();
+    outside.listen(Instant::now(), &index, board);
+    let want = outside.cues.want(&index);
     let size = [config.width, config.height];
-    let (stand, first) = Stand::start(library, want, size, board.clone())?;
+    let (stand, first) = Stand::start(library, want.clone(), size, board.clone())?;
     let mut show = Show::new(stand, first, want);
     info!(
         song = show.song().map(|song| song.title()),
@@ -115,13 +135,21 @@ fn run(
         std::thread::sleep(pace.next().saturating_duration_since(Instant::now()));
         let woke = Instant::now();
         let due = pace.take(woke);
-        let heard = listen(notes, cues, due.instant, board);
-        let changed = show.follow(cues.want());
+        if outside.take() {
+            show.keep(outside.texts.clone());
+        }
+        let heard = outside.listen(due.instant, show.index(), board);
+        let cues = &outside.cues;
+        let want = cues.want(show.index());
+        let changed = show.follow(want.clone());
         if changed {
             tell_song(&show, board);
         }
         // A phrase can be asked for before its song is open.
-        for cue in show.song().map_or(vec![], |song| cues.missing(song.song())) {
+        for cue in show
+            .song()
+            .map_or(vec![], |song| cues.missing(&want, song.song()))
+        {
             if changed || heard.contains(&cue) {
                 warn!(%cue, "the song has no such phrase, its track is empty");
             }
@@ -163,24 +191,44 @@ fn run(
     Ok(())
 }
 
-/// Takes the notes that arrived and goes on to `now`; returns the cues that were due.
-fn listen(notes: &Receiver<Heard>, cues: &mut Cues, now: Instant, board: &Board) -> Vec<Cue> {
-    for heard in notes.try_iter() {
-        cues.push(heard);
-    }
-    let due = cues.advance(now);
-    due.into_iter()
-        .map(|(heard, cue, effect)| {
-            let after_ms = milliseconds(now.saturating_duration_since(heard.at));
-            match effect {
-                Effect::Taken => info!(%cue, after_ms, "from this picture on"),
-                Effect::SameSong => info!(%cue, "this song is on already"),
-                Effect::NoSong => warn!(%cue, "a phrase, but its song is not known"),
+impl Outside {
+    /// Takes what arrived. `true` when other presentations are to be kept ready.
+    fn take(&mut self) -> bool {
+        let mut other = false;
+        for arrived in self.arriving.try_iter() {
+            match arrived.input {
+                Input::Live(live) => (self.texts.live, other) = (Some(live), true),
+                Input::Ahead(ahead) => (self.texts.ahead, other) = (ahead, true),
+                Input::Note(_) | Input::Slide(_) => self.cues.push(arrived),
             }
-            board.cue(heard, cue);
-            cue
-        })
-        .collect()
+        }
+        other
+    }
+
+    /// Goes on to `now`; returns the cues of notes that were due.
+    fn listen(&mut self, now: Instant, index: &Index, board: &Board) -> Vec<Cue> {
+        let after = |at| milliseconds(now.saturating_duration_since(at));
+        let mut cues = Vec::new();
+        for due in self.cues.advance(now, index) {
+            match due {
+                Taken::Cue(heard, cue, effect) => {
+                    let after_ms = after(heard.at);
+                    match effect {
+                        Effect::Taken => info!(%cue, after_ms, "from this picture on"),
+                        Effect::SameSong => info!(%cue, "this song is on already"),
+                        Effect::NoSong => warn!(%cue, "a phrase, but its song is not known"),
+                    }
+                    board.cue(heard, cue);
+                    cues.push(cue);
+                }
+                Taken::Slide(at, slide) => {
+                    let after_ms = after(at);
+                    info!(slide = slide.id, after_ms, "a slide, from this picture on");
+                }
+            }
+        }
+        cues
+    }
 }
 
 fn tell_song(show: &Show, board: &Board) {

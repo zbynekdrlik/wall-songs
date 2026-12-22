@@ -77,6 +77,7 @@ test("the page shows the version and what the engine does", async ({ page, servi
   await expect(row(page, "MIDI")).toHaveText("no-port-here, port chýba, skúša sa znova");
   await expect(row(page, "Riadi")).toHaveText("nikto, skladba hrá sama do prvej noty");
   await expect(row(page, "Posledná nota")).toHaveText("–");
+  await expect(row(page, "Presenter")).toHaveText("nesleduje sa");
 
   // The numbers move without a reload.
   const before = await numberIn(page, "Nakreslené");
@@ -182,18 +183,20 @@ test("the page says how ready every song of the next event is", async ({ page, i
   // The worst first, then every song in the order in which it is played.
   await expect(page.getByTestId("kinds").locator("li")).toHaveText([
     "Bez textu: 054",
-    "Len slajdy z Prezentera: 902",
-    "Iné slová ako v Prezenteri: 901",
+    "Len slajdy z Presentera: 902",
+    "Iné slová ako v Presenteri: 901",
     "Pripravené: 900",
   ]);
   const songs = page.getByTestId("songs").locator("li");
   await expect(songs).toHaveText([
     "900Narodil saPripravená.",
     "901Radujme saAnimovaný text má iné slová ako slajdy, navyše: dnes, chýba: veseľme.",
-    "902Čas radostiNemá animovaný text, ukážu sa slajdy z Prezentera.",
-    "054Bez textuNemá žiadny text, ani v Prezenteri.",
+    "902Čas radostiNemá animovaný text, ukážu sa slajdy z Presentera.",
+    "054Bez textuNemá žiadny text, ani v Presenteri.",
   ]);
   await expect(songs.last()).toHaveClass("bad");
+  // Their slides are prepared before anybody chooses them.
+  await expect(row(page, "Pripravené skladby")).toContainText("902 Čas radosti");
   const status = await idle.status();
   expect(status.event.songs[0]).toEqual({
     number: 900,
@@ -205,11 +208,11 @@ test("the page says how ready every song of the next event is", async ({ page, i
   // Somebody writes the text, and the operator puts another song into the event.
   idle.write("songs/54.toml", song(54, "Haj, haj"));
   await expect(songs.last()).toHaveText(
-    "054Bez textuPripravená, slová sa nedali porovnať s Prezenterom.",
+    "054Bez textuPripravená, slová sa nedali porovnať s Presenterom.",
   );
   await expect(page.getByTestId("kinds")).not.toContainText("Bez textu");
   site.setlist[2] = "904 Pridaná {C 60 4/4}";
-  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text, ani v Prezenteri.");
+  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text, ani v Presenteri.");
 
   // AbleSet does not know the event any more: said, and the list stays.
   site.setlist = [];

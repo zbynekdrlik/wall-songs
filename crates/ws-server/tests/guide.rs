@@ -7,6 +7,7 @@ use ws_model::Track;
 use ws_server::Config;
 use ws_server::cues::Cue;
 use ws_server::decks::Decks;
+use ws_server::input::Input;
 use ws_server::recording::Recording;
 
 const GUIDE: &str = include_str!("../../../docs/notes.md");
@@ -29,15 +30,46 @@ fn the_examples_are_read() {
         panic!("two examples of notes");
     };
     let cues = |text: &str| -> Vec<(u128, Option<Cue>)> {
-        let notes = Recording::parse(text).unwrap().0;
-        let cue = |(at, note): &(Duration, Note)| (at.as_millis(), Cue::of(note));
-        notes.iter().map(cue).collect()
+        let list = Recording::parse(text).unwrap().list;
+        let cue = |(at, input): &(Duration, Input)| match input {
+            Input::Note(note) => Some((at.as_millis(), Cue::of(note))),
+            _ => None,
+        };
+        list.iter().filter_map(cue).collect()
     };
     let main = Some(Cue::Phrase(Track::Main, 1));
     let second = Some(Cue::Phrase(Track::Second, 2));
     let song = Some(Cue::Deck(6));
     assert_eq!(cues(by_hand), [(0, song), (4_500, main), (67_500, second)]);
     assert_eq!(cues(recorded), [(0, song), (3_500, main), (3_800, None)]);
+
+    let texts = Recording::parse(by_hand).unwrap().list.into_iter();
+    let texts: Vec<_> = texts
+        .filter_map(|(_, input)| match input {
+            Input::Slide(slide) => Some((slide.number, slide.text)),
+            _ => None,
+        })
+        .collect();
+    let first = "Radujme sa!\nVeseľme sa!".to_string();
+    let empty = String::new();
+    assert_eq!(
+        texts,
+        [
+            (Some(163), first),
+            (Some(163), empty.clone()),
+            (None, empty)
+        ]
+    );
+}
+
+#[test]
+fn the_part_about_presenter_is_read_and_shows_the_default_library() {
+    let config: Config = toml::from_str(examples("toml")[1]).unwrap();
+    assert!(config.presenter.url.is_some());
+    assert_eq!(
+        config.presenter.library,
+        Config::default().presenter.library
+    );
 }
 
 #[test]

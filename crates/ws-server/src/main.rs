@@ -9,14 +9,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::{error, info};
 use ws_engine::Renderer;
-use ws_midi::{Heard, Inputs, System};
+use ws_midi::{Inputs, System};
 use ws_server::command::{Command, USAGE, parse};
 use ws_server::config::{Config, default_root};
 use ws_server::cues::{Cues, Want};
+use ws_server::input::{Arrived, Input};
 use ws_server::library::Library;
 use ws_server::notes::Source;
 use ws_server::recording::Recording;
-use ws_server::{Board, VERSION, engine, event, logs, notes, show, web};
+use ws_server::texts::Texts;
+use ws_server::{Board, VERSION, engine, event, logs, notes, presenter, show, web};
 
 fn main() -> ExitCode {
     let arguments = match parse(std::env::args().skip(1)) {
@@ -54,19 +56,24 @@ fn still(root: &Path, at: f64, out: &Path, notes: Option<&Path>) -> Result<(), S
     let config = Config::load(root)?;
     let start = Instant::now();
     let now = start + Duration::try_from_secs_f64(at.max(0.0)).map_err(|e| e.to_string())?;
+    let mut library = Library::open(root, &config)?;
     let mut cues = Cues::default();
     if let Some(file) = notes {
-        for (time, note) in Recording::read(file)?.0 {
+        let recording = Recording::read(file)?;
+        library.set_texts(&ready(&recording));
+        for (time, input) in recording.list {
             let at = start + time;
-            cues.push(Heard { at, note });
+            cues.push(Arrived { at, input });
         }
-        cues.advance(now);
     }
-    let song = Library::open(root, &config)?.song(cues.want())?;
+    let index = library.index();
+    cues.advance(now, &index);
+    let want = cues.want(&index);
+    let song = library.song(&want)?;
     let song = song.ok_or("there is no song: neither `song` in config.toml nor a note says one")?;
-    let scene = match cues.want() {
+    let scene = match want {
         Want::Alone => show::alone(&song, at),
-        _ => show::led(&song, &cues, now),
+        _ => show::led(&song, &cues, &want, now),
     };
     let picture = Renderer::new(&song.content, config.width, config.height)
         .and_then(|mut renderer| renderer.still(&scene))
@@ -75,6 +82,14 @@ fn still(root: &Path, at: f64, out: &Path, notes: Option<&Path>) -> Result<(), S
     picture
         .write_png(std::io::BufWriter::new(file))
         .map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// The texts of a file are there before it is played.
+fn ready(recording: &Recording) -> Texts {
+    Texts {
+        live: None,
+        ahead: recording.texts.clone(),
+    }
 }
 
 #[tokio::main(worker_threads = 2)]
@@ -93,15 +108,34 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
     // A broken file is reported by the engine on the page; for that the page needs a port.
     let config = Config::load(root).unwrap_or_default();
     let port = config.port;
+    // What is played from a file comes from there alone.
+    let live = source.is_none();
     let source = source.unwrap_or_else(|| Source::Port(config.midi.port.clone()));
+    let texts = match &source {
+        Source::File(_, recording) => ready(recording),
+        Source::Port(_) => Texts::default(),
+    };
     // The port comes first: a second wall-songs must end here, before it sends a second stream.
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
     let board = Arc::new(Board::default());
     let (notes, heard) = notes::start(source, root, &board)?;
-    let running =
-        engine::start(root.to_path_buf(), board.clone(), heard).map_err(|e| e.to_string())?;
+    let running = engine::start(root.to_path_buf(), board.clone(), heard, texts)
+        .map_err(|e| e.to_string())?;
+    let inlet = notes.inlet();
+    let ahead = |texts| {
+        if live {
+            let (at, input) = (Instant::now(), Input::Ahead(texts));
+            inlet(Arrived { at, input });
+        }
+    };
+    let slides = async {
+        match live {
+            true => presenter::follow(&config.presenter, &inlet, &board).await,
+            false => std::future::pending().await,
+        }
+    };
     info!(port, "the page is served");
     let stopped = async {
         if let Err(e) = tokio::signal::ctrl_c().await {
@@ -114,7 +148,8 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
         served = async { axum::serve(listener, web).await } => {
             served.map_err(|e| e.to_string())?;
         }
-        never = event::follow(&config, &board, |_| {}) => match never {},
+        never = event::follow(&config, &board, ahead) => match never {},
+        never = slides => match never {},
         () = stopped => {}
     }
     drop(notes);

@@ -12,8 +12,8 @@ const KINDS: [(&str, &str); 6] = [
     ("bad", "Chyba v súbore"),
     ("bad", "Bez textu"),
     ("attention", "Nevie sa"),
-    ("attention", "Len slajdy z Prezentera"),
-    ("attention", "Iné slová ako v Prezenteri"),
+    ("attention", "Len slajdy z Presentera"),
+    ("attention", "Iné slová ako v Presenteri"),
     ("good", "Pripravené"),
 ];
 
@@ -62,9 +62,9 @@ pub fn summary(event: &Event) -> Vec<(&'static str, String)> {
 pub fn sentence(readiness: &Readiness) -> String {
     match readiness {
         Readiness::Broken { why } => format!("Súbor skladby sa nedá použiť: {why}"),
-        Readiness::Textless => "Nemá žiadny text, ani v Prezenteri.".into(),
-        Readiness::Unknown => "Nemá animovaný text a nevie sa, či je v Prezenteri.".into(),
-        Readiness::Slides => "Nemá animovaný text, ukážu sa slajdy z Prezentera.".into(),
+        Readiness::Textless => "Nemá žiadny text, ani v Presenteri.".into(),
+        Readiness::Unknown => "Nemá animovaný text a nevie sa, či je v Presenteri.".into(),
+        Readiness::Slides => "Nemá animovaný text, ukážu sa slajdy z Presentera.".into(),
         Readiness::Differs { added, missing } => {
             let mut text = "Animovaný text má iné slová ako slajdy".to_string();
             for (name, words) in [("navyše", added), ("chýba", missing)] {
@@ -76,7 +76,7 @@ pub fn sentence(readiness: &Readiness) -> String {
         }
         Readiness::Ready { compared: true } => "Pripravená.".into(),
         Readiness::Ready { compared: false } => {
-            "Pripravená, slová sa nedali porovnať s Prezenterom.".into()
+            "Pripravená, slová sa nedali porovnať s Presenterom.".into()
         }
     }
 }
@@ -113,7 +113,7 @@ pub fn remarks(event: &Event) -> Vec<String> {
     if event.slides_error.is_some() {
         let why = why(&event.slides_error);
         remarks.push(format!(
-            "Slajdy z Prezentera sa teraz nedajú prečítať: {why}"
+            "Slajdy z Presentera sa teraz nedajú prečítať: {why}"
         ));
     }
     if !event.unknown.is_empty() {
@@ -203,8 +203,8 @@ mod tests {
             ("bad", "Chyba v súbore: 905"),
             ("bad", "Bez textu: 903"),
             ("attention", "Nevie sa: 904"),
-            ("attention", "Len slajdy z Prezentera: 054, 008"),
-            ("attention", "Iné slová ako v Prezenteri: 007"),
+            ("attention", "Len slajdy z Presentera: 054, 008"),
+            ("attention", "Iné slová ako v Presenteri: 007"),
             ("good", "Pripravené: 902, 901"),
         ];
         let told = summary(&event(songs));
@@ -221,14 +221,14 @@ mod tests {
                 Readiness::Broken { why },
                 "Súbor skladby sa nedá použiť: songs/54.toml: x",
             ),
-            (Readiness::Textless, "Nemá žiadny text, ani v Prezenteri."),
+            (Readiness::Textless, "Nemá žiadny text, ani v Presenteri."),
             (
                 Readiness::Unknown,
-                "Nemá animovaný text a nevie sa, či je v Prezenteri.",
+                "Nemá animovaný text a nevie sa, či je v Presenteri.",
             ),
             (
                 Readiness::Slides,
-                "Nemá animovaný text, ukážu sa slajdy z Prezentera.",
+                "Nemá animovaný text, ukážu sa slajdy z Presentera.",
             ),
             (
                 differs(&["a", "b"], &["c"]),
@@ -245,7 +245,7 @@ mod tests {
             (READY, "Pripravená."),
             (
                 Readiness::Ready { compared: false },
-                "Pripravená, slová sa nedali porovnať s Prezenterom.",
+                "Pripravená, slová sa nedali porovnať s Presenterom.",
             ),
         ] {
             assert_eq!(sentence(&readiness), text);
@@ -285,7 +285,7 @@ mod tests {
             event.unknown = vec!["Nová".into(), "Iná".into()];
         });
         let expected = [
-            "Slajdy z Prezentera sa teraz nedajú prečítať: vypnutý",
+            "Slajdy z Presentera sa teraz nedajú prečítať: vypnutý",
             "V zozname sú aj položky bez čísla skladby: Nová, Iná",
         ];
         assert_eq!(others, expected);

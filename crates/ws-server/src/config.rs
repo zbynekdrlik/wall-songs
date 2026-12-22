@@ -47,9 +47,10 @@ pub struct AbleSetConfig {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct PresenterConfig {
-    /// `http://name`. Without it no slides are read.
+    /// Its address, `http://name` or `http://name:port`. Without it Presenter is not followed.
     pub url: Option<String>,
-    /// The library with the songs of the band: other ones use the same numbers.
+    /// The library with the songs of the band. Only there a number means the song that has this
+    /// number everywhere.
     pub library: String,
 }
 
@@ -124,6 +125,15 @@ impl Config {
             // Every name begins with nothing: it would listen to any port.
             return Err("midi: the port has no name".into());
         }
+        let addresses = [
+            ("ableset", &config.ableset.url),
+            ("presenter", &config.presenter.url),
+        ];
+        for (name, url) in addresses {
+            if let Some(url) = url.as_ref().filter(|url| !url.starts_with("http://")) {
+                return Err(format!("{name}: {url:?} does not begin with http://"));
+            }
+        }
         let paths = [&mut config.song, &mut config.theme, &mut config.ndi.runtime];
         for path in paths.into_iter().flatten() {
             *path = root.join(&path);
@@ -196,7 +206,15 @@ mod tests {
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "no name"),
             ("[ableset]\nadress = \"X\"", "adress"),
+            (
+                "[ableset]\nurl = \"ableset\"",
+                "ableset: \"ableset\" does not",
+            ),
             ("[presenter]\nlibary = \"X\"", "libary"),
+            (
+                "[presenter]\nurl = \"https://x\"",
+                "presenter: \"https://x\" does not",
+            ),
         ] {
             let error = parse(text).unwrap_err();
             assert!(error.contains(reason), "{text}: {error}");

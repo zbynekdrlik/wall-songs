@@ -4,8 +4,8 @@
 use leptos::prelude::*;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use ws_api::{
-    Engine, EngineState, Event, EventSong, EventState, Midi, Output, OutputState, Readiness, Songs,
-    Status,
+    Engine, EngineState, Event, EventSong, EventState, Midi, Output, OutputState, Presenter,
+    Readiness, Songs, Status,
 };
 use ws_ui::{LOST, Page};
 
@@ -52,6 +52,7 @@ async fn the_page_follows_the_state() {
             ..Output::default()
         },
         midi: Midi::default(),
+        presenter: Presenter::default(),
         songs: Songs::default(),
         event: Event {
             state: EventState::Known,
@@ -80,7 +81,7 @@ async fn the_page_follows_the_state() {
     assert_eq!(song(0).class_name(), "good");
     assert_eq!(song(0).text_content().unwrap(), "900KoledaPripravená.");
     assert_eq!(song(1).class_name(), "bad");
-    let without = "054Nová <i>Nemá žiadny text, ani v Prezenteri.";
+    let without = "054Nová <i>Nemá žiadny text, ani v Presenteri.";
     assert_eq!(song(1).text_content().unwrap(), without);
     assert!(text("event").contains("bez čísla skladby: Bez čísla"));
 

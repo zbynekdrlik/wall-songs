@@ -89,16 +89,38 @@ pub enum Key {
 pub struct Index {
     pub keys: BTreeSet<Key>,
     pub alone: Option<Key>,
-    pub decks: BTreeMap<u16, Key>,
+    pub decks: Decks,
+    /// The song files that notes can ask for, by the number of the song.
+    pub songs: BTreeMap<u16, InFile>,
+    /// The presentations by their ids, each with the number of its song.
+    pub texts: BTreeMap<String, Option<u16>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InFile {
+    pub key: Key,
+    /// Without phrases a file only says how the text of Presenter looks.
+    pub has_phrases: bool,
 }
 
 impl Index {
-    pub fn key(&self, want: Want) -> Option<&Key> {
+    pub fn key(&self, want: &Want) -> Option<&Key> {
+        // The keys are kept as they are, so one is looked up rather than made.
+        let text = |id: &String| self.keys.get(&Key::Text(id.clone()));
         match want {
             Want::Alone => self.alone.as_ref(),
-            Want::Unknown => None,
-            Want::Deck(deck) => self.decks.get(&deck),
+            Want::Unknown | Want::Deck(_) => None,
+            Want::Phrases(number) => self.songs.get(number).map(|song| &song.key),
+            Want::Text { id, number } => id.as_ref().and_then(text).or_else(|| {
+                let number = number.as_ref()?;
+                let mut texts = self.texts.iter();
+                text(texts.find(|(_, of)| of.as_ref() == Some(number))?.0)
+            }),
         }
+    }
+
+    pub fn has_phrases(&self, number: u16) -> bool {
+        self.songs.get(&number).is_some_and(|song| song.has_phrases)
     }
 }
 
@@ -360,27 +382,6 @@ impl Library {
         changed
     }
 
-    /// What to show. `Ok(None)`: nothing is to be shown and nothing is wrong. Otherwise the
-    /// reason why there is nothing.
-    pub fn key(&self, want: Want) -> Result<Option<Key>, String> {
-        let deck = match want {
-            Want::Unknown => return Err("the song is not known, its note has not come yet".into()),
-            Want::Alone => {
-                let sample = self.files.is_empty().then_some(Key::Sample);
-                return Ok(self.alone.clone().map(Key::File).or(sample));
-            }
-            Want::Deck(deck) => deck,
-        };
-        let number = self
-            .decks
-            .song(deck)
-            .ok_or_else(|| format!("deck {deck} has no song in {}", Decks::FILE))?;
-        let file = self.file_of(number).map(|path| Some(Key::File(path)));
-        file.ok_or_else(|| {
-            format!("deck {deck}: there is no usable file of song {number} in songs")
-        })
-    }
-
     fn file_of(&self, number: u16) -> Option<PathBuf> {
         let mut files = self.in_folder();
         let is_it = |song: &Song| song.number == number;
@@ -423,27 +424,57 @@ impl Library {
     }
 
     pub fn index(&self) -> Index {
-        let alone = self.key(Want::Alone).ok().flatten();
-        let decks = self.decks.iter();
+        let sample = self.files.is_empty().then_some(Key::Sample);
+        let alone = self.alone.clone().map(Key::File).or(sample);
+        let mut songs = BTreeMap::new();
+        for (path, file) in self.in_folder() {
+            if let Some(song) = file.item.song() {
+                // The first one counts; the state names the others.
+                songs.entry(song.number).or_insert_with(|| InFile {
+                    key: Key::File(path.clone()),
+                    has_phrases: !(song.main.is_empty() && song.second.is_empty()),
+                });
+            }
+        }
         let keys = self.items().map(|(key, _)| key);
+        let texts = self.texts.iter();
         Index {
             keys: keys.chain(alone.clone()).collect(),
-            decks: decks
-                .filter_map(|(deck, song)| Some((deck, Key::File(self.file_of(song)?))))
-                .collect(),
             alone,
+            decks: self.decks.clone(),
+            songs,
+            texts: texts
+                .map(|(id, text)| (id.clone(), text.presentation.number))
+                .collect(),
         }
     }
 
-    /// Why the wanted song cannot be shown; `None` when it can, now or soon.
-    pub fn why(&self, want: Want) -> Option<String> {
-        let key = match self.key(want) {
-            Ok(key) => key?,
-            Err(why) => return Some(why),
-        };
-        let item = self.item(&key)?;
-        let problem = item.problem.as_ref().filter(|_| item.song().is_none())?;
-        Some(told(&self.name(&key), problem))
+    /// What is meant by a wish, if it is there.
+    pub fn key(&self, want: &Want) -> Option<Key> {
+        self.index().key(want).cloned()
+    }
+
+    /// Why the wanted song cannot be shown; `None` when it can, now or soon, and when nothing is
+    /// to be shown.
+    pub fn why(&self, want: &Want) -> Option<String> {
+        if let Some(key) = self.key(want) {
+            let item = self.item(&key)?;
+            let problem = item.problem.as_ref().filter(|_| item.song().is_none())?;
+            return Some(told(&self.name(&key), problem));
+        }
+        match want {
+            Want::Alone | Want::Text { number: None, .. } => None,
+            Want::Unknown => Some("the song is not known, its note has not come yet".into()),
+            Want::Deck(deck) => Some(format!("deck {deck} has no song in {}", Decks::FILE)),
+            Want::Phrases(number) => Some(format!("there is no usable file of song {number}")),
+            Want::Text {
+                number: Some(number),
+                ..
+            } => Some(format!(
+                "there is no usable file of song {number} with phrases, \
+                 and Presenter does not have it on"
+            )),
+        }
     }
 
     /// Whether there is something newer than what is on the graphics card.
@@ -485,13 +516,12 @@ impl Library {
     }
 
     /// The song to show, prepared now if it was not before.
-    pub fn song(&mut self, want: Want) -> Result<Option<Arc<Prepared>>, String> {
-        let Some(key) = self.key(want)? else {
-            return Ok(None);
-        };
-        let song = self.prepared(&key);
-        song.map(Some)
-            .ok_or_else(|| self.why(want).unwrap_or_default())
+    pub fn song(&mut self, want: &Want) -> Result<Option<Arc<Prepared>>, String> {
+        let song = self.key(want).and_then(|key| self.prepared(&key));
+        match self.why(want) {
+            Some(why) if song.is_none() => Err(why),
+            _ => Ok(song),
+        }
     }
 
     /// The song is on the graphics card, or cannot be put there for the reason in `failed`. It is
@@ -728,22 +758,22 @@ mod tests {
 
     /// The first text of a song.
     fn text(library: &mut Library, want: Want) -> String {
-        let song = library.song(want).unwrap().unwrap();
+        let song = library.song(&want).unwrap().unwrap();
         song.song().main[0].text.clone()
     }
 
     fn refused(library: &mut Library, want: Want) -> String {
-        library.song(want).err().unwrap()
+        library.song(&want).err().unwrap()
     }
 
     #[test]
-    fn a_deck_leads_to_its_song_and_all_songs_get_ready() {
+    fn a_number_leads_to_its_song_and_all_songs_get_ready() {
         let root = Root::with_songs("decks");
         root.write("songs/notes.txt", "not a song");
         let mut library = root.open(&Config::default());
         assert!(library.state().preparing);
         assert!(library.state().ready.is_empty());
-        assert_eq!(text(&mut library, Want::Deck(7)), "b");
+        assert_eq!(text(&mut library, Want::Phrases(901)), "b");
         assert!(
             library.state().ready.is_empty(),
             "prepared, but not on the card"
@@ -756,18 +786,26 @@ mod tests {
         assert_eq!(songs, expected);
         let error = refused(&mut library, Want::Deck(8));
         assert_eq!(error, "deck 8 has no song in decks.toml");
-        assert_eq!(library.why(Want::Deck(8)), Some(error));
-        assert_eq!(library.why(Want::Deck(6)), None);
+        assert_eq!(library.why(&Want::Deck(8)), Some(error));
+        assert_eq!(library.why(&Want::Phrases(900)), None);
         let index = library.index();
         let file = |name| Key::File(root.0.join(name));
-        assert_eq!(index.key(Want::Deck(6)), Some(&file("songs/900.toml")));
-        assert_eq!(index.key(Want::Deck(7)), Some(&file("songs/901.toml")));
+        assert_eq!(
+            index.key(&Want::Phrases(900)),
+            Some(&file("songs/900.toml"))
+        );
+        assert_eq!(
+            index.key(&Want::Phrases(901)),
+            Some(&file("songs/901.toml"))
+        );
         for none in [Want::Deck(8), Want::Alone, Want::Unknown] {
-            assert_eq!(index.key(none), None, "{none:?}");
+            assert_eq!(index.key(&none), None, "{none:?}");
         }
         assert_eq!(index.keys.len(), 2);
+        let songs = [6, 7, 8].map(|deck| index.decks.song(deck));
+        assert_eq!(songs, [Some(900), Some(901), None]);
         assert!(refused(&mut library, Want::Unknown).contains("not known"));
-        assert!(library.song(Want::Alone).unwrap().is_none());
+        assert!(library.song(&Want::Alone).unwrap().is_none());
     }
 
     #[test]
@@ -790,8 +828,12 @@ mod tests {
             twice.contains("902.toml: song 901 is in") && twice.contains("901.toml too"),
             "{twice}"
         );
-        assert_eq!(text(&mut library, Want::Deck(7)), "b", "the first file");
-        let error = refused(&mut library, Want::Deck(6));
+        assert_eq!(
+            text(&mut library, Want::Phrases(901)),
+            "b",
+            "the first file"
+        );
+        let error = refused(&mut library, Want::Phrases(900));
         assert!(error.contains("no usable file of song 900"), "{error}");
     }
 
@@ -843,9 +885,9 @@ mod tests {
         let root = Root::with_songs("changed");
         let mut library = root.open(&Config::default());
         all(&mut library);
-        let before = library.song(Want::Deck(6)).unwrap().unwrap();
+        let before = library.song(&Want::Phrases(900)).unwrap().unwrap();
         assert!(!library.look(), "nothing changed");
-        let after = library.song(Want::Deck(6)).unwrap().unwrap();
+        let after = library.song(&Want::Phrases(900)).unwrap().unwrap();
         assert!(Arc::ptr_eq(&before, &after));
 
         root.write("songs/900.toml", &song(900, "longer"));
@@ -853,19 +895,19 @@ mod tests {
         let songs = library.state();
         assert!(songs.preparing);
         assert_eq!(songs.ready, [900, 901], "the old one is still there");
-        assert_eq!(text(&mut library, Want::Deck(6)), "longer");
+        assert_eq!(text(&mut library, Want::Phrases(900)), "longer");
         assert!(!all(&mut library).preparing);
 
         root.write("songs/900.toml", "number = 900");
         assert!(library.look());
-        assert_eq!(text(&mut library, Want::Deck(6)), "longer");
-        assert_eq!(library.why(Want::Deck(6)), None, "it can be shown");
+        assert_eq!(text(&mut library, Want::Phrases(900)), "longer");
+        assert_eq!(library.why(&Want::Phrases(900)), None, "it can be shown");
         assert_eq!(library.state().broken.len(), 1);
         assert_eq!(library.state().ready, [900, 901]);
 
         root.write("songs/900.toml", &song(900, "repaired"));
         assert!(library.look());
-        assert_eq!(text(&mut library, Want::Deck(6)), "repaired");
+        assert_eq!(text(&mut library, Want::Phrases(900)), "repaired");
         assert_eq!(library.state().broken, Vec::<String>::new());
     }
 
@@ -877,11 +919,13 @@ mod tests {
         root.write("songs/902.toml", &song(902, "c"));
         root.write("decks.toml", "8 = 902\n6 = 900");
         assert!(library.look());
-        assert_eq!(text(&mut library, Want::Deck(8)), "c");
-        assert!(refused(&mut library, Want::Deck(7)).contains("no song"));
+        assert_eq!(text(&mut library, Want::Phrases(902)), "c");
+        let decks = library.index().decks;
+        let songs = [6, 7, 8].map(|deck| decks.song(deck));
+        assert_eq!(songs, [Some(900), None, Some(902)]);
         root.remove("songs/900.toml");
         assert!(library.look());
-        assert!(refused(&mut library, Want::Deck(6)).contains("song 900"));
+        assert!(refused(&mut library, Want::Phrases(900)).contains("song 900"));
         assert_eq!(all(&mut library).ready, [901, 902]);
         assert_eq!(library.index().keys.len(), 2);
     }
@@ -893,7 +937,7 @@ mod tests {
         all(&mut library);
         root.write("decks.toml", "six = 900");
         assert!(library.look());
-        assert_eq!(text(&mut library, Want::Deck(6)), "a");
+        assert_eq!(library.index().decks.song(6), Some(900));
         let broken = library.state().broken;
         assert_eq!(broken, ["decks.toml: \"six\" is not a deck"]);
     }
@@ -920,15 +964,23 @@ mod tests {
         root.write("alone.toml", &song(1, "x"));
         let mut library = root.open(&config);
         all(&mut library);
-        let wants = [Want::Alone, Want::Deck(6), Want::Deck(7)];
-        let mut now = || wants.map(|want| library.song(want).unwrap().unwrap());
+        let wants = [Want::Alone, Want::Phrases(900), Want::Phrases(901)];
+        let mut now = || {
+            wants
+                .each_ref()
+                .map(|want| library.song(want).unwrap().unwrap())
+        };
         let before = now();
 
         let red = SAMPLE_THEME.replace("#fff4dc", "#ff0000");
         assert_ne!(red, SAMPLE_THEME);
         root.write("theme.toml", &red);
         assert!(library.look());
-        let mut now = || wants.map(|want| library.song(want).unwrap().unwrap());
+        let mut now = || {
+            wants
+                .each_ref()
+                .map(|want| library.song(want).unwrap().unwrap())
+        };
         let after = now();
         let colour = |song: &Prepared| {
             let scene = crate::show::alone(song, 1.0);
@@ -975,7 +1027,7 @@ mod tests {
 
         let mut library = root.open(&root.config("gone.toml"));
         assert!(refused(&mut library, Want::Alone).starts_with("gone.toml: "));
-        assert_eq!(text(&mut library, Want::Deck(6)), "a");
+        assert_eq!(text(&mut library, Want::Phrases(900)), "a");
         assert!(library.state().broken[0].starts_with("gone.toml: "));
     }
 
@@ -983,7 +1035,7 @@ mod tests {
     fn the_sample_plays_only_as_long_as_there_is_no_song() {
         let root = Root::new("sample");
         let mut library = root.open(&Config::default());
-        let sample = library.song(Want::Alone).unwrap().unwrap();
+        let sample = library.song(&Want::Alone).unwrap().unwrap();
         assert_eq!(sample.title(), "900 Narodil sa Kristus Pán (ukážka)");
         assert_eq!(sample.notes, Vec::<String>::new());
         assert!(library.state().ready.is_empty(), "no note can ask for it");
@@ -993,7 +1045,7 @@ mod tests {
         assert_eq!(library.state(), Songs::default());
         root.write("songs/900.toml", &song(900, "a"));
         library.look();
-        assert!(library.song(Want::Alone).unwrap().is_none());
+        assert!(library.song(&Want::Alone).unwrap().is_none());
         assert_eq!(library.index().alone, None);
     }
 
@@ -1001,7 +1053,7 @@ mod tests {
     fn a_song_the_graphics_card_does_not_take_is_named_and_tried_again_when_it_changes() {
         let root = Root::with_songs("card");
         let mut library = root.open(&Config::default());
-        let key = library.key(Want::Deck(6)).unwrap().unwrap();
+        let key = library.key(&Want::Phrases(900)).unwrap();
         let ready = library.prepared(&key).unwrap();
         library.loaded(&key, &ready, Some("no memory".into()));
         assert!(!library.is_waiting(&key));
@@ -1030,7 +1082,7 @@ mod tests {
             broken[0].ends_with("broken.otf is not a font"),
             "{broken:?}"
         );
-        let ready = library.song(Want::Deck(6)).unwrap().unwrap();
+        let ready = library.song(&Want::Phrases(900)).unwrap().unwrap();
         assert!(ready.notes[0].contains("Nemám"), "{:?}", ready.notes);
     }
 
@@ -1054,6 +1106,63 @@ mod tests {
             number,
             pages: texts.iter().map(page).collect(),
         })
+    }
+
+    #[test]
+    fn a_file_without_phrases_leaves_the_text_to_presenter() {
+        let root = Root::with_songs("source");
+        let only_style = "number = 901\ntitle = \"t\"\nbpm = 60\n[style]\nsize = 0.5";
+        root.write("songs/901.toml", only_style);
+        let second = song(902, "a").replace("[[main]]", "[[second]]");
+        root.write("songs/902.toml", &second);
+        root.write("songs/903.toml", "number = many");
+        let mut library = root.open(&Config::default());
+        let has = [900, 901, 902, 903, 904].map(|n| library.index().has_phrases(n));
+        assert_eq!(has, [true, false, true, false, false]);
+        // As soon as it gets phrases, they count.
+        root.write("songs/901.toml", &song(901, "b"));
+        assert!(library.look());
+        assert!(library.index().has_phrases(901));
+    }
+
+    #[test]
+    fn a_text_is_found_by_its_id_and_before_that_by_its_number() {
+        let root = Root::with_songs("find");
+        let mut library = root.open(&Config::default());
+        let ahead = vec![
+            presentation("a", Some(163), &["Haj"]),
+            presentation("b", None, &["Oznam"]),
+        ];
+        library.set_texts(&Texts { live: None, ahead });
+        let want = |id: Option<&str>, number| Want::Text {
+            id: id.map(String::from),
+            number,
+        };
+        let key = |id: &str| Some(Key::Text(id.into()));
+        for (id, number, found) in [
+            (Some("a"), Some(163), key("a")),
+            (Some("b"), None, key("b")),
+            (None, Some(163), key("a")),
+            (Some("not yet"), Some(163), key("a")),
+            (Some("not yet"), None, None),
+            (None, Some(12), None),
+            (None, None, None),
+        ] {
+            let want = want(id, number);
+            assert_eq!(library.key(&want), found, "{want:?}");
+        }
+        let why = refused(&mut library, want(None, Some(12)));
+        assert!(
+            why.contains("song 12 ") && why.contains("Presenter"),
+            "{why}"
+        );
+        // It is on its way: that is nothing to tell.
+        assert!(
+            library
+                .song(&want(Some("not yet"), None))
+                .unwrap()
+                .is_none()
+        );
     }
 
     /// The phrases and the size of the letters of a presentation.

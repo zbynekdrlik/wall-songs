@@ -73,8 +73,8 @@ function Get-DefaultConfig {
 # [ableset]
 # url = "http://ableset"
 
-# Where Presenter answers, and its library with the songs of the band. Its slides are compared with
-# the animated texts, and shown for the songs that have none.
+# Where Presenter answers, and its library with the songs of the band. Its slides are shown for
+# the songs that have no animated text, and compared with the animated texts of the others.
 # [presenter]
 # url = "http://presenter"
 # library = "NEW LEVEL"
