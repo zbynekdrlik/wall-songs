@@ -258,13 +258,13 @@ fn showing(text: &'static str) -> impl Fn(&Status) -> bool {
 fn notes_start_the_phrases_of_both_tracks() {
     let root = Root::with_songs("phrases");
     let mut service = root.replay(
-        "0   deck 6\n\
-         0   main 1        # together with its song\n\
-         3   second 2\n\
-         6   12 4 100      # the same song again\n\
-         6   main 9        # there is no such phrase\n\
-         9   13 5 100      # a background, not for the texts\n\
-         9   main 3\n",
+        "0   13 5 100      # a background, not for the texts\n\
+         3   deck 6\n\
+         3   main 1        # together with its song\n\
+         6   second 2\n\
+         9   12 4 100      # the same song again\n\
+         9   main 9        # there is no such phrase\n\
+         12  main 3\n",
     );
     let first = service.until(|s| s.engine.pictures > 0);
     assert_eq!(first.engine.song.as_deref(), Some("7 Skúška"));
@@ -476,11 +476,14 @@ fn slides_and_notes_of_a_file_are_played_together() {
     let slide = service.until(showing("Nesiem vám noviny"));
     assert_eq!(slide.engine.lead, Lead::Presenter);
     assert_eq!(slide.engine.song.as_deref(), Some("163 (záznam)"));
+    let of_file = |s: &Status| s.engine.tempo.map(|tempo| tempo.file);
+    assert_eq!(of_file(&slide), Some(Some(90.0)));
     assert_eq!(slide.presenter.state, PresenterState::Off);
     let notes = service.until(showing("Narodil sa Kristus Pán"));
     assert_eq!(notes.engine.lead, Lead::Notes);
     let foreign = service.until(showing("Vitajte\nmedzi nami"));
     assert_eq!(foreign.engine.song.as_deref(), Some("oznam (záznam)"));
+    assert_eq!(of_file(&foreign), Some(None), "it has no file");
     // The song has phrases: the words of Presenter are not shown.
     let last = service.until(showing("Veseľme sa!"));
     assert_eq!(last.engine.song.as_deref(), Some("900 Koleda"));

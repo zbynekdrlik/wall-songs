@@ -534,6 +534,14 @@ mod tests {
             assert!(inside(letter.ends, word.ends) && inside(word.ends, text.ends));
             assert!(letter.ends[0] < letter.centre[0] && letter.centre[0] < letter.ends[2]);
         }
+        // Without ink beyond its own room a letter ends as far to the left as to the right, and
+        // also a dot is as high as a capital.
+        for letter in laid("H.H", 0.5).letters {
+            let [left, bottom, right, top] = letter.ends;
+            let off = left + right - 2.0 * letter.centre[0];
+            assert!(off.abs() < 0.01, "{letter:?}");
+            assert!((top - bottom - 115.0).abs() < 1.0, "{letter:?}");
+        }
         // Below the line only the last letter goes, above a capital only the accent.
         let [s, _, p, accent, g] = [0, 1, 2, 3, 4].map(|i: usize| text.letters[i].ends);
         assert!(g[1] < p[1] - 10.0 && accent[3] > p[3] + 10.0);
@@ -544,6 +552,19 @@ mod tests {
         };
         assert!((first.above - 57.5).abs() < 2.0, "{}", first.above);
         assert!(last.above < first.above - 10.0, "{}", last.above);
+    }
+
+    #[test]
+    fn a_letter_ends_with_its_ink_where_that_goes_beyond_its_own_room() {
+        // The roof of this T is wider than the letter, and the g goes below the line.
+        for (text, sides) in [("Ť", vec![0, 2, 3]), ("g", vec![1])] {
+            let laid = laid(text, 0.5);
+            let (ends, ink) = (laid.letters[0].ends, ink(&laid));
+            for side in sides {
+                let off = ends[side] - ink[side];
+                assert!(off.abs() < 0.01, "{text}, side {side}: {off}");
+            }
+        }
     }
 
     #[test]

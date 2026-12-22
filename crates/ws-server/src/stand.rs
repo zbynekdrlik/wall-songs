@@ -34,7 +34,9 @@ pub enum News {
     Why(Want, Option<String>),
 }
 
-enum Request {
+/// What the drawing thread asks for.
+pub enum Request {
+    /// This song goes before the others, if it is not loaded yet.
     Want(Want),
     /// The presentations to keep ready.
     Keep(Texts),
@@ -120,22 +122,9 @@ impl Stand {
         Ok((stand, first))
     }
 
-    /// This song goes before the others, if it is not loaded yet.
-    pub fn want(&self, want: Want) {
-        self.request(Request::Want(want));
-    }
-
-    pub fn keep(&self, texts: Texts) {
-        self.request(Request::Keep(texts));
-    }
-
-    pub fn let_go(&self, loaded: Loaded) {
-        self.request(Request::Drop(loaded));
-    }
-
-    fn request(&self, request: Request) {
-        let sent = self.requests.as_ref().map(|r| r.send(request));
-        if !matches!(sent, Some(Ok(()))) {
+    pub fn request(&self, request: Request) {
+        let requests = self.requests.as_ref();
+        if requests.is_none_or(|requests| requests.send(request).is_err()) {
             error!("the thread that loads the songs is gone");
         }
     }
@@ -272,6 +261,7 @@ impl Work {
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::library::tests::Root;
 
     /// The next reason that is told.
     fn why(stand: &Stand) -> (Want, Option<String>) {
@@ -287,6 +277,19 @@ mod tests {
     }
 
     #[test]
+    fn its_thread_has_ended_when_it_is_gone() {
+        let root = Root::with_songs("stand");
+        let library = root.open(&Config::default());
+        let board = Arc::new(Board::default());
+        let size = [64, 36];
+        let (stand, _first) = Stand::start(library, Want::Alone, size, board.clone()).unwrap();
+        // It still has two songs to load.
+        assert_eq!(Arc::strong_count(&board), 2);
+        drop(stand);
+        assert_eq!(Arc::strong_count(&board), 1);
+    }
+
+    #[test]
     fn the_reason_is_told_again_when_the_same_song_is_wanted_again() {
         let library = Library::open("/nowhere".as_ref(), &Config::default()).unwrap();
         let board = Arc::new(Board::default());
@@ -298,7 +301,7 @@ mod tests {
         assert!(told.1.is_some());
         // The drawing forgets the reason with every wish. When the stand is busy it sees only the
         // last one, which is the same as before.
-        stand.want(want);
+        stand.request(Request::Want(want));
         assert_eq!(why(&stand), told);
     }
 }

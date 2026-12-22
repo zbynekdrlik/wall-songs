@@ -32,6 +32,7 @@ unicode-normalization = { workspace = true }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+png = "0.18"
 tokio-tungstenite = { workspace = true }
 
 [lints]

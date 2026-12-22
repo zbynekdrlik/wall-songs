@@ -305,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn what_was_written_is_read_back_to_the_nanosecond() {
+    fn what_was_written_is_read_back_exactly() {
         let start = Instant::now();
         let mut clock = Clock::start(start, SystemTime::now());
         let note = |channel, number, velocity| Note {
@@ -314,7 +314,9 @@ mod tests {
             velocity,
         };
         // The date starts with the first note, wherever the service was started.
-        let times = [0, 1, 123_456_789, 59_000_000_001, 200_000_000_000].map(Duration::from_nanos);
+        // The clock of Windows counts in steps of 100 nanoseconds.
+        let steps = [0, 1, 1_234_567, 590_000_001, 2_000_000_000];
+        let times = steps.map(|steps| Duration::from_nanos(100 * steps));
         let notes = [
             note(12, 4, 100),
             note(14, 0, 1),

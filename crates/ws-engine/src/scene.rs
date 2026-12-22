@@ -257,20 +257,18 @@ impl Scene {
             if let Some(shadow) = shadow(&plain, &piece, colours, &paint, laid) {
                 self.shadows.push(shadow);
             }
-            if paint.sparkles > 0.0 {
-                let strength = opacity * paint.sparkles.min(1.0);
-                let sparks = sparks(number, &glyph.spot.rim, moment.seconds, paint.sparkles);
-                self.sparks.extend(sparks.map(|spark| Spark {
-                    centre: piece.now.see(Vec2::from(spark.centre)).into(),
-                    size: spark.size * laid.capital,
-                    strength: spark.strength * strength,
-                    // Almost white, with a touch of the light of the phrase.
-                    colour: [0, 1, 2, 3].map(|i: usize| match colours.glow.get(i) {
-                        Some(channel) => 0.7 + 0.3 * channel,
-                        None => spark.colour[3],
-                    }),
-                }));
-            }
+            let strength = opacity * paint.sparkles.min(1.0);
+            let sparks = sparks(number, &glyph.spot.rim, moment.seconds, paint.sparkles);
+            self.sparks.extend(sparks.map(|spark| Spark {
+                centre: piece.now.see(Vec2::from(spark.centre)).into(),
+                size: spark.size * laid.capital,
+                strength: spark.strength * strength,
+                // Almost white, with a touch of the light of the phrase.
+                colour: [0, 1, 2, 3].map(|i: usize| match colours.glow.get(i) {
+                    Some(channel) => 0.7 + 0.3 * channel,
+                    None => spark.colour[3],
+                }),
+            }));
             if let Some(letter) = piece.on_canvas(plain, paint.blur * capital) {
                 letters.push((piece.now.height(), letter));
             }
@@ -310,7 +308,8 @@ impl Piece {
             .map(|corner| self.now.see(corner).distance(before.see(corner)))
             .into_iter()
             .fold(0.0, f32::max);
-        let wide = if blur > SOFT_EDGE { TAPS } else { 1.0 };
+        // A soft edge is one sample; what is only a little wider needs all of them.
+        let wide = (blur - SOFT_EDGE) * TAPS;
 
         let [split, torn, ..] = glyph.torn;
         let aside = Vec2::new(split.abs() + torn, 0.0);
@@ -332,7 +331,7 @@ impl Piece {
         glyph.now = self.now.back()?;
         glyph.before = before.back()?;
         glyph.view[1] = blur;
-        glyph.view[3] = (way / TAP_WAY).ceil().clamp(wide, TAPS);
+        glyph.view[3] = (way / TAP_WAY).max(wide).ceil().clamp(1.0, TAPS);
         Some(glyph)
     }
 }
@@ -440,6 +439,11 @@ mod tests {
         (a - b).abs() < 0.1
     }
 
+    /// A length in heights of a capital, in pixels of the field.
+    fn to_field(capitals: f32) -> f32 {
+        capitals * Fonts::built_in().fallback().capital() * crate::field::EM
+    }
+
     #[test]
     fn a_text_that_stands_still_is_sharp_whole_and_has_its_shadow() {
         let scene = at(&content("text = \"HI SA\""), 1.0);
@@ -456,6 +460,8 @@ mod tests {
             assert_eq!(letter.torn, [0.0; 4]);
             assert_eq!(letter.window, [-OPEN, -OPEN, OPEN, OPEN]);
             assert_eq!(letter.above[1], 0.0, "nothing hides it");
+            let above = letter.above[0] - to_field(0.5);
+            assert!(above.abs() < 3.0, "the middle of a capital: {above}");
             // Black, half as strong, a little lower and to the right, and soft.
             assert_eq!(shadow.fill, [0.0, 0.0, 0.0, 1.0]);
             assert_eq!((shadow.view[0], shadow.glow), (0.5, [0.0; 4]));
@@ -473,6 +479,11 @@ mod tests {
         assert!(near(up.shadows[0].view[0], 0.25));
         assert!(set("whole", "z", 2.1).shadows.is_empty());
         assert!(up.shadows[0].view[1] > down.shadows[0].view[1] + 10.0);
+        // It is as blurred as its letter besides, and has the same line.
+        let blurred = set("whole", "blur", 0.1).shadows[0].view[1];
+        assert!(near(blurred - down.shadows[0].view[1], to_field(0.1)));
+        let line = set("whole", "outline", 0.5).shadows[0].outline;
+        assert_eq!(line, [0.0, 0.0, 0.0, 0.5]);
         // Behind the wall it is not a negative one.
         let behind = set("whole", "z", -2.0);
         assert_eq!(behind.shadows[0].view[0], 0.5);
@@ -483,10 +494,6 @@ mod tests {
     #[test]
     fn the_paint_of_a_letter_comes_from_its_lanes() {
         let letter = |property, to| set("letters", property, to).glyphs[2];
-        let to_field = |capitals: f32| {
-            let fonts = Fonts::built_in();
-            capitals * fonts.fallback().capital() * crate::field::EM
-        };
         assert_eq!(letter("accent", 0.25).fill, [0.75, 1.0, 0.75, 1.0]);
         assert_eq!(letter("accent", 7.0).fill, [0.0, 1.0, 0.0, 1.0]);
         assert_eq!(letter("fill", 0.5).fill[3], 0.5);
@@ -506,7 +513,12 @@ mod tests {
 
     #[test]
     fn what_changes_the_look_makes_room_for_itself() {
-        let plain = set("whole", "x", 0.0).glyphs[0].area;
+        let letter = set("whole", "x", 0.0).glyphs[0];
+        let plain = letter.area;
+        // The ink, the line on its edge, one pixel of the field and some of the picture.
+        let ink = letter.cell[2] - MARGIN + letter.view[2] + 1.0;
+        let wide = 2.0 * (ink * CAPITAL / to_field(1.0) + PIXEL);
+        assert!(near(plain[2] - plain[0], wide), "{plain:?}, {wide}");
         let room = |property, to| {
             let area = set("whole", property, to).glyphs[0].area;
             [0, 1, 2, 3].map(|side: usize| (area[side] - plain[side]).abs())
@@ -551,6 +563,43 @@ mod tests {
              keys = [{ second = 1, to = -3 }, { second = 1.05, to = 3 }]",
         );
         assert_eq!(at(&fast, 1.025).glyphs[0].view[3], TAPS);
+    }
+
+    /// How large a letter is and where its middle is, on the canvas, from the way back to its
+    /// field.
+    fn seen(back: [[f32; 4]; 3]) -> (f32, f32) {
+        (back[2][2] / back[0][0], -back[2][0] / back[0][0])
+    }
+
+    #[test]
+    fn a_letter_that_changes_too_much_at_once_leaves_only_the_trail_of_its_middle() {
+        // The shutter was opened before the jump.
+        let jump = |property: &str, from: f32, to: f32| {
+            let keys = format!("[{{ second = 1, to = {from} }}, {{ second = 1, to = {to} }}]");
+            let lane = format!("[[main.whole]]\nset = \"{property}\"\nkeys = {keys}");
+            let glyph = at(&content(&format!("text = \"HI\"\n{lane}")), 1.005).glyphs[0];
+            (seen(glyph.now), seen(glyph.before))
+        };
+        // Less than twice the area: the letter as it was.
+        let (now, before) = jump("scale", 1.0, 1.3);
+        assert!((now.0 / before.0 - 1.3).abs() < 1e-3, "{now:?} {before:?}");
+        assert!((now.1 / before.1 - 1.3).abs() < 1e-3, "{now:?} {before:?}");
+        // More, in both directions: as large as now, on the way of its middle.
+        for to in [1.5, 0.6] {
+            let (now, before) = jump("scale", 1.0, to);
+            assert!((now.0 / before.0 - 1.0).abs() < 1e-3, "{now:?} {before:?}");
+            assert!(now.1 < -10.0, "beside the middle: {now:?}");
+            assert!((now.1 / before.1 - to).abs() < 1e-3, "{now:?} {before:?}");
+        }
+        // What was too near to be seen has no size to come from either.
+        let away = |distance: f32| (1.0 - distance) * crate::space::CAMERA / CAPITAL;
+        let (now, before) = jump("z", away(0.075), away(0.1));
+        assert!((now.0 / before.0 - 1.0).abs() < 1e-3, "{now:?} {before:?}");
+        let (now, before) = jump("z", away(0.1), away(0.12));
+        assert!(
+            (now.0 / before.0 - 0.1 / 0.12).abs() < 1e-3,
+            "{now:?} {before:?}"
+        );
     }
 
     #[test]
@@ -603,6 +652,11 @@ mod tests {
             let ink = letter.cell[2] - MARGIN;
             assert!(letter.window[2] <= -ink - COVER_EDGE + 0.1);
         }
+        // From there to almost open it goes over the room of the letter and its own soft ends.
+        let end = |to| set("letters", "reveal", to).glyphs[0].window[2];
+        let room = Fonts::built_in().fallback().shape("H").1 * crate::field::EM;
+        let way = end(1.0 - 1e-6) - end(1e-6);
+        assert!((way - room - 2.0 * COVER_EDGE).abs() < 0.1, "{way}, {room}");
         assert_eq!(set("letters", "reveal", 0.0), Scene::default());
         assert_eq!(set("letters", "reveal", 1.0).glyphs[0].window[2], OPEN);
     }
@@ -656,6 +710,17 @@ mod tests {
         }
         assert_eq!(most, SPARKS);
         assert!((20..=100).contains(&places.len()), "{}", places.len());
+        // They fade with their letter.
+        let weak = Playing {
+            strength: 0.5,
+            ..Playing::new(0, 3.21)
+        };
+        let weak = sparkling.scene(&[Some(weak), None], &Sound::SILENCE).sparks;
+        let full = at(&sparkling, 3.21).sparks;
+        assert!(!full.is_empty() && weak.len() == full.len());
+        for (weak, full) in weak.iter().zip(&full) {
+            assert!((weak.strength - full.strength * 0.5).abs() < 1e-6);
+        }
         // Fewer when there is less of them.
         let count = |amount: f32| -> usize {
             (0..100)
@@ -683,5 +748,28 @@ mod tests {
         let jump = strengths.windows(2).map(|pair| (pair[0] - pair[1]).abs());
         assert!(jump.fold(0.0, f32::max) < 0.05);
         assert!(strengths.iter().any(|s| *s > 0.98) && strengths.iter().any(|s| *s < 0.02));
+        let [all_of_them, half_of_them] = [1.0, 0.5].map(|amount: f32| {
+            let lane = format!("set = \"sparkles\"\nkeys = [{{ second = 0, to = {amount} }}]");
+            content(&format!("text = \"I\"\n[[main.letters]]\n{lane}"))
+        });
+        let shown = |of: &Content, step: i32| at(of, f64::from(step) / 20.0).sparks;
+        let mut brightest = 0.0f32;
+        for step in 0..40 {
+            let full = shown(&all_of_them, step);
+            // It turns a little, and stands straight when it is brightest.
+            for spark in &full {
+                let turn = spark.colour[3].abs();
+                assert!(turn < 0.061 && (spark.strength < 0.98 || turn < 0.01));
+                assert!(spark.strength > 0.02 || turn > 0.05, "{spark:?}");
+            }
+            // With half of the sparks those that are left are half as bright, too.
+            for spark in shown(&half_of_them, step) {
+                let same = full.iter().find(|s| s.size == spark.size).unwrap();
+                let part = spark.strength / same.strength;
+                assert!(part < 0.5 + 1e-3, "{part}");
+                brightest = brightest.max(part);
+            }
+        }
+        assert!((brightest - 0.5).abs() < 1e-3, "{brightest}");
     }
 }

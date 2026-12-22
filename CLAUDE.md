@@ -52,7 +52,14 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 - Ableton triggers Arena by MIDI notes (Arena preset `Nl songs`, port `Ableton-FOH`): the song on channel 12 (note n = deck n+2 in deck order) and channel 10 (note n = deck n+102); the phrase = column n+1 on channel 14 (text layers 8 and 9 of the UI) and channel 9 (text layer 10). Backgrounds: channel 13; layer 7: channel 15.
 - The tuned lyric clips are shorter phrases than Presenter's slides (song 143: 33 clips, 18 different slides).
 - The lights (BlinderKitten, same PC) take colour from the NDI source `SONGS-SNV (Arena - BG)`: replacing that source needs their change too.
+- Sound (owner, 22.12.2026, #8): the motions follow the band from Ableton over Dante, as Resolume songs does. Arena takes it from dasio, our Dante sound card on that PC; wall-songs has its own device with `dlink` (zbynekdrlik/dstack).
+- The Dante network of the songs PC is closed: only programs on dstack's list may use it, by their whole path (zbynekdrlik/dstack#629), others get error 10013. Names and patches of Dante devices come from dcontroller, never from here.
 - The owner calls it an MVP: a small first version on the final stack.
+
+## Other projects on the songs PC
+- **Playing a song in Ableton outside an event:** ask the fohmixer session over peer, every time (owner, 22.12.2026). It guards the hall. Never start it from here and never ask the owner.
+- **Before a restart, a driver, a Windows setting, an install or a measurement on that PC:** tell the dasio session. It keeps the PC's Windows settings and sets changed ones back within 10 minutes.
+- **Before the owner sees the output of a song:** both outputs, `Arena - TXT` and `TXT`, are recorded at once while the song plays and compared; ours has to be at least usable against Resolume's (owner, 22.12.2026, #4).
 
 ## Build and test
 - Linux needs `libasound2-dev` for the MIDI input (`midir`).

@@ -59,6 +59,8 @@ pub struct Engine {
     /// The song that is on. `None` also while it is being opened and when there is no such song;
     /// then the picture is empty and `notes` say what is wrong.
     pub song: Option<String>,
+    /// The tempo of that song.
+    pub tempo: Option<Tempo>,
     /// What is on the picture now, by track.
     pub showing: Vec<String>,
     /// What the engine had to do differently than the song and the theme ask.
@@ -71,6 +73,27 @@ pub struct Engine {
     pub dropped: u64,
     /// The work of the drawing thread on one picture.
     pub draw: Spread,
+}
+
+/// Beats a minute.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Tempo {
+    /// As its file says. `None` for a song of Presenter without a file.
+    pub file: Option<f64>,
+    /// As Ableton tapped it at the start of the song. The motions go by it.
+    pub tapped: Option<f64>,
+}
+
+impl Tempo {
+    /// The tapped tempo is so far from the file that one of them is wrong. Half and double are
+    /// the same tempo, counted differently.
+    pub fn differs(&self) -> bool {
+        let Some((tapped, file)) = self.tapped.zip(self.file) else {
+            return false;
+        };
+        let octaves = (tapped / file).log2();
+        (octaves - octaves.round()).abs() > 0.03_f64.ln_1p() / std::f64::consts::LN_2
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -462,6 +485,23 @@ mod tests {
         status.event.songs = vec![song(1, Readiness::Textless)];
         status.midi.state = MidiState::Missing;
         assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
+    }
+
+    #[test]
+    fn a_tempo_more_than_three_percent_off_differs() {
+        let differs = |tapped| {
+            let file = Some(100.0);
+            Tempo { file, tapped }.differs()
+        };
+        assert!(!differs(None));
+        let (file, tapped) = (None, Some(100.0));
+        assert!(!Tempo { file, tapped }.differs(), "from nothing");
+        for same in [97.2, 100.0, 102.9, 50.0, 51.4, 200.0, 205.9] {
+            assert!(!differs(Some(same)), "{same}");
+        }
+        for other in [96.9, 103.1, 48.0, 51.6, 75.0, 150.0, 194.0, 206.1] {
+            assert!(differs(Some(other)), "{other}");
+        }
     }
 
     #[test]

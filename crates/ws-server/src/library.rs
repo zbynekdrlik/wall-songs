@@ -652,12 +652,12 @@ fn songs_in(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use ws_rig::presenter::Page;
 
     /// A root folder; it is removed at the end.
-    struct Root(PathBuf);
+    pub struct Root(pub PathBuf);
 
     impl Root {
         fn new(name: &str) -> Root {
@@ -667,7 +667,7 @@ mod tests {
         }
 
         /// Songs with the numbers of their files, and the table with the decks 6 and 7.
-        fn with_songs(name: &str) -> Root {
+        pub fn with_songs(name: &str) -> Root {
             let root = Root::new(name);
             root.write("songs/900.toml", &song(900, "a"));
             root.write("songs/901.toml", &song(901, "b"));
@@ -679,11 +679,11 @@ mod tests {
             std::fs::write(self.0.join(name), text).unwrap();
         }
 
-        fn remove(&self, name: &str) {
+        pub fn remove(&self, name: &str) {
             std::fs::remove_file(self.0.join(name)).unwrap();
         }
 
-        fn open(&self, config: &Config) -> Library {
+        pub fn open(&self, config: &Config) -> Library {
             Library::open(&self.0, config).unwrap()
         }
 
@@ -734,6 +734,7 @@ mod tests {
         let mut library = root.open(&Config::default());
         assert!(library.state().preparing);
         assert!(library.state().ready.is_empty());
+        assert!(library.is_waiting(&Key::File(root.0.join("songs/901.toml"))));
         assert_eq!(text(&mut library, Want::Phrases(901)), "b");
         assert!(
             library.state().ready.is_empty(),
@@ -889,6 +890,20 @@ mod tests {
         assert!(refused(&mut library, Want::Phrases(900)).contains("song 900"));
         assert_eq!(all(&mut library).ready, [901, 902]);
         assert_eq!(library.index().keys.len(), 2);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_told_and_a_missing_one_is_not() {
+        let root = Root::new("folder");
+        std::fs::remove_dir(root.0.join("songs")).unwrap();
+        let broken = |library: Library| library.state().broken;
+        assert_eq!(broken(root.open(&Config::default())), Vec::<String>::new());
+        root.write("songs", "a file, not a folder");
+        let told = broken(root.open(&Config::default()));
+        assert!(
+            told.len() == 1 && told[0].starts_with("songs: "),
+            "{told:?}"
+        );
     }
 
     #[test]

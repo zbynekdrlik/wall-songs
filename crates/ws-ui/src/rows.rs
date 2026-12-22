@@ -1,7 +1,7 @@
 //! The state in words and numbers for the operator.
 
 use ws_api::{
-    Asks, LastNote, Lead, Midi, MidiState, Presenter, PresenterState, Songs, Spread, Status,
+    Asks, LastNote, Lead, Midi, MidiState, Presenter, PresenterState, Songs, Spread, Status, Tempo,
 };
 
 /// Name and value of every line of the table.
@@ -10,6 +10,7 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
     let text = |text: &Option<String>| text.clone().unwrap_or_else(|| "–".into());
     let mut rows = vec![
         ("Skladba", text(&engine.song)),
+        ("Tempo", engine.tempo.as_ref().map_or("–".into(), tempo)),
         ("Na obraze", or_dash(engine.showing.join("\n"))),
         ("Riadi", lead(engine.lead).into()),
         ("MIDI", midi(&status.midi)),
@@ -60,6 +61,18 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
         rows.insert(2, ("Chybné súbory", status.songs.broken.join("\n")));
     }
     rows
+}
+
+fn tempo(tempo: &Tempo) -> String {
+    let bpm = |value: f64| number(value as f32);
+    match (tempo.tapped.map(bpm), tempo.file.map(bpm)) {
+        (None, None) => "neznáme, Ableton ho ešte neudal".into(),
+        (None, Some(file)) => format!("{file} zo súboru skladby"),
+        (Some(tapped), Some(file)) if tempo.differs() => {
+            format!("{tapped} podľa Abletonu, ale v súbore skladby je {file}")
+        }
+        (Some(tapped), _) => format!("{tapped} podľa Abletonu"),
+    }
 }
 
 fn lead(lead: Lead) -> &'static str {
@@ -225,6 +238,7 @@ mod tests {
         };
         for name in [
             "Skladba",
+            "Tempo",
             "Na obraze",
             "Posledná nota",
             "Pripravené skladby",
@@ -242,6 +256,24 @@ mod tests {
         assert!(rows(&status).iter().all(|row| row.0 != "Upozornenia"));
         status.engine.notes = vec!["a".into(), "b".into()];
         assert_eq!(value(&status, "Upozornenia"), "a\nb");
+    }
+
+    #[test]
+    fn the_tempo_says_where_it_comes_from() {
+        let mut status = status();
+        let mut told = |file, tapped| {
+            status.engine.tempo = Some(Tempo { file, tapped });
+            value(&status, "Tempo")
+        };
+        let file = Some(81.0);
+        assert_eq!(told(file, None), "81,0 zo súboru skladby");
+        assert_eq!(told(file, Some(80.99)), "81,0 podľa Abletonu");
+        assert_eq!(
+            told(file, Some(90.0)),
+            "90,0 podľa Abletonu, ale v súbore skladby je 81,0"
+        );
+        assert_eq!(told(None, Some(90.0)), "90,0 podľa Abletonu");
+        assert_eq!(told(None, None), "neznáme, Ableton ho ešte neudal");
     }
 
     #[test]

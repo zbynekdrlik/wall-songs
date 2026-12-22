@@ -117,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
@@ -131,12 +131,16 @@ jobs:
       - name: Software graphics card (lavapipe) and ALSA
         run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - name: Mutants of the diff
-        env: { NEXTEST_PROFILE: mutants }
+        env:
+          NEXTEST_PROFILE: mutants
+          # A changed program can ask for terabytes and take the whole runner down with it. The
+          # limit is for the tests only: a build out of memory would pass as "unviable".
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=5000000000
         # The page is not in git, but the build needs it: hence --gitignore=false.
         run: |
           git diff origin/main...HEAD -- '*.rs' > "$RUNNER_TEMP/pr.diff"
           if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then echo "no Rust in this change"; exit 0; fi
-          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/8 \
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/20 \
             --sharding round-robin --baseline=skip --timeout 90 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
 
   e2e:

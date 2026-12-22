@@ -5,6 +5,7 @@
 //! ([`notes`]), and [`cues`] decides what is on because of it.
 
 pub mod board;
+pub mod clip;
 pub mod command;
 pub mod config;
 pub mod cues;
@@ -20,6 +21,7 @@ pub mod presenter;
 pub mod recording;
 pub mod show;
 pub mod stand;
+pub mod tempo;
 pub mod texts;
 pub mod times;
 pub mod web;

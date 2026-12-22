@@ -1,5 +1,6 @@
 //! What the command line asks for.
 
+use crate::clip::Clip;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +18,8 @@ pub enum Command {
         out: PathBuf,
         notes: Option<PathBuf>,
     },
+    /// A phrase or a stretch of a song as pictures.
+    Clip(Clip),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,11 +31,16 @@ pub struct Arguments {
 pub const USAGE: &str = "wall-songs [--root DIR]
 wall-songs replay NOTES.txt [--root DIR]
 wall-songs still --at SECONDS --out FILE.png [--notes NOTES.txt] [--root DIR]
+wall-songs clip (--phrase NUMBER | --second NUMBER | --from SECONDS --to SECONDS)
+                --out (FOLDER | -) [--song FILE] [--fps NUMBER] [--width PIXELS] [--root DIR]
 wall-songs ports
 wall-songs --version";
 
 pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, String> {
     let mut arguments = arguments.peekable();
+    if arguments.next_if(|a| a == "clip").is_some() {
+        return Clip::parse(arguments);
+    }
     let words = ["still", "replay", "ports"];
     let word = arguments.next_if(|a| words.contains(&a.as_str()));
     let word = word.as_deref();

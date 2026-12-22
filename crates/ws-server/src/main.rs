@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use tracing::{error, info};
 use ws_engine::Renderer;
 use ws_midi::{Inputs, System};
+use ws_server::clip::Clip;
 use ws_server::command::{Command, USAGE, parse};
 use ws_server::config::{Config, default_root};
 use ws_server::cues::{Cues, Want};
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
         Command::Version => print(VERSION),
         Command::Ports => System.names().and_then(|names| print(&names.join("\n"))),
         Command::Still { at, out, notes } => still(&root, at, &out, notes.as_deref()),
+        Command::Clip(wanted) => clip(&root, &wanted),
         Command::Serve => serve(&root, None),
         Command::Replay(file) => Recording::read(&file).and_then(|recording| {
             let name = file.display().to_string();
@@ -90,6 +92,13 @@ fn ready(recording: &Recording) -> Texts {
         live: None,
         ahead: recording.texts.clone(),
     }
+}
+
+fn clip(root: &Path, wanted: &Clip) -> Result<(), String> {
+    let config = wanted.adapt(Config::load(root)?)?;
+    let song = Library::open(root, &config)?.song(&Want::Alone)?;
+    let song = song.ok_or("there is no song: config.toml names none, say which with --song")?;
+    wanted.write(&song.content, &config)
 }
 
 #[tokio::main(worker_threads = 2)]

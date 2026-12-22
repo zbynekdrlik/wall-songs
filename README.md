@@ -25,9 +25,27 @@ A change of the configuration, the song or the fonts is read when the engine sta
 
 How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.md).
 
-## A picture for a file
+## Pictures for a file
 
 `wall-songs still --at 2.5 --out picture.png` draws the picture 2.5 seconds after the start of the song, with the same code as the stream.
+
+`wall-songs clip` draws a motion as numbered pictures, as it looks on a black wall:
+
+```sh
+wall-songs clip --phrase 5 --out pictures                      # one phrase of the song, alone
+wall-songs clip --second 2 --out pictures                      # one of the second track
+wall-songs clip --from 12 --to 20.5 --out pictures             # everything between two times
+wall-songs clip --song 900.toml --phrase 5 --fps 10 --width 640 --out pictures
+```
+
+`--phrase` takes the number the phrase has in the song file, and the folder must be empty or new. Without `--song`, `--fps` and `--width` the clip is the song, the rate and the size of `config.toml`. The sound is a drum on every beat, as when the song plays by itself.
+
+With `--out -` the pictures go to the standard output instead, raw (RGBA, 8 bits). For a video:
+
+```sh
+wall-songs clip --phrase 5 --width 1280 --fps 60 --out - |
+  ffmpeg -f rawvideo -pixel_format rgba -video_size 1280x720 -framerate 60 -i - -pix_fmt yuv420p phrase-5.mp4
+```
 
 ## Licences
 
