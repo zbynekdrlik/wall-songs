@@ -10,6 +10,7 @@ Vision (owner, 24.11.2026, zbynekdrlik/wall-songs#1): a state-of-the-art, **AI-f
 Owner decisions of 24.11.2026 (all on zbynekdrlik/wall-songs#1):
 - The value is made in PREPARATION, not live. First focus: lyric texts with dynamic effects tied to the song's dynamics, position, tempo and sound.
 - TWO kinds of text, both first-class (owner, 22.12.2026): (1) text from Presenter, taken as a whole, with one type of animation applied; (2) animated texts tuned in great detail, stored in wall-songs per song and phrase, as the lyric clips are in resolume songs today. Never propose replacing (2) by automatic styling of (1).
+- The songs of the nearest event in AbleSet must ALWAYS be prepared (owner, 22.12.2026). Take the songs and their order from there; never ask him which song.
 - Style is separate from content: a change of the event or wall style is made once and applies to every song.
 - Authoring is MCP / AI-first, not a complicated operator UI.
 - The engine runs without any UI connected; the UI is a web page.
@@ -39,9 +40,14 @@ House stack (`~/.claude/rules/house-stack.md`, zbynekdrlik/airuleset#1333): read
 
 wall-songs: EVERY row applies (a Windows desktop app with a UI that renders video for the LED wall). Owner 21.11.2026: "musi to byt podobny projekt ako ine nase rust projekty, web rozhranie, ikonka dole v tray, vykony nizkolatencny graficky engine", and the stack "musi byt stale otvoreny aby sa rozvijal k lepsim verziam": a clearly better option for a layer goes through the rule's Stack evolution section (proposal with evidence, the owner decides), never a silent switch and never a silent weaker choice. Use each row's CURRENT version from the rule, never a reference project's older pin.
 
+Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not exist on Linux, the final platform (design version 2 on #1).
+<!-- airuleset:stack-exception wgpu — zbynekdrlik/wall-songs#1 -->
+
 ## Facts about the site (read 22.12.2026)
 - Song number is the key everywhere: Resolume deck `NNN` = Presenter library `NEW LEVEL` song `NNN ...` = AbleSet song `NNN ...`.
 - AbleSet serves the setlist with every song's sections (`children`: name, start in beats, duration) at `GET /api/setlist` on its host; the numeric tempo is often 0 there, the song name carries it (`{A 127 4/4}`).
+- The event in AbleSet = the top block of the setlist, from `MODE GO LIVE 1 !!!` to `MODE REC STOP`; every other song of the set follows it. There is no event date in the API.
+- Each song has its own font in Arena today, so style has three levels: event theme, song style, lock on one phrase.
 - Ableton triggers Arena by MIDI notes (Arena preset `Nl songs`, port `Ableton-FOH`): the song on channel 12 (note n = deck n+2 in deck order) and channel 10 (note n = deck n+102); the phrase = column n+1 on channel 14 (text layers 8 and 9 of the UI) and channel 9 (text layer 10). Backgrounds: channel 13; layer 7: channel 15.
 - The tuned lyric clips are shorter phrases than Presenter's slides (song 143: 33 clips, 18 different slides).
 - The lights (BlinderKitten, same PC) take colour from the NDI source `SONGS-SNV (Arena - BG)`: replacing that source needs their change too.
