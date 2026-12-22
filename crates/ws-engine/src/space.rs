@@ -9,7 +9,7 @@ use ws_model::Place;
 
 /// How far the viewer is from the wall. The width of the picture is then seen under an angle of
 /// 56 degrees: near enough for a turn to be dramatic, far enough not to bend a word at the side.
-const CAMERA: f32 = 1800.0;
+pub const CAMERA: f32 = 1800.0;
 /// Nearer than this part of the distance nothing can be seen any more.
 const NEAR: f32 = 0.08;
 /// From here on it begins to dissolve.
