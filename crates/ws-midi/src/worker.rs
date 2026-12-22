@@ -45,3 +45,24 @@ impl Drop for Worker {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn letting_go_of_it_waits_until_its_work_is_over() {
+        let over = Arc::new(AtomicBool::new(false));
+        let tell = over.clone();
+        let worker = Worker::spawn("test", move |stop| {
+            assert!(stop.after(Duration::from_secs(3600)), "it was let go");
+            // The end of the work takes its time, as closing a port does.
+            std::thread::sleep(Duration::from_millis(300));
+            tell.store(true, Ordering::Relaxed);
+        });
+        drop(worker.unwrap());
+        assert!(over.load(Ordering::Relaxed));
+    }
+}
