@@ -12,8 +12,10 @@ pub struct Config {
     pub height: u32,
     pub fps: u32,
     pub ndi: NdiConfig,
-    /// The song and the theme to show; without them the built-in sample.
+    pub midi: MidiConfig,
+    /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
+    /// The style of the event; without it that of the built-in sample.
     pub theme: Option<PathBuf>,
 }
 
@@ -26,6 +28,13 @@ pub struct NdiConfig {
     pub runtime: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MidiConfig {
+    /// How the name of the port begins on which Ableton sends its notes.
+    pub port: String,
+}
+
 impl Default for Config {
     fn default() -> Config {
         Config {
@@ -34,6 +43,7 @@ impl Default for Config {
             height: 1080,
             fps: 60,
             ndi: NdiConfig::default(),
+            midi: MidiConfig::default(),
             song: None,
             theme: None,
         }
@@ -45,6 +55,14 @@ impl Default for NdiConfig {
         NdiConfig {
             name: "TXT".into(),
             runtime: None,
+        }
+    }
+}
+
+impl Default for MidiConfig {
+    fn default() -> MidiConfig {
+        MidiConfig {
+            port: "Ableton-FOH".into(),
         }
     }
 }
@@ -72,6 +90,10 @@ impl Config {
         if !(16..=8192).contains(&config.width) || !(16..=8192).contains(&config.height) {
             let Config { width, height, .. } = config;
             return Err(format!("a picture of {width} x {height} cannot be drawn"));
+        }
+        if config.midi.port.trim().is_empty() {
+            // Every name begins with nothing: it would listen to any port.
+            return Err("midi: the port has no name".into());
         }
         let paths = [&mut config.song, &mut config.theme, &mut config.ndi.runtime];
         for path in paths.into_iter().flatten() {
@@ -108,6 +130,7 @@ mod tests {
         let config = parse("").unwrap();
         assert_eq!((config.width, config.height, config.fps), (1920, 1080, 60));
         assert_eq!((config.port, config.ndi.name.as_str()), (8940, "TXT"));
+        assert_eq!(config.midi.port, "Ableton-FOH");
         assert_eq!(
             (config.song, config.theme, config.ndi.runtime),
             (None, None, None)
@@ -139,6 +162,8 @@ mod tests {
             ("width = 15", "15 x 1080"),
             ("height = 8193", "1920 x 8193"),
             ("[ndi]\nnme = \"X\"", "nme"),
+            ("[midi]\nprt = \"X\"", "prt"),
+            ("[midi]\nport = \" \"", "no name"),
         ] {
             let error = parse(text).unwrap_err();
             assert!(error.contains(reason), "{text}: {error}");

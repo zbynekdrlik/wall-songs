@@ -13,15 +13,20 @@ const MAX_HEIGHT: usize = 8192;
 /// A glyph of a face, by the position of the face in the list given to [`Atlas::new`].
 pub type GlyphKey = (usize, u32);
 
+/// Points on the edge of a letter at which a spark can light up, at most.
+const RIM: usize = 48;
+
 /// Where a glyph is in the texture and how it sits on its origin.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Spot {
-    /// Left, top, right, bottom as parts of the texture.
-    pub uv: [f32; 4],
+    /// The middle of its field in the texture, as parts of the texture.
+    pub uv: [f32; 2],
     /// Field pixels.
     pub size: [f32; 2],
     /// The middle seen from the origin of the glyph, in field pixels, up positive.
     pub centre: [f32; 2],
+    /// Points on the edge of the letter, from the middle of the field, in field pixels.
+    pub rim: Vec<[f32; 2]>,
 }
 
 pub struct Atlas {
@@ -58,15 +63,18 @@ impl Atlas {
                     *cell = f16::from_f32(*value);
                 }
             }
-            let part = |x: usize, y: usize| [x as f32 / WIDTH as f32, y as f32 / height as f32];
-            let ([left, top], [right, bottom]) =
-                (part(x, y), part(x + field.width, y + field.height));
+            let size = [field.width as f32, field.height as f32];
+            let uv = [
+                (x as f32 + size[0] / 2.0) / WIDTH as f32,
+                (y as f32 + size[1] / 2.0) / height as f32,
+            ];
             spots.insert(
                 *key,
                 Spot {
-                    uv: [left, top, right, bottom],
-                    size: [field.width as f32, field.height as f32],
+                    uv,
+                    size,
                     centre: field.centre,
+                    rim: rim(field),
                 },
             );
         }
@@ -78,10 +86,37 @@ impl Atlas {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn blank(width: usize, height: usize) -> Atlas {
+        Atlas {
+            width,
+            height,
+            distance: vec![f16::ZERO; width * height],
+            spots: HashMap::new(),
+        }
+    }
+
     /// `None` for a glyph that draws nothing, like a space.
     pub fn spot(&self, key: GlyphKey) -> Option<&Spot> {
         self.spots.get(&key)
     }
+}
+
+/// Points on the edge of the letter, spread evenly over its height.
+fn rim(field: &Field) -> Vec<[f32; 2]> {
+    let [middle_x, middle_y] = [field.width, field.height].map(|size| size as f32 / 2.0);
+    let on_edge: Vec<[f32; 2]> = field
+        .distance
+        .iter()
+        .enumerate()
+        .filter(|(_, distance)| distance.abs() <= 0.5)
+        .map(|(i, _)| {
+            let (x, y) = ((i % field.width) as f32, (i / field.width) as f32);
+            [x + 0.5 - middle_x, middle_y - y - 0.5]
+        })
+        .collect();
+    let step = on_edge.len().div_ceil(RIM).max(1);
+    on_edge.into_iter().step_by(step).collect()
 }
 
 /// The fields of the glyphs that draw something, measured on several threads.
@@ -166,13 +201,40 @@ mod tests {
         let atlas = Atlas::new(std::slice::from_ref(&face), keys).unwrap();
         assert!(atlas.spot((0, space)).is_none());
         let centre = |spot: &Spot| {
-            let x = (spot.uv[0] + spot.uv[2]) / 2.0 * atlas.width as f32;
-            let y = (spot.uv[1] + spot.uv[3]) / 2.0 * atlas.height as f32;
+            let x = spot.uv[0] * atlas.width as f32;
+            let y = spot.uv[1] * atlas.height as f32;
             atlas.distance[y as usize * atlas.width + x as usize].to_f32()
         };
         // The middle of an H is its bar, the middle of an O is a hole.
         assert!(centre(atlas.spot((0, h)).unwrap()) > 5.0);
         assert!(centre(atlas.spot((0, o)).unwrap()) < -3.0);
+    }
+
+    #[test]
+    fn the_rim_is_on_the_edge_from_the_top_to_the_bottom() {
+        let face = Fonts::built_in().fallback();
+        let glyph = face.shape("O").0[0].glyph;
+        let atlas = Atlas::new(std::slice::from_ref(&face), vec![(0, glyph)]).unwrap();
+        let spot = atlas.spot((0, glyph)).unwrap();
+        assert!(
+            (RIM / 2..=RIM).contains(&spot.rim.len()),
+            "{}",
+            spot.rim.len()
+        );
+        for [x, y] in &spot.rim {
+            let column = spot.uv[0] * atlas.width as f32 + x;
+            let row = spot.uv[1] * atlas.height as f32 - y;
+            let distance = atlas.distance[row as usize * atlas.width + column as usize];
+            assert!(distance.to_f32().abs() <= 0.5, "{distance} at {x} {y}");
+        }
+        let high = spot.size[1] / 2.0 - crate::field::MARGIN;
+        let ends = |sign: f32| {
+            spot.rim
+                .iter()
+                .map(|p| p[1] * sign)
+                .fold(f32::MIN, f32::max)
+        };
+        assert!(ends(1.0) > high * 0.9 && ends(-1.0) > high * 0.9);
     }
 
     #[test]

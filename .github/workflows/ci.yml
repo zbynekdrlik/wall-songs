@@ -85,8 +85,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-nextest }
-      - name: Software graphics card (lavapipe), the runner has none
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Software graphics card (lavapipe), the runner has none, and ALSA for the MIDI input
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo nextest run --workspace
 
@@ -103,8 +103,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-llvm-cov" }
-      - name: Software graphics card (lavapipe)
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Software graphics card (lavapipe) and ALSA
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - name: Lines covered, not under the floor
         run: cargo llvm-cov nextest --workspace --fail-under-lines "$(cat .github/coverage-floor)"
 
@@ -117,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
@@ -128,8 +128,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-mutants" }
-      - name: Software graphics card (lavapipe)
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Software graphics card (lavapipe) and ALSA
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - name: Mutants of the diff
         env:
           NEXTEST_PROFILE: mutants
@@ -140,7 +140,7 @@ jobs:
         run: |
           git diff origin/main...HEAD -- '*.rs' > "$RUNNER_TEMP/pr.diff"
           if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then echo "no Rust in this change"; exit 0; fi
-          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/8 \
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/20 \
             --sharding round-robin --baseline=skip --timeout 90 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
 
   e2e:
@@ -156,8 +156,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - name: Software graphics card (lavapipe)
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Software graphics card (lavapipe) and ALSA
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - run: cargo build -p ws-server
       - name: Playwright on the real service
         working-directory: e2e

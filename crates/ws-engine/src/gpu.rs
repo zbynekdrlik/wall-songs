@@ -3,26 +3,25 @@
 //! The drawing thread submits the work and goes on: [`Renderer::draw`] returns a [`Drawn`], and
 //! whoever wants the pixels waits for them with [`Drawn::wait`], on any thread. The pictures on
 //! the way share a ring of [`RING`] buffers; a buffer comes back when its picture is dropped.
+//!
+//! One renderer serves every song: a [`Loader`] puts their letters on the card, and
+//! [`Renderer::change`] says which of them are drawn.
 
-use crate::CANVAS;
-use crate::atlas::Atlas;
-use crate::content::{Content, Glyph, Scene};
-use crate::field::REACH;
+use crate::content::Content;
+use crate::glow::{self, Glow, begin};
+use crate::letters::{Letters, Loader};
+use crate::pipelines::{LIGHT, OUT, Pipelines};
+use crate::scene::Scene;
 use crate::still::Still;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
-use wgpu::util::DeviceExt;
 
 /// Pictures that can be on their way from the graphics card at once.
 pub const RING: usize = 4;
 
 /// A picture takes a few milliseconds. A card that needs this long has hung or was reset.
-const PATIENCE: Duration = Duration::from_secs(2);
-
-/// Linear light needs more than 8 bits.
-const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GpuError {
@@ -60,15 +59,15 @@ pub struct Renderer {
     trouble: Trouble,
     width: u32,
     height: u32,
-    glyphs: wgpu::Buffer,
-    field: wgpu::BindGroup,
+    pipelines: Pipelines,
+    loader: Loader,
+    /// Of the song that is drawn.
+    letters: Letters,
+    glow: Glow,
     light: wgpu::TextureView,
     light_group: wgpu::BindGroup,
     out: wgpu::Texture,
     out_view: wgpu::TextureView,
-    draw_light: wgpu::RenderPipeline,
-    draw_letters: wgpu::RenderPipeline,
-    draw_out: wgpu::RenderPipeline,
     /// Buffers that carry no picture now, and the way back for the others.
     free: Receiver<wgpu::Buffer>,
     back: Sender<wgpu::Buffer>,
@@ -107,7 +106,6 @@ impl Renderer {
             lost.set(format!("it was lost ({reason:?}) {text}"));
         });
 
-        let field = load_field(&device, &queue, content.atlas());
         let target = |label, format, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -130,26 +128,21 @@ impl Renderer {
         let out = target("out", OUT, wgpu::TextureUsages::COPY_SRC);
         let out_view = out.create_view(&Default::default());
 
-        let pipelines = Pipelines::new(&device);
+        let half = glow::half(width, height);
+        let pipelines = Pipelines::new(&device, [width, height], half);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let field = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("field"),
-            layout: &pipelines.letters.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&field),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let glow = Glow::new(&device, &pipelines, &sampler, half);
+        let loader = Loader {
+            device: device.clone(),
+            queue: queue.clone(),
+            layout: pipelines.glyphs.clone(),
+            sampler,
+        };
+        let letters = loader.load(content)?;
         let light_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("light"),
             layout: &pipelines.out.get_bind_group_layout(0),
@@ -170,21 +163,19 @@ impl Renderer {
         }
         let renderer = Renderer {
             adapter: format!("{} ({:?})", info.name, info.backend),
-            // Never empty, also for a song without a text.
-            glyphs: glyph_buffer(&device, content.most_glyphs().max(1)),
+            pipelines,
+            loader,
+            letters,
+            glow,
             device,
             queue,
             trouble,
             width,
             height,
-            field,
             light,
             light_group,
             out,
             out_view,
-            draw_light: pipelines.light,
-            draw_letters: pipelines.letters,
-            draw_out: pipelines.out,
             free,
             back,
         };
@@ -197,7 +188,19 @@ impl Renderer {
         &self.adapter
     }
 
-    /// Starts drawing a scene of the content given to [`Renderer::new`] and returns at once.
+    /// What puts the letters of other songs on this graphics card, on any thread.
+    pub fn loader(&self) -> Loader {
+        self.loader.clone()
+    }
+
+    /// From the next picture on the scenes are those of another song. This costs nothing: its
+    /// letters are on the card already. Returns the letters of the song before, for whoever wants
+    /// to come back to it or to let go of it on another thread.
+    pub fn change(&mut self, letters: Letters) -> Letters {
+        std::mem::replace(&mut self.letters, letters)
+    }
+
+    /// Starts drawing a scene of the song whose letters are in use, and returns at once.
     /// `None` when every buffer of the ring still carries an earlier picture: then nothing is
     /// drawn.
     pub fn draw(&mut self, scene: &Scene) -> Result<Option<Drawn>, GpuError> {
@@ -209,23 +212,52 @@ impl Renderer {
             buffer,
             back: self.back.clone(),
         };
-        let count = scene.glyphs.len() as u32;
-        self.queue
-            .write_buffer(&self.glyphs, 0, bytemuck::cast_slice(&scene.glyphs));
+        let shadows = scene.shadows.len() as u32;
+        let glyphs = shadows + scene.glyphs.len() as u32;
+        let letters_from = size_of_val(&scene.shadows[..]) as u64;
+        for (buffer, from, bytes) in [
+            (
+                &self.letters.glyphs,
+                0,
+                bytemuck::cast_slice(&scene.shadows),
+            ),
+            (
+                &self.letters.glyphs,
+                letters_from,
+                bytemuck::cast_slice(&scene.glyphs),
+            ),
+            (&self.letters.sparks, 0, bytemuck::cast_slice(&scene.sparks)),
+        ] {
+            self.queue.write_buffer(buffer, from, bytes);
+        }
 
+        let pipelines = &self.pipelines;
+        let draw = |pass: &mut wgpu::RenderPass, pipeline, glyphs| {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &self.letters.group, &[]);
+            pass.draw(0..4, glyphs);
+        };
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        let glows = scene.glows();
+        if glows {
+            self.glow.spread(&mut encoder, pipelines, |pass| {
+                draw(pass, &pipelines.light, shadows..glyphs);
+            });
+        }
         {
             let mut pass = begin(&mut encoder, &self.light);
-            pass.set_bind_group(0, &self.field, &[]);
-            pass.set_vertex_buffer(0, self.glyphs.slice(..));
-            pass.set_pipeline(&self.draw_light);
-            pass.draw(0..4, 0..count);
-            pass.set_pipeline(&self.draw_letters);
-            pass.draw(0..4, 0..count);
+            draw(&mut pass, &pipelines.letters, 0..shadows);
+            if glows {
+                self.glow.lay(&mut pass, pipelines);
+            }
+            draw(&mut pass, &pipelines.letters, shadows..glyphs);
+            pass.set_pipeline(&pipelines.sparks);
+            pass.set_vertex_buffer(0, self.letters.sparks.slice(..));
+            pass.draw(0..4, 0..scene.sparks.len() as u32);
         }
         {
             let mut pass = begin(&mut encoder, &self.out_view);
-            pass.set_pipeline(&self.draw_out);
+            pass.set_pipeline(&pipelines.out);
             pass.set_bind_group(0, &self.light_group, &[]);
             pass.draw(0..3, 0..1);
         }
@@ -359,193 +391,4 @@ impl Picture {
 /// wgpu copies rows only to multiples of 256 bytes.
 fn stride(width: u32) -> u32 {
     (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-}
-
-fn glyph_buffer(device: &wgpu::Device, glyphs: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("glyphs"),
-        size: (glyphs * size_of::<Glyph>()) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
-}
-
-fn load_field(device: &wgpu::Device, queue: &wgpu::Queue, atlas: &Atlas) -> wgpu::TextureView {
-    device
-        .create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("field"),
-                size: wgpu::Extent3d {
-                    width: atlas.width as u32,
-                    height: atlas.height as u32,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R16Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&atlas.distance),
-        )
-        .create_view(&Default::default())
-}
-
-/// A pass that draws on an empty, fully transparent picture.
-fn begin<'a>(
-    encoder: &'a mut wgpu::CommandEncoder,
-    target: &wgpu::TextureView,
-) -> wgpu::RenderPass<'a> {
-    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        ..Default::default()
-    })
-}
-
-struct Pipelines {
-    light: wgpu::RenderPipeline,
-    letters: wgpu::RenderPipeline,
-    out: wgpu::RenderPipeline,
-}
-
-impl Pipelines {
-    fn new(device: &wgpu::Device) -> Pipelines {
-        let module = device.create_shader_module(wgpu::include_wgsl!("text.wgsl"));
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let texture = |filterable| wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
-        let layout = |entries: &[wgpu::BindGroupLayoutEntry]| {
-            let group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: None,
-                entries,
-            });
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                bind_group_layouts: &[Some(&group)],
-                ..Default::default()
-            })
-        };
-        let field = layout(&[
-            entry(0, texture(true)),
-            entry(
-                1,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            ),
-        ]);
-        let picture = layout(&[entry(0, texture(false))]);
-        let glyph = wgpu::VertexBufferLayout {
-            array_stride: size_of::<Glyph>() as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![
-                0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4
-            ],
-        };
-        let sizes = [
-            ("CANVAS_WIDTH", f64::from(CANVAS[0])),
-            ("CANVAS_HEIGHT", f64::from(CANVAS[1])),
-        ];
-        let reach = [("REACH", f64::from(REACH))];
-        let pipeline =
-            |name, layout, vertex, topology, buffers: &[_], fragment, constants, target| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(name),
-                    layout: Some(layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some(vertex),
-                        compilation_options: wgpu::PipelineCompilationOptions {
-                            constants: if buffers.is_empty() { &[] } else { &sizes },
-                            ..Default::default()
-                        },
-                        buffers,
-                    },
-                    primitive: wgpu::PrimitiveState {
-                        topology,
-                        ..Default::default()
-                    },
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(fragment),
-                        compilation_options: wgpu::PipelineCompilationOptions {
-                            constants,
-                            ..Default::default()
-                        },
-                        targets: &[Some(target)],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            };
-        let target = |format, blend| wgpu::ColorTargetState {
-            format,
-            blend,
-            write_mask: wgpu::ColorWrites::ALL,
-        };
-        let strongest = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Max,
-        };
-        let strongest = wgpu::BlendState {
-            color: strongest,
-            alpha: strongest,
-        };
-        let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        let strip = wgpu::PrimitiveTopology::TriangleStrip;
-        let list = wgpu::PrimitiveTopology::TriangleList;
-        let glyphs = [Some(glyph)];
-        Pipelines {
-            light: pipeline(
-                "light",
-                &field,
-                "corner",
-                strip,
-                &glyphs,
-                "light",
-                &reach,
-                target(LIGHT, Some(strongest)),
-            ),
-            letters: pipeline(
-                "letters",
-                &field,
-                "corner",
-                strip,
-                &glyphs,
-                "letter",
-                &[],
-                target(LIGHT, Some(over)),
-            ),
-            out: pipeline(
-                "out",
-                &picture,
-                "whole",
-                list,
-                &[],
-                "out",
-                &[],
-                target(OUT, None),
-            ),
-        }
-    }
 }

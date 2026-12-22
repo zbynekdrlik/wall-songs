@@ -1,6 +1,6 @@
 //! The real program, started the way the scheduled task starts it. It draws on whatever graphics
-//! card there is; NDI is pointed at a place where it is not, so that every machine behaves the
-//! same.
+//! card there is; NDI and the MIDI port are pointed at a place where they are not, so that every
+//! machine behaves the same. The notes come from a file, which takes the place of the port.
 
 use futures_util::StreamExt;
 use std::io::{Read, Write};
@@ -8,7 +8,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use ws_api::{EngineState, OutputState, Status};
+use ws_api::{Asks, EngineState, Health, Lead, MidiState, OutputState, Status};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs");
 /// A software graphics card on a busy machine needs a while for the first picture.
@@ -35,10 +35,22 @@ impl Root {
             "config.toml",
             &format!(
                 "port = {port}\nwidth = 640\nheight = 360\nfps = 30\nsong = \"song.toml\"\n\
-                 [ndi]\nname = \"TEST\"\nruntime = \"no-ndi-here\""
+                 [ndi]\nname = \"TEST\"\nruntime = \"no-ndi-here\"\n\
+                 [midi]\nport = \"no-port-here\""
             ),
         );
         root.write("song.toml", SONG);
+        root
+    }
+
+    /// Two songs that notes can ask for, in the decks 6 and 7. They have no lengths, like those
+    /// that Ableton leads: a phrase stays until the next one.
+    fn with_songs(name: &str) -> Root {
+        let root = Root::new(name);
+        std::fs::create_dir(root.path.join("songs")).unwrap();
+        root.write("songs/900.toml", CAROL);
+        root.write("songs/901.toml", OTHER);
+        root.write("decks.toml", "6 = 900\n7 = 901\n8 = 12");
         root
     }
 
@@ -47,7 +59,19 @@ impl Root {
     }
 
     fn start(&self) -> Service {
+        self.start_with(&[])
+    }
+
+    /// Notes written by hand instead of the port.
+    fn replay(&self, notes: &str) -> Service {
+        self.write("notes.txt", notes);
+        let file = self.path.join("notes.txt");
+        self.start_with(&["replay", file.to_str().unwrap()])
+    }
+
+    fn start_with(&self, arguments: &[&str]) -> Service {
         let child = Command::new(PROGRAM)
+            .args(arguments)
             .arg("--root")
             .arg(&self.path)
             .stderr(Stdio::piped())
@@ -70,6 +94,31 @@ impl Drop for Root {
 
 const SONG: &str = "number = 7\ntitle = \"Skúška\"\nbpm = 60\n\
                     [[main]]\nnumber = 1\ntext = \"Radujme sa!\"";
+
+const CAROL: &str = r#"
+number = 900
+title = "Koleda"
+bpm = 120
+motion = ["rise", "leave"]
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+[[main]]
+number = 3
+text = "Radujme sa!"
+[[second]]
+number = 2
+text = "Veseľme sa!"
+"#;
+
+const OTHER: &str = r#"
+number = 901
+title = "Druhá"
+bpm = 90
+[[main]]
+number = 1
+text = "Nám, nám narodil sa"
+"#;
 
 struct Service {
     child: Child,
@@ -171,17 +220,142 @@ fn a_broken_song_is_told_and_drawn_as_soon_as_it_is_repaired() {
     let root = Root::new("broken");
     root.write("song.toml", "number = \"seven\"");
     let mut service = root.start();
-    let failed = service.until(|s| s.engine.state == EngineState::Failed);
-    let error = failed.engine.error.unwrap();
-    assert!(
-        error.contains("song.toml") && error.contains("number"),
-        "{error}"
-    );
+    let broken = service.until(|s| s.engine.pictures > 0 && !s.engine.notes.is_empty());
+    assert_eq!(broken.engine.song, None);
+    assert_eq!(broken.engine.lead, Lead::Waiting);
+    for told in [&broken.engine.notes, &broken.songs.broken] {
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains("song.toml") && told[0].contains("number"),
+            "{told:?}"
+        );
+    }
     root.write("song.toml", SONG);
-    let repaired = service.until(|s| s.engine.state == EngineState::Drawing);
-    assert_eq!(repaired.engine.error, None);
-    let told = log_of(&root.path).matches("the engine failed").count();
-    assert!(told >= 1);
+    let repaired = service.until(|s| s.engine.song.is_some());
+    assert_eq!(repaired.engine.lead, Lead::Alone);
+    assert_eq!(repaired.engine.notes, Vec::<String>::new());
+    service.until(|s| s.songs.broken.is_empty() && s.engine.showing == ["Radujme sa!"]);
+    let log = log_of(&root.path);
+    assert!(!log.contains("the engine failed"), "it drew on: {log}");
+}
+
+/// Waits until exactly this text is on.
+fn showing(text: &'static str) -> impl Fn(&Status) -> bool {
+    move |status| status.engine.showing == [text]
+}
+
+// The pauses between the notes are long enough to see every state on a slow machine, and each run
+// is short enough for the mutation gate, which ends a test after 30 seconds.
+
+#[test]
+fn notes_start_the_phrases_of_both_tracks() {
+    let root = Root::with_songs("phrases");
+    let mut service = root.replay(
+        "0   13 5 100      # a background, not for the texts\n\
+         3   deck 6\n\
+         3   main 1        # together with its song\n\
+         6   second 2\n\
+         9   12 4 100      # the same song again\n\
+         9   main 9        # there is no such phrase\n\
+         12  main 3\n",
+    );
+    let first = service.until(|s| s.engine.pictures > 0);
+    assert_eq!(first.engine.song.as_deref(), Some("7 Skúška"));
+
+    let carol = service.until(showing("Narodil sa Kristus Pán"));
+    assert_eq!(carol.engine.lead, Lead::Notes);
+    assert_eq!(carol.engine.song.as_deref(), Some("900 Koleda"));
+    assert_eq!(carol.midi.state, MidiState::Replay);
+    assert_eq!(carol.songs.ready, [900, 901]);
+    assert_eq!(carol.midi.last.unwrap().asks, Asks::Main(1));
+
+    // The other track takes the place; a phrase that is not there leaves it alone.
+    service.until(showing("Veseľme sa!"));
+    let missing = service.until(|s| s.midi.last.is_some_and(|n| n.asks == Asks::Main(9)));
+    assert_eq!(missing.engine.showing, ["Veseľme sa!"]);
+    let last = service.until(showing("Radujme sa!"));
+    assert_eq!(last.midi.notes, 7);
+
+    let log = log_of(&root.path);
+    for told in ["cue=second 2", "this song is on already", "no such phrase"] {
+        assert!(log.contains(told), "{told}: {log}");
+    }
+}
+
+#[test]
+fn a_change_of_the_song_costs_no_picture() {
+    let root = Root::with_songs("change");
+    let mut service = root.replay(
+        "0   deck 6\n\
+         0   main 1\n\
+         3   deck 7\n\
+         6   main 1\n\
+         9   deck 8\n\
+         9   main 1\n",
+    );
+    service.until(showing("Narodil sa Kristus Pán"));
+    let empty = service.until(|s| s.engine.song.as_deref() == Some("901 Druhá"));
+    assert_eq!(empty.midi.last.unwrap().asks, Asks::Deck(7));
+    service.until(|s| s.engine.song.is_some() && s.engine.showing.is_empty());
+    service.until(showing("Nám, nám narodil sa"));
+
+    let without = service.until(|s| s.midi.state == MidiState::Ended && !s.engine.notes.is_empty());
+    assert_eq!(without.engine.song, None);
+    let why = &without.engine.notes[0];
+    assert!(why.contains("song 12"), "{why}");
+    let last = service.until(|s| s.engine.showing.is_empty());
+    assert_eq!(last.engine.error, None);
+
+    let log = log_of(&root.path);
+    // Every song was on the graphics card before its note.
+    let changes: Vec<_> = log
+        .lines()
+        .filter(|l| l.contains("the song is on"))
+        .collect();
+    assert_eq!(changes.len(), 2, "{log}");
+    for change in changes {
+        assert!(change.contains("empty_pictures=0"), "{change}");
+    }
+    // They were loaded beside the drawing.
+    let drawing = log.find("engine ready").unwrap();
+    assert!(log.rfind("song loaded").unwrap() > drawing, "{log}");
+    assert!(log.contains("there is no usable file of song 12"), "{log}");
+}
+
+#[test]
+fn a_song_can_be_changed_while_it_is_on() {
+    let root = Root::with_songs("edit");
+    let mut service = root.replay("0 deck 6\n0 main 3\n");
+    service.until(|s| s.engine.showing == ["Radujme sa!"]);
+    root.write("songs/900.toml", "number = 900");
+    let broken = service.until(|s| !s.songs.broken.is_empty());
+    assert!(broken.songs.broken[0].contains("900.toml"), "{broken:?}");
+    assert_eq!(broken.engine.showing, ["Radujme sa!"], "the last good one");
+    root.write(
+        "songs/900.toml",
+        &CAROL.replace("Radujme sa!", "Radujme sa, veseľme sa!"),
+    );
+    let changed = service.until(|s| s.engine.showing == ["Radujme sa, veseľme sa!"]);
+    assert!(changed.songs.broken.is_empty());
+}
+
+#[test]
+fn without_the_port_it_draws_and_says_what_is_missing() {
+    let root = Root::new("no-port");
+    let mut service = root.start();
+    let status = service.until(|s| s.engine.pictures > 0 && s.midi.state == MidiState::Missing);
+    assert!(status.midi.error.is_some());
+    assert_eq!(status.midi.port.as_deref(), Some("no-port-here"));
+    assert_eq!(status.health(), Health::Attention);
+    service.until(|s| s.engine.pictures > status.engine.pictures);
+    assert!(log_of(&root.path).contains("no notes can come"));
+}
+
+#[test]
+fn the_ports_are_listed_or_the_reason_is_told() {
+    let run = Command::new(PROGRAM).arg("ports").output().unwrap();
+    let said = String::from_utf8(run.stderr).unwrap();
+    assert_eq!(run.status.success(), said.is_empty(), "{said}");
 }
 
 #[test]
@@ -189,7 +363,10 @@ fn a_broken_configuration_still_has_a_page_that_tells_it() {
     // The usual port may be taken on a developer's machine, so the file is broken only after the
     // start: the engine reads it again when it starts again.
     let root = Root::new("config");
-    root.write("song.toml", "");
+    root.write(
+        "config.toml",
+        &format!("port = {}\ntheme = \"gone.toml\"", root.port),
+    );
     let mut service = root.start();
     service.until(|s| s.engine.state == EngineState::Failed);
     root.write("config.toml", "fps = \"many\"");
@@ -305,6 +482,56 @@ fn a_still_is_written_without_a_service() {
         Some(1),
         "a song that cannot be read"
     );
+}
+
+/// One picture of `CAROL` without its second track, by itself or as the notes lead it.
+fn still(root: &Root, notes: Option<&str>, at: &str) -> Vec<u8> {
+    // By itself a song plays both tracks at once; with one track both ways can be compared.
+    let song = CAROL.split("[[second]]").next().unwrap();
+    root.write("song.toml", song);
+    root.write("songs/900.toml", song);
+    let out = root.path.join("a.png");
+    let mut run = Command::new(PROGRAM);
+    run.args(["still", "--at", at, "--out"]).arg(&out);
+    run.arg("--root").arg(&root.path);
+    if let Some(notes) = notes {
+        root.write("notes.txt", notes);
+        run.arg("--notes").arg(root.path.join("notes.txt"));
+    }
+    let done = run.output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+    std::fs::read(out).unwrap()
+}
+
+// Pictures are compared with `==`, because `assert_eq!` would print all of their bytes.
+
+#[test]
+fn a_recorded_run_is_drawn_again_exactly() {
+    let root = Root::with_songs("again");
+    // As wall-songs records it: the song's note, a phrase, its key released, another phrase.
+    let recorded = "2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6\n\
+                    2026-12-22T18:02:14.6045123Z 14 0 90  # main 1\n\
+                    2026-12-22T18:02:14.9045123Z 14 0 0\n\
+                    2026-12-22T18:02:19.6045123Z 14 2 90  # main 3\n";
+    // The first phrase plays by itself from the start of the song.
+    let by_itself = still(&root, None, "0.25");
+    let by_note = still(&root, Some(recorded), "3.75");
+    assert!(by_note == by_itself, "a quarter of a second after its note");
+    let later = still(&root, Some(recorded), "3.8");
+    assert!(later != by_itself, "it moves");
+    let before = still(&root, Some(recorded), "3.4");
+    assert!(before != by_itself, "before the first phrase");
+}
+
+#[test]
+fn a_phrase_without_a_length_stays_until_the_next_one() {
+    let root = Root::with_songs("stays");
+    let nothing = still(&root, Some("0 deck 6"), "600");
+    // Its motions are "rise" and "leave"; without an end there is nothing to leave at.
+    let long = still(&root, Some("0 deck 6\n0 main 3"), "600");
+    assert!(long != nothing, "it is still there");
+    let minute = still(&root, Some("0 deck 6\n0 main 3"), "60");
+    assert!(minute == long, "it does not change");
 }
 
 #[test]

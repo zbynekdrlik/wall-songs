@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 ws-api = { workspace = true }
 ws-engine = { workspace = true }
+ws-midi = { workspace = true }
 ws-model = { workspace = true }
 ws-ndi = { workspace = true }
 axum = { version = "0.8.9", features = ["ws"] }
@@ -20,6 +21,7 @@ rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+time = { workspace = true }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 toml = { workspace = true }
 tracing = { workspace = true }
@@ -28,6 +30,7 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+png = "0.18"
 tokio-tungstenite = "0.30"
 
 [lints]
