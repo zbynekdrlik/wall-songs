@@ -420,6 +420,7 @@ mod tests {
             r#"set = "opacity"
                keys = [{ second = 0, to = 0 }, { second = 1, to = 0 }, { second = 1, to = 1 }]"#,
         );
+        assert_eq!(jump.problem(1, 60.0), None);
         let opacity = |s: f64| Look::of(std::slice::from_ref(&jump), 0, &at(s)).opacity;
         assert_eq!(opacity(0.999), 0.0);
         assert_eq!(opacity(1.0), 1.0);

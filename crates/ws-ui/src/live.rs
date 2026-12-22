@@ -1,5 +1,7 @@
-//! The state as the service pushes it over its WebSocket.
+//! The start of the page in the browser, and the state as the service pushes it over its
+//! WebSocket.
 
+use crate::Page;
 use leptos::prelude::*;
 use std::time::Duration;
 use wasm_bindgen::JsCast;
@@ -12,11 +14,12 @@ const TRY_AGAIN: Duration = Duration::from_secs(2);
 /// browser does not know yet.
 const SILENCE: Duration = Duration::from_secs(5);
 
-/// The latest state; `None` while the service does not answer.
-pub fn follow() -> ReadSignal<Option<Status>> {
+#[wasm_bindgen::prelude::wasm_bindgen(start)]
+pub fn start() {
+    console_error_panic_hook::set_once();
     let (status, set_status) = signal(None);
     connect(set_status, StoredValue::new(None));
-    status
+    mount_to_body(move || view! { <Page status=status/> });
 }
 
 /// Opens one connection; when it ends, the next one is opened after a pause.

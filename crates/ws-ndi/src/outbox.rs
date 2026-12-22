@@ -83,7 +83,11 @@ mod tests {
             outbox.offer(n).unwrap();
         }
         drop(outbox);
-        assert_eq!(seen.iter().collect::<Vec<_>>(), (0..8).collect::<Vec<_>>());
+        // `try_iter`: at the end of the drop everything is done already.
+        assert_eq!(
+            seen.try_iter().collect::<Vec<_>>(),
+            (0..8).collect::<Vec<_>>()
+        );
     }
 
     #[test]

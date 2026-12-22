@@ -1,0 +1,231 @@
+name: CI
+
+on:
+  # Work on dev always has a pull request to main; its run covers every push to dev.
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The version on the development machine, so that both see the same lints.
+  RUST: 1.100.1
+  # The page's version of wasm-bindgen (crates/ws-ui/Cargo.toml).
+  WASM_BINDGEN: 0.2.130
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}", components: rustfmt }
+      - run: cargo fmt --all --check
+
+  version:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: The version is higher than on main
+        run: python3 scripts/check_version.py origin/main
+
+  # The page is built once; every job that builds the service embeds this result.
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST }}
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: "trunk@0.22.2,wasm-bindgen-cli@${{ env.WASM_BINDGEN }}" }
+      - name: Clippy for the browser
+        run: cargo clippy -p ws-ui --all-targets --target wasm32-unknown-unknown -- -D warnings
+      - name: Build the page
+        working-directory: crates/ws-ui
+        run: trunk build --release
+      - name: Test the page in headless Chrome
+        run: |
+          export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner
+          export CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver"
+          cargo test -p ws-ui --target wasm32-unknown-unknown --test dom
+      - uses: actions/upload-artifact@v4
+        with: { name: page, path: crates/ws-ui/dist, if-no-files-found: error }
+
+  test:
+    needs: [ui]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: page, path: crates/ws-ui/dist }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}", components: clippy }
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-nextest }
+      - name: Software graphics card (lavapipe), the runner has none
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo nextest run --workspace
+
+  coverage:
+    needs: [ui]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: page, path: crates/ws-ui/dist }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}", components: llvm-tools }
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: "cargo-nextest,cargo-llvm-cov" }
+      - name: Software graphics card (lavapipe)
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Lines covered, not under the floor
+        run: cargo llvm-cov nextest --workspace --fail-under-lines "$(cat .github/coverage-floor)"
+
+  # Changes the code of the pull request in small ways; the tests have to notice each of them.
+  mutants:
+    if: github.event_name == 'pull_request'
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { name: page, path: crates/ws-ui/dist }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}" }
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: "cargo-nextest,cargo-mutants" }
+      - name: Software graphics card (lavapipe)
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Mutants of the diff
+        # The page is not in git, but the build needs it: hence --gitignore=false.
+        run: |
+          git diff origin/main...HEAD -- '*.rs' > "$RUNNER_TEMP/pr.diff"
+          if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then echo "no Rust in this change"; exit 0; fi
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/4 \
+            --baseline=skip --timeout 60 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
+
+  e2e:
+    needs: [ui]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: page, path: crates/ws-ui/dist }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}" }
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Software graphics card (lavapipe)
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - run: cargo build -p ws-server
+      - name: Playwright on the real service
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npx playwright test
+
+  windows:
+    needs: [ui]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: page, path: crates/ws-ui/dist }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}", components: clippy }
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-nextest }
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests, drawing on the software card of Windows (WARP)
+        run: cargo nextest run --workspace
+      - run: cargo build --release -p ws-server -p ws-tray
+      - name: Bundle
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module ./installer/WallSongs.Install.psm1 -Force
+          $version = Get-ExeVersion target/release/wall-songs.exe
+          $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($version -ne $want) { throw "the exe says $version, Cargo.toml $want" }
+          New-Item -ItemType Directory bundle/licenses | Out-Null
+          Copy-Item target/release/wall-songs.exe, target/release/wall-songs-tray.exe bundle
+          Copy-Item installer/*.ps1, installer/*.psm1 bundle
+          Copy-Item assets/fonts/*-OFL.txt bundle/licenses
+      - name: Install the bundle, let the watchdog work, remove it
+        shell: powershell
+        run: ./installer/tests/real-install.ps1 -Bundle bundle
+      - uses: actions/upload-artifact@v4
+        with: { name: wall-songs-windows, path: bundle, if-no-files-found: error }
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pester in Windows PowerShell 5.1, as on the songs PC
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Module Pester -MinimumVersion 5.0
+          $result = Invoke-Pester -Path installer/tests -PassThru -Output Detailed
+          if ($result.FailedCount -gt 0 -or $result.PassedCount -eq 0) { exit 1 }
+
+  all-pass:
+    if: always()
+    needs: [fmt, version, ui, test, coverage, mutants, e2e, windows, installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          # Two jobs compare with main and have nothing to compare on main itself.
+          MAY_SKIP: ${{ github.event_name == 'push' && 'version mutants' || '' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          may_skip = os.environ["MAY_SKIP"].split()
+          bad = {name: job["result"] for name, job in json.loads(os.environ["NEEDS"]).items()
+                 if job["result"] != "success" and not (name in may_skip and job["result"] == "skipped")}
+          print("not passed:", bad)
+          sys.exit(1 if bad else 0)
+          PY
