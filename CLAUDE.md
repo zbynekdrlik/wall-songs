@@ -7,6 +7,14 @@ Scope (owner, 21.11.2026): visuals on the LED wall during songs, with transition
 
 Vision (owner, 24.11.2026, zbynekdrlik/wall-songs#1): a state-of-the-art, **AI-first** solution optimised for our goal: high-quality dynamic visuals tied to the song and its dynamics, which ANY operator can run without special skills. Resolume has a million manual features nobody can learn, and its results are poor against what we want.
 
+Owner decisions of 24.11.2026 (all on zbynekdrlik/wall-songs#1):
+- The value is made in PREPARATION, not live. First focus: lyric texts with dynamic effects tied to the song's dynamics, position, tempo and sound.
+- Style is separate from content: a change of the event or wall style is made once and applies to every song.
+- Authoring is MCP / AI-first, not a complicated operator UI.
+- The engine runs without any UI connected; the UI is a web page.
+- Multiplatform, Windows first. The PC moves to Linux once wall-songs has replaced Resolume there. Rust is preferred where a good option exists.
+- 22.12.2026: he paused the project because it did not feel like a real replacement of Resolume songs. Lead with a concrete proposal he can see, not with technology questions.
+
 ## What it is NOT (owner corrections, 21.11. and 24.11.2026)
 - Not another Resolume and not a feature-for-feature replacement of it: no decks / layers / clips / parameter panels, no migration of the old composition. Never frame a design question as "which Resolume mode first".
 - Output is NDI streams to resolume bridge (bridge PC), which drives the LED wall. Spout is used only on the bridge PC.
@@ -30,10 +38,12 @@ House stack (`~/.claude/rules/house-stack.md`, zbynekdrlik/airuleset#1333): read
 
 wall-songs: EVERY row applies (a Windows desktop app with a UI that renders video for the LED wall). Owner 21.11.2026: "musi to byt podobny projekt ako ine nase rust projekty, web rozhranie, ikonka dole v tray, vykony nizkolatencny graficky engine", and the stack "musi byt stale otvoreny aby sa rozvijal k lepsim verziam": a clearly better option for a layer goes through the rule's Stack evolution section (proposal with evidence, the owner decides), never a silent switch and never a silent weaker choice. Use each row's CURRENT version from the rule, never a reference project's older pin.
 
-## Open at project start
-- The songs PC itself (address, Resolume version, outputs, inputs for audio/tempo) is not recorded anywhere yet. Find it out with the owner; box access goes through remoteos.
-- The product design (how lyrics and tempo arrive, how the operator drives it, which effects first) is this project's first ticket, worked with the owner, INSIDE the stack above.
-- The owner calls it an MVP for now: keep the first version small, but on the house stack from line one (MVP = fewer features, never a throwaway technology).
+## Facts about the site (read 22.12.2026)
+- Song number is the key everywhere: Resolume deck `NNN` = Presenter library `NEW LEVEL` song `NNN ...` = AbleSet song `NNN ...`.
+- AbleSet serves the setlist with every song's sections (`children`: name, start in beats, duration) at `GET /api/setlist` on its host; the numeric tempo is often 0 there, the song name carries it (`{A 127 4/4}`).
+- Arena's hand-made lyric clips are shorter phrases than Presenter's slides (song 143: 33 clips, 18 different slides), so slide triggers alone do not time them.
+- The lights (BlinderKitten, same PC) take colour from the NDI source `SONGS-SNV (Arena - BG)`: replacing that source needs their change too.
+- The owner calls it an MVP: a small first version on the final stack.
 
 ## Branches
 Two-branch workflow: `dev` for work, `main` for releases, PR dev → main.
