@@ -349,14 +349,38 @@ mod tests {
 
     #[test]
     fn a_word_and_its_letters_grow_around_the_middle_of_a_capital() {
-        let text = laid("HH\nHH", 0.5);
+        let text = laid("HHHH\nHH", 0.5);
         for (index, middle) in text.words.iter().enumerate() {
-            let [_, bottom, _, top] = ink(&word(&text, index));
-            let drawn = (bottom + top) / 2.0;
-            assert!((middle[1] - drawn).abs() < 2.0, "{middle:?}, drawn {drawn}");
+            let [left, bottom, right, top] = ink(&word(&text, index));
+            let drawn = [(left + right) / 2.0, (bottom + top) / 2.0];
+            let off = [middle[0] - drawn[0], middle[1] - drawn[1]];
+            assert!(off.iter().all(|o| o.abs() < 2.0), "{middle:?}, {drawn:?}");
             let own = text.letters.iter().filter(|l| l.word == index);
             assert!(own.into_iter().all(|l| l.centre[1] == middle[1]));
         }
+    }
+
+    #[test]
+    fn one_more_row_has_to_be_worth_it() {
+        let face = Fonts::built_in().fallback();
+        let em = AREA.capital / face.capital();
+        let words = [vec!["HHHH".to_string(), "HHHH".to_string()]];
+        let shaped = shape(&face, &words);
+        let width = (2.0 * shaped[0][0].width + face.space()) * em;
+        let keys = shaped[0].iter().flat_map(|w| &w.glyphs);
+        let keys = keys.map(|g| (0, g.glyph)).collect();
+        let atlas = Atlas::new(std::slice::from_ref(&face), keys).unwrap();
+        // So much of the width of one row there is; two rows always fit in full size.
+        let rows_in = |part: f32| {
+            let area = Area {
+                size: [width * part, 2000.0],
+                ..AREA
+            };
+            rows(&lay(&shaped, &face, 0, &atlas, &area, 1.0))
+        };
+        assert_eq!(rows_in(1.01), [2]);
+        assert_eq!(rows_in(0.98), [2], "2 % larger letters are not worth a row");
+        assert_eq!(rows_in(0.95), [1, 1]);
     }
 
     #[test]
@@ -405,6 +429,7 @@ mod tests {
         assert!(split(&[2.0, 2.0], 0.0, 1).iter().eq([&(0..2)]));
         // The spaces count: 3 + 3 spaces of 2 is wider than 2 + 2 spaces.
         assert_eq!(split(&[1.0, 1.0, 1.0, 3.0], 2.0, 2), [0..2, 2..4]);
+        assert_eq!(split(&[1.0, 1.0, 1.0, 3.0], 1.8, 2), [0..2, 2..4]);
     }
 
     #[test]
