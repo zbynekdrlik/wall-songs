@@ -605,7 +605,7 @@ mod tests {
         let after = now();
         let colour = |song: &Prepared| {
             let scene = crate::show::alone(song, 1.0);
-            scene.glyphs[0].colour
+            scene.glyphs[0].fill
         };
         for (before, after) in before.iter().zip(&after) {
             assert_ne!(colour(before), colour(after), "{}", before.title());

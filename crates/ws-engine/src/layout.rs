@@ -1,6 +1,6 @@
 //! Where every letter of a phrase stands: as large as the style allows and the area takes.
 
-use crate::atlas::{Atlas, GlyphKey};
+use crate::atlas::{Atlas, GlyphKey, Spot};
 use crate::field::{EM, MARGIN};
 use crate::fonts::{Face, Shaped};
 use ws_model::song::{letter_at, letter_count};
@@ -28,29 +28,57 @@ pub struct ShapedWord {
     pub width: f32,
 }
 
+/// The left, bottom, right and top end of something on the canvas.
+pub type Ends = [f32; 4];
+
 /// A phrase as it stands on the canvas when nothing moves it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Laid {
     pub centre: [f32; 2],
-    /// The middle of each word.
-    pub words: Vec<[f32; 2]>,
+    /// The height of a capital letter.
+    pub capital: f32,
+    /// The size of one pixel of a distance field.
+    pub unit: f32,
+    pub ends: Ends,
+    pub words: Vec<Word>,
     pub letters: Vec<Letter>,
     pub glyphs: Vec<LaidGlyph>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Word {
+    pub centre: [f32; 2],
+    pub ends: Ends,
+    /// How many letters its middle is to the right of the middle of its row.
+    pub step: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Letter {
     pub word: usize,
     pub centre: [f32; 2],
+    pub ends: Ends,
+    /// How many letters it is to the right of the middle of its word.
+    pub step: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LaidGlyph {
     pub letter: usize,
-    /// The middle of the glyph's field and half of its size.
+    /// The middle of the glyph's field, and how far it is above the line the letter stands on.
     pub centre: [f32; 2],
-    pub half: [f32; 2],
-    pub uv: [f32; 4],
+    pub above: f32,
+    pub spot: Spot,
+}
+
+/// The ends of two things together.
+fn together(a: Ends, b: Ends) -> Ends {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
 }
 
 /// The words of each line, shaped.
@@ -131,8 +159,12 @@ pub fn lay(
     };
 
     let scale = fit(&rows);
+    let [x, y] = area.centre;
     let mut laid = Laid {
         centre: area.centre,
+        capital: capital * scale,
+        unit: scale / EM,
+        ends: [x, y, x, y],
         words: Vec::new(),
         letters: Vec::new(),
         glyphs: Vec::new(),
@@ -142,30 +174,65 @@ pub fn lay(
         let line = top - (above + pitch * number as f32) * scale;
         let middle = line + capital * scale / 2.0;
         let mut x = area.centre[0] - width_of(row) * scale / 2.0;
-        for word in &words[row.clone()] {
+        // The row by letters; the room between two words counts as one.
+        let count = |word: &ShapedWord| letter_count(&word.text) as f32;
+        let row = &words[row.clone()];
+        let all = row.iter().map(|word| count(word) + 1.0).sum::<f32>() - 1.0;
+        let mut before = 0.0;
+        for word in row {
             let index = laid.words.len();
-            laid.words.push([x + word.width * scale / 2.0, middle]);
             let first = laid.letters.len();
-            laid.letters.extend(letters(word).map(|[from, to]| Letter {
-                word: index,
-                centre: [x + (from + to) / 2.0 * scale, middle],
-            }));
+            let middle_of = |count: f32| (count - 1.0) / 2.0;
+            let ends = |[from, to]: [f32; 2]| {
+                [
+                    x + from * scale,
+                    line,
+                    x + to * scale,
+                    line + capital * scale,
+                ]
+            };
+            laid.letters
+                .extend(letters(word).enumerate().map(|(i, [from, to])| Letter {
+                    word: index,
+                    centre: [x + (from + to) / 2.0 * scale, middle],
+                    ends: ends([from, to]),
+                    step: i as f32 - middle_of(count(word)),
+                }));
             for glyph in &word.glyphs {
                 let Some(spot) = spot(glyph) else { continue };
-                let unit = scale / EM;
+                let above = glyph.y * scale + spot.centre[1] * laid.unit;
+                let letter = first + letter_at(&word.text, glyph.at);
+                let centre = [
+                    x + glyph.x * scale + spot.centre[0] * laid.unit,
+                    line + above,
+                ];
+                let half = spot.size.map(|size| (size / 2.0 - MARGIN) * laid.unit);
+                let ink = [
+                    centre[0] - half[0],
+                    centre[1] - half[1],
+                    centre[0] + half[0],
+                    centre[1] + half[1],
+                ];
+                let ends = &mut laid.letters[letter].ends;
+                *ends = together(*ends, ink);
                 laid.glyphs.push(LaidGlyph {
-                    letter: first + letter_at(&word.text, glyph.at),
-                    centre: [
-                        x + glyph.x * scale + spot.centre[0] * unit,
-                        line + glyph.y * scale + spot.centre[1] * unit,
-                    ],
-                    half: [spot.size[0] * unit / 2.0, spot.size[1] * unit / 2.0],
-                    uv: spot.uv,
+                    letter,
+                    centre,
+                    above,
+                    spot: spot.clone(),
                 });
             }
+            let own = laid.letters[first..].iter().map(|letter| letter.ends);
+            laid.words.push(Word {
+                centre: [x + word.width * scale / 2.0, middle],
+                ends: own.fold(ends([0.0, word.width]), together),
+                step: before + middle_of(count(word)) - middle_of(all),
+            });
+            before += count(word) + 1.0;
             x += (word.width + space) * scale;
         }
     }
+    laid.ends = laid.words.iter().map(|w| w.ends).fold(laid.ends, together);
     laid
 }
 
@@ -258,9 +325,7 @@ mod tests {
 
     /// Left, bottom, right and top end of what is drawn.
     fn ink(laid: &Laid) -> [f32; 4] {
-        // Canvas units per field pixel, from the width of the glyph in the texture.
-        let unit = |g: &LaidGlyph| g.half[0] * 2.0 / ((g.uv[2] - g.uv[0]) * 4096.0);
-        let edge = |g: &LaidGlyph, axis: usize| g.half[axis] - MARGIN * unit(g);
+        let edge = |g: &LaidGlyph, axis: usize| (g.spot.size[axis] / 2.0 - MARGIN) * laid.unit;
         let ends = |axis: usize| {
             let low = laid.glyphs.iter().map(|g| g.centre[axis] - edge(g, axis));
             let high = laid.glyphs.iter().map(|g| g.centre[axis] + edge(g, axis));
@@ -274,8 +339,8 @@ mod tests {
         let mut rows: Vec<(f32, usize)> = Vec::new();
         for word in &laid.words {
             match rows.last_mut() {
-                Some((y, count)) if (*y - word[1]).abs() < 1.0 => *count += 1,
-                _ => rows.push((word[1], 1)),
+                Some((y, count)) if (*y - word.centre[1]).abs() < 1.0 => *count += 1,
+                _ => rows.push((word.centre[1], 1)),
             }
         }
         rows.into_iter().map(|(_, count)| count).collect()
@@ -307,7 +372,7 @@ mod tests {
     fn word(laid: &Laid, word: usize) -> Laid {
         let own = |glyph: &&LaidGlyph| laid.letters[glyph.letter].word == word;
         Laid {
-            glyphs: laid.glyphs.iter().filter(own).copied().collect(),
+            glyphs: laid.glyphs.iter().filter(own).cloned().collect(),
             ..laid.clone()
         }
     }
@@ -345,6 +410,43 @@ mod tests {
         // Between two words there is the space and the free sides of the two letters at it.
         let wanted = em * face.space() + sides;
         assert!((space - wanted).abs() < 3.0, "{space}, expected {wanted}");
+    }
+
+    #[test]
+    fn a_word_and_its_letters_grow_around_the_middle_of_a_capital() {
+        let text = laid("HHHH\nHH", 0.5);
+        for (index, own_word) in text.words.iter().enumerate() {
+            let middle = own_word.centre;
+            let [left, bottom, right, top] = ink(&word(&text, index));
+            let drawn = [(left + right) / 2.0, (bottom + top) / 2.0];
+            let off = [middle[0] - drawn[0], middle[1] - drawn[1]];
+            assert!(off.iter().all(|o| o.abs() < 2.0), "{middle:?}, {drawn:?}");
+            let own = text.letters.iter().filter(|l| l.word == index);
+            assert!(own.into_iter().all(|l| l.centre[1] == middle[1]));
+        }
+    }
+
+    #[test]
+    fn one_more_row_has_to_be_worth_it() {
+        let face = Fonts::built_in().fallback();
+        let em = AREA.capital / face.capital();
+        let words = [vec!["HHHH".to_string(), "HHHH".to_string()]];
+        let shaped = shape(&face, &words);
+        let width = (2.0 * shaped[0][0].width + face.space()) * em;
+        let keys = shaped[0].iter().flat_map(|w| &w.glyphs);
+        let keys = keys.map(|g| (0, g.glyph)).collect();
+        let atlas = Atlas::new(std::slice::from_ref(&face), keys).unwrap();
+        // So much of the width of one row there is; two rows always fit in full size.
+        let rows_in = |part: f32| {
+            let area = Area {
+                size: [width * part, 2000.0],
+                ..AREA
+            };
+            rows(&lay(&shaped, &face, 0, &atlas, &area, 1.0))
+        };
+        assert_eq!(rows_in(1.01), [2]);
+        assert_eq!(rows_in(0.98), [2], "2 % larger letters are not worth a row");
+        assert_eq!(rows_in(0.95), [1, 1]);
     }
 
     #[test]
@@ -393,6 +495,7 @@ mod tests {
         assert!(split(&[2.0, 2.0], 0.0, 1).iter().eq([&(0..2)]));
         // The spaces count: 3 + 3 spaces of 2 is wider than 2 + 2 spaces.
         assert_eq!(split(&[1.0, 1.0, 1.0, 3.0], 2.0, 2), [0..2, 2..4]);
+        assert_eq!(split(&[1.0, 1.0, 1.0, 3.0], 1.8, 2), [0..2, 2..4]);
     }
 
     #[test]
@@ -411,6 +514,45 @@ mod tests {
         }
         // The middle of a word is the middle of its letters.
         let ends = (text.letters[0].centre[0] + text.letters[1].centre[0]) / 2.0;
-        assert!((text.words[0][0] - ends).abs() < 10.0);
+        assert!((text.words[0].centre[0] - ends).abs() < 10.0);
+    }
+
+    #[test]
+    fn every_part_knows_its_ends() {
+        let text = laid("SA\nPÁg", 0.5);
+        assert!((text.capital - 115.0).abs() < 0.01);
+        let ink = ink(&text);
+        for (side, sign) in [-1.0, -1.0, 1.0, 1.0].into_iter().enumerate() {
+            // Never less than what is drawn, and more only by the free sides of the letters.
+            let more = (text.ends[side] - ink[side]) * sign;
+            assert!((-0.01..15.0).contains(&more), "side {side}: {more}");
+        }
+        let inside =
+            |a: Ends, b: Ends| a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+        for letter in &text.letters {
+            let word = &text.words[letter.word];
+            assert!(inside(letter.ends, word.ends) && inside(word.ends, text.ends));
+            assert!(letter.ends[0] < letter.centre[0] && letter.centre[0] < letter.ends[2]);
+        }
+        // Below the line only the last letter goes, above a capital only the accent.
+        let [s, _, p, accent, g] = [0, 1, 2, 3, 4].map(|i: usize| text.letters[i].ends);
+        assert!(g[1] < p[1] - 10.0 && accent[3] > p[3] + 10.0);
+        assert!((s[3] - s[1] - 115.0).abs() < 6.0);
+        // A glyph knows how high it is above the line.
+        let [first, .., last] = &text.glyphs[..] else {
+            panic!("no glyphs");
+        };
+        assert!((first.above - 57.5).abs() < 2.0, "{}", first.above);
+        assert!(last.above < first.above - 10.0, "{}", last.above);
+    }
+
+    #[test]
+    fn steps_count_the_letters_from_the_middle() {
+        let text = laid("SA PÁN\nA", 0.5);
+        let steps: Vec<f32> = text.letters.iter().map(|l| l.step).collect();
+        assert_eq!(steps, [-0.5, 0.5, -1.0, 0.0, 1.0, 0.0]);
+        // Letters and one space: S A _ P Á N; the middles of the words are at 0.5 and 4.
+        let steps: Vec<f32> = text.words.iter().map(|w| w.step).collect();
+        assert_eq!(steps, [-2.0, 1.5, 0.0]);
     }
 }

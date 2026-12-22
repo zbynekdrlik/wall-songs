@@ -1,81 +1,87 @@
-# A sample from a public-domain Christmas carol. It shows the three things a phrase can do:
-# fade, land on the beat and glow with the sound. Songs of the band never belong into this repo.
+# A sample from a public-domain Christmas carol. It shows how a song is written: a motion for the
+# whole song, phrases with a motion of their own, and one that is tuned to the last letter.
+# Songs of the band never belong into this repo.
 number = 900
 title = "Narodil sa Kristus Pán (ukážka)"
 bpm = 120
 
-# The words come in one after another and leave together.
+# What a phrase does when it does not say anything else. The names are in assets/motions.toml.
+motion = ["rise", "breathe", "leave"]
+
+# The second text is a small one under the main text. Without this line both stand in the middle
+# and take turns.
+second_place = "below"
+
+# A motion of this song. Changed here, it changes everywhere it is used.
+[[motions.bells.words]]
+set = "roll"
+repeat = { beat = 2 }
+keys = [{ beat = 0, to = -4 }, { beat = 1, to = 4, ease = "smooth" }, { beat = 2, to = -4, ease = "smooth" }]
+
+[[motions.bells.letters]]
+set = "glow"
+across = { beat = 1 }
+repeat = { beat = 2 }
+keys = [{ beat = 0, to = 1.2 }, { beat = 1, to = 0.2, ease = "out" }]
+
 [[main]]
 number = 1
 text = "Narodil sa Kristus Pán"
 beats = 8
 
-[[main.words]]
-set = "opacity"
-each = { beat = 1 }
-keys = [{ beat = 0, to = 0 }, { beat = 1, to = 1, ease = "out" }]
-
-[[main.whole]]
-set = "opacity"
-keys = [{ beat = 7, to = 1 }, { beat = 8, to = 0, ease = "in" }]
-
-[[main.whole]]
-set = "glow"
-sound = "low"
-quiet = 0.15
-loud = 0.7
-
-# Each word falls from the front and lands exactly on its beat.
+# Each word lands on a beat, and at the end the wind takes the letters.
 [[main]]
 number = 2
 text = "Radujme sa!"
 beats = 8
+motion = [{ use = "land", speed = 0.5 }, "sparkle", "blow"]
 lock = { colour = "#ffd166" }
 
-[[main.words]]
-set = "scale"
-each = { beat = 1 }
-keys = [{ beat = 0.5, to = 3.2 }, { beat = 1, to = 1, ease = "in" }]
-
-[[main.words]]
-set = "opacity"
-each = { beat = 1 }
-keys = [{ beat = 0.5, to = 0 }, { beat = 0.9, to = 1 }]
-
-[[main.whole]]
-set = "glow"
-sound = "low"
-quiet = 0.2
-loud = 1
-
-# The letters appear one by one; the seventh is tuned on its own.
 [[main]]
 number = 3
 text = "Veseľme sa!"
 beats = 8
+motion = ["focus", { use = "float", strength = 1.5 }, "melt"]
+
+# The bells are the motion of this song that is defined above.
+[[main]]
+number = 4
+text = "Z ruže kvitne kvet nám"
+beats = 8
+motion = ["slam", "bells", "twitch", "fly"]
+
+# Tuned by hand: the outline and its light come with the motion, the last word fills up on the
+# fourth beat and its last letter falls over.
+[[main]]
+number = 5
+text = "Z rodu kráľovského"
+beats = 8
+motion = ["cascade", { use = "neon", without = ["fill"] }, "leave"]
+
+[[main.words]]
+set = "fill"
+only = [1, 2]
+keys = [{ beat = 0, to = 0 }]
+
+[[main.words]]
+set = "fill"
+only = 3
+keys = [{ beat = 3.5, to = 0 }, { beat = 4, to = 1, ease = "in" }]
 
 [[main.letters]]
-set = "opacity"
-each = { beat = 0.25 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.5, to = 1 }]
-
-[[main.letters]]
-set = "glow"
-only = 7
-keys = [{ beat = 4, to = 0 }, { beat = 5, to = 1, ease = "out" }]
+set = "roll"
+only = -1
+keys = [{ beat = 5, to = 0 }, { beat = 6.5, to = 35, ease = "bounce" }]
 
 # The second text goes on under the first one.
 [[second]]
 number = 1
 text = "Nám, nám narodil sa"
 beats = 16
+motion = ["open", "leave"]
 
 [second.lock]
 font = "Big Shoulders"
 weight = 700
 colour = "#bfe3ff"
 glow = "#3aa0ff"
-
-[[second.whole]]
-set = "opacity"
-keys = [{ beat = 8, to = 0 }, { second = 5, to = 1, ease = "smooth" }]

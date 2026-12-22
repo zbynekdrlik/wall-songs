@@ -3,43 +3,23 @@
 use crate::atlas::{Atlas, AtlasFull};
 use crate::fonts::{Face, Fonts};
 use crate::layout::{Area, Laid, lay, shape};
-use bytemuck::{Pod, Zeroable};
-use ws_model::{Colour, Look, Moment, Phrase, Song, Sound, Stage, Style, Theme, Track};
+use crate::scene::{Colours, Scene};
+use ws_model::{
+    Colour, Moment, Moves, Phrase, SecondPlace, Song, SongError, Sound, Stage, Style, Theme, Track,
+};
 
-/// The room of the main text and of the second text under it.
-const AREAS: [Area; 2] = [
-    Area {
-        centre: [0.0, 0.0],
-        size: [1612.0, 670.0],
-        capital: 230.0,
-    },
-    Area {
-        centre: [0.0, -430.0],
-        size: [1612.0, 130.0],
-        capital: 80.0,
-    },
-];
-
-/// One glyph of a picture: everything the graphics card needs to draw it.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
-pub struct Glyph {
-    /// Middle and half size in canvas units.
-    pub centre: [f32; 2],
-    pub half: [f32; 2],
-    /// Left, top, right, bottom in the atlas.
-    pub uv: [f32; 4],
-    /// Linear colour and opacity.
-    pub colour: [f32; 4],
-    /// Linear colour and strength of the light around it.
-    pub glow: [f32; 4],
-}
-
-/// A picture before it is drawn.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Scene {
-    pub glyphs: Vec<Glyph>,
-}
+/// The room of a text in the middle of the wall.
+const MIDDLE: Area = Area {
+    centre: [0.0, 0.0],
+    size: [1612.0, 670.0],
+    capital: 230.0,
+};
+/// The room of the second text when it stands under the main one.
+const BELOW: Area = Area {
+    centre: [0.0, -430.0],
+    size: [1612.0, 130.0],
+    capital: 80.0,
+};
 
 /// A song in the style of an event, measured and placed. It does not change; another song or
 /// another style is another `Content`.
@@ -52,12 +32,14 @@ pub struct Content {
 
 struct Prepared {
     laid: Laid,
-    colour: [f32; 3],
-    glow: [f32; 3],
+    moves: Moves,
+    colours: Colours,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum PrepareError {
+    #[error(transparent)]
+    Song(#[from] SongError),
     #[error("song {song}: {source}")]
     Atlas { song: u16, source: AtlasFull },
 }
@@ -91,8 +73,9 @@ impl Faces<'_> {
 }
 
 impl Content {
-    /// Resolves the styles, measures the letters and places every phrase.
+    /// Resolves styles and motions, measures the letters and places every phrase.
     pub fn prepare(song: Song, theme: &Theme, fonts: &Fonts) -> Result<Content, PrepareError> {
+        let moves = song.moves(theme)?;
         let mut faces = Faces {
             fonts,
             names: Vec::new(),
@@ -138,20 +121,28 @@ impl Content {
             song: song.number,
             source,
         })?;
-        let tracks = [0, 1].map(|track: usize| {
-            shaped[track]
-                .iter()
-                .map(|(style, face, lines)| Prepared {
-                    laid: lay(
-                        lines,
-                        &faces[*face],
-                        *face,
-                        &atlas,
-                        &AREAS[track],
-                        style.size,
-                    ),
-                    colour: linear(style.colour),
-                    glow: linear(style.glow),
+        let second = match song.second_place {
+            SecondPlace::Centre => &MIDDLE,
+            SecondPlace::Below => &BELOW,
+        };
+        let areas = [&MIDDLE, second];
+        let mut track = 0;
+        let tracks = moves.map(|moves| {
+            let area = areas[track];
+            let phrases = shaped[track].iter().zip(moves);
+            track += 1;
+            phrases
+                .map(|((style, face, lines), moves)| Prepared {
+                    laid: lay(lines, &faces[*face], *face, &atlas, area, style.size),
+                    moves,
+                    colours: Colours {
+                        letters: linear(style.colour),
+                        accent: linear(style.accent),
+                        glow: linear(style.glow),
+                        outline: linear(style.outline),
+                        shadow: linear(style.shadow_colour),
+                        shadow_strength: style.shadow.clamp(0.0, 1.0),
+                    },
                 })
                 .collect()
         });
@@ -185,17 +176,20 @@ impl Content {
     /// The picture with these phrases on and this sound. The same input gives the same picture.
     pub fn scene(&self, stage: &Stage, sound: &Sound) -> Scene {
         let mut scene = Scene::default();
-        for (track, playing) in stage.iter().enumerate() {
+        for (track, playing) in self.tracks.iter().zip(stage) {
             let Some(playing) = playing else { continue };
-            let phrases = self.song.track(Track::ALL[track]);
-            let prepared = self.tracks[track].get(playing.phrase);
-            if let (Some(phrase), Some(prepared)) = (phrases.get(playing.phrase), prepared) {
+            if let Some(phrase) = track.get(playing.phrase) {
                 let moment = Moment {
                     seconds: playing.seconds,
-                    bpm: self.song.bpm,
                     sound: *sound,
                 };
-                draw(&mut scene, phrase, prepared, &moment);
+                scene.add(
+                    &phrase.laid,
+                    &phrase.moves,
+                    &phrase.colours,
+                    &moment,
+                    playing.strength,
+                );
             }
         }
         scene
@@ -217,48 +211,6 @@ fn written(phrase: &Phrase, capitals: bool) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn draw(scene: &mut Scene, phrase: &Phrase, prepared: &Prepared, moment: &Moment) {
-    let laid = &prepared.laid;
-    let whole = Look::of(&phrase.whole, 0, moment);
-    let words: Vec<Look> = (0..laid.words.len())
-        .map(|i| Look::of(&phrase.words, i, moment))
-        .collect();
-    let letters: Vec<Look> = (0..laid.letters.len())
-        .map(|i| Look::of(&phrase.letters, i, moment))
-        .collect();
-    for glyph in &laid.glyphs {
-        let place = &laid.letters[glyph.letter];
-        let (word, letter) = (words[place.word], letters[glyph.letter]);
-        let opacity = whole.opacity * word.opacity * letter.opacity;
-        let scale = whole.scale * word.scale * letter.scale;
-        if opacity <= 0.0 || scale <= 0.0 {
-            continue;
-        }
-        // Each level grows around its own middle and carries the levels inside it along.
-        let centre = [0, 1].map(|axis: usize| {
-            let word_centre = laid.words[place.word][axis];
-            let in_letter = (glyph.centre[axis] - place.centre[axis]) * letter.scale;
-            let in_word = (place.centre[axis] - word_centre + in_letter) * word.scale;
-            let in_phrase = (word_centre - laid.centre[axis] + in_word) * whole.scale;
-            laid.centre[axis] + in_phrase
-        });
-        let [r, g, b] = prepared.colour;
-        let [glow_r, glow_g, glow_b] = prepared.glow;
-        scene.glyphs.push(Glyph {
-            centre,
-            half: glyph.half.map(|half| half * scale),
-            uv: glyph.uv,
-            colour: [r, g, b, opacity],
-            glow: [
-                glow_r,
-                glow_g,
-                glow_b,
-                (whole.glow + word.glow + letter.glow) * opacity,
-            ],
-        });
-    }
-}
-
 /// Light has to be added in linear values; a colour is written in sRGB.
 fn linear(colour: Colour) -> [f32; 3] {
     [colour.r, colour.g, colour.b].map(|channel| {
@@ -274,6 +226,8 @@ fn linear(colour: Colour) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::Glyph;
+    use glam::{Mat3, Vec2, Vec3};
     use ws_model::Playing;
 
     fn theme(font: &str) -> Theme {
@@ -291,7 +245,19 @@ mod tests {
     }
 
     fn main_at(phrase: usize, seconds: f64) -> Stage {
-        [Some(Playing { phrase, seconds }), None]
+        [Some(Playing::new(phrase, seconds)), None]
+    }
+
+    /// Where the middle of a glyph is on the canvas and how large a pixel of its field is there.
+    fn seen(glyph: &Glyph) -> ([f32; 2], f32) {
+        let [x, y, z] = glyph.now.map(|[x, y, z, _]| Vec3::new(x, y, z));
+        let there = Mat3::from_cols(x, y, z).inverse();
+        let point = |x: f32, y: f32| {
+            let at = there * Vec3::new(x, y, 1.0);
+            at.truncate() / at.z
+        };
+        let middle = point(0.0, 0.0);
+        (middle.into(), point(1.0, 0.0).distance(middle))
     }
 
     const STILL: &str = "[[main]]\nnumber = 1\ntext = \"sa Pán\"\n";
@@ -327,31 +293,23 @@ mod tests {
 
     #[test]
     fn each_level_grows_around_its_own_middle() {
-        // On the second track, whose middle is not the middle of the canvas.
-        let text = "[[second]]\nnumber = 1\ntext = \"sa Pán\"\n";
-        let on = Some(Playing {
-            phrase: 0,
-            seconds: 0.0,
-        });
+        // On the second track below, whose middle is not the middle of the canvas.
+        let text = "second_place = \"below\"\n[[second]]\nnumber = 1\ntext = \"sa Pán\"\n";
+        let on = Some(Playing::new(0, 0.0));
         let glyphs = |content: &Content| content.scene(&[None, on], &Sound::SILENCE).glyphs;
         let still = content(text);
         let laid = &still.tracks[1][0].laid;
         let plain = glyphs(&still);
         assert_eq!(plain.len(), 5);
         for (glyph, placed) in plain.iter().zip(&laid.glyphs) {
-            for axis in 0..2 {
-                let moved = glyph.centre[axis] - placed.centre[axis];
-                assert!(
-                    moved.abs() < 0.01,
-                    "nothing moves it, but it is {moved} away"
-                );
-            }
+            let moved = Vec2::from(seen(glyph).0).distance(placed.centre.into());
+            assert!(moved < 0.01, "nothing moves it, but it is {moved} away");
         }
 
         // The level that is three times larger, which glyphs belong to it and its middle.
         let cases = [
             ("whole", "", 0..5, laid.centre),
-            ("words", "only = 2", 2..5, laid.words[1]),
+            ("words", "only = 2", 2..5, laid.words[1].centre),
             ("letters", "only = 4", 3..4, laid.letters[3].centre),
         ];
         for (group, only, grown, middle) in cases {
@@ -364,16 +322,19 @@ mod tests {
                     assert_eq!(before, after, "{group}: glyph {i} is not part of it");
                     continue;
                 }
+                let ((before, unit), (after, larger)) = (seen(before), seen(after));
                 for axis in 0..2 {
-                    let from_middle = before.centre[axis] - middle[axis];
-                    let wanted = middle[axis] + 3.0 * from_middle;
-                    let centre = after.centre[axis];
+                    let wanted = middle[axis] + 3.0 * (before[axis] - middle[axis]);
+                    let centre = after[axis];
                     assert!(
-                        (centre - wanted).abs() < 0.01,
+                        (centre - wanted).abs() < 0.1,
                         "{group} {i}: {centre} {wanted}"
                     );
-                    assert!((after.half[axis] - 3.0 * before.half[axis]).abs() < 0.01);
                 }
+                assert!(
+                    (larger - 3.0 * unit).abs() < 0.001,
+                    "{group}: {larger} {unit}"
+                );
             }
         }
     }
@@ -389,14 +350,42 @@ mod tests {
             song += &lane(group, "glow", 1.0);
         }
         let scene = content(&song).scene(&main_at(0, 0.0), &Sound::SILENCE);
-        assert_eq!(scene.glyphs[0].colour, [1.0, 1.0, 1.0, 0.125]);
-        assert_eq!(scene.glyphs[0].glow, [1.0, 0.0, 0.0, 3.0 * 0.125]);
+        assert_eq!(scene.glyphs[0].fill, [1.0; 4]);
+        assert_eq!(scene.glyphs[0].view[0], 0.125);
+        assert_eq!(scene.glyphs[0].glow, [1.0, 0.0, 0.0, 3.0]);
         // What cannot be seen is not drawn at all.
         for hidden in [lane("words", "opacity", 0.0), lane("letters", "scale", 0.0)] {
             let scene = content(&format!("{STILL}{hidden}"));
             let scene = scene.scene(&main_at(0, 0.0), &Sound::SILENCE);
             assert_eq!(scene, Scene::default());
         }
+    }
+
+    #[test]
+    fn a_phrase_can_be_weaker_than_its_motions_say() {
+        let lanes = "[[main.whole]]\nset = \"glow\"\nkeys = [{ second = 0, to = 1 }]\n\
+                     [[main.letters]]\nset = \"sparkles\"\nkeys = [{ second = 0, to = 1 }]\n\
+                     [[main.whole]]\nset = \"opacity\"\nkeys = [{ second = 0, to = 0.5 }]\n";
+        let content = content(&format!("{STILL}{lanes}"));
+        let at = |strength| {
+            let playing = Playing {
+                strength,
+                ..Playing::new(0, 1.0)
+            };
+            content.scene(&[Some(playing), None], &Sound::SILENCE)
+        };
+        let (full, half) = (at(1.0), at(0.5));
+        assert_eq!(full, content.scene(&main_at(0, 1.0), &Sound::SILENCE));
+        let opacity = |glyphs: &[Glyph]| glyphs.iter().map(|g| g.view[0]).collect::<Vec<_>>();
+        assert_eq!(opacity(&full.glyphs), [0.5; 5]);
+        assert_eq!(opacity(&half.glyphs), [0.25; 5]);
+        assert_eq!(half.shadows.len(), 5);
+        assert_eq!(half.shadows[0].view[0], full.shadows[0].view[0] / 2.0);
+        assert!(!half.sparks.is_empty());
+        assert_eq!(half.sparks[0].strength, full.sparks[0].strength / 2.0);
+        assert_eq!(at(0.0), Scene::default());
+        assert_eq!(at(-1.0), Scene::default());
+        assert_eq!(at(3.0), full);
     }
 
     #[test]
@@ -417,16 +406,26 @@ mod tests {
     }
 
     #[test]
-    fn both_tracks_are_on_at_once_the_second_one_below() {
-        let content = content(&format!("{STILL}[[second]]\nnumber = 1\ntext = \"sa\""));
-        let on = Some(Playing {
-            phrase: 0,
-            seconds: 0.0,
-        });
+    fn the_second_track_takes_turns_with_the_main_one_in_the_same_place() {
+        let text = "number = 1\ntext = \"sa Pán\"\n";
+        let content = content(&format!("[[main]]\n{text}[[second]]\n{text}"));
+        let on = Some(Playing::new(0, 0.0));
+        let [main, second] =
+            [[on, None], [None, on]].map(|stage| content.scene(&stage, &Sound::SILENCE));
+        assert_eq!(main.glyphs.len(), 5);
+        assert_eq!(main, second);
+    }
+
+    #[test]
+    fn both_tracks_are_on_at_once_when_the_second_one_is_below() {
+        let content = content(&format!(
+            "second_place = \"below\"\n{STILL}[[second]]\nnumber = 1\ntext = \"sa\""
+        ));
+        let on = Some(Playing::new(0, 0.0));
         let scene = content.scene(&[on, on], &Sound::SILENCE);
         assert_eq!(scene.glyphs.len(), 7);
-        let main = scene.glyphs[..5].iter().map(|g| g.centre[1]);
-        let second = scene.glyphs[5..].iter().map(|g| g.centre[1]);
+        let main = scene.glyphs[..5].iter().map(|g| seen(g).0[1]);
+        let second = scene.glyphs[5..].iter().map(|g| seen(g).0[1]);
         assert!(second.fold(f32::MIN, f32::max) < main.fold(f32::MAX, f32::min) - 100.0);
         assert_eq!(content.most_glyphs(), 7);
     }
@@ -444,10 +443,10 @@ mod tests {
             assert_eq!(content.notes(), Vec::<String>::new());
             content.scene(&main_at(0, 1.5), &Sound::SILENCE)
         });
-        let opacity = |s: &Scene| s.glyphs.iter().map(|g| g.colour[3]).collect::<Vec<_>>();
+        let opacity = |s: &Scene| s.glyphs.iter().map(|g| g.view[0]).collect::<Vec<_>>();
         assert_eq!(opacity(&scenes[0]), [0.75, 0.75, 0.25, 0.25, 0.25]);
         assert_eq!(opacity(&scenes[0]), opacity(&scenes[1]));
-        assert_ne!(scenes[0].glyphs[0].half, scenes[1].glyphs[0].half);
+        assert_ne!(scenes[0].glyphs[0].cell, scenes[1].glyphs[0].cell);
     }
 
     #[test]

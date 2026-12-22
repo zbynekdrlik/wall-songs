@@ -10,6 +10,20 @@ pub struct Playing {
     pub phrase: usize,
     /// Since it began.
     pub seconds: f64,
+    /// How much of it is there, from 0 to 1, on top of what its own motions say: less than 1
+    /// while it makes room for the other track.
+    pub strength: f32,
+}
+
+impl Playing {
+    /// Fully there.
+    pub fn new(phrase: usize, seconds: f64) -> Playing {
+        Playing {
+            phrase,
+            seconds,
+            strength: 1.0,
+        }
+    }
 }
 
 /// What is on, by track: `[main, second]`.
@@ -59,10 +73,7 @@ impl Score {
             let ends = &self.ends[track];
             let phrase = ends.iter().position(|end| now < *end)?;
             let start = if phrase == 0 { 0.0 } else { ends[phrase - 1] };
-            Some(Playing {
-                phrase,
-                seconds: now - start,
-            })
+            Some(Playing::new(phrase, now - start))
         })
     }
 }
@@ -94,7 +105,7 @@ mod tests {
     fn phrases_follow_each_other_on_each_track() {
         let score = score(TWO_AND_ONE);
         assert_eq!(score.length(), 10.0, "2 beats and the default 8");
-        let on = |phrase, seconds| Some(Playing { phrase, seconds });
+        let on = |phrase, seconds| Some(Playing::new(phrase, seconds));
         assert_eq!(score.stage_at(0.0), [on(0, 0.0), on(0, 0.0)]);
         assert_eq!(score.stage_at(1.5), [on(0, 1.5), on(0, 1.5)]);
         assert_eq!(score.stage_at(2.0), [on(1, 0.0), on(0, 2.0)]);

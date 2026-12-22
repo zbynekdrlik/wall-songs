@@ -14,10 +14,11 @@ fn turn() -> MutexGuard<'static, ()> {
     TURN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// A theme without a shadow, so that everything in a picture is a letter or its light.
 fn theme(colour: &str, glow: &str) -> Theme {
     Theme::from_toml(&format!(
         "name = \"t\"\n[style]\nfont = \"Anton\"\nweight = 400\nsize = 1\ncapitals = true\n\
-         colour = \"{colour}\"\nglow = \"{glow}\""
+         colour = \"{colour}\"\nglow = \"{glow}\"\nshadow = 0"
     ))
     .unwrap()
 }
@@ -28,7 +29,7 @@ fn content(theme: &Theme, phrases: &str) -> Content {
 }
 
 fn on(phrase: usize, seconds: f64) -> Stage {
-    [Some(Playing { phrase, seconds }), None]
+    [Some(Playing::new(phrase, seconds)), None]
 }
 
 fn render(content: &Content, stage: &Stage, sound: &Sound) -> Still {
@@ -121,9 +122,10 @@ fn a_long_text_and_a_song_without_a_text_are_drawn_too() {
     assert!(right - left > 1500 && share(&still, |p| p[3] > 128) > 0.02);
     // The last letters as well as the first ones.
     let [.., last] = &long.scene(&on(0, 0.0), &Sound::SILENCE).glyphs[..] else {
-        panic!("no glyphs");
+        panic!("no letters");
     };
-    let (x, y) = (last.centre[0] + 960.0, 540.0 - last.centre[1]);
+    let [left, bottom, right, top] = last.area;
+    let (x, y) = (960.0 + (left + right) / 2.0, 540.0 - (bottom + top) / 2.0);
     assert!(
         still.pixel(x as u32, y as u32)[3] > 128,
         "the last I at {x} {y}"
@@ -170,6 +172,42 @@ fn a_fade_is_in_the_alpha_and_leaves_the_colour_alone() {
 }
 
 #[test]
+fn a_phrase_at_half_strength_has_half_the_alpha_and_the_same_colour() {
+    let _turn = turn();
+    let theme = theme("#e08020", "#40ff20");
+    let at = |lane: &str, strength| {
+        let song = format!("[[main]]\nnumber = 1\ntext = \"HI\"\n{lane}");
+        let content = content(&theme, &song);
+        let playing = Playing {
+            strength,
+            ..Playing::new(0, 1.0)
+        };
+        render(&content, &[Some(playing), None], &Sound::SILENCE)
+    };
+    let (full, half) = (at("", 1.0), at("", 0.5));
+    let [left, top, _, bottom] = opaque_box(&full).unwrap();
+    let row = (top + bottom) / 2;
+    assert_eq!(full.pixel(left + 12, row), [0xe0, 0x80, 0x20, 255]);
+    let [r, g, b, alpha] = half.pixel(left + 12, row);
+    assert!(alpha.abs_diff(128) <= 1, "{alpha}");
+    for (channel, wanted) in [(r, 0xe0), (g, 0x80), (b, 0x20)] {
+        assert!(channel.abs_diff(wanted) <= 1, "{r} {g} {b}");
+    }
+    // The light around it is weaker too. Where it is dense it loses less.
+    let glow = constant("whole", "glow", 1.0);
+    let light = |strength| at(&glow, strength).pixel(left - 15, row);
+    let (a, b) = (light(1.0), light(0.5));
+    assert!(
+        a[3] > 60 && (40..75).contains(&(u32::from(b[3]) * 100 / u32::from(a[3]))),
+        "{a:?} {b:?}"
+    );
+    for channel in 0..3 {
+        assert!(a[channel].abs_diff(b[channel]) <= 3, "{a:?} {b:?}");
+    }
+    assert!(at(&glow, 0.0).rgba.iter().all(|byte| *byte == 0));
+}
+
+#[test]
 fn a_word_lands_on_its_beat() {
     let _turn = turn();
     let content = content(
@@ -181,7 +219,8 @@ fn a_word_lands_on_its_beat() {
     );
     // 120 beats a minute: the second word starts to fall at 0.375 s and is down at 0.5 s.
     let at = |seconds| render(&content, &on(0, seconds), &Sound::SILENCE);
-    let (first, falling, landed) = (at(0.3), at(0.45), at(0.5));
+    // One picture after it hit the wall, because the shutter was still open while it fell.
+    let (first, falling, landed) = (at(0.3), at(0.45), at(0.52));
     let middle = WIDTH / 2;
     assert!(
         opaque_box(&first).unwrap()[2] < middle,
@@ -217,13 +256,256 @@ fn a_loud_sound_lights_the_room_around_the_letters() {
     let light = |p: [u8; 4]| (1..255).contains(&p[3]) && p[0] == 255 && p[1] < 200 && p[2] < 120;
     assert!(share(&quiet, light) < 0.001);
     assert!(share(&loud, light) > 0.02, "{}", share(&loud, light));
-    // The letters stay as they were, and the light ends before the edge of the picture.
+    // The letters stay as they were.
     let [left, top, right, bottom] = opaque_box(&quiet).unwrap();
     let middle = (left + 12, (top + bottom) / 2);
     assert_eq!(loud.pixel(middle.0, middle.1), [255; 4]);
     assert_eq!(quiet.pixel(middle.0, middle.1), [255; 4]);
-    assert_eq!(loud.pixel(left - 80, top), [0; 4]);
-    assert_eq!(loud.pixel(right + 80, bottom), [0; 4]);
+    // The light gets weaker and weaker without an end one could see.
+    let away = |far| loud.pixel(left - far, middle.1)[3];
+    let row = [5, 20, 60, 120, 200, 300].map(away);
+    assert!(row.windows(2).all(|pair| pair[0] > pair[1]), "{row:?}");
+    assert!(row[0] > 120 && (2..60).contains(&row[3]), "{row:?}");
+    let steps = (1..600).map(|far| away(far).abs_diff(away(far + 1)));
+    assert!(steps.max().unwrap() < 16);
+    // It is the same on both sides.
+    let other = loud.pixel(right + 60, middle.1)[3];
+    assert!(other.abs_diff(row[2]) <= 3, "{other} {row:?}");
+}
+
+/// A white text a second after it came, with these lanes or this lock.
+fn with_lane(text: &str, lane: &str) -> Still {
+    let content = content(
+        &theme("#ffffff", "#ff4000"),
+        &format!("[[main]]\nnumber = 1\ntext = \"{text}\"\n{lane}"),
+    );
+    render(&content, &on(0, 1.0), &Sound::SILENCE)
+}
+
+fn constant(level: &str, property: &str, to: f32) -> String {
+    format!("[[main.{level}]]\nset = \"{property}\"\nkeys = [{{ second = 0, to = {to} }}]\n")
+}
+
+fn close(a: f32, b: f32, by: f32) -> bool {
+    (a - b).abs() <= by
+}
+
+#[test]
+fn an_outline_is_a_line_around_an_empty_letter() {
+    let _turn = turn();
+    let full = with_lane("I", "");
+    let lanes = constant("whole", "fill", 0.0) + &constant("whole", "outline", 1.0);
+    let line = with_lane("I", &lanes);
+    let [left, top, right, bottom] = opaque_box(&full).unwrap();
+    let [l, t, r, b] = opaque_box(&line).unwrap();
+    // The line is on the edge, half of it outside.
+    for (a, b) in [(left, l), (top, t), (r, right), (b, bottom)] {
+        assert!((1..=6).contains(&(a - b)), "{a} {b}");
+    }
+    let row = (top + bottom) / 2;
+    assert_eq!(line.pixel((left + right) / 2, row), [0; 4], "empty inside");
+    let on_line = (l..=r).filter(|x| line.pixel(*x, row)[3] >= 128).count();
+    assert!((8..=18).contains(&on_line), "two lines: {on_line}");
+}
+
+#[test]
+fn a_shadow_is_dark_and_beside_the_letter() {
+    let _turn = turn();
+    let shadow = "lock = { shadow = 1, shadow_colour = \"#400000\" }\n";
+    let still = with_lane("I", shadow);
+    let letter = opaque_box(&with_lane("I", "")).unwrap();
+    let [left, top, right, bottom] = letter;
+    let row = (top + bottom) / 2;
+    let [beside, before] = [still.pixel(right + 4, row), still.pixel(left - 4, row)];
+    assert!(
+        beside[3] > 60 && beside[3] > before[3] + 40,
+        "{beside:?} {before:?}"
+    );
+    assert!(beside[0] < 90 && beside[1] < 25, "dark red: {beside:?}");
+    assert_eq!(still.pixel((left + right) / 2, row), [255; 4]);
+}
+
+#[test]
+fn a_turned_text_is_seen_in_perspective() {
+    let _turn = turn();
+    let turned = with_lane("HIIIIH", &constant("whole", "turn", 50.0));
+    let [left, _, right, _] = opaque_box(&turned).unwrap();
+    let flat = opaque_box(&with_lane("HIIIIH", "")).unwrap();
+    assert!(right - left < (flat[2] - flat[0]) * 3 / 4, "narrower");
+    let height = |x: u32| {
+        (0..HEIGHT)
+            .filter(|y| turned.pixel(x, *y)[3] >= 128)
+            .count()
+    };
+    let (near, far) = (height(left + 12), height(right - 8));
+    assert!(
+        near > far + 40,
+        "the right side is further away: {near} {far}"
+    );
+    let above = |x: u32| {
+        (0..HEIGHT / 2)
+            .filter(|y| turned.pixel(x, *y)[3] >= 128)
+            .count()
+    };
+    assert!(above(left + 12).abs_diff(near / 2) <= 6, "even up and down");
+}
+
+#[test]
+fn a_blur_spreads_a_letter_and_keeps_its_amount() {
+    let _turn = turn();
+    let sharp = with_lane("H", "");
+    for (blur, edge) in [(0.04, 9.0), (0.2, 46.0)] {
+        let soft = with_lane("H", &constant("whole", "blur", blur));
+        let (a, b) = (sum_of_alpha(&sharp), sum_of_alpha(&soft));
+        assert!((b / a - 1.0).abs() < 0.06, "{blur}: {a} {b}");
+        // The width of the soft edge, on a row above the bar of the H.
+        let [left, top, _, bottom] = opaque_box(&sharp).unwrap();
+        let row = top + (bottom - top) / 4;
+        let soft_part = (left - 100..left + 24)
+            .filter(|x| (3..252).contains(&soft.pixel(*x, row)[3]))
+            .count() as f32;
+        assert!(soft_part > edge, "{blur}: {soft_part}");
+        assert_eq!(soft.pixel(left - 100, row), [0; 4]);
+    }
+}
+
+#[test]
+fn a_moving_letter_leaves_a_trail_along_its_way_only() {
+    let _turn = turn();
+    let lane = "[[main.whole]]\nset = \"x\"\n\
+                keys = [{ second = 0.5, to = -10 }, { second = 1.5, to = 10 }]\n";
+    let (moving, still) = (with_lane("I", lane), with_lane("I", ""));
+    let ([l, t, r, b], [left, top, right, bottom]) =
+        (opaque_box(&moving).unwrap(), opaque_box(&still).unwrap());
+    assert!(
+        t.abs_diff(top) <= 2 && b.abs_diff(bottom) <= 2,
+        "{t} {top} {b} {bottom}"
+    );
+    let row = (top + bottom) / 2;
+    let any = |still: &Still| (0..WIDTH).filter(|x| still.pixel(*x, row)[3] > 4).count();
+    // 20 capitals a second are 77 units in one picture.
+    let longer = any(&moving) - any(&still);
+    assert!((66..=84).contains(&longer), "{longer}");
+    // It is behind the letter, which moves to the right.
+    assert!(l < left && r <= right + 2, "{l} {left} {r} {right}");
+    // No steps are seen in it.
+    let alphas: Vec<u8> = (0..WIDTH).map(|x| moving.pixel(x, row)[3]).collect();
+    let step = alphas.windows(2).map(|p| p[0].abs_diff(p[1])).max();
+    assert!(step.unwrap() < 24, "{step:?}");
+}
+
+#[test]
+fn a_cover_hides_one_part_exactly() {
+    let _turn = turn();
+    let open = opaque_box(&with_lane("HHHH", "")).unwrap();
+    let middle = (open[0] + open[2]) / 2;
+    let lane = |from: &str| {
+        let lane = constant("whole", "reveal", 0.5);
+        with_lane("HHHH", &format!("{lane}from = \"{from}\"\n"))
+    };
+    let from_left = opaque_box(&lane("left")).unwrap();
+    assert_eq!(from_left[0], open[0]);
+    assert!(
+        from_left[2].abs_diff(middle) <= 60,
+        "{from_left:?} {middle}"
+    );
+    let from_bottom = opaque_box(&lane("bottom")).unwrap();
+    assert_eq!((from_bottom[0], from_bottom[3]), (open[0], open[3]));
+    assert!(from_bottom[1].abs_diff(HEIGHT / 2) <= 6, "{from_bottom:?}");
+    let from_middle = opaque_box(&lane("middle")).unwrap();
+    let quarter = (open[2] - open[0]) / 4;
+    assert!(
+        from_middle[0].abs_diff(open[0] + quarter) <= 60,
+        "{from_middle:?}"
+    );
+    assert!(
+        from_middle[2].abs_diff(open[2] - quarter) <= 60,
+        "{from_middle:?}"
+    );
+}
+
+#[test]
+fn the_light_comes_with_the_cover_and_does_not_jump_at_its_end() {
+    let _turn = turn();
+    let at = |reveal| {
+        let lanes = constant("whole", "glow", 1.0) + &constant("whole", "reveal", reveal);
+        with_lane("HI", &(lanes + "from = \"top\"\n"))
+    };
+    let (half, almost, open) = (at(0.5), at(0.9999), at(1.0));
+    let pairs = almost.rgba.iter().zip(&open.rgba);
+    assert!(pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap() < 12);
+    // Half open there is light above the letters and much less below the cover.
+    let [left, top, right, bottom] = opaque_box(&with_lane("HI", "")).unwrap();
+    let light = |y: u32| half.pixel((left + right) / 2, y)[3];
+    assert!(light(top - 15) > 100 && light(bottom + 15) < light(top - 15) / 2);
+}
+
+#[test]
+fn a_split_takes_the_colours_apart() {
+    let _turn = turn();
+    let still = with_lane("I", &constant("whole", "split", 0.05));
+    let [left, top, right, bottom] = opaque_box(&still).unwrap();
+    let row = (top + bottom) / 2;
+    // Red goes to one side and blue to the other, 11 pixels each; in the middle all are together.
+    assert_eq!(still.pixel(left + 5, row), [255, 0, 0, 255]);
+    assert_eq!(still.pixel(right - 5, row), [0, 0, 255, 255]);
+    assert_eq!(still.pixel((left + right) / 2, row), [255; 4]);
+}
+
+#[test]
+fn strips_cut_a_letter_into_rows() {
+    let _turn = turn();
+    let rows = |strips: f32| {
+        let still = with_lane("I", &constant("whole", "strips", strips));
+        let column: Vec<bool> = (0..HEIGHT)
+            .map(|y| still.pixel(WIDTH / 2, y)[3] >= 128)
+            .collect();
+        let strips = column.windows(2).filter(|p| !p[0] && p[1]).count();
+        (strips, column.iter().filter(|on| **on).count() as f32)
+    };
+    let (_, whole) = rows(0.0);
+    let (count, half) = rows(0.5);
+    assert!((7..=10).contains(&count), "{count}");
+    assert!(close(half / whole, 0.5, 0.08), "{half} of {whole}");
+    assert_eq!(rows(1.0), (0, 0.0));
+}
+
+#[test]
+fn a_glitch_tears_some_slices_aside_and_keeps_the_others() {
+    let _turn = turn();
+    let still = with_lane("I", "");
+    let torn = with_lane("I", &constant("whole", "glitch", 0.5));
+    let [_, top, _, bottom] = opaque_box(&still).unwrap();
+    let start = |still: &Still, y: u32| (0..WIDTH).find(|x| still.pixel(*x, y)[3] >= 128);
+    let rows: Vec<i64> = (top + 2..bottom - 2)
+        .map(|y| i64::from(start(&torn, y).unwrap()) - i64::from(start(&still, y).unwrap()))
+        .collect();
+    let aside = rows.iter().filter(|by| by.abs() > 2).count();
+    assert!((20..180).contains(&aside), "{aside} of {} rows", rows.len());
+    assert!(
+        rows.iter().all(|by| by.abs() <= 116),
+        "at most half a capital"
+    );
+}
+
+#[test]
+fn sparks_light_up_over_the_edge_of_a_letter() {
+    let _turn = turn();
+    let plain = with_lane("O", "");
+    let sparkling = with_lane("O", &constant("letters", "sparkles", 1.0));
+    let [left, top, right, bottom] = opaque_box(&plain).unwrap();
+    let mut lit = 0;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let (a, b) = (plain.pixel(x, y), sparkling.pixel(x, y));
+            if b[3] > a[3].saturating_add(20) {
+                lit += 1;
+                assert!(x + 60 > left && x < right + 60 && y + 60 > top && y < bottom + 60);
+                assert!(b[0] > 200, "bright: {b:?}");
+            }
+        }
+    }
+    assert!((50..5000).contains(&lit), "{lit}");
 }
 
 #[test]
@@ -246,6 +528,75 @@ fn the_same_moment_is_the_same_bytes_whatever_was_drawn_before() {
     let again = renderer.still(&scene(0.3)).unwrap();
     assert!(first == again);
     assert!(sum_of_alpha(&other) > sum_of_alpha(&first) * 1.5);
+}
+
+#[test]
+fn an_edge_stays_straight_when_a_letter_is_much_larger_than_in_the_texture() {
+    let _turn = turn();
+    let content = content(
+        &theme("#ffffff", "#ffffff"),
+        "[[main]]\nnumber = 1\ntext = \"V\"\n[[main.whole]]\nset = \"scale\"\n\
+         keys = [{ beat = 0, to = 3.5 }]",
+    );
+    let still = render(&content, &on(0, 0.0), &Sound::SILENCE);
+    let [_, top, _, bottom] = opaque_box(&still).unwrap();
+    // Where the slanted left side crosses half of the alpha, between two pixels.
+    let edge = |y: u32| {
+        let alpha = |x: u32| f64::from(still.pixel(x, y)[3]);
+        let x = (1..WIDTH).find(|x| alpha(*x) >= 127.5).unwrap();
+        f64::from(x) - (alpha(x) - 127.5) / (alpha(x) - alpha(x - 1))
+    };
+    let (from, to) = (top + (bottom - top) / 5, bottom - (bottom - top) / 5);
+    let (first, last) = (edge(from), edge(to));
+    assert!(last > first + 20.0, "the side is slanted: {first} {last}");
+    for y in from..=to {
+        let straight = first + (last - first) * f64::from(y - from) / f64::from(to - from);
+        assert!(
+            (edge(y) - straight).abs() < 1.0,
+            "{y}: {}",
+            edge(y) - straight
+        );
+    }
+}
+
+#[test]
+fn another_song_gets_ready_while_one_is_drawn_and_takes_over_exactly() {
+    let _turn = turn();
+    let theme = theme("#fff4dc", "#ff9a2e");
+    let phrase = |text| format!("[[main]]\nnumber = 1\ntext = \"{text}\"");
+    // The second song has more letters than the first one, and other ones.
+    let first = content(&theme, &phrase("Pán"));
+    let second = content(&theme, &phrase("Veseľme sa, z ruže kvitne kvet nám"));
+    let scene = |content: &Content| content.scene(&on(0, 0.0), &Sound::SILENCE);
+    let alone = |content: &Content| render(content, &on(0, 0.0), &Sound::SILENCE);
+    let (first_alone, second_alone) = (alone(&first), alone(&second));
+
+    let mut renderer = Renderer::new(&first, WIDTH, HEIGHT).unwrap();
+    let loader = renderer.loader();
+    let letters = std::thread::scope(|scope| {
+        let loading = scope.spawn(|| loader.load(&second).unwrap());
+        loop {
+            // Asked before the picture, so one is drawn in any case.
+            let loaded = loading.is_finished();
+            assert!(renderer.still(&scene(&first)).unwrap() == first_alone);
+            if loaded {
+                break loading.join().unwrap();
+            }
+        }
+    });
+    let before = renderer.change(letters);
+    assert!(renderer.still(&scene(&second)).unwrap() == second_alone);
+    let after = renderer.change(before);
+    assert!(renderer.still(&scene(&first)).unwrap() == first_alone);
+
+    // A picture on its way keeps the letters it was drawn with, also when nobody else does.
+    renderer.change(after);
+    let drawn = renderer.draw(&scene(&second)).unwrap().unwrap();
+    drop(renderer.change(loader.load(&first).unwrap()));
+    let picture = drawn.wait().unwrap();
+    let row = WIDTH as usize * 4;
+    let lines = picture.rgba().chunks_exact(picture.stride());
+    assert!(lines.flat_map(|line| &line[..row]).eq(&second_alone.rgba));
 }
 
 #[test]

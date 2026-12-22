@@ -2,8 +2,9 @@
 //!
 //! Every field is taken from the nearest level that sets it, so a change of the theme reaches
 //! every phrase that does not override that one field. Motion is not here on purpose: it is in
-//! the timeline, and a change of style cannot touch it.
+//! the lanes, and a change of style cannot touch it.
 
+use crate::motion::{Motions, Uses};
 use serde::Deserialize;
 
 /// A colour written as `#rrggbb`.
@@ -50,8 +51,36 @@ pub struct Style {
     /// Write everything in capital letters.
     pub capitals: bool,
     pub colour: Colour,
-    /// The colour of the light around the letters. How strong it is, is up to the timeline.
+    /// The colour of the light around the letters. How strong it is, is up to the motion.
     pub glow: Colour,
+    /// The second colour; the motion goes to it with `accent`.
+    #[serde(default = "white")]
+    pub accent: Colour,
+    /// The colour of the line along the edge, which the motion turns on with `outline`.
+    #[serde(default = "white")]
+    pub outline: Colour,
+    /// How strong the shadow is, from 0 to 1.
+    #[serde(default = "usual_shadow")]
+    pub shadow: f32,
+    #[serde(default = "black")]
+    pub shadow_colour: Colour,
+}
+
+fn white() -> Colour {
+    Colour {
+        r: 255,
+        g: 255,
+        b: 255,
+    }
+}
+
+fn black() -> Colour {
+    Colour { r: 0, g: 0, b: 0 }
+}
+
+/// Every text of today's songs has a shadow: it keeps the letters readable on any background.
+fn usual_shadow() -> f32 {
+    0.6
 }
 
 /// What one level says; a field that is not set comes from the level above.
@@ -64,6 +93,10 @@ pub struct StylePatch {
     pub capitals: Option<bool>,
     pub colour: Option<Colour>,
     pub glow: Option<Colour>,
+    pub accent: Option<Colour>,
+    pub outline: Option<Colour>,
+    pub shadow: Option<f32>,
+    pub shadow_colour: Option<Colour>,
 }
 
 /// The style of one event or wall.
@@ -72,6 +105,11 @@ pub struct StylePatch {
 pub struct Theme {
     pub name: String,
     pub style: Style,
+    /// The motion of every phrase for which neither the phrase nor the song names one.
+    pub motion: Option<Uses>,
+    /// Motions made for this event; they replace shipped ones of the same name.
+    #[serde(default)]
+    pub motions: Motions,
 }
 
 impl Theme {
@@ -90,6 +128,10 @@ impl Style {
             capitals: patch.capitals.unwrap_or(self.capitals),
             colour: patch.colour.unwrap_or(self.colour),
             glow: patch.glow.unwrap_or(self.glow),
+            accent: patch.accent.unwrap_or(self.accent),
+            outline: patch.outline.unwrap_or(self.outline),
+            shadow: patch.shadow.unwrap_or(self.shadow),
+            shadow_colour: patch.shadow_colour.unwrap_or(self.shadow_colour),
         }
     }
 
@@ -115,6 +157,10 @@ mod tests {
             capitals: true,
             colour: RED,
             glow: BLUE,
+            accent: GREEN,
+            outline: GREEN,
+            shadow: 0.5,
+            shadow_colour: BLUE,
         }
     }
 
@@ -133,6 +179,10 @@ mod tests {
             capitals: Some(false),
             colour: Some(GREEN),
             glow: Some(RED),
+            accent: Some(RED),
+            outline: Some(BLUE),
+            shadow: Some(0.25),
+            shadow_colour: Some(GREEN),
         };
         let expected = Style {
             font: "Other".into(),
@@ -141,6 +191,10 @@ mod tests {
             capitals: false,
             colour: GREEN,
             glow: RED,
+            accent: RED,
+            outline: BLUE,
+            shadow: 0.25,
+            shadow_colour: GREEN,
         };
         assert_eq!(theme().with(&patch), expected);
     }
@@ -224,6 +278,21 @@ mod tests {
         assert_eq!(theme.name, "Ukážka");
         assert_eq!(theme.style.colour, RED);
         assert_eq!(theme.style.weight, 400.0);
+        // What is not written: white, a black shadow, no motion.
+        let Style {
+            accent,
+            outline,
+            shadow,
+            shadow_colour,
+            ..
+        } = theme.style;
+        assert_eq!((accent, outline), (white(), white()));
+        assert_eq!(
+            [white(), black()].map(|c| (c.r, c.g, c.b)),
+            [(255, 255, 255), (0, 0, 0)]
+        );
+        assert_eq!((shadow, shadow_colour), (0.6, black()));
+        assert_eq!((theme.motion, theme.motions.len()), (None, 0));
     }
 
     #[test]

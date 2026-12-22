@@ -117,9 +117,11 @@ fn connect(
     let (to_drawing, drawing) = channel();
     let (to_desk, desk) = channel();
     let board = board.clone();
+    // Set before the first note can arrive: a note before it would have no time.
+    let clock = Clock::start(Instant::now(), SystemTime::now());
     let desk = std::thread::Builder::new()
         .name("notes".into())
-        .spawn(move || write_down(&desk, recorder, &board))
+        .spawn(move || write_down(&desk, clock, recorder, &board))
         .map_err(|e| e.to_string())?;
     let sink: Sink = Arc::new(move |heard| {
         // Either may be gone while the service ends.
@@ -135,8 +137,12 @@ fn connect(
 }
 
 /// Logs, counts and records the notes until the source is gone.
-fn write_down(notes: &Receiver<Heard>, mut recorder: Option<impl Write>, board: &Board) {
-    let mut clock = Clock::start(Instant::now(), SystemTime::now());
+fn write_down(
+    notes: &Receiver<Heard>,
+    mut clock: Clock,
+    mut recorder: Option<impl Write>,
+    board: &Board,
+) {
     let mut failed = false;
     for Heard { at, note } in notes {
         let arrived = clock.date(at, || SystemTime::now() - at.elapsed());

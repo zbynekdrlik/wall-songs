@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 use ws_midi::{Heard, Note};
-use ws_model::{Playing, Song, Track};
+use ws_model::{Playing, SecondPlace, Song, Stage, Track};
 
 /// How long a phrase takes to leave when the other track takes its place.
 pub const LEAVE_SECONDS: f64 = 0.15;
@@ -84,14 +84,6 @@ pub enum Want {
     Deck(u16),
 }
 
-/// A phrase that is on.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct On {
-    pub playing: Playing,
-    /// 1, and less while it leaves.
-    pub strength: f32,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Begun {
     track: Track,
@@ -157,9 +149,10 @@ impl Cues {
         }
     }
 
-    /// The phrases of `song` that are on, by track. `one_place`: both tracks are written in the
-    /// same place of the wall, so a phrase that starts sends away the one of the other track.
-    pub fn on(&self, song: &Song, now: Instant, one_place: bool) -> [Option<On>; 2] {
+    /// The phrases of `song` that are on. When both tracks stand in the same place of the wall, a
+    /// phrase that starts sends away the one of the other track.
+    pub fn stage(&self, song: &Song, now: Instant) -> Stage {
+        let one_place = song.second_place == SecondPlace::Centre;
         Track::ALL.map(|track| {
             let last = self.begun.iter().rposition(|b| b.track == track)?;
             let begun = self.begun[last];
@@ -176,9 +169,9 @@ impl Cues {
             let strength = sent_away.map_or(1.0, |other| {
                 1.0 - self::seconds(other.at, now) / LEAVE_SECONDS
             });
-            (strength > 0.0).then_some(On {
-                playing: Playing { phrase, seconds },
+            (strength > 0.0).then_some(Playing {
                 strength: strength as f32,
+                ..Playing::new(phrase, seconds)
             })
         })
     }
@@ -218,7 +211,7 @@ mod tests {
     const MS: fn(u64) -> Duration = Duration::from_millis;
 
     /// 120 beats a minute: a beat is half a second. The numbers are not the positions.
-    const SONG: &str = r#"
+    const PHRASES: &str = r#"
         number = 900
         title = "x"
         bpm = 120
@@ -238,6 +231,11 @@ mod tests {
         beats = 1
     "#;
 
+    fn song(second_place: &str) -> Song {
+        let head = format!("second_place = \"{second_place}\"");
+        Song::from_toml(&(head + PHRASES)).unwrap()
+    }
+
     struct Run {
         song: Song,
         start: Instant,
@@ -248,7 +246,7 @@ mod tests {
         /// The song in deck 6 with these cues, in milliseconds from the start.
         fn new(list: &[(u64, Cue)]) -> Run {
             let mut run = Run {
-                song: Song::from_toml(SONG).unwrap(),
+                song: song("centre"),
                 start: Instant::now(),
                 cues: Cues::default(),
             };
@@ -276,11 +274,12 @@ mod tests {
         /// Position in the track, milliseconds and percent of the strength, by track.
         fn on(&mut self, at: u64, one_place: bool) -> [Option<(usize, u64, u64)>; 2] {
             self.advance(at);
-            let on = self.cues.on(&self.song, self.start + MS(at), one_place);
-            on.map(|on| {
+            let song = song(if one_place { "centre" } else { "below" });
+            let stage = self.cues.stage(&song, self.start + MS(at));
+            stage.map(|on| {
                 let on = on?;
-                let ms = (on.playing.seconds * 1000.0).round() as u64;
-                Some((on.playing.phrase, ms, (on.strength * 100.0).round() as u64))
+                let ms = (on.seconds * 1000.0).round() as u64;
+                Some((on.phrase, ms, (on.strength * 100.0).round() as u64))
             })
         }
     }
@@ -493,8 +492,7 @@ mod tests {
         assert_eq!(hear(phrase), (Some(Effect::NoSong), Want::Unknown));
         let deck = Cue::Deck(6).note().unwrap();
         assert_eq!(hear(deck), (Some(Effect::Taken), Want::Deck(6)));
-        let song = Song::from_toml(SONG).unwrap();
-        assert_eq!(cues.on(&song, at, true), [None, None]);
+        assert_eq!(cues.stage(&song("below"), at), [None, None]);
     }
 
     #[test]

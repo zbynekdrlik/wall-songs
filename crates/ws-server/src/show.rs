@@ -1,7 +1,7 @@
 //! What the pictures show: the song the notes ask for with its phrases, a song that plays by
 //! itself until the first note, or nothing. Changing the song never waits for it.
 
-use crate::cues::{Cues, On, Want};
+use crate::cues::{Cues, Want};
 use crate::library::Prepared;
 use crate::stand::{Answer, Open, Stand};
 use crate::times::milliseconds;
@@ -9,16 +9,7 @@ use std::time::Instant;
 use tracing::{info, warn};
 use ws_api::Lead;
 use ws_engine::{Drawn, GpuError, Scene};
-use ws_model::{Song, Sound, Stage, Track};
-
-/// Whether both tracks of a song are written in the same place of the wall, so that they take
-/// turns.
-///
-/// This is the one place to connect the field `second = "centre" | "below"` of the song file:
-/// `true` for `centre`.
-fn one_place(_song: &Song) -> bool {
-    true
-}
+use ws_model::{Song, Sound, Track};
 
 /// The picture of a song that plays by itself, `seconds` after the start.
 pub fn alone(song: &Prepared, seconds: f64) -> Scene {
@@ -32,26 +23,7 @@ pub fn led(song: &Prepared, cues: &Cues, now: Instant) -> Scene {
     // depends on the notes and the time and on nothing else.
     let sound = cues.since_phrase(song.song(), now);
     let sound = sound.map_or(Sound::SILENCE, |s| pulse(s, song.song().bpm));
-    let on = cues.on(song.song(), now, one_place(song.song()));
-    draw(song, &on, &sound)
-}
-
-/// Draws the phrases that are on, each as strong as it is.
-fn draw(song: &Prepared, on: &[Option<On>; 2], sound: &Sound) -> Scene {
-    let mut scene = Scene::default();
-    for (track, on) in on.iter().enumerate() {
-        let Some(on) = on else { continue };
-        let mut stage: Stage = [None, None];
-        stage[track] = Some(on.playing);
-        let mut phrase = song.content.scene(&stage, sound);
-        // This belongs into the engine once `Playing` can carry the strength.
-        for glyph in &mut phrase.glyphs {
-            glyph.colour[3] *= on.strength;
-            glyph.glow[3] *= on.strength;
-        }
-        scene.glyphs.append(&mut phrase.glyphs);
-    }
-    scene
+    song.content.scene(&cues.stage(song.song(), now), &sound)
 }
 
 /// The texts of a stage, by track.
@@ -201,9 +173,7 @@ impl Show {
         let song = prepared.song();
         let on = match self.want {
             Want::Alone => prepared.score.stage_at(seconds).map(|p| Some(p?.phrase)),
-            _ => cues
-                .on(song, now, one_place(song))
-                .map(|on| Some(on?.playing.phrase)),
+            _ => cues.stage(song, now).map(|p| Some(p?.phrase)),
         };
         texts(song, on)
     }
@@ -253,11 +223,7 @@ mod tests {
             ["Narodil sa Kristus Pán", "Nám, nám narodil sa"]
         );
         assert_eq!(showing(9.0), ["Veseľme sa!"], "the second track is over");
-        assert!(
-            alone(&song, 0.0).glyphs.is_empty(),
-            "the first word fades in from nothing"
-        );
-        assert!(alone(&song, 1.0).glyphs.len() > 5);
+        assert!(alone(&song, 2.0).glyphs.len() > 5);
         assert_eq!(alone(&song, 1.3), alone(&song, 1.3));
     }
 
@@ -267,42 +233,13 @@ mod tests {
         let start = Instant::now();
         // The third phrase begins at 8 s when the song plays by itself. Its note comes at 20 s.
         let cues = notes(start, &[(20_000, Track::Main, 3)]);
-        for ms in [0, 400, 1_250, 3_999] {
+        for ms in [0, 500, 1_250, 3_750] {
             let now = start + Duration::from_millis(20_000 + ms);
-            let by_itself = alone(&song, 8.0 + ms as f64 / 1000.0);
             let by_note = led(&song, &cues, now);
-            assert_eq!(by_note.glyphs.len(), by_itself.glyphs.len(), "{ms} ms");
-            for (a, b) in by_note.glyphs.iter().zip(&by_itself.glyphs) {
-                assert_eq!((a.centre, a.uv), (b.centre, b.uv));
-                assert!((a.colour[3] - b.colour[3]).abs() < 1e-4, "{ms} ms");
-                assert!((a.glow[3] - b.glow[3]).abs() < 1e-4, "{ms} ms");
-            }
+            assert_eq!(by_note, alone(&song, 8.0 + ms as f64 / 1000.0), "{ms} ms");
         }
-        let before = start + Duration::from_millis(100);
         let nothing = notes(start, &[]);
-        assert!(led(&song, &nothing, before).glyphs.is_empty());
-    }
-
-    #[test]
-    fn the_phrase_that_leaves_gets_weaker_and_the_new_one_does_not() {
-        let song = sample();
-        let start = Instant::now();
-        // The letters of phrase 3 are all there after 3 s; those of the second track after 5 s.
-        let phrases = [(0, Track::Second, 1), (6_000, Track::Main, 3)];
-        let cues = notes(start, &phrases);
-        let at = |ms| led(&song, &cues, start + Duration::from_millis(ms)).glyphs;
-        let strength = |glyphs: &[ws_engine::Glyph]| glyphs[glyphs.len() - 1].colour[3];
-        let full = at(5_999);
-        let half = at(6_075);
-        assert!(strength(&full) > 0.99);
-        // The second track is drawn after the main one.
-        assert!((strength(&half) - 0.5).abs() < 0.01, "{}", strength(&half));
-        let glow = |glyphs: &[ws_engine::Glyph]| glyphs[glyphs.len() - 1].glow[3];
-        assert!(glow(&half) <= glow(&full) * 0.51 + 1e-6);
-        let letters = "Veseľmesa!".chars().count();
-        let alone = at(9_000);
-        assert_eq!(alone.len(), letters, "only the new phrase");
-        assert!(alone.iter().all(|glyph| glyph.colour[3] > 0.99));
+        assert_eq!(led(&song, &nothing, start), Scene::default());
     }
 
     #[test]
