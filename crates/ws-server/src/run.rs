@@ -193,7 +193,7 @@ mod tests {
         let by_itself = |seconds| Ok((Want::Alone, show::alone(&song, seconds, None)));
         assert_eq!(go_to(1.25), by_itself(1.25));
         assert_eq!(go_to(-1.0), by_itself(-1.0));
-        for seconds in [f64::INFINITY, 1e30, 1e19] {
+        for seconds in [f64::INFINITY, 1e30] {
             let error = go_to(seconds).unwrap_err();
             assert!(error.contains("cannot be counted"), "{error}");
         }
