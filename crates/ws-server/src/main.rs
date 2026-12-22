@@ -82,7 +82,7 @@ fn still(root: &Path, at: f64, out: &Path, notes: Option<&Path>) -> Result<(), S
 fn clip(root: &Path, wanted: &Clip) -> Result<(), String> {
     let config = wanted.adapt(Config::load(root)?)?;
     let song = Library::open(root, &config)?.song(Want::Alone)?;
-    let song = song.ok_or("there is no song: neither --song nor `song` in config.toml says one")?;
+    let song = song.ok_or("there is no song: config.toml names none, say which with --song")?;
     wanted.write(&song.content, &config)
 }
 

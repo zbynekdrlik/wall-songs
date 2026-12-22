@@ -95,7 +95,7 @@ What gives a lane its value, one of:
 
 - `keys`: values at times from the start of the phrase, in beats or seconds. With `repeat = { beat = 4 }` they start again and again.
 - `leave`: the same, counted back from the end of the phrase; `beat = 0` is the end.
-- `sound`: `low`, `mid`, `high` or `level`, from the value `quiet` in silence to the value `loud`.
+- `sound`: `low`, `mid`, `high`, `level` (all of it) or `mood` (how loud the last few seconds were), from the value `quiet` in silence to the value `loud`.
 
 The way to a key: `linear`, `in` (hits at full speed), `out` (settles), `smooth`, `snap` (almost at once), `over` (a little too far and back), `windup` (a little back first), `bounce`, `spring`, `hold` (jumps).
 

@@ -47,6 +47,7 @@ pub(crate) fn pulse(seconds: f64, bpm: f64) -> Sound {
         mid: strength * 0.5,
         high: strength * 0.25,
         level: strength * 0.6,
+        ..Sound::SILENCE
     }
 }
 
@@ -353,6 +354,7 @@ mod tests {
             mid: 0.5,
             high: 0.25,
             level: 0.6,
+            ..Sound::SILENCE
         };
         assert_eq!(pulse(0.0, 120.0), strike);
         assert_eq!(pulse(1.5, 120.0), pulse(0.0, 120.0));

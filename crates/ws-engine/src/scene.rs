@@ -603,6 +603,11 @@ mod tests {
             let ink = letter.cell[2] - MARGIN;
             assert!(letter.window[2] <= -ink - COVER_EDGE + 0.1);
         }
+        // From there to almost open it goes over the room of the letter and its own soft ends.
+        let end = |to| set("letters", "reveal", to).glyphs[0].window[2];
+        let room = Fonts::built_in().fallback().shape("H").1 * crate::field::EM;
+        let way = end(1.0 - 1e-6) - end(1e-6);
+        assert!((way - room - 2.0 * COVER_EDGE).abs() < 0.1, "{way}, {room}");
         assert_eq!(set("letters", "reveal", 0.0), Scene::default());
         assert_eq!(set("letters", "reveal", 1.0).glyphs[0].window[2], OPEN);
     }
