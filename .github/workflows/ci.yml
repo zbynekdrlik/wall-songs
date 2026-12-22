@@ -131,7 +131,11 @@ jobs:
       - name: Software graphics card (lavapipe)
         run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
       - name: Mutants of the diff
-        env: { NEXTEST_PROFILE: mutants }
+        env:
+          NEXTEST_PROFILE: mutants
+          # A changed program can ask for terabytes and take the whole runner down with it. The
+          # limit is for the tests only: a build out of memory would pass as "unviable".
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=5000000000
         # The page is not in git, but the build needs it: hence --gitignore=false.
         run: |
           git diff origin/main...HEAD -- '*.rs' > "$RUNNER_TEMP/pr.diff"
