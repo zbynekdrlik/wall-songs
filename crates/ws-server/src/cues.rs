@@ -412,6 +412,25 @@ mod tests {
         assert_eq!(run.on(500, true)[1], None, "its own end came first");
     }
 
+    /// As it came from Ableton on 22 December 2026: with every phrase comes note 99 of its
+    /// channel, which in Arena brings that track to the front.
+    #[test]
+    fn the_note_that_brings_a_track_to_the_front_is_not_a_phrase() {
+        let to_the_front = |track| Note {
+            number: 99,
+            ..Cue::Phrase(track, 1).note().unwrap()
+        };
+        let mut run = Run::new(&[(0, main(3))]);
+        run.push_note(0, to_the_front(Track::Main));
+        run.push(2000, second(1));
+        run.push_note(2000, to_the_front(Track::Second));
+        for one_place in [true, false] {
+            assert_eq!(run.on(1000, one_place), [Some((1, 1000, 100)), None]);
+        }
+        assert_eq!(run.on(2500, true), [None, Some((0, 500, 100))]);
+        assert_eq!(run.cues.missing(&run.song), []);
+    }
+
     #[test]
     fn a_phrase_the_song_does_not_have_empties_only_its_own_track() {
         for one_place in [true, false] {
