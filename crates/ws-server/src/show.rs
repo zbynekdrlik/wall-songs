@@ -12,7 +12,7 @@ use std::time::Instant;
 use tracing::{info, warn};
 use ws_api::Lead;
 use ws_engine::{Drawn, GpuError, Renderer, Scene};
-use ws_model::{Song, Sound, Track};
+use ws_model::{Hit, Hits, Song, Sound, Track};
 
 /// The picture of a song that plays by itself, `seconds` after the start. Without a sound it
 /// follows a made-up drum.
@@ -40,16 +40,31 @@ fn texts(song: &Song, on: [Option<usize>; 2]) -> Vec<String> {
         .collect()
 }
 
-/// A drum on every beat, for a song without a band.
+/// A made-up drummer, for a song without a band: the bass drum on every beat, the snare on the
+/// second and the fourth of four.
 pub(crate) fn pulse(seconds: f64, bpm: f64) -> Sound {
-    let beat = (seconds * bpm / 60.0).rem_euclid(1.0) as f32;
-    let strength = (-4.0 * beat).exp();
+    let beats = seconds * bpm / 60.0;
+    let strength = (-4.0 * beats.rem_euclid(1.0) as f32).exp();
+    // On the beat `first`, and again after every so many beats.
+    let hits = |first: f64, every: f64| {
+        let since = beats - first;
+        let newest = (since / every).floor();
+        Hits([0.0, 1.0, 2.0, 3.0].map(|back| {
+            let number = newest - back;
+            (number >= 0.0).then(|| Hit {
+                seconds: (since - number * every) * 60.0 / bpm,
+                strength: 1.0,
+            })
+        }))
+    };
     Sound {
         low: strength,
         mid: strength * 0.5,
         high: strength * 0.25,
         level: strength * 0.6,
-        ..Sound::SILENCE
+        mood: 0.5,
+        kick: hits(0.0, 1.0),
+        snare: hits(1.0, 2.0),
     }
 }
 
@@ -506,16 +521,27 @@ mod tests {
 
     #[test]
     fn the_made_up_sound_strikes_on_the_beat_and_fades_before_the_next() {
-        let strike = Sound {
-            low: 1.0,
-            mid: 0.5,
-            high: 0.25,
-            level: 0.6,
-            ..Sound::SILENCE
+        let strengths = |seconds| {
+            let sound = pulse(seconds, 120.0);
+            [sound.low, sound.mid, sound.high, sound.level, sound.mood]
         };
-        assert_eq!(pulse(0.0, 120.0), strike);
-        assert_eq!(pulse(1.5, 120.0), pulse(0.0, 120.0));
+        assert_eq!(strengths(0.0), [1.0, 0.5, 0.25, 0.6, 0.5]);
+        assert_eq!(strengths(1.5), strengths(0.0));
         assert!(pulse(0.49, 120.0).low < 0.05);
         assert!(pulse(0.1, 120.0).low > pulse(0.2, 120.0).low);
+        // The bass drum on every beat, the snare on the second and the fourth.
+        let since = |hits: Hits| hits.0.map(|hit| hit.map(|hit| hit.seconds));
+        let sound = pulse(1.75, 120.0);
+        assert_eq!(
+            since(sound.kick),
+            [Some(0.25), Some(0.75), Some(1.25), Some(1.75)]
+        );
+        assert_eq!(since(sound.snare), [Some(0.25), Some(1.25), None, None]);
+        assert_eq!(
+            since(pulse(0.25, 120.0).kick),
+            [Some(0.25), None, None, None]
+        );
+        assert_eq!(pulse(0.25, 120.0).snare, Hits::default());
+        assert_eq!(sound.kick.0[3].unwrap().strength, 1.0);
     }
 }

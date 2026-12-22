@@ -7,7 +7,7 @@
 # [[motions.NAME.whole]]; one with the same name replaces the one here for that event or song.
 #
 # Lengths are in heights of a capital letter, angles in degrees. `keys` count from the start of
-# the phrase, `leave` counts from its end.
+# the phrase, `leave` counts from its end, and with `on` from every hit of a drum.
 
 # ---------------------------------------------------------------- how a text comes
 
@@ -314,6 +314,90 @@ set = "accent"
 across = { beat = 1 }
 repeat = { beat = 4 }
 keys = [{ beat = 0, to = 0 }, { beat = 0.3, to = 1, ease = "out" }, { beat = 1, to = 0 }]
+
+# ---------------------------------------------------------------- what the band does with it
+#
+# They hit with the real drums: a strong hit does more than a soft one, and without the band the
+# text stands still. They are short, so that the words can be read between two hits.
+
+[punch]
+about = "With the bass drum: the whole text jumps nearer and settles before the next hit."
+[[punch.whole]]
+set = "scale"
+on = "kick"
+keys = [{ second = 0, to = 1.16 }, { second = 0.28, to = 1, ease = "out" }]
+
+[flash]
+about = "With the bass drum: a flash of light in the second colour, which dies away."
+[[flash.whole]]
+set = "glow"
+on = "kick"
+keys = [{ second = 0, to = 1.8 }, { second = 0.35, to = 0, ease = "out" }]
+[[flash.whole]]
+set = "accent"
+on = "kick"
+keys = [{ second = 0, to = 1 }, { second = 0.2, to = 0, ease = "out" }]
+
+[crack]
+about = "With the snare: the text tears and shakes for a moment, and its colours come apart."
+[[crack.whole]]
+set = "glitch"
+on = "snare"
+every = { second = 0.04 }
+keys = [{ second = 0, to = 0.35 }, { second = 0.12, to = 0.12 }, { second = 0.12, to = 0 }]
+[[crack.whole]]
+set = "split"
+on = "snare"
+keys = [{ second = 0, to = 0.09 }, { second = 0.22, to = 0, ease = "out" }]
+[[crack.letters]]
+set = "shake"
+on = "snare"
+every = { second = 0.035 }
+keys = [{ second = 0, to = 0.12 }, { second = 0.2, to = 0, ease = "out" }]
+
+[ripple]
+about = "With the bass drum: the hit runs from the middle through the letters, which jump and shine."
+[[ripple.letters]]
+set = "y"
+on = "kick"
+across = { second = 0.3 }
+order = "middle"
+keys = [{ second = 0, to = 0 }, { second = 0.07, to = 0.22, ease = "out" }, { second = 0.3, to = 0, ease = "smooth" }]
+[[ripple.letters]]
+set = "scale"
+on = "kick"
+across = { second = 0.3 }
+order = "middle"
+keys = [{ second = 0, to = 1 }, { second = 0.07, to = 1.2, ease = "out" }, { second = 0.3, to = 1, ease = "smooth" }]
+[[ripple.letters]]
+set = "glow"
+on = "kick"
+across = { second = 0.3 }
+order = "middle"
+keys = [{ second = 0, to = 0 }, { second = 0.05, to = 1.5 }, { second = 0.35, to = 0, ease = "out" }]
+
+[wake]
+about = "With the mood: only an outline in a quiet verse, full, larger and shining in a loud chorus."
+[[wake.whole]]
+set = "fill"
+sound = "mood"
+quiet = 0.3
+loud = 1
+[[wake.whole]]
+set = "outline"
+sound = "mood"
+quiet = 1
+loud = 0
+[[wake.whole]]
+set = "glow"
+sound = "mood"
+quiet = 0
+loud = 0.7
+[[wake.whole]]
+set = "scale"
+sound = "mood"
+quiet = 0.94
+loud = 1.04
 
 # ---------------------------------------------------------------- how a text leaves
 

@@ -31,6 +31,14 @@ pub struct Hit {
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Hits(pub [Option<Hit>; 4]);
 
+/// What a lane can hit with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Drum {
+    Kick,
+    Snare,
+}
+
 /// Which part of the sound a lane follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -64,6 +72,37 @@ impl Sound {
         };
         value.clamp(0.0, 1.0)
     }
+
+    pub fn hits(&self, drum: Drum) -> &Hits {
+        match drum {
+            Drum::Kick => &self.kick,
+            Drum::Snare => &self.snare,
+        }
+    }
+
+    /// As far as it is known what it was so many seconds before: the hits as they were then. How
+    /// loud it was is not known, so the strengths are those of now.
+    pub fn earlier(&self, seconds: f64) -> Sound {
+        Sound {
+            kick: self.kick.earlier(seconds),
+            snare: self.snare.earlier(seconds),
+            ..*self
+        }
+    }
+}
+
+impl Hits {
+    fn earlier(&self, seconds: f64) -> Hits {
+        let mut before = Hits::default();
+        let there = self.0.iter().flatten().filter(|hit| hit.seconds >= seconds);
+        for (place, hit) in before.0.iter_mut().zip(there) {
+            *place = Some(Hit {
+                seconds: hit.seconds - seconds,
+                ..*hit
+            });
+        }
+        before
+    }
 }
 
 #[cfg(test)]
@@ -85,6 +124,31 @@ mod tests {
         assert_eq!(sound.band(Band::High), 0.3);
         assert_eq!(sound.band(Band::Level), 0.4);
         assert_eq!(sound.band(Band::Mood), 0.5);
+    }
+
+    #[test]
+    fn a_moment_before_the_last_hit_was_not_there_yet() {
+        let hits = |all: &[f64]| {
+            let mut hits = Hits::default();
+            for (place, seconds) in hits.0.iter_mut().zip(all) {
+                *place = Some(Hit {
+                    seconds: *seconds,
+                    strength: 0.5,
+                });
+            }
+            hits
+        };
+        let sound = Sound {
+            low: 0.7,
+            kick: hits(&[0.25, 0.75, 1.5]),
+            snare: hits(&[0.5]),
+            ..Sound::SILENCE
+        };
+        let before = sound.earlier(0.5);
+        assert_eq!(before.hits(Drum::Kick), &hits(&[0.25, 1.0]));
+        assert_eq!(before.hits(Drum::Snare), &hits(&[0.0]));
+        assert_eq!(before.low, 0.7);
+        assert_eq!(sound.earlier(0.0), sound);
     }
 
     #[test]
