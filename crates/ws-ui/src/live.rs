@@ -69,10 +69,14 @@ pub fn LivePage(
     let rest = move || {
         there.get().then(|| {
             view! {
-                <Switches live=live tap=tap/>
-                {problem}
-                <Lines live=live tap=tap/>
-                <Types live=live now=now tap=tap/>
+                <div class="sides">
+                    <div>
+                        <Switches live=live tap=tap/>
+                        {problem}
+                        <Lines live=live tap=tap/>
+                    </div>
+                    <Types live=live now=now tap=tap/>
+                </div>
             }
         })
     };

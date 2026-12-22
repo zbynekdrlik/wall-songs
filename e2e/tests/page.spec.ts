@@ -334,7 +334,11 @@ test("two pages of the operator show the same", async ({ page, idle, context }) 
   await page.goto(`${idle.url}/live`);
   const other = await context.newPage();
   const heardThere = complaints(other);
+  // A tablet held sideways has all of it at once.
+  await other.setViewportSize({ width: 1280, height: 800 });
   await other.goto(`${idle.url}/live`);
+  await expect(other.getByRole("button", { name: "Hravo" })).toBeInViewport({ ratio: 1 });
+  await expect(other.getByTestId("lines")).toBeInViewport({ ratio: 1 });
   await expect(other.getByTestId("lines").getByRole("button").first()).toContainText("ďalší");
   await page.getByTestId("lines").getByRole("button").first().click();
   await expect(other.locator(".line.on")).toHaveCount(1);
