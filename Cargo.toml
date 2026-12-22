@@ -11,11 +11,13 @@ repository = "https://github.com/zbynekdrlik/wall-songs"
 [workspace.dependencies]
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
+ws-midi = { path = "crates/ws-midi" }
 ws-model = { path = "crates/ws-model" }
 ws-ndi = { path = "crates/ws-ndi" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+time = { version = "0.3", features = ["formatting", "parsing"] }
 toml = "1"
 tracing = "0.1"
 tracing-appender = "0.2"
