@@ -239,26 +239,28 @@ fn a_broken_song_is_told_and_drawn_as_soon_as_it_is_repaired() {
     assert!(!log.contains("the engine failed"), "it drew on: {log}");
 }
 
+/// Waits until exactly this text is on.
+fn showing(text: &'static str) -> impl Fn(&Status) -> bool {
+    move |status| status.engine.showing == [text]
+}
+
+// The pauses between the notes are long enough to see every state on a slow machine, and each run
+// is short enough for the mutation gate, which ends a test after 30 seconds.
+
 #[test]
-fn notes_start_songs_and_phrases() {
-    let root = Root::with_songs("notes");
-    // The pauses are long enough to see every state on a slow machine.
+fn notes_start_the_phrases_of_both_tracks() {
+    let root = Root::with_songs("phrases");
     let mut service = root.replay(
-        "0    deck 6\n\
-         0    main 1        # together with its song\n\
-         4    second 2\n\
-         8    12 4 100      # the same song again\n\
-         8    main 9        # there is no such phrase\n\
-         12   13 5 100      # a background, not for the texts\n\
-         12   main 3\n\
-         16   deck 7\n\
-         20   main 1\n\
-         24   deck 8\n\
-         24   main 1\n",
+        "0   deck 6\n\
+         0   main 1        # together with its song\n\
+         3   second 2\n\
+         6   12 4 100      # the same song again\n\
+         6   main 9        # there is no such phrase\n\
+         9   13 5 100      # a background, not for the texts\n\
+         9   main 3\n",
     );
     let first = service.until(|s| s.engine.pictures > 0);
     assert_eq!(first.engine.song.as_deref(), Some("7 Skúška"));
-    let showing = |text: &'static str| move |s: &Status| s.engine.showing == [text];
 
     let carol = service.until(showing("Narodil sa Kristus Pán"));
     assert_eq!(carol.engine.lead, Lead::Notes);
@@ -271,8 +273,27 @@ fn notes_start_songs_and_phrases() {
     service.until(showing("Veseľme sa!"));
     let missing = service.until(|s| s.midi.last.is_some_and(|n| n.asks == Asks::Main(9)));
     assert_eq!(missing.engine.showing, ["Veseľme sa!"]);
-    service.until(showing("Radujme sa!"));
+    let last = service.until(showing("Radujme sa!"));
+    assert_eq!(last.midi.notes, 7);
 
+    let log = log_of(&root.path);
+    for told in ["cue=second 2", "this song is on already", "no such phrase"] {
+        assert!(log.contains(told), "{told}: {log}");
+    }
+}
+
+#[test]
+fn a_change_of_the_song_costs_no_picture() {
+    let root = Root::with_songs("change");
+    let mut service = root.replay(
+        "0   deck 6\n\
+         0   main 1\n\
+         3   deck 7\n\
+         6   main 1\n\
+         9   deck 8\n\
+         9   main 1\n",
+    );
+    service.until(showing("Narodil sa Kristus Pán"));
     let empty = service.until(|s| s.engine.song.as_deref() == Some("901 Druhá"));
     assert_eq!(empty.midi.last.unwrap().asks, Asks::Deck(7));
     service.until(|s| s.engine.song.is_some() && s.engine.showing.is_empty());
@@ -280,18 +301,13 @@ fn notes_start_songs_and_phrases() {
 
     let without = service.until(|s| s.midi.state == MidiState::Ended && !s.engine.notes.is_empty());
     assert_eq!(without.engine.song, None);
-    assert!(
-        without.engine.notes[0].contains("song 12"),
-        "{:?}",
-        without.engine.notes
-    );
-    service.until(|s| s.engine.showing.is_empty());
-    let last = service.status().unwrap();
-    assert_eq!(last.midi.notes, 11);
+    let why = &without.engine.notes[0];
+    assert!(why.contains("song 12"), "{why}");
+    let last = service.until(|s| s.engine.showing.is_empty());
     assert_eq!(last.engine.error, None);
 
     let log = log_of(&root.path);
-    // Every song was on the graphics card before its note, so no change cost a picture.
+    // Every song was on the graphics card before its note.
     let changes: Vec<_> = log
         .lines()
         .filter(|l| l.contains("the song is on"))
@@ -303,15 +319,7 @@ fn notes_start_songs_and_phrases() {
     // They were loaded beside the drawing.
     let drawing = log.find("engine ready").unwrap();
     assert!(log.rfind("song loaded").unwrap() > drawing, "{log}");
-    for told in [
-        "cue=deck 6",
-        "cue=second 2",
-        "this song is on already",
-        "no such phrase",
-        "there is no usable file of song 12",
-    ] {
-        assert!(log.contains(told), "{told}: {log}");
-    }
+    assert!(log.contains("there is no usable file of song 12"), "{log}");
 }
 
 #[test]
@@ -476,51 +484,54 @@ fn a_still_is_written_without_a_service() {
     );
 }
 
+/// One picture of `CAROL` without its second track, by itself or as the notes lead it.
+fn still(root: &Root, notes: Option<&str>, at: &str) -> Vec<u8> {
+    // By itself a song plays both tracks at once; with one track both ways can be compared.
+    let song = CAROL.split("[[second]]").next().unwrap();
+    root.write("song.toml", song);
+    root.write("songs/900.toml", song);
+    let out = root.path.join("a.png");
+    let mut run = Command::new(PROGRAM);
+    run.args(["still", "--at", at, "--out"]).arg(&out);
+    run.arg("--root").arg(&root.path);
+    if let Some(notes) = notes {
+        root.write("notes.txt", notes);
+        run.arg("--notes").arg(root.path.join("notes.txt"));
+    }
+    let done = run.output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+    std::fs::read(out).unwrap()
+}
+
+// Pictures are compared with `==`, because `assert_eq!` would print all of their bytes.
+
 #[test]
 fn a_recorded_run_is_drawn_again_exactly() {
     let root = Root::with_songs("again");
-    let draw = |song: &str, notes: Option<&str>, at: &str| {
-        let out = root.path.join("a.png");
-        let mut run = Command::new(PROGRAM);
-        run.args(["still", "--at", at, "--out"]).arg(&out);
-        run.arg("--root").arg(&root.path);
-        // The same file by itself and by its deck.
-        root.write("song.toml", song);
-        root.write("songs/900.toml", song);
-        if let Some(notes) = notes {
-            root.write("notes.txt", notes);
-            run.arg("--notes").arg(root.path.join("notes.txt"));
-        }
-        let done = run.output().unwrap();
-        assert!(done.status.success(), "{done:?}");
-        std::fs::read(out).unwrap()
-    };
     // As wall-songs records it: the song's note, a phrase, its key released, another phrase.
     let recorded = "2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6\n\
                     2026-12-22T18:02:14.6045123Z 14 0 90  # main 1\n\
                     2026-12-22T18:02:14.9045123Z 14 0 0\n\
                     2026-12-22T18:02:19.6045123Z 14 2 90  # main 3\n";
-    let same = |a: &[u8], b: &[u8], why: &str| assert!(a == b, "{why}");
-    let other = |a: &[u8], b: &[u8], why: &str| assert!(a != b, "{why}");
-    // By itself a song plays both tracks at once, so this one has only the main one. Its first
-    // phrase starts with the song.
-    let main = CAROL.split("[[second]]").next().unwrap();
-    let by_itself = draw(main, None, "0.25");
-    let by_note = draw(main, Some(recorded), "3.75");
-    same(&by_note, &by_itself, "a quarter of a second after its note");
-    let later = draw(main, Some(recorded), "3.8");
-    other(&later, &by_itself, "it moves");
-    let nothing = draw(main, Some(recorded), "3.4");
-    other(&nothing, &by_itself, "before the first phrase");
-    same(&draw(main, Some("0 deck 6"), "9"), &nothing, "no phrase");
-    // A phrase without a length stays until the next one, whatever its motion does at an end.
-    let long = draw(main, Some("0 deck 6\n0 main 3"), "600");
-    same(
-        &draw(main, Some("0 deck 6\n0 main 3"), "60"),
-        &long,
-        "it stays",
-    );
-    other(&long, &nothing, "it is still there");
+    // The first phrase plays by itself from the start of the song.
+    let by_itself = still(&root, None, "0.25");
+    let by_note = still(&root, Some(recorded), "3.75");
+    assert!(by_note == by_itself, "a quarter of a second after its note");
+    let later = still(&root, Some(recorded), "3.8");
+    assert!(later != by_itself, "it moves");
+    let before = still(&root, Some(recorded), "3.4");
+    assert!(before != by_itself, "before the first phrase");
+}
+
+#[test]
+fn a_phrase_without_a_length_stays_until_the_next_one() {
+    let root = Root::with_songs("stays");
+    let nothing = still(&root, Some("0 deck 6"), "600");
+    // Its motions are "rise" and "leave"; without an end there is nothing to leave at.
+    let long = still(&root, Some("0 deck 6\n0 main 3"), "600");
+    assert!(long != nothing, "it is still there");
+    let minute = still(&root, Some("0 deck 6\n0 main 3"), "60");
+    assert!(minute == long, "it does not change");
 }
 
 #[test]

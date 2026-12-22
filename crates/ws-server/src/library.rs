@@ -15,7 +15,7 @@ use ws_engine::{Content, Fonts};
 use ws_model::{Score, Song, Theme};
 
 const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
-const SAMPLE_THEME: &str = include_str!("../../../assets/sample/theme.toml");
+pub(crate) const SAMPLE_THEME: &str = include_str!("../../../assets/sample/theme.toml");
 
 /// A song that can be drawn.
 pub struct Prepared {
@@ -113,7 +113,7 @@ impl File {
     }
 }
 
-fn prepare(song: Song, theme: &Theme, fonts: &Fonts) -> Result<Prepared, String> {
+pub(crate) fn prepare(song: Song, theme: &Theme, fonts: &Fonts) -> Result<Prepared, String> {
     let score = Score::straight(&song);
     let content = Content::prepare(song, theme, fonts).map_err(|e| e.to_string())?;
     let notes = content.notes().to_vec();

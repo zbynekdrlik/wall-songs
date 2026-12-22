@@ -241,11 +241,13 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::cues::Cue;
-    use crate::library::Library;
+    use crate::library::{Library, SAMPLE_THEME, prepare};
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
+    use ws_engine::Fonts;
     use ws_midi::Heard;
+    use ws_model::Theme;
 
     fn sample() -> Arc<Prepared> {
         let mut library = Library::open(Path::new("/nowhere"), &Config::default()).unwrap();
@@ -297,6 +299,51 @@ mod tests {
         }
         let nothing = notes(start, &[]);
         assert_eq!(led(&song, &nothing, start), Scene::default());
+    }
+
+    #[test]
+    fn no_motion_takes_a_phrase_away_when_its_end_is_not_known() {
+        let motions: toml::Table =
+            toml::from_str(include_str!("../../../assets/motions.toml")).unwrap();
+        let lanes = |motion: &toml::Value| -> Vec<toml::Value> {
+            let parts = ["whole", "words", "letters"];
+            let lanes = parts.iter().filter_map(|part| motion.get(part)?.as_array());
+            lanes.flatten().cloned().collect()
+        };
+        // Those that only leave: without their end they are nothing at all.
+        let leaving = motions.iter().filter(|(_, motion)| {
+            let lanes = lanes(motion);
+            !lanes.is_empty() && lanes.iter().all(|lane| lane.get("leave").is_some())
+        });
+        let leaving: Vec<&String> = leaving.map(|(name, _)| name).collect();
+        assert!(leaving.len() >= 5, "{leaving:?}");
+
+        let start = Instant::now();
+        let cues = notes(start, &[(0, Track::Main, 1)]);
+        let theme = Theme::from_toml(SAMPLE_THEME).unwrap();
+        let fonts = Fonts::built_in();
+        let picture = |motion: &str, beats: &str, seconds: u64| {
+            let song = format!(
+                "number = 900\ntitle = \"x\"\nbpm = 120\n[[main]]\nnumber = 1\n\
+                 text = \"Radujme sa!\"\nmotion = [{motion}]\n{beats}"
+            );
+            let song = Song::from_toml(&song).unwrap();
+            let song = prepare(song, &theme, &fonts).unwrap();
+            led(&song, &cues, start + Duration::from_secs(seconds))
+        };
+        let still = picture("", "", 3);
+        assert!(!still.glyphs.is_empty());
+        for name in leaving {
+            let name = format!("\"{name}\"");
+            for seconds in [3, 600] {
+                assert!(picture(&name, "", seconds) == still, "{name}, {seconds} s");
+            }
+            // The same motion does leave when the song says how long the phrase is.
+            assert!(
+                picture(&name, "beats = 6.1", 3) != still,
+                "{name} at its end"
+            );
+        }
     }
 
     #[test]

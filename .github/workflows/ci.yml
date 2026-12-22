@@ -85,8 +85,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-nextest }
-      - name: Software graphics card (lavapipe), the runner has none
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Software graphics card (lavapipe), the runner has none, and ALSA for the MIDI input
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo nextest run --workspace
 
@@ -103,8 +103,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-llvm-cov" }
-      - name: Software graphics card (lavapipe)
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Software graphics card (lavapipe) and ALSA
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - name: Lines covered, not under the floor
         run: cargo llvm-cov nextest --workspace --fail-under-lines "$(cat .github/coverage-floor)"
 
@@ -128,8 +128,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-mutants" }
-      - name: Software graphics card (lavapipe)
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Software graphics card (lavapipe) and ALSA
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - name: Mutants of the diff
         env: { NEXTEST_PROFILE: mutants }
         # The page is not in git, but the build needs it: hence --gitignore=false.
@@ -152,8 +152,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - name: Software graphics card (lavapipe)
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
+      - name: Software graphics card (lavapipe) and ALSA
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
       - run: cargo build -p ws-server
       - name: Playwright on the real service
         working-directory: e2e
