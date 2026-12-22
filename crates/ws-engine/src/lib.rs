@@ -25,7 +25,7 @@ pub use content::{Content, PrepareError};
 pub use fonts::Fonts;
 pub use gpu::{Drawn, GpuError, Picture, RING, Renderer};
 pub use letters::{Letters, Loader};
-pub use scene::{Glyph, Scene, Spark};
+pub use scene::{Glyph, SHUTTER, Scene, Spark};
 pub use still::Still;
 
 /// The wall as the songs are written for it: positions and sizes are in these units, from the

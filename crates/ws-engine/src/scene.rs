@@ -7,11 +7,13 @@ use crate::space::{Sheet, corners, frame, in_picture};
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Vec2};
 use ws_model::random::noise;
-use ws_model::{Look, Moment, Moves, Paint};
+use ws_model::{Look, Moment, Moves, Paint, Sound};
 
 /// How long the shutter of the camera is open, in seconds: one picture of the stream. What moves
 /// is blurred along its way, as on a film.
-const SHUTTER: f64 = 1.0 / 60.0;
+pub const SHUTTER: f64 = 1.0 / 60.0;
+/// A spark is as bright as this much of `sparkles` is left above its own place among them.
+const SPARK_FADE: f32 = 0.1;
 /// Samples of a letter that is blurred, at most.
 const TAPS: f32 = 16.0;
 /// Up to this many field pixels a blur is a soft edge; a wider one needs more samples.
@@ -179,21 +181,23 @@ impl Pose {
 }
 
 impl Scene {
-    /// Adds a phrase as it is at the moment. `strength` weakens all of it, its light, its shadow
-    /// and its sparks too.
+    /// Adds a phrase as it is at the moment, blurred along its way since `before`, the sound of
+    /// one [`SHUTTER`] ago. `strength` weakens all of it, its light, its shadow and its sparks
+    /// too.
     pub fn add(
         &mut self,
         laid: &Laid,
         moves: &Moves,
         colours: &Colours,
         moment: &Moment,
+        before: &Sound,
         strength: f32,
     ) {
         let strength = strength.clamp(0.0, 1.0);
         let now = Pose::at(laid, moves, moment);
         let opened = Moment {
             seconds: (moment.seconds - SHUTTER).max(0.0),
-            ..*moment
+            sound: *before,
         };
         let frames = now.frames(laid);
         let frames_before = Pose::at(laid, moves, &opened).frames(laid);
@@ -257,20 +261,18 @@ impl Scene {
             if let Some(shadow) = shadow(&plain, &piece, colours, &paint, laid) {
                 self.shadows.push(shadow);
             }
-            if paint.sparkles > 0.0 {
-                let strength = opacity * paint.sparkles.min(1.0);
-                let sparks = sparks(number, &glyph.spot.rim, moment.seconds, paint.sparkles);
-                self.sparks.extend(sparks.map(|spark| Spark {
-                    centre: piece.now.see(Vec2::from(spark.centre)).into(),
-                    size: spark.size * laid.capital,
-                    strength: spark.strength * strength,
-                    // Almost white, with a touch of the light of the phrase.
-                    colour: [0, 1, 2, 3].map(|i: usize| match colours.glow.get(i) {
-                        Some(channel) => 0.7 + 0.3 * channel,
-                        None => spark.colour[3],
-                    }),
-                }));
-            }
+            let amount = |ago| moves.sparkles(letter.word, glyph.letter, &moment.earlier(ago));
+            let sparks = sparks(number, &glyph.spot.rim, moment.seconds, amount);
+            self.sparks.extend(sparks.map(|spark| Spark {
+                centre: piece.now.see(Vec2::from(spark.centre)).into(),
+                size: spark.size * laid.capital,
+                strength: spark.strength * opacity,
+                // Almost white, with a touch of the light of the phrase.
+                colour: [0, 1, 2, 3].map(|i: usize| match colours.glow.get(i) {
+                    Some(channel) => 0.7 + 0.3 * channel,
+                    None => spark.colour[3],
+                }),
+            }));
             if let Some(letter) = piece.on_canvas(plain, paint.blur * capital) {
                 letters.push((piece.now.height(), letter));
             }
@@ -371,19 +373,25 @@ fn shadow(
 }
 
 /// The sparks of one glyph, seen from the middle of its field; sizes in heights of a capital
-/// letter. Every place lights up again and again, each time somewhere else on the edge.
+/// letter. Every place lights up again and again, each time somewhere else on the edge. `amount`
+/// tells how many there were to be so many seconds ago: a spark that was lit then lives to its
+/// end.
 fn sparks(
     glyph: usize,
     rim: &[[f32; 2]],
     seconds: f64,
-    amount: f32,
+    amount: impl Fn(f64) -> f32,
 ) -> impl Iterator<Item = Spark> {
     (0..SPARKS).filter_map(move |place| {
         let number = |what, step| (noise(place as u32, glyph, what, step) + 1.0) / 2.0;
         let life = f64::from(0.45 + 0.5 * number(20, 0));
         let turns = seconds / life + f64::from(number(21, 0));
         let (step, part) = (turns.floor() as i64, turns.fract() as f32);
-        if number(22, step) >= amount {
+        let amount = amount(turns.fract() * life);
+        // How loud it was is not known, so where a spark follows that, it fades with it.
+        let over = amount * (1.0 + SPARK_FADE) - number(22, step);
+        let lit = (over / SPARK_FADE).clamp(0.0, 1.0);
+        if lit <= 0.0 {
             return None;
         }
         let point = rim.get((number(23, step) * rim.len() as f32) as usize)?;
@@ -391,7 +399,7 @@ fn sparks(
         Some(Spark {
             centre: *point,
             size: (0.16 + 0.28 * number(24, step)) * (0.5 + 0.5 * strength),
-            strength: strength * strength,
+            strength: strength * strength * lit * amount.min(1.0),
             colour: [1.0, 1.0, 1.0, 0.12 * (part - 0.5)],
         })
     })
@@ -401,7 +409,7 @@ fn sparks(
 mod tests {
     use super::*;
     use crate::{Content, Fonts};
-    use ws_model::{Playing, Song, Sound, Theme};
+    use ws_model::{Hit, Playing, Song, Theme};
 
     /// A capital is 230 units high at this size.
     const CAPITAL: f32 = 230.0;
@@ -664,16 +672,85 @@ mod tests {
         // Fewer when there is less of them.
         let count = |amount: f32| -> usize {
             (0..100)
-                .map(|step| sparks(0, &[[0.0; 2]], f64::from(step) * 0.7, amount).count())
+                .map(|step| sparks(0, &[[0.0; 2]], f64::from(step) * 0.7, |_| amount).count())
                 .sum()
         };
         assert_eq!((count(0.0), count(1.0)), (0, 500));
         assert!((100..200).contains(&count(0.3)), "{}", count(0.3));
         assert_eq!(
-            sparks(0, &[], 1.0, 1.0).count(),
+            sparks(0, &[], 1.0, |_| 1.0).count(),
             0,
             "a letter without an edge"
         );
+    }
+
+    #[test]
+    fn a_spark_of_a_hit_outlives_it() {
+        let sparkling = content(
+            "text = \"HI\"\n[[main.letters]]\nset = \"sparkles\"\non = \"kick\"\n\
+             keys = [{ second = 0, to = 1 }, { second = 0.2, to = 1 }, { second = 0.2, to = 0 }]",
+        );
+        // The hit comes two seconds after the phrase.
+        let sparks = |since: f64| {
+            let mut sound = Sound::SILENCE;
+            sound.kick.0[0] = (since >= 0.0).then_some(Hit {
+                seconds: since,
+                strength: 1.0,
+            });
+            let stage = [Some(Playing::new(0, 2.0 + since)), None];
+            sparkling.scene(&stage, &sound).sparks
+        };
+        assert!(sparks(-0.01).is_empty());
+        let lit = sparks(0.2 - 1e-6);
+        assert!(lit.len() >= 2, "{}", lit.len());
+        // They go softly, each at its own end, and no new one comes.
+        let mut last = lit;
+        for step in 1..100 {
+            let now = sparks(0.2 + f64::from(step) / 100.0);
+            for spark in &now {
+                let before = last.iter().find(|s| s.centre == spark.centre);
+                assert!(before.is_some(), "a new one after the hit");
+            }
+            for spark in &last {
+                let gone = now.iter().all(|s| s.centre != spark.centre);
+                assert!(!gone || spark.strength < 0.02, "{}", spark.strength);
+            }
+            last = now;
+        }
+        assert!(last.is_empty());
+    }
+
+    #[test]
+    fn what_the_sound_moves_is_blurred_too() {
+        let moving = content(
+            "text = \"HI\"\n[[main.whole]]\nset = \"x\"\non = \"kick\"\n\
+             keys = [{ second = 0, to = 1 }, { second = 1, to = 0 }]\n\
+             [[main.whole]]\nset = \"y\"\nsound = \"low\"\nquiet = 0\nloud = 1",
+        );
+        let stage = [Some(Playing::new(0, 1.0)), None];
+        let kicked = |seconds: f64, low| {
+            let strength = 1.0;
+            let mut sound = Sound {
+                low,
+                ..Sound::SILENCE
+            };
+            sound.kick.0[0] = Some(Hit { seconds, strength });
+            sound
+        };
+        let way = |scene: Scene| {
+            let glyph = scene.glyphs[0];
+            let unit = CAPITAL / (Fonts::built_in().fallback().capital() * crate::field::EM);
+            // The way back from the middle of the canvas, to a letter that lies on the wall.
+            let [now, before] = [glyph.now, glyph.before].map(|back| back[2]);
+            [0, 1].map(|axis: usize| ((before[axis] - now[axis]) * unit).round())
+        };
+        // At the hit the text jumps by a capital, later it goes back by a sixtieth a picture.
+        assert_eq!(way(moving.scene(&stage, &kicked(0.01, 0.5))), [228.0, 0.0]);
+        assert_eq!(way(moving.scene(&stage, &kicked(0.5, 0.5))), [-4.0, 0.0]);
+        // How loud it was before only the caller can know.
+        let (now, before) = (kicked(0.5, 0.5), kicked(0.5 - SHUTTER, 0.4));
+        let known = moving.scene_after(&stage, &now, &before);
+        assert_eq!(way(known), [-4.0, 23.0]);
     }
 
     #[test]
@@ -681,7 +758,7 @@ mod tests {
         // One place on the edge, followed through its life.
         let strengths: Vec<f32> = (0..400)
             .map(|step| {
-                let all = sparks(3, &[[0.0; 2]], f64::from(step) / 200.0, 1.0);
+                let all = sparks(3, &[[0.0; 2]], f64::from(step) / 200.0, |_| 1.0);
                 all.map(|spark| spark.strength).next().unwrap()
             })
             .collect();

@@ -3,7 +3,7 @@
 use crate::atlas::{Atlas, AtlasFull};
 use crate::fonts::{Face, Fonts};
 use crate::layout::{Area, Laid, lay, shape};
-use crate::scene::{Colours, Scene};
+use crate::scene::{Colours, SHUTTER, Scene};
 use ws_model::{
     Colour, Moment, Moves, Phrase, SecondPlace, Song, SongError, Sound, Stage, Style, Theme, Track,
 };
@@ -175,6 +175,12 @@ impl Content {
 
     /// The picture with these phrases on and this sound. The same input gives the same picture.
     pub fn scene(&self, stage: &Stage, sound: &Sound) -> Scene {
+        self.scene_after(stage, sound, &sound.earlier(SHUTTER))
+    }
+
+    /// The same for whoever knows what the sound was one [`SHUTTER`] before: then also what
+    /// follows the loudness is blurred along its way.
+    pub fn scene_after(&self, stage: &Stage, sound: &Sound, before: &Sound) -> Scene {
         let mut scene = Scene::default();
         for (track, playing) in self.tracks.iter().zip(stage) {
             let Some(playing) = playing else { continue };
@@ -188,6 +194,7 @@ impl Content {
                     &phrase.moves,
                     &phrase.colours,
                     &moment,
+                    before,
                     playing.strength,
                 );
             }
