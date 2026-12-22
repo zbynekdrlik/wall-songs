@@ -1,0 +1,10 @@
+# The style of one event. Every song and every phrase can override a single field of it.
+name = "Ukážka"
+
+[style]
+font = "Anton"
+weight = 400
+size = 1.0
+capitals = true
+colour = "#fff4dc"
+glow = "#ff9a2e"

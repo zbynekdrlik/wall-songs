@@ -1,0 +1,24 @@
+//! The engine. A picture is a pure function of content, style, time and sound:
+//!
+//! ```text
+//! Content::prepare(song, theme, fonts)      once, when a song or a style changes
+//! content.scene(stage, sound) -> Scene      pure, for every picture
+//! renderer.draw(scene) / renderer.still     the same drawing for the stream and for a file
+//! ```
+
+mod atlas;
+mod content;
+mod field;
+mod fonts;
+mod gpu;
+mod layout;
+mod still;
+
+pub use content::{Content, Glyph, PrepareError, Scene};
+pub use fonts::Fonts;
+pub use gpu::{Drawn, GpuError, Picture, RING, Renderer};
+pub use still::Still;
+
+/// The wall as the songs are written for it: positions and sizes are in these units, from the
+/// middle of the picture, up is positive.
+pub const CANVAS: [f32; 2] = [1920.0, 1080.0];

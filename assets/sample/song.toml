@@ -1,0 +1,81 @@
+# A sample from a public-domain Christmas carol. It shows the three things a phrase can do:
+# fade, land on the beat and glow with the sound. Songs of the band never belong into this repo.
+number = 900
+title = "Narodil sa Kristus Pán (ukážka)"
+bpm = 120
+
+# The words come in one after another and leave together.
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+beats = 8
+
+[[main.words]]
+set = "opacity"
+each = { beat = 1 }
+keys = [{ beat = 0, to = 0 }, { beat = 1, to = 1, ease = "out" }]
+
+[[main.whole]]
+set = "opacity"
+keys = [{ beat = 7, to = 1 }, { beat = 8, to = 0, ease = "in" }]
+
+[[main.whole]]
+set = "glow"
+sound = "low"
+quiet = 0.15
+loud = 0.7
+
+# Each word falls from the front and lands exactly on its beat.
+[[main]]
+number = 2
+text = "Radujme sa!"
+beats = 8
+lock = { colour = "#ffd166" }
+
+[[main.words]]
+set = "scale"
+each = { beat = 1 }
+keys = [{ beat = 0.5, to = 3.2 }, { beat = 1, to = 1, ease = "in" }]
+
+[[main.words]]
+set = "opacity"
+each = { beat = 1 }
+keys = [{ beat = 0.5, to = 0 }, { beat = 0.9, to = 1 }]
+
+[[main.whole]]
+set = "glow"
+sound = "low"
+quiet = 0.2
+loud = 1
+
+# The letters appear one by one; the seventh is tuned on its own.
+[[main]]
+number = 3
+text = "Veseľme sa!"
+beats = 8
+
+[[main.letters]]
+set = "opacity"
+each = { beat = 0.25 }
+keys = [{ beat = 0, to = 0 }, { beat = 0.5, to = 1 }]
+
+[[main.letters]]
+set = "glow"
+only = 7
+keys = [{ beat = 4, to = 0 }, { beat = 5, to = 1, ease = "out" }]
+
+# The second text goes on under the first one.
+[[second]]
+number = 1
+text = "Nám, nám narodil sa"
+beats = 16
+
+[second.lock]
+font = "Big Shoulders"
+weight = 700
+colour = "#bfe3ff"
+glow = "#3aa0ff"
+
+[[second.whole]]
+set = "opacity"
+keys = [{ beat = 8, to = 0 }, { second = 5, to = 1, ease = "smooth" }]
