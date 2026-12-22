@@ -251,13 +251,13 @@ fn showing(text: &'static str) -> impl Fn(&Status) -> bool {
 fn notes_start_the_phrases_of_both_tracks() {
     let root = Root::with_songs("phrases");
     let mut service = root.replay(
-        "0   deck 6\n\
-         0   main 1        # together with its song\n\
-         3   second 2\n\
-         6   12 4 100      # the same song again\n\
-         6   main 9        # there is no such phrase\n\
-         9   13 5 100      # a background, not for the texts\n\
-         9   main 3\n",
+        "0   13 5 100      # a background, not for the texts\n\
+         3   deck 6\n\
+         3   main 1        # together with its song\n\
+         6   second 2\n\
+         9   12 4 100      # the same song again\n\
+         9   main 9        # there is no such phrase\n\
+         12  main 3\n",
     );
     let first = service.until(|s| s.engine.pictures > 0);
     assert_eq!(first.engine.song.as_deref(), Some("7 Skúška"));
