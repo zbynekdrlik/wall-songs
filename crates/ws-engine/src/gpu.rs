@@ -86,7 +86,9 @@ impl Renderer {
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let options = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
-            ..Default::default()
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
         };
         let adapter = instance
             .request_adapter(&options)
