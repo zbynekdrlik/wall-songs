@@ -4,21 +4,22 @@ use crate::atlas::{Atlas, AtlasFull};
 use crate::fonts::{Face, Fonts};
 use crate::layout::{Area, Laid, lay, shape};
 use crate::scene::{Colours, Scene};
-use ws_model::{Colour, Moment, Moves, Phrase, Song, SongError, Sound, Stage, Style, Theme, Track};
+use ws_model::{
+    Colour, Moment, Moves, Phrase, SecondPlace, Song, SongError, Sound, Stage, Style, Theme, Track,
+};
 
-/// The room of the main text and of the second text under it.
-const AREAS: [Area; 2] = [
-    Area {
-        centre: [0.0, 0.0],
-        size: [1612.0, 670.0],
-        capital: 230.0,
-    },
-    Area {
-        centre: [0.0, -430.0],
-        size: [1612.0, 130.0],
-        capital: 80.0,
-    },
-];
+/// The room of a text in the middle of the wall.
+const MIDDLE: Area = Area {
+    centre: [0.0, 0.0],
+    size: [1612.0, 670.0],
+    capital: 230.0,
+};
+/// The room of the second text when it stands under the main one.
+const BELOW: Area = Area {
+    centre: [0.0, -430.0],
+    size: [1612.0, 130.0],
+    capital: 80.0,
+};
 
 /// A song in the style of an event, measured and placed. It does not change; another song or
 /// another style is another `Content`.
@@ -120,9 +121,14 @@ impl Content {
             song: song.number,
             source,
         })?;
+        let second = match song.second_place {
+            SecondPlace::Centre => &MIDDLE,
+            SecondPlace::Below => &BELOW,
+        };
+        let areas = [&MIDDLE, second];
         let mut track = 0;
         let tracks = moves.map(|moves| {
-            let area = &AREAS[track];
+            let area = areas[track];
             let phrases = shaped[track].iter().zip(moves);
             track += 1;
             phrases
@@ -177,7 +183,13 @@ impl Content {
                     seconds: playing.seconds,
                     sound: *sound,
                 };
-                scene.add(&phrase.laid, &phrase.moves, &phrase.colours, &moment);
+                scene.add(
+                    &phrase.laid,
+                    &phrase.moves,
+                    &phrase.colours,
+                    &moment,
+                    playing.strength,
+                );
             }
         }
         scene
@@ -233,7 +245,7 @@ mod tests {
     }
 
     fn main_at(phrase: usize, seconds: f64) -> Stage {
-        [Some(Playing { phrase, seconds }), None]
+        [Some(Playing::new(phrase, seconds)), None]
     }
 
     /// Where the middle of a glyph is on the canvas and how large a pixel of its field is there.
@@ -281,12 +293,9 @@ mod tests {
 
     #[test]
     fn each_level_grows_around_its_own_middle() {
-        // On the second track, whose middle is not the middle of the canvas.
-        let text = "[[second]]\nnumber = 1\ntext = \"sa Pán\"\n";
-        let on = Some(Playing {
-            phrase: 0,
-            seconds: 0.0,
-        });
+        // On the second track below, whose middle is not the middle of the canvas.
+        let text = "second_place = \"below\"\n[[second]]\nnumber = 1\ntext = \"sa Pán\"\n";
+        let on = Some(Playing::new(0, 0.0));
         let glyphs = |content: &Content| content.scene(&[None, on], &Sound::SILENCE).glyphs;
         let still = content(text);
         let laid = &still.tracks[1][0].laid;
@@ -353,6 +362,33 @@ mod tests {
     }
 
     #[test]
+    fn a_phrase_can_be_weaker_than_its_motions_say() {
+        let lanes = "[[main.whole]]\nset = \"glow\"\nkeys = [{ second = 0, to = 1 }]\n\
+                     [[main.letters]]\nset = \"sparkles\"\nkeys = [{ second = 0, to = 1 }]\n\
+                     [[main.whole]]\nset = \"opacity\"\nkeys = [{ second = 0, to = 0.5 }]\n";
+        let content = content(&format!("{STILL}{lanes}"));
+        let at = |strength| {
+            let playing = Playing {
+                strength,
+                ..Playing::new(0, 1.0)
+            };
+            content.scene(&[Some(playing), None], &Sound::SILENCE)
+        };
+        let (full, half) = (at(1.0), at(0.5));
+        assert_eq!(full, content.scene(&main_at(0, 1.0), &Sound::SILENCE));
+        let opacity = |glyphs: &[Glyph]| glyphs.iter().map(|g| g.view[0]).collect::<Vec<_>>();
+        assert_eq!(opacity(&full.glyphs), [0.5; 5]);
+        assert_eq!(opacity(&half.glyphs), [0.25; 5]);
+        assert_eq!(half.shadows.len(), 5);
+        assert_eq!(half.shadows[0].view[0], full.shadows[0].view[0] / 2.0);
+        assert!(!half.sparks.is_empty());
+        assert_eq!(half.sparks[0].strength, full.sparks[0].strength / 2.0);
+        assert_eq!(at(0.0), Scene::default());
+        assert_eq!(at(-1.0), Scene::default());
+        assert_eq!(at(3.0), full);
+    }
+
+    #[test]
     fn the_glow_follows_the_sound() {
         let song = format!(
             "{STILL}[[main.whole]]\nset = \"glow\"\nsound = \"low\"\nquiet = 0.1\nloud = 0.9"
@@ -370,12 +406,22 @@ mod tests {
     }
 
     #[test]
-    fn both_tracks_are_on_at_once_the_second_one_below() {
-        let content = content(&format!("{STILL}[[second]]\nnumber = 1\ntext = \"sa\""));
-        let on = Some(Playing {
-            phrase: 0,
-            seconds: 0.0,
-        });
+    fn the_second_track_takes_turns_with_the_main_one_in_the_same_place() {
+        let text = "number = 1\ntext = \"sa Pán\"\n";
+        let content = content(&format!("[[main]]\n{text}[[second]]\n{text}"));
+        let on = Some(Playing::new(0, 0.0));
+        let [main, second] =
+            [[on, None], [None, on]].map(|stage| content.scene(&stage, &Sound::SILENCE));
+        assert_eq!(main.glyphs.len(), 5);
+        assert_eq!(main, second);
+    }
+
+    #[test]
+    fn both_tracks_are_on_at_once_when_the_second_one_is_below() {
+        let content = content(&format!(
+            "second_place = \"below\"\n{STILL}[[second]]\nnumber = 1\ntext = \"sa\""
+        ));
+        let on = Some(Playing::new(0, 0.0));
         let scene = content.scene(&[on, on], &Sound::SILENCE);
         assert_eq!(scene.glyphs.len(), 7);
         let main = scene.glyphs[..5].iter().map(|g| seen(g).0[1]);

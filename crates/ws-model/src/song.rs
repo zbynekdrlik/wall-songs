@@ -25,6 +25,17 @@ impl Track {
     }
 }
 
+/// Where the second text stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecondPlace {
+    /// Where the main text stands and as large as it: the two take turns.
+    #[default]
+    Centre,
+    /// Small, in a strip under the main text.
+    Below,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Song {
@@ -40,6 +51,8 @@ pub struct Song {
     /// Motions made for this song.
     #[serde(default)]
     pub motions: Motions,
+    #[serde(default)]
+    pub second_place: SecondPlace,
     #[serde(default)]
     pub main: Vec<Phrase>,
     #[serde(default)]

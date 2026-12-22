@@ -8,7 +8,7 @@ title = "Narodil sa Kristus Pán"
 bpm = 120
 motion = ["rise", "breathe", "leave"]   # for every phrase that does not say anything else
 
-[[main]]                                # the large text; [[second]] is the small one below it
+[[main]]                                # one track of texts, the other one is [[second]]
 number = 1
 text = "Narodil sa Kristus Pán"         # \n starts a new line
 beats = 8                               # how long it stays
@@ -20,6 +20,8 @@ beats = 8
 motion = ["slam", { use = "wave", strength = 0.5 }, "blow"]
 lock = { colour = "#ffd166" }           # a style of this phrase alone
 ```
+
+The phrases of `[[second]]` stand in the same place and size as those of `[[main]]` and take turns with them. With `second_place = "below"` in the head of the song they are small, in a strip under the main text, and both can be on at once.
 
 ## Motions with a name
 

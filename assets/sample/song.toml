@@ -8,6 +8,10 @@ bpm = 120
 # What a phrase does when it does not say anything else. The names are in assets/motions.toml.
 motion = ["rise", "breathe", "leave"]
 
+# The second text is a small one under the main text. Without this line both stand in the middle
+# and take turns.
+second_place = "below"
+
 # A motion of this song. Changed here, it changes everywhere it is used.
 [[motions.bells.words]]
 set = "roll"

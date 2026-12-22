@@ -29,7 +29,7 @@ fn content(theme: &Theme, phrases: &str) -> Content {
 }
 
 fn on(phrase: usize, seconds: f64) -> Stage {
-    [Some(Playing { phrase, seconds }), None]
+    [Some(Playing::new(phrase, seconds)), None]
 }
 
 fn render(content: &Content, stage: &Stage, sound: &Sound) -> Still {
@@ -169,6 +169,42 @@ fn a_fade_is_in_the_alpha_and_leaves_the_colour_alone() {
     }
     let start = render(&content, &on(0, 0.0), &Sound::SILENCE);
     assert!(start.rgba.iter().all(|byte| *byte == 0));
+}
+
+#[test]
+fn a_phrase_at_half_strength_has_half_the_alpha_and_the_same_colour() {
+    let _turn = turn();
+    let theme = theme("#e08020", "#40ff20");
+    let at = |lane: &str, strength| {
+        let song = format!("[[main]]\nnumber = 1\ntext = \"HI\"\n{lane}");
+        let content = content(&theme, &song);
+        let playing = Playing {
+            strength,
+            ..Playing::new(0, 1.0)
+        };
+        render(&content, &[Some(playing), None], &Sound::SILENCE)
+    };
+    let (full, half) = (at("", 1.0), at("", 0.5));
+    let [left, top, _, bottom] = opaque_box(&full).unwrap();
+    let row = (top + bottom) / 2;
+    assert_eq!(full.pixel(left + 12, row), [0xe0, 0x80, 0x20, 255]);
+    let [r, g, b, alpha] = half.pixel(left + 12, row);
+    assert!(alpha.abs_diff(128) <= 1, "{alpha}");
+    for (channel, wanted) in [(r, 0xe0), (g, 0x80), (b, 0x20)] {
+        assert!(channel.abs_diff(wanted) <= 1, "{r} {g} {b}");
+    }
+    // The light around it is weaker too. Where it is dense it loses less.
+    let glow = constant("whole", "glow", 1.0);
+    let light = |strength| at(&glow, strength).pixel(left - 15, row);
+    let (a, b) = (light(1.0), light(0.5));
+    assert!(
+        a[3] > 60 && (40..75).contains(&(u32::from(b[3]) * 100 / u32::from(a[3]))),
+        "{a:?} {b:?}"
+    );
+    for channel in 0..3 {
+        assert!(a[channel].abs_diff(b[channel]) <= 3, "{a:?} {b:?}");
+    }
+    assert!(at(&glow, 0.0).rgba.iter().all(|byte| *byte == 0));
 }
 
 #[test]

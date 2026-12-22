@@ -265,8 +265,8 @@ impl Move {
             Source::Keys { points, repeat } => {
                 let since = moment.seconds - start;
                 let since = match repeat {
-                    Some(repeat) if since > 0.0 => since.rem_euclid(*repeat),
-                    _ => since,
+                    Some(repeat) => since.max(0.0).rem_euclid(*repeat),
+                    None => since,
                 };
                 value_at(points, since)
             }
@@ -285,12 +285,10 @@ fn chosen(only: Option<&[i32]>, parts: usize, strict: bool) -> Result<Vec<usize>
     };
     let mut chosen = Vec::new();
     for &number in only {
-        let part = if number > 0 {
-            number as usize - 1
-        } else {
-            // A part before the first one becomes a number that is surely too large.
-            parts.wrapping_sub(number.unsigned_abs() as usize)
-        };
+        let from_start = number.checked_sub(1).and_then(|n| usize::try_from(n).ok());
+        // A part before the first one becomes a number that is surely too large.
+        let from_end = || parts.wrapping_sub(number.unsigned_abs() as usize);
+        let part = from_start.unwrap_or_else(from_end);
         if part < parts {
             chosen.push(part);
         } else if strict {

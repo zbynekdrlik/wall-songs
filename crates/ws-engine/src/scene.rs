@@ -179,8 +179,17 @@ impl Pose {
 }
 
 impl Scene {
-    /// Adds a phrase as it is at the moment.
-    pub fn add(&mut self, laid: &Laid, moves: &Moves, colours: &Colours, moment: &Moment) {
+    /// Adds a phrase as it is at the moment. `strength` weakens all of it, its light, its shadow
+    /// and its sparks too.
+    pub fn add(
+        &mut self,
+        laid: &Laid,
+        moves: &Moves,
+        colours: &Colours,
+        moment: &Moment,
+        strength: f32,
+    ) {
+        let strength = strength.clamp(0.0, 1.0);
         let now = Pose::at(laid, moves, moment);
         let opened = Moment {
             seconds: (moment.seconds - SHUTTER).max(0.0),
@@ -202,7 +211,7 @@ impl Scene {
                 now: sheet(&frames),
                 before: sheet(&frames_before),
             };
-            let opacity = paint.opacity * piece.now.visible(piece.half);
+            let opacity = paint.opacity * strength * piece.now.visible(piece.half);
             if opacity <= 0.0 {
                 continue;
             }
@@ -409,7 +418,7 @@ mod tests {
     }
 
     fn at(content: &Content, seconds: f64) -> Scene {
-        let playing = Playing { phrase: 0, seconds };
+        let playing = Playing::new(0, seconds);
         content.scene(&[Some(playing), None], &Sound::SILENCE)
     }
 

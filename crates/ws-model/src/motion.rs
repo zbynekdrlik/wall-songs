@@ -147,10 +147,6 @@ impl Library {
         self
     }
 
-    pub fn motions(&self) -> &Motions {
-        &self.0
-    }
-
     pub(crate) fn find(&self, name: &str) -> Result<&Motion, String> {
         self.0.get(name).ok_or_else(|| {
             let names: Vec<&str> = self.0.keys().map(String::as_str).collect();
@@ -259,7 +255,7 @@ mod tests {
 
     #[test]
     fn every_shipped_motion_does_something_and_says_what() {
-        for (name, motion) in Library::shipped().motions() {
+        for (name, motion) in &Library::shipped().0 {
             assert!(motion.about.len() > 20, "{name}");
             let lanes = motion.whole.len() + motion.words.len() + motion.letters.len();
             assert!(lanes > 0, "{name}");

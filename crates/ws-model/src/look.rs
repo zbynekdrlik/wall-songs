@@ -404,6 +404,51 @@ mod tests {
     }
 
     #[test]
+    fn a_tuned_song_looks_the_same_in_the_next_version() {
+        // The disorder a song was tuned with. A change of these numbers changes every song.
+        let numbers = |set, value| {
+            let look = look(&[(set, value)], 2, 0.5);
+            let Place {
+                tilt, turn, roll, ..
+            } = look.place;
+            let [x, y, z] = look.place.shift;
+            [x, y, z, tilt, turn, roll, look.paint.glitch.step].map(|n| (n * 100.0).round() / 100.0)
+        };
+        assert_eq!(
+            numbers(Property::Scatter, 1.0),
+            [0.61, 0.49, -0.51, 17.11, -70.52, 6.64, 0.0]
+        );
+        assert_eq!(
+            numbers(Property::Shake, 1.0),
+            [0.42, -0.91, 0.0, 0.0, 0.0, 8.48, 0.0]
+        );
+        assert_eq!(
+            numbers(Property::Glitch, 1.0),
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 490.21]
+        );
+        // It adds to what other lanes say.
+        let both = look(&[(Property::X, 1.0), (Property::Shake, 1.0)], 2, 0.5);
+        let shaken = look(&[(Property::Shake, 1.0)], 2, 0.5);
+        assert_eq!(both.place.shift[0], 1.0 + shaken.place.shift[0]);
+    }
+
+    #[test]
+    fn the_time_between_two_jumps_and_of_one_wave_can_be_set() {
+        let shape = Shape {
+            every: 0.5,
+            ..SHAPE
+        };
+        let at = |set, seconds| with(&[(set, 0.2)], &shape, 1, seconds);
+        for set in [Property::Shake, Property::Glitch] {
+            assert_eq!(at(set, 0.55), at(set, 0.95), "{set:?}");
+            assert_ne!(at(set, 0.45), at(set, 0.55), "{set:?}");
+        }
+        let high = |seconds| at(Property::Wave, seconds).place.shift[1];
+        assert!((high(0.25) - 0.2).abs() < 1e-6, "{}", high(0.25));
+        assert!((high(0.5) + 0.2).abs() < 1e-6, "{}", high(0.5));
+    }
+
+    #[test]
     fn a_letter_has_the_paint_of_its_word_and_its_own() {
         use Property::*;
         let all = |value| {
