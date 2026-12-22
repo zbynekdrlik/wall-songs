@@ -555,6 +555,19 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_ends_with_its_ink_where_that_goes_beyond_its_own_room() {
+        // The roof of this T is wider than the letter, and the g goes below the line.
+        for (text, sides) in [("Ť", vec![0, 2, 3]), ("g", vec![1])] {
+            let laid = laid(text, 0.5);
+            let (ends, ink) = (laid.letters[0].ends, ink(&laid));
+            for side in sides {
+                let off = ends[side] - ink[side];
+                assert!(off.abs() < 0.01, "{text}, side {side}: {off}");
+            }
+        }
+    }
+
+    #[test]
     fn steps_count_the_letters_from_the_middle() {
         let text = laid("SA PÁN\nA", 0.5);
         let steps: Vec<f32> = text.letters.iter().map(|l| l.step).collect();
