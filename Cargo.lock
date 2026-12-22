@@ -4290,7 +4290,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4298,7 +4298,7 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytemuck",
  "half",
@@ -4313,7 +4313,7 @@ dependencies = [
 
 [[package]]
 name = "ws-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -4323,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "grafton-ndi",
  "png",
@@ -4332,7 +4332,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -4354,7 +4354,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arboard",
  "serde",
@@ -4371,7 +4371,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",

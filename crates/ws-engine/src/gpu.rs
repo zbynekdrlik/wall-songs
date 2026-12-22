@@ -198,8 +198,9 @@ impl Renderer {
         &self.adapter
     }
 
-    /// Starts drawing a scene of the content given to [`Renderer::new`] and returns at once. `None` when every buffer of the ring still
-    /// carries an earlier picture: then nothing is drawn.
+    /// Starts drawing a scene of the content given to [`Renderer::new`] and returns at once.
+    /// `None` when every buffer of the ring still carries an earlier picture: then nothing is
+    /// drawn.
     pub fn draw(&mut self, scene: &Scene) -> Result<Option<Drawn>, GpuError> {
         self.trouble.check()?;
         let Ok(buffer) = self.free.try_recv() else {
