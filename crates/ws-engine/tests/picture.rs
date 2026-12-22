@@ -148,6 +148,22 @@ fn an_empty_stage_is_a_fully_transparent_picture() {
 }
 
 #[test]
+fn black_covers_the_whole_wall_and_only_while_it_is_asked_for() {
+    let _turn = turn();
+    let content = content(
+        &theme("#ffffff", "#ffffff"),
+        "[[main]]\nnumber = 1\ntext = \"A\"",
+    );
+    let mut renderer = Renderer::new(&content, 320, 180).unwrap();
+    let mut each = |scene: &Scene, colour: [u8; 4]| {
+        let still = renderer.still(scene).unwrap();
+        share(&still, |pixel| pixel == colour) == 1.0
+    };
+    assert!(each(&Scene::black(), [0, 0, 0, 255]));
+    assert!(each(&Scene::default(), [0, 0, 0, 0]));
+}
+
+#[test]
 fn a_fade_is_in_the_alpha_and_leaves_the_colour_alone() {
     let _turn = turn();
     let content = content(

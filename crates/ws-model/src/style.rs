@@ -4,7 +4,8 @@
 //! every phrase that does not override that one field. Motion is not here on purpose: it is in
 //! the lanes, and a change of style cannot touch it.
 
-use crate::motion::{Motions, Uses};
+use crate::motion::{Lanes, Library, Motions, Uses};
+use crate::moves::{Frame, Moves};
 use serde::Deserialize;
 
 /// A colour written as `#rrggbb`.
@@ -110,11 +111,89 @@ pub struct Theme {
     /// Motions made for this event; they replace shipped ones of the same name.
     #[serde(default)]
     pub motions: Motions,
+    /// The types of animation for the texts of Presenter; the first one is the usual one.
+    #[serde(default = "shipped_types")]
+    pub types: Vec<Type>,
+}
+
+/// One type of animation for a whole text.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Type {
+    /// What the operator reads on the page.
+    pub name: String,
+    /// What it looks like and what it is good for, for the one who chooses.
+    #[serde(default)]
+    pub about: String,
+    /// How a text comes, what it does while it is on, and how it leaves.
+    pub motion: Uses,
+}
+
+/// The types that come with wall-songs.
+const SHIPPED_TYPES: &str = include_str!("../../../assets/types.toml");
+
+fn shipped_types() -> Vec<Type> {
+    #[derive(Deserialize)]
+    struct File {
+        types: Vec<Type>,
+    }
+    let file: File =
+        toml::from_str(SHIPPED_TYPES).expect("a test reads the types that are shipped");
+    file.types
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ThemeError {
+    #[error("the theme cannot be read: {0}")]
+    Unreadable(#[from] toml::de::Error),
+    #[error("type {name:?}: {problem}")]
+    Type { name: String, problem: String },
+    #[error("`types` is empty: without a type no text of Presenter can be shown")]
+    NoType,
 }
 
 impl Theme {
-    pub fn from_toml(text: &str) -> Result<Theme, toml::de::Error> {
-        toml::from_str(text)
+    pub fn from_toml(text: &str) -> Result<Theme, ThemeError> {
+        let theme: Theme = toml::from_str(text)?;
+        theme.check()?;
+        Ok(theme)
+    }
+
+    pub fn type_of(&self, name: &str) -> Option<&Type> {
+        self.types.iter().find(|one| one.name == name)
+    }
+
+    /// The motion of a text of any size with this type, for showing what it looks like.
+    pub fn moves(&self, one: &Type, frame: &Frame) -> Result<Moves, String> {
+        let library = Library::shipped().with(&self.motions);
+        Moves::new(&one.motion, &library, &Lanes::default(), frame)
+    }
+
+    /// A mistake in a type would otherwise show only when the operator chooses it.
+    fn check(&self) -> Result<(), ThemeError> {
+        if self.types.is_empty() {
+            return Err(ThemeError::NoType);
+        }
+        for (i, one) in self.types.iter().enumerate() {
+            let frame = Frame {
+                words: 2,
+                letters: 9,
+                bpm: 120.0,
+                seconds: None,
+            };
+            let problem = if one.name.trim() != one.name || one.name.is_empty() {
+                Some("a type needs a name without spaces around it".to_string())
+            } else if self.types[..i].iter().any(|other| other.name == one.name) {
+                Some("this name is used twice".to_string())
+            } else {
+                self.moves(one, &frame).err()
+            };
+            if let Some(problem) = problem {
+                let name = one.name.clone();
+                return Err(ThemeError::Type { name, problem });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -293,6 +372,84 @@ mod tests {
         );
         assert_eq!((shadow, shadow_colour), (0.6, black()));
         assert_eq!((theme.motion, theme.motions.len()), (None, 0));
+    }
+
+    const HEAD: &str = "name = \"t\"\n[style]\nfont = \"Anton\"\nweight = 400\nsize = 1\n\
+                        capitals = true\ncolour = \"#ff0000\"\nglow = \"#0000ff\"\n";
+
+    #[test]
+    fn a_theme_without_types_has_the_six_that_are_shipped() {
+        let theme = Theme::from_toml(HEAD).unwrap();
+        let names: Vec<&str> = theme.types.iter().map(|one| one.name.as_str()).collect();
+        let six = [
+            "Pokojne",
+            "Zdola",
+            "Slovo po slove",
+            "Silno",
+            "Zľahka",
+            "Hravo",
+        ];
+        assert_eq!(names, six);
+        assert_eq!(theme.type_of("Silno"), Some(&theme.types[3]));
+        assert_eq!(theme.type_of("silno"), None);
+        let frame = Frame {
+            words: 3,
+            letters: 12,
+            bpm: 120.0,
+            seconds: None,
+        };
+        let moment = |seconds, leaving| crate::Moment {
+            seconds,
+            sound: crate::Sound::SILENCE,
+            leaving,
+        };
+        for one in &theme.types {
+            let Type { name, about, .. } = one;
+            assert!(!about.is_empty(), "{name}");
+            let moves = theme.moves(one, &frame).unwrap();
+            // The last letter: whoever reads it can read the whole text.
+            let seen = |moment: crate::Moment| {
+                let looks = [
+                    moves.whole(&moment),
+                    moves.word(2, &moment),
+                    moves.letter(11, &moment),
+                ];
+                let open = |[left, bottom, right, top]: [f32; 4]| {
+                    (1.0 - left - right).max(0.0) * (1.0 - bottom - top).max(0.0)
+                };
+                let seen = looks
+                    .iter()
+                    .map(|look| look.paint.opacity * open(look.covered));
+                seen.product::<f32>()
+            };
+            assert_eq!(seen(moment(0.0, None)), 0.0, "{name} comes");
+            assert!(seen(moment(1.5, None)) > 0.99, "{name} can be read soon");
+            assert!(seen(moment(600.0, None)) > 0.99, "{name} stays");
+            assert_eq!(seen(moment(9.0, Some(1.0))), 0.0, "{name} leaves");
+        }
+    }
+
+    #[test]
+    fn an_event_can_have_its_own_types_and_a_mistake_in_them_is_named() {
+        let types = |types: &str| Theme::from_toml(&format!("{HEAD}{types}"));
+        let knock = "[[motions.knock.whole]]\nset = \"z\"\nkeys = [{ beat = 0, to = 1 }]\n";
+        let own = "[[types]]\nname = \"Klop\"\nmotion = [\"knock\", \"leave\"]\n";
+        let theme = types(&format!("{knock}{own}")).unwrap();
+        assert_eq!(theme.types.len(), 1, "they take the place of those shipped");
+        let refused = |text: &str| types(text).unwrap_err().to_string();
+        let unknown = refused(own);
+        assert!(
+            unknown.starts_with("type \"Klop\": there is no motion \"knock\""),
+            "{unknown}"
+        );
+        let twice = refused(&format!("{knock}{own}{own}"));
+        assert_eq!(twice, "type \"Klop\": this name is used twice");
+        for name in ["", " x"] {
+            let error = refused(&format!("[[types]]\nname = \"{name}\"\nmotion = []"));
+            assert!(error.contains("needs a name"), "{error}");
+        }
+        let none = Theme::from_toml(&format!("types = []\n{HEAD}")).unwrap_err();
+        assert!(matches!(none, ThemeError::NoType), "{none}");
     }
 
     #[test]

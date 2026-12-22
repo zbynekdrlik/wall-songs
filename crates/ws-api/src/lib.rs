@@ -1,6 +1,10 @@
 //! What wall-songs says about itself: `GET /api/status` and every message of `GET /api/ws`.
-//! The service fills it; the page and the tray read it.
+//! The service fills it; the page and the tray read it. What the page `/live` shows and what is
+//! tapped there is in [`live`].
 
+mod live;
+
+pub use live::{ChosenBy, Line, Live, Place, Source, Tap};
 use serde::{Deserialize, Serialize};
 
 /// The port of the service unless its configuration says otherwise.

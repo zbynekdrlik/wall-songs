@@ -1,22 +1,20 @@
-//! What Ableton's notes and Presenter's slides mean, and what is on because of them. There is no
-//! clock here: what is on at a moment follows from what arrived up to that moment, so a recorded
-//! run gives the same pictures again.
+//! What Ableton's notes, Presenter's slides and the taps of the operator mean, and what is on
+//! because of them. There is no clock here: what is on at a moment follows from what arrived up
+//! to that moment, so a recorded run gives the same pictures again.
 //!
 //! The rules, with their reasons, are in the designs on zbynekdrlik/wall-songs#4 (notes) and
 //! zbynekdrlik/wall-songs#6 (slides).
 
-use crate::input::{Arrived, Input};
+use crate::input::{Arrived, Input, Tap};
 use crate::library::Index;
 use crate::tempo::{Taps, Tempo};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+use ws_api::Source;
 use ws_midi::{Heard, Note};
+use ws_model::moves::LEAVE_SECONDS;
 use ws_model::{Playing, SecondPlace, Song, Stage, Track};
 use ws_rig::presenter::Slide;
-
-/// How long a phrase takes to leave when the other track takes its place, and a slide when the
-/// next one comes or none.
-pub const LEAVE_SECONDS: f64 = 0.15;
 
 /// While Ableton plays a song by its notes, a slide of another song waits until no note has come
 /// for this long. The phrases of a song mostly follow each other faster, so a stray click in
@@ -117,6 +115,7 @@ pub enum Want {
 pub enum Due {
     Cue(Heard, Cue, Effect),
     Slide(Instant, Slide),
+    Tap(Instant, Tap),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -124,6 +123,17 @@ struct Begun {
     track: Track,
     number: u16,
     at: Instant,
+    /// When the operator turned the text off. At once with `at`: nobody has seen it.
+    until: Option<Instant>,
+}
+
+/// A slide that is or was on.
+#[derive(Debug, Clone, PartialEq)]
+struct Shown {
+    slide: Slide,
+    at: Instant,
+    /// When the next one came or the operator turned the text off.
+    until: Option<Instant>,
 }
 
 /// Who named the song that is on, and how.
@@ -173,10 +183,14 @@ pub struct Cues {
     chosen: Option<(String, Instant)>,
     /// The phrases of this song in the order they were asked for, as far back as they matter.
     begun: Vec<Begun>,
-    /// What Presenter has on, and since when.
-    slide: Option<(Instant, Slide)>,
-    /// The slide before it, and when that one went.
-    before: Option<(Instant, Slide, Instant)>,
+    /// What Presenter has on, or the slide the operator tapped after it.
+    slide: Option<Shown>,
+    before: Option<Shown>,
+    /// Where the song that is on has its text from, when the operator said so.
+    source: Option<Source>,
+    /// The operator turned the text off.
+    hidden: bool,
+    black: bool,
     taps: Taps,
     /// From its last full count.
     tempo: Option<Tempo>,
@@ -217,6 +231,10 @@ impl Cues {
                     self.take_slide(slide.clone(), at, index);
                     due.push(Due::Slide(at, slide));
                 }
+                Input::Tap(tap) => {
+                    self.tap(&tap, at, index);
+                    due.push(Due::Tap(at, tap));
+                }
                 Input::Live(_) | Input::Ahead(_) => {}
             }
         }
@@ -248,13 +266,69 @@ impl Cues {
                 if self.song.as_ref().is_some_and(|on| on.has_phrases(index)) {
                     (self.noted, self.claim) = (Some(at), None);
                 }
-                self.begun.push(Begun { track, number, at });
-                // What was before the last phrase of the other track cannot be seen any more.
-                let other = self.begun.iter().rposition(|b| b.track != track);
-                self.begun.drain(..other.unwrap_or(self.begun.len() - 1));
+                self.begin(track, number, at);
                 Effect::Taken
             }
         }
+    }
+
+    fn begin(&mut self, track: Track, number: u16, at: Instant) {
+        self.begun.push(Begun {
+            track,
+            number,
+            at,
+            until: self.hidden.then_some(at),
+        });
+        // What was before the last phrase of the other track cannot be seen any more.
+        let other = self.begun.iter().rposition(|b| b.track != track);
+        self.begun.drain(..other.unwrap_or(self.begun.len() - 1));
+    }
+
+    /// The operator counts as the band does: who taps a phrase plays the song.
+    fn tap(&mut self, tap: &Tap, at: Instant, index: &Index) {
+        let has_phrases = self.song.as_ref().is_some_and(|on| on.has_phrases(index));
+        if let Tap::Phrase(..) | Tap::Slide(_) = tap {
+            // What is tapped is meant to be seen.
+            self.hidden = false;
+            if has_phrases {
+                (self.noted, self.claim) = (Some(at), None);
+            }
+        }
+        match tap {
+            Tap::Phrase(track, number) if has_phrases => self.begin(*track, *number, at),
+            Tap::Slide(slide) if self.song.is_some() => self.put(slide.clone(), at),
+            Tap::Source(source) if has_phrases && self.source(index) != Some(*source) => {
+                self.source = Some(*source);
+                if let (Source::Presenter, Some(on)) = (source, &mut self.slide) {
+                    // The text comes now, whenever it was put on in Presenter.
+                    (on.at, on.until) = (at, self.hidden.then_some(at));
+                    self.before = None;
+                }
+            }
+            Tap::Hide(hide) => {
+                self.hidden = *hide;
+                if *hide {
+                    let phrases = self.begun.iter_mut().map(|begun| &mut begun.until);
+                    let slide = self.slide.iter_mut().map(|on| &mut on.until);
+                    for until in phrases.chain(slide) {
+                        until.get_or_insert(at);
+                    }
+                }
+            }
+            Tap::Black(black) => self.black = *black,
+            // The first three have nothing to act on; a type is a matter of the texts.
+            Tap::Phrase(..) | Tap::Slide(_) | Tap::Source(_) | Tap::Type(_) => {}
+        }
+    }
+
+    /// This slide takes the place of the one that is on.
+    fn put(&mut self, slide: Slide, at: Instant) {
+        let until = self.hidden.then_some(at);
+        let before = self.slide.replace(Shown { slide, at, until });
+        self.before = before.map(|mut before| {
+            before.until.get_or_insert(at);
+            before
+        });
     }
 
     /// Goes on to this song. Mostly Ableton and Presenter name the same.
@@ -266,13 +340,12 @@ impl Cues {
         }
         self.song = Some(song);
         self.begun.clear();
-        self.before = None;
+        (self.before, self.source) = (None, None);
         Effect::Taken
     }
 
     fn take_slide(&mut self, slide: Slide, at: Instant, index: &Index) {
-        let before = self.slide.replace((at, slide.clone()));
-        self.before = before.map(|(since, slide)| (since, slide, at));
+        self.put(slide.clone(), at);
         self.claim = None;
         let Some(id) = slide.presentation else {
             self.chosen = None;
@@ -303,14 +376,27 @@ impl Cues {
     fn settle(&mut self, now: Instant, index: &Index) {
         if let Some((song, from)) = self.claim.take_if(|(_, from)| *from <= now) {
             self.name(song, index);
-            if let Some((since, _)) = &mut self.slide {
-                *since = from.max(*since);
+            if let Some(on) = &mut self.slide {
+                on.at = from.max(on.at);
+                on.until = self.hidden.then_some(on.at);
             }
         }
     }
 
-    /// The one place that decides whose text is on: a song file with phrases is led by notes,
-    /// every other song has its text from Presenter.
+    /// The one place that decides whose text is on: a song file with phrases is led by notes
+    /// unless the operator says otherwise, every other song has its text from Presenter. `None`
+    /// when no song is on.
+    pub fn source(&self, index: &Index) -> Option<Source> {
+        let phrases = self.song.as_ref()?.has_phrases(index);
+        let notes = phrases && self.source != Some(Source::Presenter);
+        Some(if notes {
+            Source::Notes
+        } else {
+            Source::Presenter
+        })
+    }
+
+    /// What has to be there to show the text of the song that is on.
     pub fn want(&self, index: &Index) -> Want {
         let Some(song) = &self.song else {
             return if self.unknown {
@@ -319,12 +405,13 @@ impl Cues {
                 Want::Alone
             };
         };
-        let on = self.slide.as_ref().map(|(_, slide)| slide);
+        let on = self.slide();
+        let notes = self.source(index) == Some(Source::Notes);
         match (song.number(index), song) {
-            (Some(number), _) if index.has_phrases(number) => Want::Phrases(number),
+            (Some(number), _) if notes => Want::Phrases(number),
             (Some(number), _) => {
                 // The slide before counts too: it still leaves when nothing is chosen any more.
-                let before = self.before.as_ref().map(|(_, slide, _)| slide);
+                let before = self.before.as_ref().map(|before| &before.slide);
                 let mut slides = on.into_iter().chain(before);
                 let slide = slides.find(|slide| slide.number == Some(number));
                 Want::Text {
@@ -356,26 +443,39 @@ impl Cues {
         }
     }
 
+    pub fn black(&self) -> bool {
+        self.black
+    }
+
+    pub fn hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// The slide that is on or would be if the text were not turned off.
+    pub fn slide(&self) -> Option<&Slide> {
+        self.slide.as_ref().map(|on| &on.slide)
+    }
+
+    /// The phrase asked for last.
+    pub fn phrase(&self) -> Option<(Track, u16)> {
+        self.begun.last().map(|begun| (begun.track, begun.number))
+    }
+
     /// The slide that is on, on the main track, and beside it the one that has just gone.
     fn slides(&self, id: &str, song: &Song, now: Instant) -> Stage {
-        let playing = |slide: &Slide, since| {
+        let playing = |Shown { slide, at, until }: &Shown| {
             let is_it = slide.presentation.as_deref() == Some(id);
             // A slide that was changed a moment ago is on as soon as its text is prepared.
             let mut phrases = song.main.iter();
             let phrase = phrases.position(|phrase| is_it && phrase.text == slide.text)?;
-            Some(Playing::new(phrase, self.written(song, since, now)))
-        };
-        let on = self.slide.as_ref();
-        let on = on.and_then(|(since, slide)| playing(slide, *since));
-        let gone = self.before.as_ref().and_then(|(since, slide, until)| {
-            let strength = 1.0 - seconds(*until, now) / LEAVE_SECONDS;
-            let playing = playing(slide, *since).filter(|_| strength > 0.0)?;
+            let left = left(*at, *until, now)?;
             Some(Playing {
-                strength: strength as f32,
-                ..playing
+                strength: (1.0 - left.unwrap_or(0.0)) as f32,
+                leaving: left,
+                ..Playing::new(phrase, self.written(song, *at, now))
             })
-        });
-        [on, gone]
+        };
+        [&self.slide, &self.before].map(|shown| shown.as_ref().and_then(playing))
     }
 
     /// The tempo that Ableton tapped for the song that is on.
@@ -407,11 +507,10 @@ impl Cues {
             // nobody away: an empty column of Arena clears its own layer only.
             let mut others = self.begun[last + 1..].iter();
             let sent_away = others.find(|b| one_place && position(song, b).is_some());
-            let strength = sent_away.map_or(1.0, |other| {
-                1.0 - self::seconds(other.at, now) / LEAVE_SECONDS
-            });
-            (strength > 0.0).then_some(Playing {
-                strength: strength as f32,
+            let until = sent_away.map(|other| other.at);
+            let until = begun.until.into_iter().chain(until).min();
+            Some(Playing {
+                strength: (1.0 - left(begun.at, until, now)?.unwrap_or(0.0)) as f32,
                 ..Playing::new(phrase, seconds)
             })
         })
@@ -446,6 +545,17 @@ impl Cues {
 fn position(song: &Song, begun: &Begun) -> Option<usize> {
     let mut phrases = song.track(begun.track).iter();
     phrases.position(|phrase| phrase.number == begun.number)
+}
+
+/// How much of its way out is done, from 0 to 1, by what began at `at` and has to go at `until`;
+/// `None` inside when it stays. `None` outside when it cannot be seen: it is gone, or it had to
+/// go before it was there.
+fn left(at: Instant, until: Option<Instant>, now: Instant) -> Option<Option<f64>> {
+    let Some(until) = until else {
+        return Some(None);
+    };
+    let left = seconds(until, now) / LEAVE_SECONDS;
+    (until > at && left < 1.0).then_some(Some(left))
 }
 
 fn seconds(from: Instant, to: Instant) -> f64 {
@@ -542,7 +652,7 @@ mod tests {
             let due = self.cues.advance(self.start + MS(at), &index());
             let cue = |due| match due {
                 Due::Cue(_, cue, effect) => Some((cue, effect)),
-                Due::Slide(..) => None,
+                Due::Slide(..) | Due::Tap(..) => None,
             };
             due.into_iter().filter_map(cue).collect()
         }
@@ -833,7 +943,7 @@ mod tests {
 
     impl Run {
         /// Taps this many milliseconds apart, the first one at `at`.
-        fn tap(&mut self, at: u64, apart: u64, count: u64) {
+        fn count_in(&mut self, at: u64, apart: u64, count: u64) {
             for tap in 0..count {
                 let note = Note {
                     channel: 1,
@@ -849,7 +959,7 @@ mod tests {
     fn a_song_goes_with_the_tempo_that_ableton_taps() {
         // The file says 120 beats a minute, the band plays 150: a quarter faster.
         let mut run = Run::new(&[]);
-        run.tap(0, 400, 8);
+        run.count_in(0, 400, 8);
         run.push(4000, main(1));
         assert_eq!(run.on(4400, true)[0], Some((0, 500, 100)), "after a beat");
         let tempo = run.cues.tempo().unwrap();
@@ -865,13 +975,13 @@ mod tests {
     #[test]
     fn a_phrase_leaves_equally_fast_in_every_tempo() {
         let mut run = Run::new(&[]);
-        run.tap(0, 250, 8);
+        run.count_in(0, 250, 8);
         run.push(3000, main(3));
         run.push(4000, second(1));
         assert_eq!(run.on(4075, false)[1], Some((0, 75, 100)), "240 is 120");
         assert_eq!(run.on(4075, true)[0], Some((1, 1075, 50)));
         let mut run = Run::new(&[]);
-        run.tap(0, 400, 8);
+        run.count_in(0, 400, 8);
         run.push(4000, main(3));
         run.push(5000, second(1));
         assert_eq!(run.on(5075, true)[0], Some((1, 1344, 50)));
@@ -880,24 +990,24 @@ mod tests {
     #[test]
     fn the_tempo_belongs_to_its_song() {
         let mut run = Run::new(&[]);
-        run.tap(0, 400, 8);
+        run.count_in(0, 400, 8);
         run.advance(3000);
         let first = run.cues.tempo();
         assert!(first.is_some());
         // The same song from its start: until it is counted in again, the known tempo holds.
         run.push(10_000, Cue::Deck(6));
-        run.tap(10_000, 400, 2);
+        run.count_in(10_000, 400, 2);
         run.advance(11_000);
         assert_eq!(run.cues.tempo(), first);
         // Another one: only its own taps count, also the one just before its note.
-        run.tap(19_990, 500, 1);
+        run.count_in(19_990, 500, 1);
         run.push(20_000, Cue::Deck(7));
         run.advance(20_400);
         assert_eq!(run.cues.tempo(), None);
-        run.tap(20_490, 500, 2);
+        run.count_in(20_490, 500, 2);
         run.advance(21_100);
         assert_eq!(run.cues.tempo(), None, "two beats are not enough");
-        run.tap(21_490, 500, 1);
+        run.count_in(21_490, 500, 1);
         run.advance(21_490);
         let tempo = run.cues.tempo().unwrap();
         assert!((tempo.bpm - 120.0).abs() < 1e-6, "{tempo:?}");
@@ -1042,7 +1152,7 @@ mod tests {
     fn a_song_of_presenter_goes_with_the_tempo_that_was_tapped_for_it() {
         let mut run = Run::silent();
         run.push(0, Cue::Deck(8));
-        run.tap(0, 400, 8);
+        run.count_in(0, 400, 8);
         run.slide(4000, Some("12"), "Haj");
         assert_eq!(run.slides(4400)[0], Some(("Haj", 500, 100)));
         // The taps are not for a song that only Presenter names.
@@ -1246,5 +1356,173 @@ mod tests {
         assert_eq!(run.slides(210), [Some(("Haj", 110, 100)), None]);
         run.slide(300, None, "");
         assert_eq!(run.want(300), Want::Deck(9));
+    }
+
+    impl Run {
+        fn tap(&mut self, at: u64, tap: Tap) {
+            self.push_input(at, Input::Tap(tap));
+        }
+
+        fn source(&mut self, at: u64) -> Option<Source> {
+            self.advance(at);
+            self.cues.source(&index())
+        }
+    }
+
+    fn slide_of(number: u16, text: &str) -> Slide {
+        Slide {
+            presentation: Some(number.to_string()),
+            number: Some(number),
+            text: text.into(),
+            ..Slide::default()
+        }
+    }
+
+    #[test]
+    fn a_tap_starts_a_phrase_as_its_note_does() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.tap(1000, Tap::Phrase(Track::Main, 1));
+        assert_eq!(run.on(1010, true), [Some((0, 10, 100)), None]);
+        assert_eq!(run.cues.phrase(), Some((Track::Main, 1)));
+        // It belongs to the song that is on, not to the deck Ableton named last.
+        run.slide(30_000, Some("901"), "Haj");
+        run.tap(31_000, Tap::Phrase(Track::Second, 2));
+        assert_eq!(run.want(31_000), Want::Phrases(901));
+        assert_eq!(run.cues.phrase(), Some((Track::Second, 2)));
+        // And who taps is playing: a stray click in Presenter waits.
+        run.slide(32_000, Some("163"), "Haj");
+        assert_eq!(run.want(50_999), Want::Phrases(901));
+        assert_eq!(run.want(51_000), text(Some("163"), Some(163)));
+        // Without a song that has phrases there is nothing to start.
+        run.tap(52_000, Tap::Phrase(Track::Main, 1));
+        assert_eq!(run.want(52_000), text(Some("163"), Some(163)));
+        assert_eq!(run.cues.phrase(), None);
+    }
+
+    #[test]
+    fn a_tapped_slide_is_on_until_presenter_goes_on() {
+        let mut run = Run::silent();
+        run.tap(0, Tap::Slide(slide_of(163, "Haj")));
+        assert_eq!(run.want(0), Want::Alone, "no song is on");
+        run.push(100, Cue::Deck(5));
+        run.tap(1000, Tap::Slide(slide_of(163, "Haj")));
+        assert_eq!(run.want(1000), text(Some("163"), Some(163)));
+        run.tap(2000, Tap::Slide(slide_of(163, "Radujme sa!")));
+        let both = [Some(("Radujme sa!", 75, 100)), Some(("Haj", 1075, 50))];
+        assert_eq!(run.slides(2075), both);
+        run.slide(3000, Some("163"), "Veseľme sa!");
+        assert_eq!(run.slides(3200), [Some(("Veseľme sa!", 200, 100)), None]);
+    }
+
+    #[test]
+    fn the_operator_can_change_the_source_until_the_next_song() {
+        use Source::{Notes, Presenter};
+        let mut run = Run::silent();
+        assert_eq!(run.source(0), None);
+        run.push(0, Cue::Deck(6));
+        run.push(10, main(3));
+        run.slide(500, Some("900"), "Haj");
+        assert_eq!(run.source(500), Some(Notes));
+        run.tap(1000, Tap::Source(Presenter));
+        assert_eq!(run.source(1000), Some(Presenter));
+        // The text comes now and not in the middle of its motion.
+        assert_eq!(run.slides(1010), [Some(("Haj", 10, 100)), None]);
+        // Notes go on underneath, and nobody else takes the song over.
+        run.push(1500, main(1));
+        run.push(1600, Cue::Deck(6));
+        run.slide(1700, Some("163"), "Haj");
+        assert_eq!(run.want(1800), text(Some("900"), Some(900)));
+        run.slide(1900, Some("900"), "Radujme sa!");
+        assert_eq!(run.slides(2100), [Some(("Radujme sa!", 200, 100)), None]);
+        // Back: the phrase is where the band is.
+        run.tap(3000, Tap::Source(Notes));
+        assert_eq!(run.want(3000), NOTES);
+        assert_eq!(run.on(3000, true), [Some((0, 1500, 100)), None]);
+        // The next song begins as it was prepared.
+        run.tap(4000, Tap::Source(Presenter));
+        run.push(5000, Cue::Deck(7));
+        assert_eq!(run.source(5000), Some(Notes));
+        // A song without phrases has no other source.
+        run.push(6000, Cue::Deck(5));
+        run.tap(6100, Tap::Source(Notes));
+        assert_eq!(run.source(6100), Some(Presenter));
+        run.push(6200, Cue::Deck(6));
+        assert_eq!(run.source(6200), Some(Notes));
+    }
+
+    #[test]
+    fn a_text_that_was_turned_off_leaves_and_the_next_one_comes_only_when_it_is_on_again() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.tap(1000, Tap::Hide(true));
+        assert_eq!(run.on(1075, true), [Some((1, 1075, 50)), None]);
+        assert_eq!(run.on(1150, true), [None, None]);
+        run.push(2000, main(1));
+        assert_eq!(run.on(2000, true), [None, None]);
+        assert_eq!(run.on(2075, true), [None, None]);
+        assert_eq!(
+            run.cues.phrase(),
+            Some((Track::Main, 1)),
+            "where the band is"
+        );
+        run.tap(3000, Tap::Hide(false));
+        assert_eq!(run.on(3000, true), [None, None], "not in the middle");
+        run.push(4000, second(1));
+        assert_eq!(run.on(4010, true), [None, Some((0, 10, 100))]);
+        // Turned off twice, it leaves once; also when another song comes meanwhile.
+        run.tap(5000, Tap::Hide(true));
+        run.tap(5075, Tap::Hide(true));
+        assert_eq!(run.on(5075, true), [None, Some((0, 1075, 50))]);
+        run.push(6000, Cue::Deck(5));
+        run.slide(6100, Some("163"), "Haj");
+        assert_eq!(run.slides(6175), [None, None]);
+        // The slide that is on does not appear by itself, the next one does.
+        run.tap(7000, Tap::Hide(false));
+        assert_eq!(run.slides(7010), [None, None]);
+        run.slide(8000, Some("163"), "Radujme sa!");
+        assert_eq!(run.slides(8010), [Some(("Radujme sa!", 10, 100)), None]);
+        run.tap(9000, Tap::Hide(true));
+        assert_eq!(run.slides(9075), [Some(("Radujme sa!", 1075, 50)), None]);
+        // The way out goes on when the next slide comes into it.
+        run.slide(9100, Some("163"), "Haj");
+        assert_eq!(run.slides(9120), [None, Some(("Radujme sa!", 1120, 20))]);
+    }
+
+    #[test]
+    fn what_is_tapped_is_seen_also_when_the_text_was_off() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.tap(1000, Tap::Hide(true));
+        run.tap(2000, Tap::Phrase(Track::Main, 1));
+        assert_eq!(run.on(2010, true), [Some((0, 10, 100)), None]);
+        assert!(!run.cues.hidden());
+        run.push(3000, Cue::Deck(5));
+        run.tap(3000, Tap::Hide(true));
+        run.tap(4000, Tap::Slide(slide_of(163, "Haj")));
+        assert_eq!(run.slides(4010), [Some(("Haj", 10, 100)), None]);
+    }
+
+    #[test]
+    fn a_slide_that_waits_for_the_band_does_not_come_while_the_text_is_off() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.slide(12_000, Some("163"), "Haj");
+        run.tap(13_000, Tap::Hide(true));
+        assert_eq!(run.want(20_000), text(Some("163"), Some(163)));
+        assert_eq!(run.slides(20_010), [None, None]);
+        run.tap(21_000, Tap::Hide(false));
+        run.slide(22_000, Some("163"), "Radujme sa!");
+        assert_eq!(run.slides(22_200), [Some(("Radujme sa!", 200, 100)), None]);
+    }
+
+    #[test]
+    fn black_stays_until_it_is_taken_back() {
+        let mut run = Run::new(&[(0, main(3))]);
+        run.tap(100, Tap::Black(true));
+        run.advance(99);
+        assert!(!run.cues.black());
+        run.push(200, Cue::Deck(7));
+        run.advance(5000);
+        assert!(run.cues.black());
+        run.tap(6000, Tap::Black(false));
+        run.advance(6000);
+        assert!(!run.cues.black());
     }
 }

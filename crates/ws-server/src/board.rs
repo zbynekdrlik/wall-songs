@@ -4,8 +4,10 @@
 use crate::VERSION;
 use crate::cues::Cue;
 use crate::event::Desk;
+use crate::live::Shown;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
+use tokio::sync::watch;
 use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Presenter, Songs, Status};
 use ws_midi::Heard;
 use ws_model::Track;
@@ -20,6 +22,8 @@ pub struct Board {
     presenter: Mutex<Presenter>,
     songs: Mutex<Songs>,
     event: Mutex<Desk>,
+    /// For the page of the operator, who cannot wait a second for it.
+    live: watch::Sender<Shown>,
 }
 
 impl Default for Board {
@@ -33,6 +37,7 @@ impl Default for Board {
             presenter: Mutex::default(),
             songs: Mutex::default(),
             event: Mutex::default(),
+            live: watch::Sender::default(),
         }
     }
 }
@@ -87,6 +92,19 @@ impl Board {
     /// What is known about the nearest event.
     pub fn event<T>(&self, work: impl FnOnce(&mut Desk) -> T) -> T {
         work(&mut lock(&self.event))
+    }
+
+    /// Whoever watches hears about it at once, if anything is new.
+    pub fn live(&self, shown: Shown) {
+        self.live.send_if_modified(|before| {
+            let changed = *before != shown;
+            *before = shown;
+            changed
+        });
+    }
+
+    pub fn watch(&self) -> watch::Receiver<Shown> {
+        self.live.subscribe()
     }
 
     /// The engine starts from the beginning. The reason of the last failure stays until it draws,

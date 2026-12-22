@@ -208,6 +208,7 @@ impl Show {
     ) -> Result<Option<Drawn>, GpuError> {
         self.waited += u64::from(!self.there);
         let scene = match self.want {
+            _ if cues.black() => Scene::black(),
             _ if !self.there => Scene::default(),
             Want::Alone => alone(&self.song, seconds),
             _ => led(&self.song, cues, &self.want, now),
@@ -250,21 +251,30 @@ impl Show {
     pub fn notes(&self) -> Vec<String> {
         let written = self.song().map(|song| song.notes.iter());
         let written = written.into_iter().flatten();
-        let why = self.why.iter().filter(|_| !self.there);
-        why.chain(written).cloned().collect()
+        let why = self.why().map(String::from);
+        why.into_iter().chain(written.cloned()).collect()
     }
 
-    /// The texts that are on, by track.
-    pub fn showing(&self, cues: &Cues, now: Instant, seconds: f64) -> Vec<String> {
-        let Some(prepared) = self.song() else {
-            return Vec::new();
+    /// Why the wanted song is not there, when something is wrong.
+    pub fn why(&self) -> Option<&str> {
+        self.why.as_deref().filter(|_| !self.there)
+    }
+
+    /// The phrases that are on the picture, by track; not those that are just leaving.
+    pub fn on(&self, cues: &Cues, now: Instant, seconds: f64) -> [Option<usize>; 2] {
+        let stage = match self.song() {
+            _ if cues.black() => [None, None],
+            None => [None, None],
+            Some(song) if self.want == Want::Alone => song.score.stage_at(seconds),
+            Some(song) => cues.stage(&self.want, song.song(), now),
         };
-        let song = prepared.song();
-        let on = match self.want {
-            Want::Alone => prepared.score.stage_at(seconds).map(|p| Some(p?.phrase)),
-            _ => cues.stage(&self.want, song, now).map(|p| Some(p?.phrase)),
-        };
-        texts(song, on)
+        stage.map(|on| on.filter(|on| on.strength >= 1.0).map(|on| on.phrase))
+    }
+
+    /// Their texts.
+    pub fn showing(&self, on: [Option<usize>; 2]) -> Vec<String> {
+        self.song()
+            .map_or(Vec::new(), |song| texts(song.song(), on))
     }
 }
 

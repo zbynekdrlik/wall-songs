@@ -2,11 +2,12 @@
 //! presentations of Presenter. A file that changes is read again; one that cannot be used is
 //! named and stops nobody: its last good version stays.
 
+use crate::choices::Choices;
 use crate::config::Config;
 use crate::cues::Want;
 use crate::decks::Decks;
 use crate::event::{File as Said, Files};
-use crate::texts::{Texts, song_of};
+use crate::texts::{Texts, key_of, song_of};
 use crate::times::milliseconds;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -14,8 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 use tracing::{info, warn};
-use ws_api::Songs;
+use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
+use ws_model::motion::Uses;
 use ws_model::{Score, Song, Theme};
 use ws_rig::presenter::Presentation;
 
@@ -91,8 +93,22 @@ pub struct Index {
     pub decks: Decks,
     /// The song files that notes can ask for, by the number of the song.
     pub songs: BTreeMap<u16, InFile>,
-    /// The presentations by their ids, each with the number of its song.
-    pub texts: BTreeMap<String, Option<u16>>,
+    /// The presentations by their ids.
+    pub texts: BTreeMap<String, InPresenter>,
+    /// The theme as its file says it, for showing its types of animation.
+    pub theme: Arc<str>,
+    /// The names of these types.
+    pub types: Vec<String>,
+    /// The type of a text nobody says anything else about.
+    pub usual: (String, ChosenBy),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InPresenter {
+    pub presentation: Arc<Presentation>,
+    /// The type of animation; `None` when the song file has a motion of its own.
+    pub kind: Option<String>,
+    pub chosen_by: ChosenBy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,18 +120,26 @@ pub struct InFile {
 
 impl Index {
     pub fn key(&self, want: &Want) -> Option<&Key> {
-        // The keys are kept as they are, so one is looked up rather than made.
-        let text = |id: &String| self.keys.get(&Key::Text(id.clone()));
         match want {
             Want::Alone => self.alone.as_ref(),
             Want::Unknown | Want::Deck(_) => None,
             Want::Phrases(number) => self.songs.get(number).map(|song| &song.key),
-            Want::Text { id, number } => id.as_ref().and_then(text).or_else(|| {
-                let number = number.as_ref()?;
-                let mut texts = self.texts.iter();
-                text(texts.find(|(_, of)| of.as_ref() == Some(number))?.0)
-            }),
+            // The keys are kept as they are, so one is looked up rather than made.
+            Want::Text { .. } => self.keys.get(&Key::Text(self.text(want)?.0.clone())),
         }
+    }
+
+    /// The presentation that is meant by a wish and its id.
+    pub fn text(&self, want: &Want) -> Option<(&String, &InPresenter)> {
+        let Want::Text { id, number } = want else {
+            return None;
+        };
+        let by_id = id.as_ref().and_then(|id| self.texts.get_key_value(id));
+        by_id.or_else(|| {
+            let is_it = |text: &InPresenter| text.presentation.number == *number;
+            let mut texts = self.texts.iter();
+            texts.find(|(_, text)| number.is_some() && is_it(text))
+        })
     }
 
     pub fn has_phrases(&self, number: u16) -> bool {
@@ -185,7 +209,10 @@ pub struct Library {
     folder_problem: Option<String>,
     theme_file: Option<Watched>,
     theme: Theme,
+    /// What the file of the theme says.
+    theme_text: Arc<str>,
     theme_problem: Option<String>,
+    choices: Choices,
     decks_file: Watched,
     decks: Decks,
     decks_problem: Option<String>,
@@ -219,7 +246,9 @@ impl Library {
             folder_problem: None,
             theme_file: config.theme.clone().map(Watched::new),
             theme: Theme::from_toml(SAMPLE_THEME).map_err(|e| e.to_string())?,
+            theme_text: SAMPLE_THEME.into(),
             theme_problem: None,
+            choices: Choices::default(),
             decks_file: Watched::new(root.join(Decks::FILE)),
             decks: Decks::default(),
             decks_problem: None,
@@ -238,15 +267,16 @@ impl Library {
         let theme = self.look_at_theme();
         let decks = self.look_at_decks();
         let songs = self.look_at_songs();
-        if songs {
+        if songs || theme {
             self.renew_texts();
         }
         theme || decks || songs
     }
 
-    /// Takes over the presentations to keep ready; others are let go. `true` when something is
-    /// new.
+    /// Takes over the presentations to keep ready and how they move; others are let go. `true`
+    /// when something is new.
     pub fn set_texts(&mut self, texts: &Texts) -> bool {
+        self.choices.clone_from(&texts.choices);
         let before = self.texts.len();
         self.texts.retain(|id, _| texts.iter().any(|t| t.id == *id));
         let mut changed = self.texts.len() != before;
@@ -275,7 +305,8 @@ impl Library {
             .map(|(id, text)| {
                 let file = text.presentation.number.and_then(|n| self.file_of(n));
                 let file = file.and_then(|path| self.files[&path].item.song());
-                (id.clone(), song_of(&text.presentation, file))
+                let (_, motion, _) = self.type_for(&text.presentation, file);
+                (id.clone(), song_of(&text.presentation, file, motion))
             })
             .collect();
         for (id, song) in songs {
@@ -288,16 +319,45 @@ impl Library {
         changed
     }
 
+    /// How a text of Presenter moves: what the operator chose, then what the song file says, then
+    /// the first type of the theme. With the name of the type, if it is one, and who said it.
+    fn type_for<'a>(
+        &'a self,
+        presentation: &Presentation,
+        file: Option<&'a Song>,
+    ) -> (Option<&'a str>, &'a Uses, ChosenBy) {
+        let chosen = self.choices.of(&key_of(presentation));
+        let chosen = chosen.map(|(name, alone)| match alone {
+            true => (name, ChosenBy::Song),
+            false => (name, ChosenBy::All),
+        });
+        let written = file.and_then(|file| file.kind.as_deref());
+        let written = written.map(|name| (name, ChosenBy::Nobody));
+        // A type that is not in this theme says nothing; another event can have other ones.
+        let mut named = chosen.into_iter().chain(written);
+        let named = named.find_map(|(name, by)| Some((self.theme.type_of(name)?, by)));
+        let own = file.and_then(|file| file.motion.as_ref());
+        match (named, own) {
+            (Some((kind, by)), _) => (Some(&kind.name), &kind.motion, by),
+            (None, Some(own)) => (None, own, ChosenBy::Nobody),
+            (None, None) => {
+                let usual = &self.theme.types[0];
+                (Some(&usual.name), &usual.motion, ChosenBy::Nobody)
+            }
+        }
+    }
+
     fn look_at_theme(&mut self) -> bool {
         let Some(news) = self.theme_file.as_mut().and_then(Watched::news) else {
             return false;
         };
-        let theme = news
-            .map_err(|e| e.to_string())
-            .and_then(|text| Theme::from_toml(&text).map_err(|e| e.to_string()));
+        let theme = news.map_err(|e| e.to_string()).and_then(|text| {
+            let theme = Theme::from_toml(&text).map_err(|e| e.to_string())?;
+            Ok((theme, text.into()))
+        });
         match theme {
-            Ok(theme) => {
-                (self.theme, self.theme_problem) = (theme, None);
+            Ok((theme, text)) => {
+                (self.theme, self.theme_text, self.theme_problem) = (theme, text, None);
                 // Another style is another picture of every song.
                 let files = self.files.values_mut().map(|file| &mut file.item);
                 let texts = self.texts.values_mut().map(|text| &mut text.item);
@@ -433,8 +493,24 @@ impl Library {
             decks: self.decks.clone(),
             songs,
             texts: texts
-                .map(|(id, text)| (id.clone(), text.presentation.number))
+                .map(|(id, Text { presentation, .. })| {
+                    let file = presentation.number.and_then(|n| self.file_of(n));
+                    let file = file.and_then(|path| self.files[&path].item.song());
+                    let (kind, _, chosen_by) = self.type_for(presentation, file);
+                    let text = InPresenter {
+                        presentation: presentation.clone(),
+                        kind: kind.map(String::from),
+                        chosen_by,
+                    };
+                    (id.clone(), text)
+                })
                 .collect(),
+            theme: self.theme_text.clone(),
+            types: self.theme.types.iter().map(|t| t.name.clone()).collect(),
+            usual: match self.choices.all().and_then(|name| self.theme.type_of(name)) {
+                Some(all) => (all.name.clone(), ChosenBy::All),
+                None => (self.theme.types[0].name.clone(), ChosenBy::Nobody),
+            },
         }
     }
 
@@ -549,6 +625,14 @@ impl Library {
                 _ => {}
             }
         }
+        let types = self.in_folder().filter_map(|(path, file)| {
+            let kind = file.item.song()?.kind.as_deref()?;
+            let missing = self.theme.type_of(kind).is_none();
+            let there: Vec<&str> = self.theme.types.iter().map(|t| t.name.as_str()).collect();
+            let text = format!("there is no type {kind:?}; there are {}", there.join(", "));
+            missing.then(|| told(&self.path_name(path), &text))
+        });
+        let types: Vec<String> = types.collect();
         ready.sort_unstable();
         // Only songs that notes can ask for need the table.
         let decks = self.decks_problem.as_ref();
@@ -571,6 +655,7 @@ impl Library {
                 .cloned()
                 .chain(problems)
                 .chain(twice)
+                .chain(types)
                 .collect(),
         }
     }
@@ -654,6 +739,8 @@ fn songs_in(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::choices::Choose;
+    use ws_model::motion::Use;
     use ws_rig::presenter::Page;
 
     /// A root folder; it is removed at the end.
@@ -1109,7 +1196,10 @@ pub(crate) mod tests {
             presentation("a", Some(163), &["Haj"]),
             presentation("b", None, &["Oznam"]),
         ];
-        library.set_texts(&Texts { live: None, ahead });
+        library.set_texts(&Texts {
+            ahead,
+            ..Texts::default()
+        });
         let want = |id: Option<&str>, number| Want::Text {
             id: id.map(String::from),
             number,
@@ -1159,6 +1249,7 @@ pub(crate) mod tests {
         let texts = Texts {
             live: Some(ours.clone()),
             ahead: vec![foreign],
+            ..Texts::default()
         };
         assert!(library.set_texts(&texts));
         assert!(!library.set_texts(&texts), "nothing is new");
@@ -1180,7 +1271,7 @@ pub(crate) mod tests {
         // An edited slide is a new version; one that is not kept any more is let go.
         let edited = Texts {
             live: Some(presentation("ours", Some(900), &["Haj, haj"])),
-            ahead: Vec::new(),
+            ..Texts::default()
         };
         assert!(library.set_texts(&edited));
         assert!(library.is_waiting(&Key::Text("ours".into())));
@@ -1190,5 +1281,106 @@ pub(crate) mod tests {
         assert!(library.set_texts(&Texts::default()));
         assert!(library.state().texts.is_empty());
         assert_eq!(library.state().ready, [900, 901], "the files stay");
+    }
+
+    fn choose(song: Option<&str>, name: &str) -> Choose {
+        Choose {
+            song: song.map(String::from),
+            name: Some(name.into()),
+        }
+    }
+
+    #[test]
+    fn a_text_moves_as_the_operator_the_file_or_the_theme_says() {
+        let root = Root::with_songs("types");
+        let head = "title = \"t\"\nbpm = 60\n";
+        root.write(
+            "songs/163.toml",
+            &format!("number = 163\n{head}type = \"Silno\""),
+        );
+        root.write(
+            "songs/12.toml",
+            &format!("number = 12\n{head}motion = \"wipe\""),
+        );
+        root.write(
+            "songs/13.toml",
+            &format!("number = 13\n{head}type = \"Nijako\""),
+        );
+        let mut library = root.open(&Config::default());
+        let mut texts = Texts {
+            live: Some(presentation("foreign", None, &["Oznam"])),
+            ahead: [163, 12, 13, 14]
+                .map(|n| presentation(&format!("p{n}"), Some(n), &["Haj"]))
+                .into(),
+            ..Texts::default()
+        };
+        let mut moves = |library: &mut Library, choose: Option<Choose>| {
+            choose.iter().for_each(|choose| texts.choices.set(choose));
+            library.set_texts(&texts);
+            let index = library.index();
+            ["p163", "p12", "p13", "p14", "foreign"].map(|id| {
+                let text = &index.texts[id];
+                // What is told is what is prepared.
+                let song = library.prepared(&Key::Text(id.into())).unwrap();
+                let motion = song.song().motion.clone().unwrap();
+                let kind = text.kind.as_deref();
+                match kind {
+                    Some(kind) => assert_eq!(library.theme.type_of(kind).unwrap().motion, motion),
+                    None => assert_eq!(motion, Uses(vec![Use::of("wipe")])),
+                }
+                (text.kind.clone().unwrap_or_default(), text.chosen_by)
+            })
+        };
+        let told = |names: [(&str, ChosenBy); 5]| names.map(|(name, by)| (name.to_string(), by));
+        use ChosenBy::{All, Nobody, Song as Alone};
+        let written = told([
+            ("Silno", Nobody),
+            ("", Nobody),
+            ("Pokojne", Nobody),
+            ("Pokojne", Nobody),
+            ("Pokojne", Nobody),
+        ]);
+        assert_eq!(moves(&mut library, None), written);
+        let broken = library.state().broken;
+        assert!(
+            broken
+                .iter()
+                .any(|b| b.contains("13.toml") && b.contains("\"Nijako\"; there are Pokojne, ")),
+            "{broken:?}"
+        );
+        let own = moves(&mut library, Some(choose(Some("foreign"), "Hravo")));
+        assert_eq!(own[4], ("Hravo".to_string(), Alone));
+        assert_eq!(own[..4], written[..4]);
+        let all = moves(&mut library, Some(choose(None, "Zdola")));
+        assert_eq!(all, told([("Zdola", All); 5]));
+        // A type of another event is as if nobody had chosen.
+        let gone = moves(&mut library, Some(choose(None, "Ohnivo")));
+        assert_eq!(gone, written);
+    }
+
+    #[test]
+    fn a_change_of_the_types_in_the_theme_reaches_the_texts() {
+        let root = Root::with_songs("theme-types");
+        root.write("theme.toml", SAMPLE_THEME);
+        let mut library = root.open(&Config {
+            theme: Some(root.0.join("theme.toml")),
+            ..Config::default()
+        });
+        library.set_texts(&Texts {
+            live: Some(presentation("p", None, &["Haj"])),
+            ..Texts::default()
+        });
+        all(&mut library);
+        assert_eq!(library.index().types.len(), 6);
+        let own = format!("{SAMPLE_THEME}\n[[types]]\nname = \"Svoj\"\nmotion = \"pop\"\n");
+        root.write("theme.toml", &own);
+        assert!(library.look());
+        let index = library.index();
+        assert_eq!(
+            (&*index.theme, &index.types[..]),
+            (&*own, &["Svoj".into()][..])
+        );
+        let song = library.prepared(&Key::Text("p".into())).unwrap();
+        assert_eq!(song.song().motion, Some(Uses(vec![Use::of("pop")])));
     }
 }

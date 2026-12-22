@@ -1,9 +1,12 @@
 //! What comes from outside. Everything goes one way ([`crate::notes`]): to the drawing, to the
 //! log and into the recording.
 
+use crate::choices::Choose;
 use std::sync::Arc;
 use std::time::Instant;
+use ws_api::Source;
 use ws_midi::Note;
+use ws_model::Track;
 use ws_rig::presenter::{Presentation, Slide};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +20,24 @@ pub enum Input {
     Live(Arc<Presentation>),
     /// The presentations of the songs to come: all of them, every time. They are kept ready.
     Ahead(Vec<Arc<Presentation>>),
+    /// The operator did something on the page `/live`.
+    Tap(Tap),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tap {
+    /// Starts this phrase of the song that is on.
+    Phrase(Track, u16),
+    /// Shows this slide of the song that is on. Presenter does not know about it.
+    Slide(Slide),
+    /// Where the song that is on has its text from, until the next song.
+    Source(Source),
+    /// No text, whatever comes, until this is taken back; then the next one is on.
+    Hide(bool),
+    /// An opaque black picture.
+    Black(bool),
+    /// The type of animation.
+    Type(Choose),
 }
 
 #[derive(Debug, Clone, PartialEq)]

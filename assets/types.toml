@@ -1,0 +1,35 @@
+# The types of animation for a text of Presenter. A slide comes as a whole, so its type says how
+# it comes, what it does while it is on and how it leaves. The motions are those of motions.toml.
+#
+# An event's theme can have its own list, written in the same way; it takes the place of this one.
+# The first type is the usual one.
+
+[[types]]
+name = "Pokojne"
+about = "The text fades in and comes slowly nearer. For prayers and slow songs."
+motion = ["fade", "drift", "leave"]
+
+[[types]]
+name = "Zdola"
+about = "The letters slide up from behind a line and breathe with the bass."
+motion = [{ use = "rise", speed = 1.5 }, "breathe", "shut"]
+
+[[types]]
+name = "Slovo po slove"
+about = "The words light up one after another out of their own light."
+motion = [{ use = "settle", speed = 2 }, "float", "melt"]
+
+[[types]]
+name = "Silno"
+about = "The whole text hits the wall and jumps on every beat. For choruses."
+motion = ["slam", "pulse", "fly"]
+
+[[types]]
+name = "Zľahka"
+about = "The letters turn up in a quick wave, and the wind takes them away."
+motion = ["cascade", "wave", "blow"]
+
+[[types]]
+name = "Hravo"
+about = "The letters fall from above, bounce and catch the second colour. For happy songs."
+motion = ["drop", "sweep", "fall"]

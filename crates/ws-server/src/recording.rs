@@ -14,18 +14,26 @@
 //! starts a new line and `\\` is a `\`. Without a text nothing is on. A word instead of the number
 //! is a presentation that is not a song of the band, `text -` is none at all.
 //!
+//! What the operator does on the page `/live` begins with `tap`: `tap main 3`, `tap second 2` and
+//! `tap text 163 Radujme sa!` start a phrase or a slide, `tap source notes` and `tap source
+//! presenter` say where the song has its text from, `tap off` and `tap on` are for the text,
+//! `tap black on` and `tap black off` for the black picture, `tap type all Silno` and `tap type
+//! 163 Silno` for the type of animation (`-` instead of the name: as it was prepared).
+//!
 //! wall-songs itself writes the full date and time and the note as it came:
 //! `2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6` (channel, number, velocity; velocity 0 is a
 //! released key). Both ways of writing a note can be used with both kinds of time, but one file
 //! has one kind of time. A file with dates starts at its first note.
 
+use crate::choices::Choose;
 use crate::cues::Cue;
-use crate::input::Input;
+use crate::input::{Input, Tap};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use ws_api::Source;
 use ws_midi::Note;
 use ws_model::Track;
 use ws_rig::presenter::{Page, Presentation, Slide};
@@ -60,11 +68,9 @@ impl Recording {
                 if list.last().is_some_and(|(before, _)| at < *before) {
                     return Err("this is earlier than the line before".into());
                 }
-                let what = what.trim_start();
-                let input = match what.strip_prefix("text") {
-                    Some(text) if text.is_empty() || text.starts_with(char::is_whitespace) => {
-                        Input::Slide(slide(text.trim(), &mut texts)?)
-                    }
+                let input = match word(what) {
+                    ("text", text) => Input::Slide(slide(text, &mut texts)?),
+                    ("tap", what) => Input::Tap(tap(what, &mut texts)?),
                     _ => Input::Note(note(what)?),
                 };
                 Ok((at, input))
@@ -76,12 +82,53 @@ impl Recording {
     }
 }
 
-/// The song and the text of a slide. Its presentation gets it as one more page.
-fn slide(written: &str, texts: &mut Vec<Presentation>) -> Result<Slide, String> {
-    let (song, text) = written
+/// The first word and the rest, without the spaces around them.
+fn word(written: &str) -> (&str, &str) {
+    let written = written.trim();
+    let (word, rest) = written
         .split_once(char::is_whitespace)
         .unwrap_or((written, ""));
-    let text = unescape(text.trim());
+    (word, rest.trim())
+}
+
+/// What follows the word `tap`.
+fn tap(written: &str, texts: &mut Vec<Presentation>) -> Result<Tap, String> {
+    let wrong = || format!("{written:?} is not a tap; see docs/notes.md");
+    // Only the text of a slide can have a # of its own.
+    let plain = || word(written.split('#').next().unwrap_or_default());
+    let tap = match word(written) {
+        ("text", text) => Tap::Slide(slide(text, texts)?),
+        ("type", choice) => {
+            let (song, name) = word(choice);
+            if name.is_empty() {
+                return Err(wrong());
+            }
+            Tap::Type(Choose {
+                song: (song != "all").then(|| song.into()),
+                name: (name != "-").then(|| name.into()),
+            })
+        }
+        _ => match plain() {
+            ("source", "notes") => Tap::Source(Source::Notes),
+            ("source", "presenter") => Tap::Source(Source::Presenter),
+            ("off", "") => Tap::Hide(true),
+            ("on", "") => Tap::Hide(false),
+            ("black", "on") => Tap::Black(true),
+            ("black", "off") => Tap::Black(false),
+            (name, number) => {
+                let track = Track::ALL.into_iter().find(|track| track.name() == name);
+                let number = number.parse().map_err(|_| wrong())?;
+                Tap::Phrase(track.ok_or_else(wrong)?, number)
+            }
+        },
+    };
+    Ok(tap)
+}
+
+/// The song and the text of a slide. Its presentation gets it as one more page.
+fn slide(written: &str, texts: &mut Vec<Presentation>) -> Result<Slide, String> {
+    let (song, text) = word(written);
+    let text = unescape(text);
     if song.is_empty() || (song == "-" && !text.is_empty()) {
         return Err("a text belongs to a song: `text 20 Radujme sa!`".into());
     }
@@ -201,6 +248,32 @@ fn note(written: &str) -> Result<Note, String> {
     }
 }
 
+fn text_line(slide: &Slide) -> String {
+    let song = match (&slide.presentation, slide.number) {
+        (None, _) => "-".into(),
+        (Some(_), Some(number)) => number.to_string(),
+        (Some(id), None) => id.clone(),
+    };
+    let line = format!("text {song} {}", escape(&slide.text));
+    line.trim_end().into()
+}
+
+fn tap_line(tap: &Tap) -> String {
+    let written = |on: bool| if on { "on" } else { "off" };
+    match tap {
+        Tap::Phrase(track, number) => format!("{} {number}", track.name()),
+        Tap::Slide(slide) => text_line(slide),
+        Tap::Source(Source::Notes) => "source notes".into(),
+        Tap::Source(Source::Presenter) => "source presenter".into(),
+        Tap::Hide(hide) => written(!hide).into(),
+        Tap::Black(black) => format!("black {}", written(*black)),
+        Tap::Type(Choose { song, name }) => {
+            let song = song.as_deref().unwrap_or("all");
+            format!("type {song} {}", name.as_deref().unwrap_or("-"))
+        }
+    }
+}
+
 /// The line of something that arrived; `None` for what is not on by itself.
 pub fn line(time: &str, input: &Input) -> Option<String> {
     let line = match input {
@@ -215,15 +288,8 @@ pub fn line(time: &str, input: &Input) -> Option<String> {
                 None => format!("{time} {channel} {number} {velocity}"),
             }
         }
-        Input::Slide(slide) => {
-            let song = match (&slide.presentation, slide.number) {
-                (None, _) => "-".into(),
-                (Some(_), Some(number)) => number.to_string(),
-                (Some(id), None) => id.clone(),
-            };
-            let line = format!("{time} text {song} {}", escape(&slide.text));
-            line.trim_end().into()
-        }
+        Input::Slide(slide) => format!("{time} {}", text_line(slide)),
+        Input::Tap(tap) => format!("{time} tap {}", tap_line(tap)),
         Input::Live(_) | Input::Ahead(_) => return None,
     };
     Some(line + "\n")
@@ -388,6 +454,60 @@ mod tests {
     }
 
     #[test]
+    fn taps_are_written_and_read() {
+        let lines = "\
+            0 tap main 3 # by hand\n\
+            1 tap second 128\n\
+            2 tap text 163 Radujme sa!\\nVeseľme sa! # 1\n\
+            3 tap source presenter\n\
+            4 tap source notes\n\
+            5 tap off\n\
+            6 tap on\n\
+            7 tap black on\n\
+            8 tap black off\n\
+            9 tap type all Slovo po slove\n\
+            10 tap type 163 -\n\
+            11 tap type oznam Silno\n";
+        let read = Recording::parse(lines).unwrap();
+        let choose = |song: Option<&str>, name: Option<&str>| {
+            Tap::Type(Choose {
+                song: song.map(String::from),
+                name: name.map(String::from),
+            })
+        };
+        let slide = Slide {
+            presentation: Some("163".into()),
+            number: Some(163),
+            id: Some("1".into()),
+            text: "Radujme sa!\nVeseľme sa! # 1".into(),
+            ..Slide::default()
+        };
+        let expected = [
+            Tap::Phrase(Track::Main, 3),
+            Tap::Phrase(Track::Second, 128),
+            Tap::Slide(slide.clone()),
+            Tap::Source(Source::Presenter),
+            Tap::Source(Source::Notes),
+            Tap::Hide(true),
+            Tap::Hide(false),
+            Tap::Black(true),
+            Tap::Black(false),
+            choose(None, Some("Slovo po slove")),
+            choose(Some("163"), None),
+            choose(Some("oznam"), Some("Silno")),
+        ];
+        let expected: Vec<_> = expected.into_iter().map(Input::Tap).collect();
+        let list: Vec<_> = read.list.iter().map(|(_, input)| input.clone()).collect();
+        assert_eq!(list, expected);
+        assert_eq!(read.texts[0].pages[0].text, slide.text);
+        let written: String = (0..)
+            .zip(&list)
+            .map(|(s, input)| line(&s.to_string(), input).unwrap())
+            .collect();
+        assert_eq!(written, lines.replace(" # by hand", ""));
+    }
+
+    #[test]
     fn the_clock_is_set_again_only_in_a_long_pause() {
         let start = Instant::now();
         let date = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
@@ -419,6 +539,12 @@ mod tests {
             ),
             ("0", "is not a note"),
             ("0 third 1", "\"third 1\" is not a note"),
+            ("0 tap", "\"\" is not a tap"),
+            ("0 tap third 1", "\"third 1\" is not a tap"),
+            ("0 tap main x", "is not a tap"),
+            ("0 tap type Silno", "\"type Silno\" is not a tap"),
+            ("0 tap black", "is not a tap"),
+            ("0 tap text", "a text belongs to a song"),
             ("0 main one", "is not a note"),
             ("0 main 0", "no note of Ableton means `main 0`"),
             ("0 second 129", "no note of Ableton means `second 129`"),

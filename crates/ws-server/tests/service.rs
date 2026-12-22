@@ -15,7 +15,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
-use ws_api::{Asks, EngineState, Health, Lead, MidiState, OutputState, PresenterState, Status};
+use ws_api::{
+    Asks, ChosenBy, EngineState, Health, Lead, Live, MidiState, OutputState, Place, PresenterState,
+    Source, Status, Tap,
+};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs");
 /// A software graphics card on a busy machine needs a while for the first picture.
@@ -161,6 +164,61 @@ impl Service {
         connection.read_to_string(&mut answer)?;
         let (head, body) = answer.split_once("\r\n\r\n").expect("an HTTP answer");
         Ok((head.to_lowercase(), body.to_string()))
+    }
+
+    /// Sends JSON the way the page does; returns the first line of the answer and its text.
+    fn post(&self, path: &str, kind: &str, body: &str) -> (String, String) {
+        let mut connection = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        connection.set_read_timeout(Some(PATIENCE)).unwrap();
+        let length = body.len();
+        write!(
+            connection,
+            "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: {kind}\r\n\
+             Content-Length: {length}\r\n\r\n{body}"
+        )
+        .unwrap();
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").expect("an HTTP answer");
+        (head.lines().next().unwrap().into(), body.into())
+    }
+
+    fn tap(&self, tap: &Tap) {
+        let body = serde_json::to_string(tap).unwrap();
+        let (answer, why) = self.post("/api/live/tap", "application/json", &body);
+        assert!(answer.contains("204"), "{tap:?}: {answer} {why}");
+    }
+
+    /// What a page that is opened now gets first.
+    fn live(&self) -> Live {
+        let url = format!("ws://127.0.0.1:{}/api/live/ws", self.port);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+            loop {
+                let message = socket.next().await.unwrap().unwrap();
+                let text = message.into_text().unwrap();
+                if !text.is_empty() {
+                    return serde_json::from_str(&text).unwrap();
+                }
+            }
+        })
+    }
+
+    /// The page hears of a change after the picture that shows it, so one waits for it there too.
+    fn until_live(&self, wanted: impl Fn(&Live) -> bool) -> Live {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let live = self.live();
+            if wanted(&live) {
+                return live;
+            }
+            assert!(Instant::now() < end, "still {live:?}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     fn status(&self) -> Option<Status> {
@@ -731,4 +789,103 @@ fn the_version_is_one_plain_line() {
     assert!(said.status.success());
     let version = format!("{}\n", env!("CARGO_PKG_VERSION"));
     assert_eq!(String::from_utf8(said.stdout).unwrap(), version);
+}
+
+#[test]
+fn the_operator_leads_a_song_by_taps() {
+    let root = Root::with_songs("taps");
+    // The song has phrases and slides; nothing of it is on yet.
+    let mut service = root.replay("0 deck 6\n0 text 900 Nesiem vám noviny\n0 text 900\n");
+    service.until(|s| s.midi.state == MidiState::Ended && s.engine.lead == Lead::Notes);
+    let live = service.until_live(|live| live.both);
+    assert_eq!(live.title.as_deref(), Some("900 Koleda"));
+    assert_eq!(live.source, Some(Source::Notes));
+    assert_eq!((live.lines.len(), live.next), (3, Some(0)));
+
+    let song = || "900".to_string();
+    let line = |place| Tap::Line {
+        song: song(),
+        place,
+    };
+    service.tap(&line(Place::Main(1)));
+    service.until(showing("Narodil sa Kristus Pán"));
+    let live = service.until_live(|live| live.on == [0]);
+    assert_eq!(live.next, Some(1));
+
+    service.tap(&Tap::Hide(true));
+    service.until(|s| s.engine.showing.is_empty());
+    service.tap(&line(Place::Second(2)));
+    service.until(showing("Veseľme sa!"));
+
+    // The other text of the same song.
+    let source = Source::Presenter;
+    service.tap(&Tap::Source {
+        song: song(),
+        source,
+    });
+    service.until(|s| s.engine.lead == Lead::Presenter);
+    let live = service.until_live(|live| live.source == Some(source));
+    let slide = live.lines[0].place.clone();
+    assert_eq!(live.lines[0].text, "Nesiem vám noviny");
+    service.tap(&line(slide));
+    service.until(showing("Nesiem vám noviny"));
+    service.tap(&Tap::Black(true));
+    service.until(|s| s.engine.showing.is_empty());
+    service.until_live(|live| live.black);
+    service.tap(&Tap::Black(false));
+    service.until(showing("Nesiem vám noviny"));
+    service.until_live(|live| !live.black);
+
+    // The song that was on the page is gone.
+    let late = Tap::Line {
+        song: "901".into(),
+        place: Place::Main(1),
+    };
+    let late = serde_json::to_string(&late).unwrap();
+    let (answer, why) = service.post("/api/live/tap", "application/json", &late);
+    assert!(
+        answer.contains("409") && why.contains("901"),
+        "{answer} {why}"
+    );
+    // A page of somebody else can only send a form or a plain text.
+    let (answer, _) = service.post("/api/live/tap", "text/plain", "{\"black\":true}");
+    assert!(answer.contains("415"), "{answer}");
+    assert!(!service.live().black);
+    // Nothing of a preview is kept.
+    service.tap(&Tap::Type {
+        song: None,
+        name: Some("Silno".into()),
+    });
+    let log = || log_of(&root.path);
+    let end = Instant::now() + PATIENCE;
+    while !log().contains("Silno") {
+        assert!(Instant::now() < end, "the tap is not in the log");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!root.path.join("live.toml").exists());
+}
+
+#[test]
+fn the_type_of_animation_stays_chosen_after_a_restart() {
+    let root = Root::with_songs("types");
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let before = service.until_live(|live| live.kind.is_some());
+    let kind = |live: &Live| (live.kind.clone().unwrap(), live.chosen_by);
+    assert_eq!(kind(&before), ("Pokojne".into(), ChosenBy::Nobody));
+    assert_eq!(before.types.len(), 6);
+    assert!(before.theme.contains("[style]"));
+    let name = Some("Silno".to_string());
+    service.tap(&Tap::Type { song: None, name });
+    let chosen = ("Silno".to_string(), ChosenBy::All);
+    let kept = root.path.join("live.toml");
+    service.until_live(|live| live.chosen_by == ChosenBy::All && kept.exists());
+    drop(service);
+    // It is recorded like a note.
+    let recorded = log_of(&root.path);
+    assert!(recorded.contains("Z tap type all Silno\n"), "{recorded}");
+
+    let mut again = root.start();
+    again.until(|s| s.engine.pictures > 0);
+    assert_eq!(kind(&again.until_live(|live| live.kind.is_some())), chosen);
 }

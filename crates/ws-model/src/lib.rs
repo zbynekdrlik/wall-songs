@@ -13,8 +13,8 @@ pub mod sound;
 pub mod style;
 
 pub use look::{Glitch, Look, Paint, Place};
-pub use moves::{Moment, Moves};
+pub use moves::{Frame, Moment, Moves};
 pub use score::{Playing, Score, Stage};
 pub use song::{Phrase, SecondPlace, Song, SongError, Track};
 pub use sound::{Band, Hit, Hits, Sound};
-pub use style::{Colour, Style, StylePatch, Theme};
+pub use style::{Colour, Style, StylePatch, Theme, ThemeError, Type};

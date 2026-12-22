@@ -1,9 +1,10 @@
-//! The way of everything that comes from outside: to the drawing, and beside it to the log and
-//! the recording. The two ways are apart, so a slow disk cannot delay a phrase.
+//! The way of everything that comes from outside: to the drawing, and beside it to the log, the
+//! recording and the file with the choices of the operator. The two ways are apart, so a slow disk cannot delay a phrase.
 
 use crate::board::Board;
+use crate::choices::{Choices, Keeper};
 use crate::cues::Cue;
-use crate::input::{Arrived, Inlet, Input};
+use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::recording::{Clock, Recording, line};
 use std::io::Write;
 use std::path::Path;
@@ -54,18 +55,29 @@ impl Drop for Notes {
     }
 }
 
-/// Starts to listen. The returned receiver gets everything, for the drawing.
+/// What is written on the disk.
+struct Papers<W> {
+    recorder: W,
+    keeper: Keeper,
+}
+
+/// Starts to listen. The returned receiver gets everything, for the drawing. `choices` are those
+/// of the last run.
 pub fn start(
     source: Source,
     root: &Path,
+    choices: Choices,
     board: &Arc<Board>,
 ) -> Result<(Notes, Receiver<Arrived>), String> {
     let told = board.clone();
     match source {
         Source::Port(wanted) => {
             board.midi(|midi| midi.port = Some(wanted.clone()));
-            let recorder = recorder(root)?;
-            connect(Some(recorder), board, |inlet| {
+            let papers = Papers {
+                recorder: recorder(root)?,
+                keeper: Keeper::new(root, choices),
+            };
+            connect(Some(papers), board, |inlet| {
                 let hear = Arc::new(move |Heard { at, note }| {
                     let input = Input::Note(note);
                     inlet(Arrived { at, input });
@@ -80,8 +92,8 @@ pub fn start(
                 let status = asked.status();
                 status.engine.state == EngineState::Drawing && !status.songs.preparing
             };
-            // What is played is recorded already.
-            connect(None::<RollingFileAppender>, board, |inlet| {
+            // What is played is recorded already, and a preview does not choose for the band.
+            connect(None::<Papers<RollingFileAppender>>, board, |inlet| {
                 let hear = move |at, input| inlet(Arrived { at, input });
                 ws_midi::play(list, ready, hear, move |played| {
                     info!(name, ?played, "notes from a file");
@@ -126,7 +138,7 @@ fn recorder(root: &Path) -> Result<RollingFileAppender, String> {
 
 /// Puts the two ways together and gives their beginning to `source`.
 fn connect(
-    recorder: Option<impl Write + Send + 'static>,
+    papers: Option<Papers<impl Write + Send + 'static>>,
     board: &Arc<Board>,
     source: impl FnOnce(Inlet) -> std::io::Result<Worker>,
 ) -> Result<(Notes, Receiver<Arrived>), String> {
@@ -137,7 +149,7 @@ fn connect(
     let clock = Clock::start(Instant::now(), SystemTime::now());
     let desk = std::thread::Builder::new()
         .name("notes".into())
-        .spawn(move || write_down(desk.iter().map_while(|next| next), clock, recorder, &board))
+        .spawn(move || write_down(desk.iter().map_while(|next| next), clock, papers, &board))
         .map_err(|e| e.to_string())?;
     let beside = to_desk.clone();
     let inlet: Inlet = Arc::new(move |arrived: Arrived| {
@@ -155,11 +167,11 @@ fn connect(
     Ok((notes, drawing))
 }
 
-/// Logs, counts and records what arrives until the end.
+/// Logs, counts, records and keeps what arrives until the end.
 fn write_down(
     all: impl Iterator<Item = Arrived>,
     mut clock: Clock,
-    mut recorder: Option<impl Write>,
+    mut papers: Option<Papers<impl Write>>,
     board: &Board,
 ) {
     let mut trouble = Trouble::default();
@@ -176,11 +188,19 @@ fn write_down(
             Input::Slide(slide) => {
                 info!(arrived, number = slide.number, text = slide.text, "slide");
             }
+            Input::Tap(tap) => info!(arrived, ?tap, "a tap on the page"),
             Input::Live(_) | Input::Ahead(_) => {}
         }
-        let line = line(&arrived, &input);
-        if let Some((file, line)) = recorder.as_mut().zip(line) {
-            let written = file.write_all(line.as_bytes());
+        let Some(papers) = &mut papers else {
+            continue;
+        };
+        if let Input::Tap(Tap::Type(choose)) = &input
+            && let Err(e) = papers.keeper.keep(choose)
+        {
+            error!(error = e, "after a restart the type will not be as chosen");
+        }
+        if let Some(line) = line(&arrived, &input) {
+            let written = papers.recorder.write_all(line.as_bytes());
             if let Some(e) = trouble.news(written.err()) {
                 error!(error = %e, "the notes cannot be recorded");
             }
@@ -249,7 +269,11 @@ mod tests {
                 move |played| told.send(played).unwrap(),
             )
         };
-        let (running, drawing) = connect(Some(disk.clone()), &board, source).unwrap();
+        let papers = Papers {
+            recorder: disk.clone(),
+            keeper: Keeper::new(Path::new("/nowhere"), Choices::default()),
+        };
+        let (running, drawing) = connect(Some(papers), &board, source).unwrap();
         while ended.recv().unwrap() != Played::Ended {}
         // Somebody else can still hold the inlet; it ends all the same.
         let inlet = running.inlet();
@@ -307,12 +331,11 @@ mod tests {
         let disk = Disk::default();
         // Both come after a long pause, so the date is asked for each of them.
         let clock = Clock::start(now - 3 * hour, SystemTime::UNIX_EPOCH);
-        write_down(
-            notes.into_iter(),
-            clock,
-            Some(disk.clone()),
-            &Board::default(),
-        );
+        let papers = Papers {
+            recorder: disk.clone(),
+            keeper: Keeper::new(Path::new("/nowhere"), Choices::default()),
+        };
+        write_down(notes.into_iter(), clock, Some(papers), &Board::default());
         let written = disk.0.lock().unwrap().0.clone();
         let read = Recording::parse(&written).unwrap().list;
         let apart = read[1].0.as_secs_f64();

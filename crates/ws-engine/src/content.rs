@@ -182,6 +182,7 @@ impl Content {
                 let moment = Moment {
                     seconds: playing.seconds,
                     sound: *sound,
+                    leaving: playing.leaving,
                 };
                 scene.add(
                     &phrase.laid,

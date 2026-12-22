@@ -4,8 +4,9 @@
 use crate::board::Board;
 use crate::config::Config;
 use crate::cues::{Cue, Cues, Due as Taken, Effect};
-use crate::input::{Arrived, Input};
+use crate::input::Arrived;
 use crate::library::{Index, Library};
+use crate::live::shown;
 use crate::pace::{Due, Every, Pace};
 use crate::show::Show;
 use crate::stand::Stand;
@@ -125,6 +126,8 @@ fn run(
         (engine.width, engine.height, engine.fps) = (config.width, config.height, config.fps);
     });
     tell_song(&show, board);
+    // What is on the picture, for the page of the operator.
+    let mut told = None;
 
     let start = Instant::now();
     let mut pace = Pace::new(config.fps, start);
@@ -138,7 +141,7 @@ fn run(
         if outside.take() {
             show.keep(outside.texts.clone());
         }
-        let heard = outside.listen(due.instant, show.index(), board);
+        let (heard, news) = outside.listen(due.instant, show.index(), board);
         let cues = &outside.cues;
         let want = cues.want(show.index());
         let changed = show.follow(want.clone());
@@ -173,8 +176,15 @@ fn run(
         counts.add(&due, taken);
         times.add(woke.elapsed());
 
+        let on = show.on(cues, due.instant, seconds);
+        if changed || news || told != Some(on) {
+            let song = show.song().map(|song| song.song());
+            board.live(shown(cues, show.index(), &want, song, show.why(), on));
+            told = Some(on);
+        }
+
         if report.due(woke) {
-            let showing = show.showing(cues, due.instant, seconds);
+            let showing = show.showing(on);
             board.engine(|engine| {
                 engine.pictures = counts.pictures;
                 (engine.late, engine.dropped) = (counts.late, counts.dropped);
@@ -193,24 +203,26 @@ fn run(
 }
 
 impl Outside {
-    /// Takes what arrived. `true` when other presentations are to be kept ready.
+    /// Takes what arrived. `true` when other presentations are to be kept ready or in another way.
     fn take(&mut self) -> bool {
         let mut other = false;
         for arrived in self.arriving.try_iter() {
-            match arrived.input {
-                Input::Live(live) => (self.texts.live, other) = (Some(live), true),
-                Input::Ahead(ahead) => (self.texts.ahead, other) = (ahead, true),
-                Input::Note(_) | Input::Slide(_) => self.cues.push(arrived),
+            if self.texts.take(&arrived.input) {
+                other = true;
+            } else {
+                self.cues.push(arrived);
             }
         }
         other
     }
 
-    /// Goes on to `now`; returns the cues of notes that were due.
-    fn listen(&mut self, now: Instant, index: &Index, board: &Board) -> Vec<Cue> {
+    /// Goes on to `now`; returns the cues of notes that were due, and whether anything was.
+    fn listen(&mut self, now: Instant, index: &Index, board: &Board) -> (Vec<Cue>, bool) {
         let after = |at| milliseconds(now.saturating_duration_since(at));
         let mut cues = Vec::new();
-        for due in self.cues.advance(now, index) {
+        let all = self.cues.advance(now, index);
+        let news = !all.is_empty();
+        for due in all {
             match due {
                 Taken::Cue(heard, cue, effect) => {
                     let after_ms = after(heard.at);
@@ -226,9 +238,13 @@ impl Outside {
                     let after_ms = after(at);
                     info!(slide = slide.id, after_ms, "a slide, from this picture on");
                 }
+                Taken::Tap(at, tap) => {
+                    let after_ms = after(at);
+                    info!(?tap, after_ms, "a tap, from this picture on");
+                }
             }
         }
-        cues
+        (cues, news)
     }
 }
 

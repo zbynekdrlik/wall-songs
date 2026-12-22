@@ -1,14 +1,17 @@
 //! Texts of Presenter as songs: a slide is shown as a whole, in the style of its song and with
 //! one motion. The tuned phrases of a song file are something else and are not touched by this.
 
+use crate::choices::Choices;
+use crate::input::{Input, Tap};
 use std::sync::Arc;
+use ws_model::motion::Uses;
 use ws_model::{Phrase, SecondPlace, Song, StylePatch};
 use ws_rig::presenter::Presentation;
 
 /// The tempo of a song that has no file: Presenter does not know any.
 const BPM: f64 = 120.0;
 
-/// The presentations to keep ready. Their `number` is that of a song of the band, or `None`:
+/// The presentations to keep ready and how they move. Their `number` is that of a song of the band, or `None`:
 /// other libraries use the same numbers for other songs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Texts {
@@ -16,9 +19,28 @@ pub struct Texts {
     pub live: Option<Arc<Presentation>>,
     /// Those of the songs to come.
     pub ahead: Vec<Arc<Presentation>>,
+    pub choices: Choices,
+}
+
+/// The name of a song in the choices of the operator: its number, or the id of a presentation
+/// that is not a song of the band.
+pub fn key_of(presentation: &Presentation) -> String {
+    let number = presentation.number.map(|number| number.to_string());
+    number.unwrap_or_else(|| presentation.id.clone())
 }
 
 impl Texts {
+    /// `true` when this was for the texts and something has to be prepared for it.
+    pub fn take(&mut self, input: &Input) -> bool {
+        match input {
+            Input::Live(live) => self.live = Some(live.clone()),
+            Input::Ahead(ahead) => self.ahead.clone_from(ahead),
+            Input::Tap(Tap::Type(choose)) => self.choices.set(choose),
+            Input::Note(_) | Input::Slide(_) | Input::Tap(_) => return false,
+        }
+        true
+    }
+
     /// Each presentation once. The chosen one is the newest version.
     pub fn iter(&self) -> impl Iterator<Item = &Arc<Presentation>> {
         let live = self.live.as_ref().map(|live| &live.id);
@@ -31,12 +53,12 @@ impl Texts {
 }
 
 /// A song with every different text of the presentation as one phrase, in the order in which they
-/// come first. `file` is the song file with the same number: its style, motion and tempo count
-/// here too, its phrases do not.
+/// come first. `motion` is the type of animation. `file` is the song file with the same number:
+/// its style and its tempo count here too, its phrases do not.
 ///
 /// Both tracks have the same phrases in the same place, so that a slide can leave on one while
 /// the next one comes on the other.
-pub fn song_of(presentation: &Presentation, file: Option<&Song>) -> Song {
+pub fn song_of(presentation: &Presentation, file: Option<&Song>, motion: &Uses) -> Song {
     let mut phrases: Vec<Phrase> = Vec::new();
     for page in &presentation.pages {
         if !page.text.is_empty() && phrases.iter().all(|phrase| phrase.text != page.text) {
@@ -52,7 +74,8 @@ pub fn song_of(presentation: &Presentation, file: Option<&Song>) -> Song {
         title: title.unwrap_or(name).trim().into(),
         bpm: file.map_or(BPM, |file| file.bpm),
         style: file.map_or_else(StylePatch::default, |file| file.style.clone()),
-        motion: file.and_then(|file| file.motion.clone()),
+        motion: Some(motion.clone()),
+        kind: None,
         motions: file.map(|file| file.motions.clone()).unwrap_or_default(),
         second_place: SecondPlace::Centre,
         main: phrases.clone(),
@@ -64,6 +87,7 @@ pub fn song_of(presentation: &Presentation, file: Option<&Song>) -> Song {
 mod tests {
     use super::*;
     use ws_model::Track;
+    use ws_model::motion::Use;
     use ws_rig::presenter::Page;
 
     fn presentation(id: &str, number: Option<u16>, texts: &[&str]) -> Presentation {
@@ -90,7 +114,7 @@ mod tests {
             "Radujme sa!",
             "Haj",
         ];
-        let song = song_of(&presentation("p", Some(20), &texts), None);
+        let song = song_of(&presentation("p", Some(20), &texts), None, &Uses::default());
         for track in Track::ALL {
             let phrases = song.track(track).iter();
             let phrases: Vec<_> = phrases.map(|p| (p.number, &*p.text, p.beats)).collect();
@@ -114,9 +138,11 @@ mod tests {
              [[main]]\nnumber = 1\ntext = \"Haj\"",
         )
         .unwrap();
-        let song = song_of(&presentation("p", Some(20), &["Radujme sa!"]), Some(&file));
+        let motion = Uses(vec![Use::of("slam")]);
+        let presentation = presentation("p", Some(20), &["Radujme sa!"]);
+        let song = song_of(&presentation, Some(&file), &motion);
         assert_eq!((song.bpm, song.style.size), (90.0, Some(0.5)));
-        assert_eq!((&song.motion, &song.motions), (&file.motion, &file.motions));
+        assert_eq!((song.motion, song.motions), (Some(motion), file.motions));
         assert_eq!(song.main.len(), 1);
         assert_eq!(song.main[0].text, "Radujme sa!");
         assert_eq!(song.second_place, SecondPlace::Centre, "they take turns");
@@ -125,7 +151,7 @@ mod tests {
 
     #[test]
     fn without_a_number_the_whole_name_is_the_title() {
-        let song = song_of(&presentation("p", None, &[]), None);
+        let song = song_of(&presentation("p", None, &[]), None, &Uses::default());
         assert_eq!((song.number, &*song.title), (0, "020 Koleda"));
         assert!(song.main.is_empty());
     }
@@ -137,6 +163,7 @@ mod tests {
         let texts = Texts {
             live: Some(new.clone()),
             ahead: vec![old, other.clone()],
+            ..Texts::default()
         };
         assert_eq!(texts.iter().collect::<Vec<_>>(), [&new, &other]);
         assert_eq!(Texts::default().iter().count(), 0);

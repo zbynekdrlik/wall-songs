@@ -7,9 +7,10 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tracing::{error, info};
-use ws_engine::Renderer;
+use tracing::{error, info, warn};
+use ws_engine::{Renderer, Scene};
 use ws_midi::{Inputs, System};
+use ws_server::choices::Choices;
 use ws_server::clip::Clip;
 use ws_server::command::{Command, USAGE, parse};
 use ws_server::config::{Config, default_root};
@@ -62,11 +63,14 @@ fn still(root: &Path, at: f64, out: &Path, notes: Option<&Path>) -> Result<(), S
     let mut cues = Cues::default();
     if let Some(file) = notes {
         let recording = Recording::read(file)?;
-        library.set_texts(&ready(&recording));
+        let mut texts = ready(&recording, chosen(root));
         for (time, input) in recording.list {
             let at = start + time;
-            cues.push(Arrived { at, input });
+            if at > now || !texts.take(&input) {
+                cues.push(Arrived { at, input });
+            }
         }
+        library.set_texts(&texts);
     }
     let index = library.index();
     cues.advance(now, &index);
@@ -75,6 +79,7 @@ fn still(root: &Path, at: f64, out: &Path, notes: Option<&Path>) -> Result<(), S
     let song = song.ok_or("there is no song: neither `song` in config.toml nor a note says one")?;
     let scene = match want {
         Want::Alone => show::alone(&song, at),
+        _ if cues.black() => Scene::black(),
         _ => show::led(&song, &cues, &want, now),
     };
     let picture = Renderer::new(&song.content, config.width, config.height)
@@ -87,10 +92,11 @@ fn still(root: &Path, at: f64, out: &Path, notes: Option<&Path>) -> Result<(), S
 }
 
 /// The texts of a file are there before it is played.
-fn ready(recording: &Recording) -> Texts {
+fn ready(recording: &Recording, choices: Choices) -> Texts {
     Texts {
         live: None,
         ahead: recording.texts.clone(),
+        choices,
     }
 }
 
@@ -99,6 +105,15 @@ fn clip(root: &Path, wanted: &Clip) -> Result<(), String> {
     let song = Library::open(root, &config)?.song(&Want::Alone)?;
     let song = song.ok_or("there is no song: config.toml names none, say which with --song")?;
     wanted.write(&song.content, &config)
+}
+
+/// The types of animation as the operator left them. A preview uses them too, but only the
+/// service changes them.
+fn chosen(root: &Path) -> Choices {
+    Choices::read(root).unwrap_or_else(|e| {
+        warn!(error = e, "nobody knows which types were chosen");
+        Choices::default()
+    })
 }
 
 #[tokio::main(worker_threads = 2)]
@@ -120,16 +135,17 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
     // What is played from a file comes from there alone.
     let live = source.is_none();
     let source = source.unwrap_or_else(|| Source::Port(config.midi.port.clone()));
+    let choices = chosen(root);
     let texts = match &source {
-        Source::File(_, recording) => ready(recording),
-        Source::Port(_) => Texts::default(),
+        Source::File(_, recording) => ready(recording, choices.clone()),
+        Source::Port(_) => ready(&Recording::default(), choices.clone()),
     };
     // The port comes first: a second wall-songs must end here, before it sends a second stream.
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
     let board = Arc::new(Board::default());
-    let (notes, heard) = notes::start(source, root, &board)?;
+    let (notes, heard) = notes::start(source, root, choices, &board)?;
     let running = engine::start(root.to_path_buf(), board.clone(), heard, texts)
         .map_err(|e| e.to_string())?;
     let inlet = notes.inlet();
@@ -152,7 +168,7 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
             std::future::pending::<()>().await;
         }
     };
-    let web = web::router(board.clone());
+    let web = web::router(board.clone(), inlet.clone());
     tokio::select! {
         served = async { axum::serve(listener, web).await } => {
             served.map_err(|e| e.to_string())?;

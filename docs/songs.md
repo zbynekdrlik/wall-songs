@@ -59,6 +59,8 @@ What a phrase can change about a motion it uses:
 
 `motion = []` is a phrase without a motion.
 
+A text that comes from Presenter as a whole has a type of animation instead: `type = "Silno"` at the top of the song file. The types are described in [`notes.md`](notes.md).
+
 ## Lanes
 
 A motion is made of lanes, and a phrase can have lanes of its own, down to a single letter. They are added to its motions. A lane sets one property of the text as a `whole`, of its `words` or of its `letters`; each part moves around its own middle.
