@@ -372,10 +372,19 @@ impl Presenter {
                     let on = *now.borrow_and_update();
                     // Going away closes the socket.
                     let Some(on) = on else { return };
-                    let event = json!({ "type": "stage", "snapshot": shown(on) });
-                    let event = Message::Text(event.to_string().into());
-                    if socket.send(event).await.is_err() || now.changed().await.is_err() {
-                        return;
+                    let mut event = json!({ "type": "stage", "snapshot": shown(on) });
+                    // The same slide until another one is on, and signs of life meanwhile.
+                    loop {
+                        let message = Message::Text(event.to_string().into());
+                        if socket.send(message).await.is_err() {
+                            return;
+                        }
+                        let pause = Duration::from_millis(1500);
+                        match tokio::time::timeout(pause, now.changed()).await {
+                            Ok(Ok(())) => break,
+                            Ok(Err(_)) => return,
+                            Err(_) => event = json!({ "type": "heartbeat" }),
+                        }
                     }
                 }
             })
