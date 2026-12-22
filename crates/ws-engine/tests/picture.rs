@@ -560,6 +560,46 @@ fn an_edge_stays_straight_when_a_letter_is_much_larger_than_in_the_texture() {
 }
 
 #[test]
+fn another_song_gets_ready_while_one_is_drawn_and_takes_over_exactly() {
+    let _turn = turn();
+    let theme = theme("#fff4dc", "#ff9a2e");
+    let phrase = |text| format!("[[main]]\nnumber = 1\ntext = \"{text}\"");
+    // The second song has more letters than the first one, and other ones.
+    let first = content(&theme, &phrase("Pán"));
+    let second = content(&theme, &phrase("Veseľme sa, z ruže kvitne kvet nám"));
+    let scene = |content: &Content| content.scene(&on(0, 0.0), &Sound::SILENCE);
+    let alone = |content: &Content| render(content, &on(0, 0.0), &Sound::SILENCE);
+    let (first_alone, second_alone) = (alone(&first), alone(&second));
+
+    let mut renderer = Renderer::new(&first, WIDTH, HEIGHT).unwrap();
+    let loader = renderer.loader();
+    let letters = std::thread::scope(|scope| {
+        let loading = scope.spawn(|| loader.load(&second).unwrap());
+        loop {
+            // Asked before the picture, so one is drawn in any case.
+            let loaded = loading.is_finished();
+            assert!(renderer.still(&scene(&first)).unwrap() == first_alone);
+            if loaded {
+                break loading.join().unwrap();
+            }
+        }
+    });
+    let before = renderer.change(letters);
+    assert!(renderer.still(&scene(&second)).unwrap() == second_alone);
+    let after = renderer.change(before);
+    assert!(renderer.still(&scene(&first)).unwrap() == first_alone);
+
+    // A picture on its way keeps the letters it was drawn with, also when nobody else does.
+    renderer.change(after);
+    let drawn = renderer.draw(&scene(&second)).unwrap().unwrap();
+    drop(renderer.change(loader.load(&first).unwrap()));
+    let picture = drawn.wait().unwrap();
+    let row = WIDTH as usize * 4;
+    let lines = picture.rgba().chunks_exact(picture.stride());
+    assert!(lines.flat_map(|line| &line[..row]).eq(&second_alone.rgba));
+}
+
+#[test]
 fn a_smaller_output_is_the_same_picture_smaller() {
     let _turn = turn();
     let content = content(

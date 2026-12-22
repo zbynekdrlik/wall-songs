@@ -86,6 +86,16 @@ impl Atlas {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn blank(width: usize, height: usize) -> Atlas {
+        Atlas {
+            width,
+            height,
+            distance: vec![f16::ZERO; width * height],
+            spots: HashMap::new(),
+        }
+    }
+
     /// `None` for a glyph that draws nothing, like a space.
     pub fn spot(&self, key: GlyphKey) -> Option<&Spot> {
         self.spots.get(&key)

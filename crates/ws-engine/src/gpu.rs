@@ -3,23 +3,25 @@
 //! The drawing thread submits the work and goes on: [`Renderer::draw`] returns a [`Drawn`], and
 //! whoever wants the pixels waits for them with [`Drawn::wait`], on any thread. The pictures on
 //! the way share a ring of [`RING`] buffers; a buffer comes back when its picture is dropped.
+//!
+//! One renderer serves every song: a [`Loader`] puts their letters on the card, and
+//! [`Renderer::change`] says which of them are drawn.
 
-use crate::atlas::Atlas;
 use crate::content::Content;
 use crate::glow::{self, Glow, begin};
+use crate::letters::{Letters, Loader};
 use crate::pipelines::{LIGHT, OUT, Pipelines};
-use crate::scene::{Glyph, SPARKS, Scene, Spark};
+use crate::scene::Scene;
 use crate::still::Still;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
-use wgpu::util::DeviceExt;
 
 /// Pictures that can be on their way from the graphics card at once.
 pub const RING: usize = 4;
 
 /// A picture takes a few milliseconds. A card that needs this long has hung or was reset.
-const PATIENCE: Duration = Duration::from_secs(2);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GpuError {
@@ -58,10 +60,9 @@ pub struct Renderer {
     width: u32,
     height: u32,
     pipelines: Pipelines,
-    /// Room for every letter and its shadow, and the bind group they are read through.
-    glyphs: wgpu::Buffer,
-    letters: wgpu::BindGroup,
-    sparks: wgpu::Buffer,
+    loader: Loader,
+    /// Of the song that is drawn.
+    letters: Letters,
     glow: Glow,
     light: wgpu::TextureView,
     light_group: wgpu::BindGroup,
@@ -103,7 +104,6 @@ impl Renderer {
             lost.set(format!("it was lost ({reason:?}) {text}"));
         });
 
-        let field = load_field(&device, &queue, content.atlas());
         let target = |label, format, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -134,44 +134,13 @@ impl Renderer {
             ..Default::default()
         });
         let glow = Glow::new(&device, &pipelines, &sampler, half);
-        // Never empty, also for a song without a text.
-        let most = content.most_glyphs().max(1);
-        let buffer = |label, bytes: usize, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: bytes as u64,
-                usage: usage | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
+        let loader = Loader {
+            device: device.clone(),
+            queue: queue.clone(),
+            layout: pipelines.glyphs.clone(),
+            sampler,
         };
-        let glyphs = buffer(
-            "glyphs",
-            2 * most * size_of::<Glyph>(),
-            wgpu::BufferUsages::STORAGE,
-        );
-        let sparks = buffer(
-            "sparks",
-            most * SPARKS * size_of::<Spark>(),
-            wgpu::BufferUsages::VERTEX,
-        );
-        let letters = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("letters"),
-            layout: &pipelines.glyphs,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&field),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: glyphs.as_entire_binding(),
-                },
-            ],
-        });
+        let letters = loader.load(content)?;
         let light_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("light"),
             layout: &pipelines.out.get_bind_group_layout(0),
@@ -193,9 +162,8 @@ impl Renderer {
         let renderer = Renderer {
             adapter: format!("{} ({:?})", info.name, info.backend),
             pipelines,
-            glyphs,
+            loader,
             letters,
-            sparks,
             glow,
             device,
             queue,
@@ -218,7 +186,19 @@ impl Renderer {
         &self.adapter
     }
 
-    /// Starts drawing a scene of the content given to [`Renderer::new`] and returns at once.
+    /// What puts the letters of other songs on this graphics card, on any thread.
+    pub fn loader(&self) -> Loader {
+        self.loader.clone()
+    }
+
+    /// From the next picture on the scenes are those of another song. This costs nothing: its
+    /// letters are on the card already. Returns the letters of the song before, for whoever wants
+    /// to come back to it or to let go of it on another thread.
+    pub fn change(&mut self, letters: Letters) -> Letters {
+        std::mem::replace(&mut self.letters, letters)
+    }
+
+    /// Starts drawing a scene of the song whose letters are in use, and returns at once.
     /// `None` when every buffer of the ring still carries an earlier picture: then nothing is
     /// drawn.
     pub fn draw(&mut self, scene: &Scene) -> Result<Option<Drawn>, GpuError> {
@@ -234,13 +214,17 @@ impl Renderer {
         let glyphs = shadows + scene.glyphs.len() as u32;
         let letters_from = size_of_val(&scene.shadows[..]) as u64;
         for (buffer, from, bytes) in [
-            (&self.glyphs, 0, bytemuck::cast_slice(&scene.shadows)),
             (
-                &self.glyphs,
+                &self.letters.glyphs,
+                0,
+                bytemuck::cast_slice(&scene.shadows),
+            ),
+            (
+                &self.letters.glyphs,
                 letters_from,
                 bytemuck::cast_slice(&scene.glyphs),
             ),
-            (&self.sparks, 0, bytemuck::cast_slice(&scene.sparks)),
+            (&self.letters.sparks, 0, bytemuck::cast_slice(&scene.sparks)),
         ] {
             self.queue.write_buffer(buffer, from, bytes);
         }
@@ -248,7 +232,7 @@ impl Renderer {
         let pipelines = &self.pipelines;
         let draw = |pass: &mut wgpu::RenderPass, pipeline, glyphs| {
             pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &self.letters, &[]);
+            pass.set_bind_group(0, &self.letters.group, &[]);
             pass.draw(0..4, glyphs);
         };
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -266,7 +250,7 @@ impl Renderer {
             }
             draw(&mut pass, &pipelines.letters, shadows..glyphs);
             pass.set_pipeline(&pipelines.sparks);
-            pass.set_vertex_buffer(0, self.sparks.slice(..));
+            pass.set_vertex_buffer(0, self.letters.sparks.slice(..));
             pass.draw(0..4, 0..scene.sparks.len() as u32);
         }
         {
@@ -405,29 +389,4 @@ impl Picture {
 /// wgpu copies rows only to multiples of 256 bytes.
 fn stride(width: u32) -> u32 {
     (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-}
-
-fn load_field(device: &wgpu::Device, queue: &wgpu::Queue, atlas: &Atlas) -> wgpu::TextureView {
-    device
-        .create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("field"),
-                size: wgpu::Extent3d {
-                    width: atlas.width as u32,
-                    height: atlas.height as u32,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R16Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&atlas.distance),
-        )
-        .create_view(&Default::default())
 }

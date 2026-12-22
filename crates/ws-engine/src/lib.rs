@@ -3,6 +3,8 @@
 //! ```text
 //! Content::prepare(song, theme, fonts)      once, when a song or a style changes
 //! content.scene(stage, sound) -> Scene      pure, for every picture
+//! loader.load(content) -> Letters           once for every song, on any thread
+//! renderer.change(letters)                  when another song is on
 //! renderer.draw(scene) / renderer.still     the same drawing for the stream and for a file
 //! ```
 
@@ -13,6 +15,7 @@ mod fonts;
 mod glow;
 mod gpu;
 mod layout;
+mod letters;
 mod pipelines;
 mod scene;
 mod space;
@@ -21,6 +24,7 @@ mod still;
 pub use content::{Content, PrepareError};
 pub use fonts::Fonts;
 pub use gpu::{Drawn, GpuError, Picture, RING, Renderer};
+pub use letters::{Letters, Loader};
 pub use scene::{Glyph, Scene, Spark};
 pub use still::Still;
 
