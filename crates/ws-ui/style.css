@@ -132,3 +132,9 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 .stage .word + .word { margin-left: 0.3em; }
 .types .remark { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .types .remark button { min-height: 44px; padding: 6px 14px; }
+/* A tablet held sideways: the types stand next to the lines, all of it without scrolling. */
+@media (min-width: 1000px) {
+  body:has(.sides) { max-width: 1320px; }
+  .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .sides .types { margin-top: 16px; }
+}

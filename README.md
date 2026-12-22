@@ -8,7 +8,7 @@ Today it is the foundation: a service draws the lyrics of one song (a built-in s
 
 1. Install [NDI 6 Runtime](https://ndi.video). Without it wall-songs draws, but sends nothing and says so.
 2. Unpack the artefact `wall-songs-windows` of a green CI run and run `install.ps1` as administrator. It registers the engine and the icon next to the clock for the user who is logged on, waits until the engine draws, and starts the version before again when it does not.
-3. The page is at `http://<the PC>:8940/`, the state for programs at `/api/status`.
+3. The page is at `http://<the PC>:8940/`, the state for programs at `/api/status`. The operator has `/live` for a tablet: the texts of the song, and the types of animation ([`docs/notes.md`](docs/notes.md)).
 
 Everything is in `C:\ProgramData\wall-songs`:
 
