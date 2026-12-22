@@ -13,12 +13,12 @@ use ws_midi::{Inputs, System};
 use ws_server::command::{Command, USAGE, parse};
 use ws_server::config::{Config, default_root};
 use ws_server::cues::{Cues, Want};
-use ws_server::input::Arrived;
+use ws_server::input::{Arrived, Input};
 use ws_server::library::Library;
 use ws_server::notes::Source;
 use ws_server::recording::Recording;
 use ws_server::texts::Texts;
-use ws_server::{Board, VERSION, engine, logs, notes, presenter, show, web};
+use ws_server::{Board, VERSION, engine, event, logs, notes, presenter, show, web};
 
 fn main() -> ExitCode {
     let arguments = match parse(std::env::args().skip(1)) {
@@ -109,18 +109,11 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
     let config = Config::load(root).unwrap_or_default();
     let port = config.port;
     // What is played from a file comes from there alone.
-    let (source, texts, followed) = match source {
-        Some(source) => {
-            let texts = match &source {
-                Source::File(_, recording) => ready(recording),
-                Source::Port(_) => Texts::default(),
-            };
-            (source, texts, None)
-        }
-        None => {
-            let port = Source::Port(config.midi.port);
-            (port, Texts::default(), Some(config.presenter))
-        }
+    let live = source.is_none();
+    let source = source.unwrap_or_else(|| Source::Port(config.midi.port.clone()));
+    let texts = match &source {
+        Source::File(_, recording) => ready(recording),
+        Source::Port(_) => Texts::default(),
     };
     // The port comes first: a second wall-songs must end here, before it sends a second stream.
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
@@ -130,10 +123,19 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
     let (notes, heard) = notes::start(source, root, &board)?;
     let running = engine::start(root.to_path_buf(), board.clone(), heard, texts)
         .map_err(|e| e.to_string())?;
-    let mut others = tokio::task::JoinSet::new();
-    if let Some(config) = followed {
-        others.spawn(presenter::run(config, notes.inlet(), board.clone()));
-    }
+    let inlet = notes.inlet();
+    let ahead = |texts| {
+        if live {
+            let (at, input) = (Instant::now(), Input::Ahead(texts));
+            inlet(Arrived { at, input });
+        }
+    };
+    let slides = async {
+        match live {
+            true => presenter::follow(&config.presenter, &inlet, &board).await,
+            false => std::future::pending().await,
+        }
+    };
     info!(port, "the page is served");
     let stopped = async {
         if let Err(e) = tokio::signal::ctrl_c().await {
@@ -141,13 +143,15 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
             std::future::pending::<()>().await;
         }
     };
+    let web = web::router(board.clone());
     tokio::select! {
-        served = async { axum::serve(listener, web::router(board)).await } => {
+        served = async { axum::serve(listener, web).await } => {
             served.map_err(|e| e.to_string())?;
         }
+        never = event::follow(&config, &board, ahead) => match never {},
+        never = slides => match never {},
         () = stopped => {}
     }
-    others.shutdown().await;
     drop(notes);
     drop(running);
     Ok(())

@@ -33,6 +33,29 @@ h1 { margin: 0; font-size: 20px; }
 .good { --shade: var(--good); }
 .attention { --shade: var(--attention); }
 .bad { --shade: var(--bad); }
+.event { margin: 28px 0 0; }
+h2 { margin: 0 0 10px; font-size: 17px; }
+.kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; padding: 0; list-style: none; }
+.kinds li {
+  padding: 4px 12px;
+  border: 1px solid var(--shade);
+  border-radius: 999px;
+  color: var(--shade);
+}
+.remark { margin: 0 0 10px; color: var(--quiet); overflow-wrap: anywhere; }
+.event ol { margin: 0; padding: 0; list-style: none; }
+.event ol li {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 8px 12px;
+  border-left: 6px solid var(--shade);
+  border-radius: 6px;
+  background: var(--card);
+}
+.number { font-size: 20px; color: var(--shade); font-variant-numeric: tabular-nums; }
+.event ol p { margin: 2px 0 0; color: var(--quiet); overflow-wrap: anywhere; }
 dl { margin: 20px 0; }
 dl div {
   display: grid;

@@ -45,6 +45,7 @@ library = "NEW LEVEL"
 - Which song is on says the latest one to name it: the song note of Ableton, or Presenter when it goes to another presentation.
 - Only in `library` does the number of a presentation mean the song with that number here and in Ableton. A presentation of another library is shown too, in the style of the event.
 - A slide that is edited while it is on is on again as soon as its new text is prepared.
+- The texts of the songs of the nearest event are prepared ahead when `[ableset]` has an address, so their first slide costs no empty picture.
 - When Presenter cannot be reached, what is on stays, the page says why, and wall-songs keeps trying.
 
 ## A run without Ableton and Presenter

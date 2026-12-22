@@ -1,7 +1,7 @@
 import { test as base, expect, Page } from "@playwright/test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { Service } from "./service";
+import { Service, Site } from "./service";
 
 const version = /^version = "([^"]+)"/m.exec(
   readFileSync(join(__dirname, "../../Cargo.toml"), "utf8"),
@@ -28,12 +28,20 @@ async function drawing(service: Service) {
   }).toPass({ timeout: 60_000 });
 }
 
-const test = base.extend<{ idle: Service; service: Service }>({
+const test = base.extend<{ idle: Service; service: Service; site: Site }>({
   /** Not started yet. */
   idle: async ({}, use) => {
     const service = new Service(18941);
     await use(service);
     await service.remove();
+  },
+  /** An AbleSet and a Presenter that the service follows. */
+  site: async ({ idle }, use) => {
+    const site = new Site();
+    const url = await site.start();
+    idle.configure(`[ableset]\nurl = "${url}"\n[presenter]\nurl = "${url}"\nlibrary = "TEST"\n`);
+    await use(site);
+    await site.stop();
   },
   service: async ({ idle }, use) => {
     idle.start();
@@ -143,5 +151,80 @@ test("the page follows the notes and names what is broken", async ({ page, idle 
   idle.write("songs/54.toml", 'number = 54\ntitle = "Oprava"\nbpm = 90\n');
   await expect(row(page, "Pripravené skladby")).toHaveText("54, 900");
   await expect(row(page, "Chybné súbory")).toHaveCount(0);
+  expect(heard).toEqual([]);
+});
+
+test("the page says how ready every song of the next event is", async ({ page, idle, site }) => {
+  const heard = complaints(page);
+  const song = (number: number, text: string) =>
+    `number = ${number}\ntitle = "Koleda"\nbpm = 90\n[[main]]\nnumber = 1\ntext = "${text}"\n`;
+  idle.write("songs/900.toml", song(900, "Narodil sa Kristus Pán"));
+  idle.write("songs/901.toml", song(901, "Radujme sa dnes"));
+  site.setlist = [
+    "MODE GO LIVE 1 !!!",
+    "900 Narodil sa {A 127 4/4}",
+    "-904 Vynechaná {C 60 4/4}",
+    "901 Radujme sa {D 90 4/4}",
+    "MODE modlitba",
+    "902 Čas radosti {E 75 6/8}",
+    "054 Bez textu",
+    "MODE REC STOP",
+    "905 Po akcii",
+  ];
+  site.library = {
+    "900 Narodil sa": ["Narodil sa\nKristus Pán!"],
+    "901 Radujme sa": ["Radujme sa,", "veseľme sa!"],
+    "902 Čas radosti": ["Čas radosti, veselosti"],
+  };
+  idle.start();
+  await drawing(idle);
+  await page.goto(idle.url);
+
+  // The worst first, then every song in the order in which it is played.
+  await expect(page.getByTestId("kinds").locator("li")).toHaveText([
+    "Bez textu: 054",
+    "Len slajdy z Presentera: 902",
+    "Iné slová ako v Presenteri: 901",
+    "Pripravené: 900",
+  ]);
+  const songs = page.getByTestId("songs").locator("li");
+  await expect(songs).toHaveText([
+    "900Narodil saPripravená.",
+    "901Radujme saAnimovaný text má iné slová ako slajdy, navyše: dnes, chýba: veseľme.",
+    "902Čas radostiNemá animovaný text, ukážu sa slajdy z Presentera.",
+    "054Bez textuNemá žiadny text, ani v Presenteri.",
+  ]);
+  await expect(songs.last()).toHaveClass("bad");
+  // Their slides are prepared before anybody chooses them.
+  await expect(row(page, "Pripravené skladby")).toContainText("902 Čas radosti");
+  const status = await idle.status();
+  expect(status.event.songs[0]).toEqual({
+    number: 900,
+    title: "Narodil sa",
+    bpm: 127,
+    readiness: { state: "ready", compared: true },
+  });
+
+  // Somebody writes the text, and the operator puts another song into the event.
+  idle.write("songs/54.toml", song(54, "Haj, haj"));
+  await expect(songs.last()).toHaveText(
+    "054Bez textuPripravená, slová sa nedali porovnať s Presenterom.",
+  );
+  await expect(page.getByTestId("kinds")).not.toContainText("Bez textu");
+  site.setlist[2] = "904 Pridaná {C 60 4/4}";
+  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text, ani v Presenteri.");
+
+  // AbleSet does not know the event any more: said, and the list stays.
+  site.setlist = [];
+  await expect(page.getByTestId("event")).toContainText("AbleSet teraz nepovie, čo sa bude hrať");
+  await expect(songs).toHaveCount(5);
+  expect(heard).toEqual([]);
+});
+
+test("without the address of AbleSet the page says what is missing", async ({ page, service }) => {
+  const heard = complaints(page);
+  await page.goto(service.url);
+  await expect(page.getByTestId("event")).toContainText("V config.toml chýba adresa AbleSetu");
+  await expect(page.getByTestId("songs").locator("li")).toHaveCount(0);
   expect(heard).toEqual([]);
 });

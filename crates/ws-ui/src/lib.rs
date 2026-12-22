@@ -1,10 +1,12 @@
 //! The page of wall-songs. It only shows the state: the picture is drawn and sent whether a page
 //! is open or not.
 
+pub mod event;
 #[cfg(target_arch = "wasm32")]
 mod live;
 pub mod rows;
 
+use event::EventPart;
 use leptos::prelude::*;
 use ws_api::{Health, Status};
 
@@ -35,6 +37,9 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
                 .collect_view()
         })
     };
+    // The state comes every second, the list is made again only when it changes.
+    let event = Memo::new(move |_| status.with(|status| status.as_ref().map(|s| s.event.clone())));
+    let event = move || event.get().map(|event| view! { <EventPart event=event/> });
     let table = move || {
         status.with(|status| {
             let rows = status.iter().flat_map(rows::rows);
@@ -51,6 +56,7 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
             <strong>{headline}</strong>
             {errors}
         </section>
+        {event}
         <dl data-testid="rows">{table}</dl>
         <footer>
             "Obraz ide cez NDI®. NDI® je registrovaná ochranná známka Vizrt NDI AB, "

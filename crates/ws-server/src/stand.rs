@@ -89,7 +89,7 @@ impl Stand {
         if let Some(file) = &file {
             library.loaded(file, &song, None);
         }
-        board.songs(library.state());
+        tell(&board, &library);
 
         let (requests, asked) = channel();
         let (tell, news) = channel();
@@ -146,6 +146,12 @@ impl Stand {
     }
 }
 
+/// Writes on the board what became of the files.
+fn tell(board: &Board, library: &Library) {
+    board.songs(library.state());
+    board.event(|event| event.files(library.files()));
+}
+
 impl Drop for Stand {
     fn drop(&mut self) {
         drop(self.requests.take());
@@ -192,7 +198,7 @@ impl Work {
                             }
                             Request::Keep(texts) => {
                                 if self.library.set_texts(&texts) {
-                                    self.board.songs(self.library.state());
+                                    tell(&self.board, &self.library);
                                 }
                             }
                             Request::Drop(loaded) => drop(loaded),
@@ -205,7 +211,7 @@ impl Work {
             if looked.elapsed() >= LOOK {
                 looked = Instant::now();
                 if self.library.look() {
-                    self.board.songs(self.library.state());
+                    tell(&self.board, &self.library);
                 }
             }
         }
@@ -252,7 +258,7 @@ impl Work {
                 }
             }
         }
-        self.board.songs(self.library.state());
+        tell(&self.board, &self.library);
         true
     }
 

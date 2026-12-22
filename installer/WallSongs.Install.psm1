@@ -69,10 +69,14 @@ function Get-DefaultConfig {
 # [midi]
 # port = "Ableton-FOH"
 
-# Presenter gives the text of every song that has no phrases of its own here. Without the
-# address it is not followed. In library are the songs whose numbers are also those of Ableton.
+# Where AbleSet answers: the page then says how ready the songs of the nearest event are.
+# [ableset]
+# url = "http://ableset"
+
+# Where Presenter answers, and its library with the songs of the band. Its slides are shown for
+# the songs that have no animated text, and compared with the animated texts of the others.
 # [presenter]
-# url = "http://presenter.example"
+# url = "http://presenter"
 # library = "NEW LEVEL"
 '@
 }

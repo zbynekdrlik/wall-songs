@@ -5,4 +5,6 @@
 //! One module a program. Each has a function that runs until it is dropped, keeps the
 //! connection open by itself and tells everything that is new through a callback.
 
+pub mod ableset;
+mod http;
 pub mod presenter;

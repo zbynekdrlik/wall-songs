@@ -3,7 +3,10 @@
 
 use leptos::prelude::*;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
-use ws_api::{Engine, EngineState, Midi, Output, OutputState, Songs, Status};
+use ws_api::{
+    Engine, EngineState, Event, EventSong, EventState, Midi, Output, OutputState, Presenter,
+    Readiness, Songs, Status,
+};
 use ws_ui::{LOST, Page};
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -29,6 +32,12 @@ async fn the_page_follows_the_state() {
     assert!(text("version").starts_with('v'));
     assert_eq!(text("rows"), "");
 
+    let song = |number, title: &str, readiness| EventSong {
+        number,
+        title: title.into(),
+        bpm: None,
+        readiness,
+    };
     set_status.set(Some(Status {
         version: "9.8.7".into(),
         uptime_s: 1,
@@ -43,7 +52,18 @@ async fn the_page_follows_the_state() {
             ..Output::default()
         },
         midi: Midi::default(),
+        presenter: Presenter::default(),
         songs: Songs::default(),
+        event: Event {
+            state: EventState::Known,
+            error: None,
+            slides_error: None,
+            songs: vec![
+                song(900, "Koleda", Readiness::Ready { compared: true }),
+                song(54, "Nová <i>", Readiness::Textless),
+            ],
+            unknown: vec!["Bez čísla".into()],
+        },
     }));
     leptos::task::tick().await;
     assert_eq!(text("version"), "v9.8.7");
@@ -53,8 +73,21 @@ async fn the_page_follows_the_state() {
     );
     assert_eq!(part("state").class_name(), "state attention");
     assert!(text("rows").contains("Radujme sa!"));
+    // The worst first above, the order of the event below.
+    assert_eq!(text("kinds"), "Bez textu: 054Pripravené: 900");
+    let songs = part("songs").children();
+    assert_eq!(songs.length(), 2);
+    let song = |i| songs.item(i).unwrap();
+    assert_eq!(song(0).class_name(), "good");
+    assert_eq!(song(0).text_content().unwrap(), "900KoledaPripravená.");
+    assert_eq!(song(1).class_name(), "bad");
+    let without = "054Nová <i>Nemá žiadny text, ani v Presenteri.";
+    assert_eq!(song(1).text_content().unwrap(), without);
+    assert!(text("event").contains("bez čísla skladby: Bez čísla"));
 
     set_status.set(None);
     leptos::task::tick().await;
     assert_eq!(text("state"), LOST);
+    let event = document().query_selector("[data-testid=event]");
+    assert!(event.unwrap().is_none(), "nobody knows it now");
 }

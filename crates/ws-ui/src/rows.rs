@@ -164,7 +164,7 @@ fn uptime(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, Output};
+    use ws_api::{Engine, Event, Output};
 
     fn status() -> Status {
         Status {
@@ -193,6 +193,7 @@ mod tests {
             midi: Midi::default(),
             presenter: Presenter::default(),
             songs: Songs::default(),
+            event: Event::default(),
         }
     }
 
@@ -313,7 +314,7 @@ mod tests {
         assert!(rows(&status).iter().all(|row| row.0 != "Chybné súbory"));
         status.songs = Songs {
             ready: vec![54, 900],
-            texts: Vec::new(),
+            texts: vec![],
             preparing: true,
             broken: vec!["songs/7.toml: a".into(), "decks.toml: b".into()],
         };

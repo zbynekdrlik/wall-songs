@@ -51,7 +51,7 @@ pub fn icon(colour: [u8; 3]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, EngineState, Midi, Output, OutputState, Presenter, Songs};
+    use ws_api::{Engine, EngineState, Event, Midi, Output, OutputState, Presenter, Songs};
 
     fn status(engine: EngineState, output: OutputState) -> Status {
         Status {
@@ -68,6 +68,7 @@ mod tests {
             midi: Midi::default(),
             presenter: Presenter::default(),
             songs: Songs::default(),
+            event: Event::default(),
         }
     }
 

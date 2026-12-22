@@ -3,21 +3,22 @@
 use crate::board::Board;
 use crate::config::PresenterConfig;
 use crate::input::{Arrived, Inlet, Input};
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::{info, warn};
 use ws_api::PresenterState;
-use ws_rig::presenter::{Told, follow};
+use ws_rig::presenter::{Told, follow as follow_address};
 
-/// Runs until it is dropped; without an address there is nothing to do.
-pub async fn run(config: PresenterConfig, inlet: Inlet, board: Arc<Board>) {
-    let Some(address) = config.url else { return };
-    board.presenter(|presenter| presenter.state = PresenterState::Connecting);
-    info!(address, library = config.library, "following Presenter");
-    follow(&address, |told| {
-        hand_on(told, &config.library, &inlet, &board)
-    })
-    .await;
+/// Follows it until this is dropped; without an address there is nothing to follow.
+pub async fn follow(config: &PresenterConfig, inlet: &Inlet, board: &Board) -> Infallible {
+    if let Some(address) = &config.url {
+        board.presenter(|presenter| presenter.state = PresenterState::Connecting);
+        info!(address, library = config.library, "following Presenter");
+        follow_address(address, |told| hand_on(told, &config.library, inlet, board)).await
+    } else {
+        std::future::pending().await
+    }
 }
 
 fn hand_on(told: Told, band: &str, inlet: &Inlet, board: &Board) {
