@@ -13,4 +13,8 @@ exclude_globs = [
 exclude_re = [
   # Whether there is an address depends on the network of the machine that runs the test.
   "of_this_pc",
+  # Flags that have no bit in common: `|` and `^` are the same.
+  "gpu.rs.* replace \\| with \\^",
+  # At a tie both parabolas give the same distance.
+  "replace <= with < in Scan::run",
 ]

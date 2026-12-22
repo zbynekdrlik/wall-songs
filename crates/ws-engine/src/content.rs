@@ -176,6 +176,12 @@ impl Content {
         &self.atlas
     }
 
+    /// The most glyphs a picture of this song can have: the longest phrase of each track.
+    pub(crate) fn most_glyphs(&self) -> usize {
+        let longest = |track: &Vec<Prepared>| track.iter().map(|p| p.laid.glyphs.len()).max();
+        self.tracks.iter().filter_map(longest).sum()
+    }
+
     /// The picture with these phrases on and this sound. The same input gives the same picture.
     pub fn scene(&self, stage: &Stage, sound: &Sound) -> Scene {
         let mut scene = Scene::default();
@@ -321,31 +327,55 @@ mod tests {
 
     #[test]
     fn each_level_grows_around_its_own_middle() {
-        let plain = content(STILL).scene(&main_at(0, 0.0), &Sound::SILENCE);
-        let grown = |group: &str, only: &str| {
-            let song = format!(
-                "{STILL}[[main.{group}]]\nset = \"scale\"\n{only}\nkeys = [{{ second = 0, to = 2 }}]"
-            );
-            content(&song).scene(&main_at(0, 0.0), &Sound::SILENCE)
-        };
-        let doubled = |a: &Glyph, b: &Glyph| (b.half[0] - 2.0 * a.half[0]).abs() < 1e-3;
-
-        // The whole phrase: every glyph twice as far from the middle of the canvas.
-        for (a, b) in plain.glyphs.iter().zip(&grown("whole", "").glyphs) {
-            assert!(doubled(a, b));
-            assert!((b.centre[0] - 2.0 * a.centre[0]).abs() < 1e-2);
+        // On the second track, whose middle is not the middle of the canvas.
+        let text = "[[second]]\nnumber = 1\ntext = \"sa Pán\"\n";
+        let on = Some(Playing {
+            phrase: 0,
+            seconds: 0.0,
+        });
+        let glyphs = |content: &Content| content.scene(&[None, on], &Sound::SILENCE).glyphs;
+        let still = content(text);
+        let laid = &still.tracks[1][0].laid;
+        let plain = glyphs(&still);
+        assert_eq!(plain.len(), 5);
+        for (glyph, placed) in plain.iter().zip(&laid.glyphs) {
+            for axis in 0..2 {
+                let moved = glyph.centre[axis] - placed.centre[axis];
+                assert!(
+                    moved.abs() < 0.01,
+                    "nothing moves it, but it is {moved} away"
+                );
+            }
         }
-        // The second word only: its middle stays, the first word is not touched.
-        let word = grown("words", "only = 2");
-        assert_eq!(word.glyphs[..2], plain.glyphs[..2]);
-        let middle = |glyphs: &[Glyph]| (glyphs[0].centre[0] + glyphs[2].centre[0]) / 2.0;
-        assert!((middle(&word.glyphs[2..]) - middle(&plain.glyphs[2..])).abs() < 15.0);
-        assert!(word.glyphs[2].centre[0] < plain.glyphs[2].centre[0] - 20.0);
-        // The fourth letter only: it stays where it was.
-        let letter = grown("letters", "only = 4");
-        assert!(doubled(&plain.glyphs[3], &letter.glyphs[3]));
-        assert!((letter.glyphs[3].centre[0] - plain.glyphs[3].centre[0]).abs() < 12.0);
-        assert_eq!(letter.glyphs[2], plain.glyphs[2]);
+
+        // The level that is three times larger, which glyphs belong to it and its middle.
+        let cases = [
+            ("whole", "", 0..5, laid.centre),
+            ("words", "only = 2", 2..5, laid.words[1]),
+            ("letters", "only = 4", 3..4, laid.letters[3].centre),
+        ];
+        for (group, only, grown, middle) in cases {
+            let lane = format!(
+                "[[second.{group}]]\nset = \"scale\"\n{only}\nkeys = [{{ second = 0, to = 3 }}]"
+            );
+            let changed = glyphs(&content(&format!("{text}{lane}")));
+            for (i, (before, after)) in plain.iter().zip(&changed).enumerate() {
+                if !grown.contains(&i) {
+                    assert_eq!(before, after, "{group}: glyph {i} is not part of it");
+                    continue;
+                }
+                for axis in 0..2 {
+                    let from_middle = before.centre[axis] - middle[axis];
+                    let wanted = middle[axis] + 3.0 * from_middle;
+                    let centre = after.centre[axis];
+                    assert!(
+                        (centre - wanted).abs() < 0.01,
+                        "{group} {i}: {centre} {wanted}"
+                    );
+                    assert!((after.half[axis] - 3.0 * before.half[axis]).abs() < 0.01);
+                }
+            }
+        }
     }
 
     #[test]
@@ -398,6 +428,7 @@ mod tests {
         let main = scene.glyphs[..5].iter().map(|g| g.centre[1]);
         let second = scene.glyphs[5..].iter().map(|g| g.centre[1]);
         assert!(second.fold(f32::MIN, f32::max) < main.fold(f32::MAX, f32::min) - 100.0);
+        assert_eq!(content.most_glyphs(), 7);
     }
 
     #[test]

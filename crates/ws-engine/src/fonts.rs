@@ -20,7 +20,7 @@ pub struct Fonts {
 
 struct FontFile {
     family: String,
-    /// The weight of a font that has only one.
+    /// The weight it has when nobody asks for another one; a font can have only this one.
     weight: f32,
     font: Font,
 }
@@ -95,13 +95,7 @@ impl Fonts {
 
     /// The font of this family nearest to the weight, or `None` when the family is not known.
     pub fn find(&self, family: &str, weight: f32) -> Option<Face> {
-        let distance = |file: &FontFile| {
-            if file.is_variable() {
-                0.0
-            } else {
-                (file.weight - weight).abs()
-            }
-        };
+        let distance = |file: &FontFile| (file.weight - weight).abs();
         self.files
             .iter()
             .filter(|file| file.family.to_lowercase() == family.to_lowercase())
@@ -119,13 +113,6 @@ impl Fonts {
 }
 
 impl FontFile {
-    fn is_variable(&self) -> bool {
-        self.font
-            .axes()
-            .get_by_tag(harfrust::Tag::new(b"wght"))
-            .is_some()
-    }
-
     fn at(&self, weight: f32) -> Face {
         let font = self
             .font
@@ -198,16 +185,15 @@ impl Face {
     }
 
     pub fn space(&self) -> f32 {
-        self.shape("H H").1 - 2.0 * self.shape("H").1
+        self.shape(" ").1
     }
 
     /// The height of a capital letter.
     pub fn capital(&self) -> f32 {
         let glyph = self.shape("H").0.first().map_or(0, |g| g.glyph);
-        let top = crate::field::points(&self.outline(glyph))
-            .map(|p| p[1])
-            .fold(0.0, f32::max);
-        if top > 0.0 { top } else { 0.7 }
+        let outline = self.outline(glyph);
+        let heights = crate::field::points(&outline).map(|p| p[1]);
+        heights.reduce(f32::max).unwrap_or(0.7) // a font without letters
     }
 }
 
@@ -256,6 +242,51 @@ mod tests {
     }
 
     #[test]
+    fn of_a_family_with_files_the_nearest_weight_is_taken() {
+        let file = |weight, data: &[u8]| FontFile {
+            family: "X".into(),
+            weight,
+            font: Font::new(data.to_vec(), 0).unwrap(),
+        };
+        let fonts = Fonts {
+            files: vec![file(300.0, BUILT_IN[0]), file(700.0, BUILT_IN[1])],
+        };
+        let units = |weight| fonts.find("X", weight).unwrap().units;
+        let (light, bold) = (
+            fonts.files[0].at(300.0).units,
+            fonts.files[1].at(700.0).units,
+        );
+        assert_ne!(light, bold, "the two files can be told apart");
+        assert_eq!((units(100.0), units(450.0)), (light, light));
+        assert_eq!((units(550.0), units(900.0)), (bold, bold));
+    }
+
+    #[test]
+    fn a_separate_accent_stands_above_its_letter() {
+        let face = Fonts::built_in().find("Big Shoulders", 700.0).unwrap();
+        let (glyphs, width) = face.shape("M\u{30c}");
+        let [letter, accent] = glyphs[..] else {
+            panic!("{glyphs:?}");
+        };
+        // The ends of what is drawn, seen from the start of the word.
+        let ends = |shaped: Shaped, axis: usize| {
+            let outline = face.outline(shaped.glyph);
+            let at = [shaped.x, shaped.y][axis];
+            let points = crate::field::points(&outline).map(|p| p[axis] + at);
+            points.fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v)))
+        };
+        let middle = |(low, high): (f32, f32)| (low + high) / 2.0;
+        let aside = middle(ends(accent, 0)) - middle(ends(letter, 0));
+        assert!(aside.abs() < 0.05, "{glyphs:?}");
+        let above = ends(accent, 1).0 - face.capital();
+        assert!((0.0..0.2).contains(&above), "{above} {glyphs:?}");
+        assert!(
+            (width - letter.advance).abs() < 1e-5,
+            "it takes no room of its own"
+        );
+    }
+
+    #[test]
     fn slovak_letters_are_shaped_one_glyph_each_in_order() {
         let face = Fonts::built_in().fallback();
         let word = "Veseľme";
@@ -273,7 +304,7 @@ mod tests {
     fn a_capital_has_a_plausible_height_and_a_space_a_width() {
         let face = Fonts::built_in().fallback();
         assert!((0.6..1.1).contains(&face.capital()), "{}", face.capital());
-        assert!((0.1..0.5).contains(&face.space()), "{}", face.space());
+        assert!((0.1..0.4).contains(&face.space()), "{}", face.space());
         assert!(!face.outline(face.shape("H").0[0].glyph).is_empty());
         assert!(face.outline(face.shape(" ").0[0].glyph).is_empty());
     }

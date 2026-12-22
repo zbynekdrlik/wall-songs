@@ -148,7 +148,13 @@ mod tests {
 
     #[test]
     fn the_made_up_sound_strikes_on_the_beat_and_fades_before_the_next() {
-        assert_eq!(pulse(0.0, 120.0).low, 1.0);
+        let strike = Sound {
+            low: 1.0,
+            mid: 0.5,
+            high: 0.25,
+            level: 0.6,
+        };
+        assert_eq!(pulse(0.0, 120.0), strike);
         assert_eq!(pulse(1.5, 120.0), pulse(0.0, 120.0));
         assert!(pulse(0.49, 120.0).low < 0.05);
         assert!(pulse(0.1, 120.0).low > pulse(0.2, 120.0).low);

@@ -153,7 +153,21 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join(Config::FILE), "port = \"x\"").unwrap();
         let error = Config::load(&root).unwrap_err();
+        assert!(error.contains("config.toml"), "{error}");
+        // Something is there, but it cannot be read.
+        std::fs::remove_file(root.join(Config::FILE)).unwrap();
+        std::fs::create_dir(root.join(Config::FILE)).unwrap();
+        let error = Config::load(&root).unwrap_err();
         std::fs::remove_dir_all(&root).unwrap();
         assert!(error.contains("config.toml"), "{error}");
+    }
+
+    #[test]
+    fn the_usual_root_is_a_directory_of_its_own() {
+        let root = default_root();
+        assert!(
+            root.is_absolute() && root.ends_with("wall-songs"),
+            "{root:?}"
+        );
     }
 }

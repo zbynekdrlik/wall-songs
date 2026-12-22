@@ -109,6 +109,31 @@ fn the_text_is_there_in_its_colour_and_everything_else_is_transparent() {
 }
 
 #[test]
+fn a_long_text_and_a_song_without_a_text_are_drawn_too() {
+    let _turn = turn();
+    let theme = theme("#ffffff", "#ffffff");
+    let long = content(
+        &theme,
+        &format!("[[main]]\nnumber = 1\ntext = \"{}\"", "HI ".repeat(200)),
+    );
+    let still = render(&long, &on(0, 0.0), &Sound::SILENCE);
+    let [left, _, right, _] = opaque_box(&still).unwrap();
+    assert!(right - left > 1500 && share(&still, |p| p[3] > 128) > 0.02);
+    // The last letters as well as the first ones.
+    let [.., last] = &long.scene(&on(0, 0.0), &Sound::SILENCE).glyphs[..] else {
+        panic!("no glyphs");
+    };
+    let (x, y) = (last.centre[0] + 960.0, 540.0 - last.centre[1]);
+    assert!(
+        still.pixel(x as u32, y as u32)[3] > 128,
+        "the last I at {x} {y}"
+    );
+
+    let none = render(&content(&theme, ""), &[None, None], &Sound::SILENCE);
+    assert!(none.rgba.iter().all(|byte| *byte == 0));
+}
+
+#[test]
 fn an_empty_stage_is_a_fully_transparent_picture() {
     let _turn = turn();
     let content = content(
@@ -210,6 +235,11 @@ fn the_same_moment_is_the_same_bytes_whatever_was_drawn_before() {
          each = { second = 0.05 }\nkeys = [{ second = 0, to = 0 }, { second = 0.4, to = 1 }]",
     );
     let mut renderer = Renderer::new(&content, WIDTH, HEIGHT).unwrap();
+    let adapter = renderer.adapter();
+    assert!(
+        adapter.ends_with("(Vulkan)") || adapter.ends_with("(Dx12)"),
+        "{adapter}"
+    );
     let scene = |seconds| content.scene(&on(0, seconds), &Sound::SILENCE);
     let first = renderer.still(&scene(0.3)).unwrap();
     let other = renderer.still(&scene(2.0)).unwrap();

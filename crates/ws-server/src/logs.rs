@@ -55,3 +55,22 @@ fn log_panics(path: std::path::PathBuf) {
         usual(panic);
     }));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_leaves_its_text_and_the_version_in_a_file() {
+        let path = std::env::temp_dir().join(format!("ws-panic-{}.log", std::process::id()));
+        log_panics(path.clone());
+        let ended = std::thread::spawn(|| panic!("only a test")).join();
+        assert!(ended.is_err());
+        let told = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            told.contains("only a test") && told.contains(crate::VERSION),
+            "{told}"
+        );
+    }
+}

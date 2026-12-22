@@ -150,6 +150,14 @@ mod tests {
     }
 
     #[test]
+    fn a_row_is_filled_to_its_last_pixel() {
+        let sizes = [[WIDTH - 1000, 5], [1000, 7], [1, 2]];
+        let (places, height) = pack(sizes.into_iter());
+        assert_eq!(places, [[0, 0], [WIDTH - 1000, 0], [0, 7]]);
+        assert_eq!(height, 9);
+    }
+
+    #[test]
     fn each_glyph_is_where_its_spot_says() {
         let face = Fonts::built_in().fallback();
         let glyph = |text: &str| face.shape(text).0[0].glyph;

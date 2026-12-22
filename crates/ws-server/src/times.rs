@@ -46,7 +46,7 @@ impl Times {
         let mut seen = 0;
         for (bucket, count) in self.counts.iter().enumerate() {
             seen += count;
-            if seen >= wanted && seen > 0 {
+            if seen >= wanted {
                 return milliseconds((STEP * (bucket as u32 + 1)).min(self.max));
             }
         }

@@ -79,12 +79,21 @@ struct Service {
 impl Drop for Service {
     fn drop(&mut self) {
         // It may have ended already; the wait is for its files.
-        let _ = self.child.kill();
+        if self.interrupt().is_none() {
+            let _ = self.child.kill();
+        }
         let _ = self.child.wait();
     }
 }
 
 impl Service {
+    /// Ctrl-C, where a program can send it to another one.
+    fn interrupt(&self) -> Option<()> {
+        let mut kill = Command::new("kill");
+        kill.args(["-INT", &self.child.id().to_string()]);
+        (cfg!(unix) && kill.status().ok()?.success()).then_some(())
+    }
+
     fn get(&self, path: &str) -> std::io::Result<(String, String)> {
         let mut connection = TcpStream::connect(("127.0.0.1", self.port))?;
         connection.set_read_timeout(Some(PATIENCE))?;
@@ -104,9 +113,11 @@ impl Service {
     }
 
     /// Waits until the state is as wanted.
-    fn until(&self, wanted: impl Fn(&Status) -> bool) -> Status {
+    fn until(&mut self, wanted: impl Fn(&Status) -> bool) -> Status {
         let end = Instant::now() + PATIENCE;
         loop {
+            let ended = self.child.try_wait().unwrap();
+            assert!(ended.is_none(), "the service ended: {ended:?}");
             let status = self.status();
             match status {
                 Some(status) if wanted(&status) => return status,
@@ -127,7 +138,7 @@ fn log_of(root: &Path) -> String {
 #[test]
 fn it_draws_without_a_page_and_without_ndi_and_says_so() {
     let root = Root::new("alone");
-    let service = root.start();
+    let mut service = root.start();
     let first = service.until(|s| s.engine.pictures > 0);
     assert_eq!(first.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(first.engine.state, EngineState::Drawing);
@@ -146,6 +157,8 @@ fn it_draws_without_a_page_and_without_ndi_and_says_so() {
 
     let more = service.until(|s| s.engine.pictures > engine.pictures);
     assert_eq!(more.engine.error, None);
+    // The pictures are collected from the graphics card as if they were sent.
+    service.until(|s| s.output.ready.max > 0.0 && s.engine.draw.max > 0.0);
     let log = log_of(&root.path);
     assert!(
         log.contains("engine ready") && log.contains("nothing is sent"),
@@ -157,7 +170,7 @@ fn it_draws_without_a_page_and_without_ndi_and_says_so() {
 fn a_broken_song_is_told_and_drawn_as_soon_as_it_is_repaired() {
     let root = Root::new("broken");
     root.write("song.toml", "number = \"seven\"");
-    let service = root.start();
+    let mut service = root.start();
     let failed = service.until(|s| s.engine.state == EngineState::Failed);
     let error = failed.engine.error.unwrap();
     assert!(
@@ -177,17 +190,38 @@ fn a_broken_configuration_still_has_a_page_that_tells_it() {
     // start: the engine reads it again when it starts again.
     let root = Root::new("config");
     root.write("song.toml", "");
-    let service = root.start();
+    let mut service = root.start();
     service.until(|s| s.engine.state == EngineState::Failed);
     root.write("config.toml", "fps = \"many\"");
     let told = service.until(|s| s.engine.error.as_ref().is_some_and(|e| e.contains("fps")));
     assert!(told.engine.error.unwrap().contains("config.toml"));
 }
 
+#[cfg(unix)]
+#[test]
+fn ctrl_c_ends_it_in_order() {
+    let root = Root::new("stop");
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    service.interrupt().unwrap();
+    assert_eq!(service.child.wait().unwrap().code(), Some(0));
+    let log = log_of(&root.path);
+    // The counters are written a last time when the engine stops.
+    let order = [
+        "engine ready",
+        "pictures=",
+        "engine stopped",
+        "wall-songs stopped",
+    ];
+    let found: Vec<_> = order.iter().filter_map(|text| log.find(text)).collect();
+    assert_eq!(found.len(), order.len(), "{log}");
+    assert!(found.is_sorted(), "{log}");
+}
+
 #[test]
 fn a_second_one_ends_and_says_why() {
     let root = Root::new("second");
-    let service = root.start();
+    let mut service = root.start();
     service.until(|_| true);
     let mut second = root.start();
     let ended = second.child.wait().unwrap();
@@ -208,7 +242,7 @@ fn a_second_one_ends_and_says_why() {
 #[test]
 fn the_page_comes_with_its_files_and_nothing_else() {
     let root = Root::new("page");
-    let service = root.start();
+    let mut service = root.start();
     service.until(|_| true);
     let (head, body) = service.get("/").unwrap();
     assert!(
@@ -228,7 +262,7 @@ fn the_page_comes_with_its_files_and_nothing_else() {
 #[tokio::test]
 async fn a_page_gets_the_state_every_second() {
     let root = Root::new("live");
-    let service = root.start();
+    let mut service = root.start();
     service.until(|s| s.engine.pictures > 0);
     let url = format!("ws://127.0.0.1:{}/api/ws", root.port);
     let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();

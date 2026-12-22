@@ -3,7 +3,7 @@
 
 use crate::board::Board;
 use crate::config::Config;
-use crate::pace::Pace;
+use crate::pace::{Due, Every, Pace};
 use crate::show::Show;
 use crate::times::{Times, milliseconds};
 use std::ops::ControlFlow;
@@ -99,46 +99,43 @@ fn run(root: &Path, board: &Arc<Board>, stop: &AtomicBool) -> Result<(), String>
     });
 
     let start = Instant::now();
-    let mut pace = Pace::new(config.fps);
-    let (mut reported, mut logged) = (start, start);
-    let (mut pictures, mut late, mut dropped) = (0u64, 0u64, 0u64);
+    let mut pace = Pace::new(config.fps, start);
+    let (mut report, mut log) = (Every::new(REPORT, start), Every::new(LOG, start));
+    let mut counts = Counts::default();
     let mut times = Times::default();
     while !stop.load(Ordering::Relaxed) {
-        std::thread::sleep(pace.next().saturating_sub(start.elapsed()));
+        std::thread::sleep(pace.next().saturating_duration_since(Instant::now()));
         let woke = Instant::now();
-        let due = pace.take(woke - start);
-        late += due.missed;
+        let due = pace.take(woke);
         let scene = show.scene(due.at.as_secs_f64());
-        match renderer.draw(&scene).map_err(|e| e.to_string())? {
-            None => dropped += 1,
-            Some(drawn) => {
-                let job = Job {
-                    drawn,
-                    due: start + due.at,
-                };
-                match output.offer(job) {
-                    Ok(()) => pictures += 1,
-                    Err(Refused::Full(_)) => dropped += 1,
-                    Err(Refused::Ended(_)) => {
-                        let reason = board.status().output.error;
-                        return Err(reason.unwrap_or_else(|| "the output ended".into()));
-                    }
-                }
+        let job = renderer
+            .draw(&scene)
+            .map_err(|e| e.to_string())?
+            .map(|drawn| Job {
+                drawn,
+                due: due.instant,
+            });
+        let taken = match job.map(|job| output.offer(job)) {
+            Some(Ok(())) => true,
+            None | Some(Err(Refused::Full(_))) => false,
+            Some(Err(Refused::Ended(_))) => {
+                let reason = board.status().output.error;
+                return Err(reason.unwrap_or_else(|| "the output ended".into()));
             }
-        }
+        };
+        counts.add(&due, taken);
         times.add(woke.elapsed());
 
-        if woke - reported >= REPORT {
-            reported = woke;
+        if report.due(woke) {
             let showing = show.showing(due.at.as_secs_f64());
             board.engine(|engine| {
-                (engine.pictures, engine.late, engine.dropped) = (pictures, late, dropped);
+                engine.pictures = counts.pictures;
+                (engine.late, engine.dropped) = (counts.late, counts.dropped);
                 engine.draw = times.spread();
                 engine.showing = showing;
             });
         }
-        if woke - logged >= LOG {
-            logged = woke;
+        if log.due(woke) {
             log_minute(board);
         }
     }
@@ -163,6 +160,25 @@ fn log_minute(board: &Board) {
         long_gaps = output.long_gaps,
         "running"
     );
+}
+
+/// What became of the pictures.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Counts {
+    /// Drawn and taken by the output.
+    pictures: u64,
+    /// Not drawn, because their time was over.
+    late: u64,
+    /// Not sent, because the output was still busy with those before.
+    dropped: u64,
+}
+
+impl Counts {
+    fn add(&mut self, due: &Due, taken: bool) {
+        self.late += due.missed;
+        self.pictures += u64::from(taken);
+        self.dropped += u64::from(!taken);
+    }
 }
 
 /// A picture on its way out.
@@ -198,11 +214,10 @@ fn open_output(config: &Config, board: &Arc<Board>) -> Result<Outbox<Job>, Strin
     let mut sending = Sending {
         stream,
         board: board.clone(),
-        sent: 0,
+        sent: Sent::default(),
         ready: Times::default(),
         send: Times::default(),
-        gaps: Gaps::default(),
-        reported: Instant::now(),
+        report: Every::new(REPORT, Instant::now()),
     };
     let work = move |job: Job| match sending.send(job) {
         Ok(()) => ControlFlow::Continue(()),
@@ -221,11 +236,10 @@ fn open_output(config: &Config, board: &Arc<Board>) -> Result<Outbox<Job>, Strin
 struct Sending {
     stream: Option<Stream>,
     board: Arc<Board>,
-    sent: u64,
+    sent: Sent,
     ready: Times,
     send: Times,
-    gaps: Gaps,
-    reported: Instant,
+    report: Every,
 }
 
 impl Sending {
@@ -242,41 +256,41 @@ impl Sending {
             };
             stream.send(frame).map_err(|e| e.to_string())?;
             self.send.add(handed.elapsed());
-            self.sent += 1;
-            if let Some(gap) = self.gaps.add(handed) {
+            if let Some(gap) = self.sent.add(handed) {
                 warn!(
                     gap_ms = milliseconds(gap),
                     "a long gap between two pictures"
                 );
             }
         }
-        if handed - self.reported >= REPORT {
-            self.reported = handed;
+        if self.report.due(handed) {
             let receivers = self.stream.as_ref().map_or(0, Stream::receivers);
             self.board.output(|output| {
                 output.receivers = receivers;
-                output.sent = self.sent;
+                output.sent = self.sent.count;
                 output.ready = self.ready.spread();
                 output.send = self.send.spread();
-                output.longest_gap_ms = milliseconds(self.gaps.longest);
-                output.long_gaps = self.gaps.long;
+                output.longest_gap_ms = milliseconds(self.sent.longest);
+                output.long_gaps = self.sent.long;
             });
         }
         Ok(())
     }
 }
 
-/// The times between pictures.
+/// The pictures sent and the times between them.
 #[derive(Default)]
-struct Gaps {
+struct Sent {
+    count: u64,
     last: Option<Instant>,
     longest: Duration,
     long: u64,
 }
 
-impl Gaps {
+impl Sent {
     /// Returns the gap before this picture when it was too long.
     fn add(&mut self, now: Instant) -> Option<Duration> {
+        self.count += 1;
         let gap = now - self.last.replace(now)?;
         self.longest = self.longest.max(gap);
         let too_long = gap > LONG_GAP;
@@ -292,13 +306,33 @@ mod tests {
     #[test]
     fn only_a_gap_over_fifty_milliseconds_is_long() {
         let start = Instant::now();
-        let mut gaps = Gaps::default();
-        let mut at = |ms| gaps.add(start + Duration::from_millis(ms));
+        let mut sent = Sent::default();
+        let mut at = |ms| sent.add(start + Duration::from_millis(ms));
         assert_eq!(at(1000), None, "nothing before the first picture");
         assert_eq!(at(1017), None);
         assert_eq!(at(1067), None, "exactly 50 ms");
         assert_eq!(at(1118), Some(Duration::from_millis(51)));
         assert_eq!(at(1130), None);
-        assert_eq!((gaps.longest, gaps.long), (Duration::from_millis(51), 1));
+        assert_eq!((sent.longest, sent.long), (Duration::from_millis(51), 1));
+        assert_eq!(sent.count, 5);
+    }
+
+    #[test]
+    fn every_picture_is_counted_once_by_what_became_of_it() {
+        let due = |missed| Due {
+            instant: Instant::now(),
+            at: Duration::ZERO,
+            missed,
+        };
+        let mut counts = Counts::default();
+        counts.add(&due(0), true);
+        counts.add(&due(3), true);
+        counts.add(&due(2), false);
+        let expected = Counts {
+            pictures: 2,
+            late: 5,
+            dropped: 1,
+        };
+        assert_eq!(counts, expected);
     }
 }

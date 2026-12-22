@@ -77,10 +77,10 @@ pub struct Renderer {
 impl Renderer {
     /// Opens the graphics card and loads the letters of `content`.
     pub fn new(content: &Content, width: u32, height: u32) -> Result<Renderer, GpuError> {
-        pollster::block_on(Renderer::open(content.atlas(), width, height))
+        pollster::block_on(Renderer::open(content, width, height))
     }
 
-    async fn open(atlas: &Atlas, width: u32, height: u32) -> Result<Renderer, GpuError> {
+    async fn open(content: &Content, width: u32, height: u32) -> Result<Renderer, GpuError> {
         // WGPU_BACKEND and the like can override the choice, for tests and for diagnosis.
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -108,7 +108,7 @@ impl Renderer {
             lost.set(format!("it was lost ({reason:?}) {text}"));
         });
 
-        let field = load_field(&device, &queue, atlas);
+        let field = load_field(&device, &queue, content.atlas());
         let target = |label, format, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -171,7 +171,8 @@ impl Renderer {
         }
         let renderer = Renderer {
             adapter: format!("{} ({:?})", info.name, info.backend),
-            glyphs: glyph_buffer(&device, 256),
+            // Never empty, also for a song without a text.
+            glyphs: glyph_buffer(&device, content.most_glyphs().max(1)),
             device,
             queue,
             trouble,
@@ -197,7 +198,7 @@ impl Renderer {
         &self.adapter
     }
 
-    /// Starts drawing a picture and returns at once. `None` when every buffer of the ring still
+    /// Starts drawing a scene of the content given to [`Renderer::new`] and returns at once. `None` when every buffer of the ring still
     /// carries an earlier picture: then nothing is drawn.
     pub fn draw(&mut self, scene: &Scene) -> Result<Option<Drawn>, GpuError> {
         self.trouble.check()?;
@@ -209,23 +210,18 @@ impl Renderer {
             back: self.back.clone(),
         };
         let count = scene.glyphs.len() as u32;
-        let bytes: &[u8] = bytemuck::cast_slice(&scene.glyphs);
-        if self.glyphs.size() < bytes.len() as u64 {
-            self.glyphs = glyph_buffer(&self.device, scene.glyphs.len().next_power_of_two());
-        }
-        self.queue.write_buffer(&self.glyphs, 0, bytes);
+        self.queue
+            .write_buffer(&self.glyphs, 0, bytemuck::cast_slice(&scene.glyphs));
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = begin(&mut encoder, &self.light);
-            if count > 0 {
-                pass.set_bind_group(0, &self.field, &[]);
-                pass.set_vertex_buffer(0, self.glyphs.slice(..));
-                pass.set_pipeline(&self.draw_light);
-                pass.draw(0..4, 0..count);
-                pass.set_pipeline(&self.draw_letters);
-                pass.draw(0..4, 0..count);
-            }
+            pass.set_bind_group(0, &self.field, &[]);
+            pass.set_vertex_buffer(0, self.glyphs.slice(..));
+            pass.set_pipeline(&self.draw_light);
+            pass.draw(0..4, 0..count);
+            pass.set_pipeline(&self.draw_letters);
+            pass.draw(0..4, 0..count);
         }
         {
             let mut pass = begin(&mut encoder, &self.out_view);

@@ -14,6 +14,8 @@ pub const REACH: f32 = 40.0;
 pub const MARGIN: f32 = REACH + 1.0;
 /// The shape is filled in a grid this many times finer than the field.
 const FINE: usize = 3;
+/// The square of a distance in cells of the grid that is surely over the reach.
+const FAR: f32 = 1e6;
 /// Straight pieces a curve is cut into.
 const CURVE_STEPS: usize = 12;
 
@@ -150,19 +152,17 @@ fn fill(edges: &[[[f32; 2]; 2]], left: f32, top: f32, width: usize, height: usiz
         for [from, to] in edges {
             if (from[1] <= y) != (to[1] <= y) {
                 let x = from[0] + (y - from[1]) * (to[0] - from[0]) / (to[1] - from[1]);
-                crossings.push((x - left, if to[1] > from[1] { 1 } else { -1 }));
+                crossings.push((x - left, (to[1] - from[1]).signum() as i32));
             }
         }
         crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut winding = 0;
-        for pair in crossings.windows(2) {
-            winding += pair[0].1;
+        // The first cell whose middle is right of the crossing. The margin around the letter
+        // keeps every crossing inside the grid.
+        let first = |x: f32| (x - 0.5).ceil() as usize;
+        for (i, pair) in crossings.windows(2).enumerate() {
+            let winding: i32 = crossings[..=i].iter().map(|crossing| crossing.1).sum();
             if winding != 0 {
-                let from = (pair[0].0 - 0.5).ceil().max(0.0) as usize;
-                let to = ((pair[1].0 - 0.5).ceil().max(0.0) as usize).min(width);
-                if from < to {
-                    cells[from..to].fill(true);
-                }
+                cells[first(pair[0].0)..first(pair[1].0)].fill(true);
             }
         }
     }
@@ -173,10 +173,9 @@ fn fill(edges: &[[[f32; 2]; 2]], left: f32, top: f32, width: usize, height: usiz
 /// Huttenlocher: the lower envelope of parabolas, first by columns, then by rows).
 fn distances(filled: &[bool], width: usize, wanted: bool) -> Vec<f32> {
     let height = filled.len() / width;
-    let far = ((width + height) * (width + height)) as f32;
     let mut squares: Vec<f32> = filled
         .iter()
-        .map(|cell| if *cell == wanted { 0.0 } else { far })
+        .map(|cell| if *cell == wanted { 0.0 } else { FAR })
         .collect();
     let mut scan = Scan::new(width.max(height));
     let mut column = vec![0.0; height];
@@ -200,53 +199,40 @@ fn distances(filled: &[bool], width: usize, wanted: bool) -> Vec<f32> {
 
 /// Room for one line of the distance transform.
 struct Scan {
-    lowest: Vec<usize>,
-    from: Vec<f32>,
+    /// The parabolas that are the lowest somewhere, and from where on each one is.
+    lowest: Vec<(usize, f32)>,
     result: Vec<f32>,
 }
 
 impl Scan {
     fn new(longest: usize) -> Scan {
         Scan {
-            lowest: vec![0; longest],
-            from: vec![0.0; longest + 1],
+            lowest: Vec::with_capacity(longest + 1),
             result: vec![0.0; longest],
         }
     }
 
     fn run(&mut self, line: &mut [f32]) {
-        let Scan {
-            lowest,
-            from,
-            result,
-        } = self;
-        let mut last = 0;
-        lowest[0] = 0;
-        from[0] = f32::NEG_INFINITY;
-        from[1] = f32::INFINITY;
+        let Scan { lowest, result } = self;
+        // Where the parabola of `q` gets lower than the one of `p` left of it.
+        let meet = |p: usize, q: usize| {
+            ((line[q] + (q * q) as f32) - (line[p] + (p * p) as f32)) / (2 * (q - p)) as f32
+        };
+        lowest.clear();
+        lowest.push((0, f32::NEG_INFINITY)); // nothing is before it, so it is never taken away
         for q in 1..line.len() {
-            let meet = loop {
-                let p = lowest[last];
-                let meet = ((line[q] + (q * q) as f32) - (line[p] + (p * p) as f32))
-                    / (2 * (q - p)) as f32;
-                // from[0] is minus infinity, so this ends at the first parabola at the latest.
-                if meet > from[last] {
-                    break meet;
-                }
-                last -= 1;
-            };
-            last += 1;
-            lowest[last] = q;
-            from[last] = meet;
-            from[last + 1] = f32::INFINITY;
+            while lowest.pop_if(|(p, from)| meet(*p, q) <= *from).is_some() {}
+            let left = lowest.last().map_or(0, |(p, _)| *p);
+            lowest.push((q, meet(left, q)));
         }
-        let mut current = 0;
-        for (q, value) in result[..line.len()].iter_mut().enumerate() {
-            while from[current + 1] < q as f32 {
-                current += 1;
+        lowest.push((0, f32::INFINITY));
+        let cell = |x: f32| (x.ceil() as usize).min(line.len());
+        for pair in lowest.windows(2) {
+            let ((p, from), (_, to)) = (pair[0], pair[1]);
+            let cells = cell(from)..cell(to);
+            for (q, result) in cells.clone().zip(&mut result[cells]) {
+                *result = (q.abs_diff(p) * q.abs_diff(p)) as f32 + line[p];
             }
-            let p = lowest[current];
-            *value = (q.abs_diff(p) * q.abs_diff(p)) as f32 + line[p];
         }
         line.copy_from_slice(&result[..line.len()]);
     }
@@ -311,6 +297,24 @@ mod tests {
             REACH,
             "deep inside it stops at the reach"
         );
+    }
+
+    #[test]
+    fn the_edge_is_where_the_outline_is() {
+        // The left side is 24 field pixels from the origin, the right one 120.
+        let field = field(&square(0.125, 0.25, 0.5, false)).unwrap();
+        let row = field.height / 2 * field.width;
+        let row = &field.distance[row..row + field.width];
+        let left = field.centre[0] - field.width as f32 / 2.0;
+        let sides: Vec<f32> = row
+            .windows(2)
+            .enumerate()
+            .filter(|(_, pair)| (pair[0] < 0.0) != (pair[1] < 0.0))
+            .map(|(i, pair)| left + i as f32 + 0.5 + pair[0] / (pair[0] - pair[1]))
+            .collect();
+        assert_eq!(sides.len(), 2);
+        assert!((sides[0] - 24.0).abs() < 0.05, "{sides:?}");
+        assert!((sides[1] - 120.0).abs() < 0.05, "{sides:?}");
     }
 
     #[test]

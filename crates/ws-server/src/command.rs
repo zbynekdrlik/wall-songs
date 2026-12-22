@@ -89,6 +89,8 @@ mod tests {
             ("still --at inf --out a.png", "inf"),
             ("still --out", "needs a value"),
             ("--at 1", "unknown argument --at"),
+            ("--out a.png", "unknown argument --out"),
+            ("still --version", "unknown argument --version"),
             ("serve", "unknown argument serve"),
         ] {
             let error = read(line).unwrap_err();
