@@ -7,6 +7,7 @@
 use crate::config::Config;
 use crate::library::{Library, Listed, Prepared};
 use crate::show;
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -35,8 +36,12 @@ pub struct Bench {
     root: PathBuf,
     /// One at a time: two writers would lose a version, and two drawings the graphics card needs
     /// for the wall.
-    busy: Mutex<()>,
+    busy: Mutex<Cards>,
 }
+
+/// The graphics card, opened for pictures of a size. It stays open: every opening holds up the
+/// card for about 40 ms, and with it the picture for the wall.
+type Cards = BTreeMap<[u32; 2], Renderer>;
 
 /// What became of a song that was written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,7 +78,7 @@ impl Bench {
         Bench { root, busy }
     }
 
-    fn alone(&self) -> MutexGuard<'_, ()> {
+    fn alone(&self) -> MutexGuard<'_, Cards> {
         self.busy.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

@@ -369,6 +369,31 @@ fn a_row_shows_a_phrase_from_its_start_to_its_end() {
 }
 
 #[test]
+fn the_graphics_card_stays_open_for_the_next_picture() {
+    let root = Root::new("open");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", DAWN);
+    let bench = root.bench();
+    let open = || bench.alone().keys().copied().collect::<Vec<_>>();
+    let [first, third] = [1, 3].map(|number| phrase(Track::Main, number));
+    let before = drawn(&bench, &first, 4.0);
+    assert_eq!(open(), [[1280, 192]]);
+
+    // Another song has letters of its own.
+    let other = Phrase {
+        draft: Some(DAWN.replace("Narodil sa Kristus Pán", "Čas radosti, veselosti")),
+        ..first.clone()
+    };
+    assert!(drawn(&bench, &other, 4.0) != before);
+    assert!(drawn(&bench, &first, 4.0) == before);
+    assert!(drawn(&bench, &third, 4.0) != before);
+    assert_eq!(open(), [[1280, 192]]);
+
+    bench.row(&first, 0.0, None, 2).unwrap();
+    assert_eq!(open(), [[480, 72], [1280, 192]]);
+}
+
+#[test]
 fn what_cannot_be_drawn_is_told() {
     let root = Root::new("wrong");
     root.write("config.toml", WALL);
