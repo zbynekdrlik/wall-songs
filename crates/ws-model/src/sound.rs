@@ -10,6 +10,10 @@ pub struct Sound {
     pub high: f32,
     /// The whole sound together.
     pub level: f32,
+    /// 1 at every hit of the bass drum, then falling.
+    pub kick: f32,
+    /// The same for the snare drum.
+    pub snare: f32,
 }
 
 /// Which part of the sound a lane follows.
@@ -20,6 +24,8 @@ pub enum Band {
     Mid,
     High,
     Level,
+    Kick,
+    Snare,
 }
 
 impl Sound {
@@ -28,6 +34,8 @@ impl Sound {
         mid: 0.0,
         high: 0.0,
         level: 0.0,
+        kick: 0.0,
+        snare: 0.0,
     };
 
     /// The value of one band, always within 0..=1.
@@ -37,6 +45,8 @@ impl Sound {
             Band::Mid => self.mid,
             Band::High => self.high,
             Band::Level => self.level,
+            Band::Kick => self.kick,
+            Band::Snare => self.snare,
         };
         value.clamp(0.0, 1.0)
     }
@@ -53,11 +63,15 @@ mod tests {
             mid: 0.2,
             high: 0.3,
             level: 0.4,
+            kick: 0.5,
+            snare: 0.6,
         };
         assert_eq!(sound.band(Band::Low), 0.1);
         assert_eq!(sound.band(Band::Mid), 0.2);
         assert_eq!(sound.band(Band::High), 0.3);
         assert_eq!(sound.band(Band::Level), 0.4);
+        assert_eq!(sound.band(Band::Kick), 0.5);
+        assert_eq!(sound.band(Band::Snare), 0.6);
     }
 
     #[test]
