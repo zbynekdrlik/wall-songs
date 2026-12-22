@@ -21,6 +21,11 @@ pub enum Cue {
     Phrase(Track, u16),
 }
 
+/// On both channels of the phrases: Arena brings that track to the front. Ableton sends it with
+/// every phrase, and a phrase that starts sends the other track away by itself, so there is
+/// nothing left to do.
+const TO_THE_FRONT: u8 = 99;
+
 impl Cue {
     /// The map of Arena's MIDI preset. `None` for a released key, which leaves everything as it
     /// is, and for notes that are not for the texts.
@@ -30,6 +35,7 @@ impl Cue {
             _ if note.velocity == 0 => None,
             12 => Some(Cue::Deck(number + 2)),
             10 => Some(Cue::Deck(number + 102)),
+            14 | 9 if note.number == TO_THE_FRONT => None,
             14 => Some(Cue::Phrase(Track::Main, number + 1)),
             9 => Some(Cue::Phrase(Track::Second, number + 1)),
             _ => None,
@@ -45,11 +51,12 @@ impl Cue {
             Cue::Phrase(Track::Second, phrase @ 1..=128) => (9, phrase - 1),
             _ => return None,
         };
-        Some(Note {
+        let note = Note {
             channel,
             number: number as u8,
             velocity: 100,
-        })
+        };
+        (Cue::of(&note) == Some(self)).then_some(note)
     }
 }
 
@@ -327,11 +334,16 @@ mod tests {
             for number in there.clone() {
                 assert_eq!(Cue::of(&cue(number).note().unwrap()), Some(cue(number)));
             }
-            (there.clone().min().unwrap(), there.max().unwrap())
+            (
+                there.clone().min().unwrap(),
+                there.clone().max().unwrap(),
+                there.count(),
+            )
         };
-        assert_eq!(all(Cue::Deck), (2, 229));
-        assert_eq!(all(main), (1, 128));
-        assert_eq!(all(second), (1, 128));
+        assert_eq!(all(Cue::Deck), (2, 229, 228));
+        // Without the one that brings the track to the front.
+        assert_eq!(all(main), (1, 128, 127));
+        assert_eq!(all(second), (1, 128, 127));
     }
 
     #[test]

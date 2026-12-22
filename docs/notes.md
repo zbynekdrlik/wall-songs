@@ -13,6 +13,8 @@ Ableton sends the notes it has always sent to Arena. wall-songs listens to the s
 
 Channels count from 1, notes from 0. The number of a phrase is the `number` in its song file, so it is the column of Arena. Other channels are only recorded.
 
+Note 99 on channels 14 and 9 is no phrase: in Arena it brings that track to the front. Ableton sends it with every phrase; here a phrase does that by itself.
+
 Which song is in which deck is written in `decks.toml`, in the folder with `config.toml`:
 
 ```toml
