@@ -178,12 +178,13 @@ mod tests {
     use std::time::Duration;
     use ws_midi::Note;
 
-    /// A disk that can be full.
+    /// A disk that is slow, so that the end has to wait for it, and that can be full.
     #[derive(Clone, Default)]
     struct Disk(Arc<Mutex<(String, bool)>>);
 
     impl Write for Disk {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            std::thread::sleep(Duration::from_millis(50));
             let mut disk = self.0.lock().unwrap();
             if disk.1 {
                 return Err(std::io::ErrorKind::StorageFull.into());
