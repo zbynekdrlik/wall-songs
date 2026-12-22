@@ -264,6 +264,9 @@ mod tests {
         // The parts of a text move against each other; a whole one may be somewhere else.
         let apart = |axis: usize| word.place.shift[axis] + letter.place.shift[axis];
         let near = sum(|look| look.place.shift[2]);
+        // A long text fills the wall but for a sixth, and its words stand close together.
+        let wide = whole.place.scale / (1.0 - 0.128 * near);
+        let own = word.place.scale * letter.place.scale;
         let scale: f32 = looks.iter().map(|look| look.place.scale).product();
         let covered = looks.iter().flat_map(|look| look.covered);
         let limits = [
@@ -283,7 +286,9 @@ mod tests {
             ("beside the wall", whole.place.shift[0], -1.0, 1.0),
             ("above the wall", whole.place.shift[1], -1.0, 1.0),
             ("far or near", near, -1.5, 1.5),
-            ("small or large", scale, 0.8, 1.3),
+            ("small", scale, 0.8, 9.0),
+            ("wider than the wall", wide, 0.0, 1.19),
+            ("into its neighbour", own, 0.0, 1.1),
             ("tilted", sum(|look| look.place.tilt), -35.0, 35.0),
             ("turned", sum(|look| look.place.turn), -35.0, 35.0),
             ("rolled", sum(|look| look.place.roll), -35.0, 35.0),
@@ -291,7 +296,7 @@ mod tests {
                 "too close or wide",
                 sum(|look| look.place.spacing),
                 -0.1,
-                0.4,
+                0.05,
             ),
         ];
         limits

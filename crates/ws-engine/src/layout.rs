@@ -475,6 +475,8 @@ mod tests {
         assert_eq!(rows_of("V JASLIACH AJ VO CHLIEVE"), [2, 2, 1]);
         // Where the long word is in the middle, three rows are the largest and look well.
         assert_eq!(rows_of("DNES NARODENÝ KRÁĽ"), [1, 1, 1]);
+        // Alone on a row above a long word it is better than small letters.
+        assert_eq!(rows_of("NÁM NAJRADOSTNEJŠIE"), [1, 1]);
     }
 
     #[test]
