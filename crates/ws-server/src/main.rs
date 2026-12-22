@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use tracing::{error, info};
 use ws_engine::Renderer;
+use ws_server::clip::Clip;
 use ws_server::command::{Command, USAGE, parse};
 use ws_server::config::{Config, default_root};
 use ws_server::show::Show;
@@ -25,6 +26,7 @@ fn main() -> ExitCode {
     let done = match arguments.command {
         Command::Version => writeln!(std::io::stdout(), "{VERSION}").map_err(|e| e.to_string()),
         Command::Still { at, out } => still(&root, at, &out),
+        Command::Clip(wanted) => clip(&root, &wanted),
         Command::Serve => serve(&root),
     };
     match done {
@@ -46,6 +48,11 @@ fn still(root: &Path, at: f64, out: &Path) -> Result<(), String> {
     picture
         .write_png(std::io::BufWriter::new(file))
         .map_err(|e| format!("{}: {e}", out.display()))
+}
+
+fn clip(root: &Path, wanted: &Clip) -> Result<(), String> {
+    let config = wanted.adapt(Config::load(root)?)?;
+    wanted.write(Show::load(&config, root)?.content(), &config)
 }
 
 #[tokio::main(worker_threads = 2)]

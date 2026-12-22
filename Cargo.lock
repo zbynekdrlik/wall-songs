@@ -4380,6 +4380,7 @@ version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
+ "png",
  "rust-embed",
  "serde",
  "serde_json",

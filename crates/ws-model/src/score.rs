@@ -29,9 +29,6 @@ impl Playing {
 /// What is on, by track: `[main, second]`.
 pub type Stage = [Option<Playing>; 2];
 
-/// How long a phrase without a length stays when the song plays by itself.
-const DEFAULT_BEATS: f64 = 8.0;
-
 /// The song played by itself: the phrases of each track one after another, over and over.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Score {
@@ -46,7 +43,7 @@ impl Score {
             song.track(track)
                 .iter()
                 .scan(0.0, |end, phrase| {
-                    *end += phrase.beats.unwrap_or(DEFAULT_BEATS) * 60.0 / song.bpm;
+                    *end += phrase.seconds_alone(song.bpm);
                     Some(*end)
                 })
                 .collect::<Vec<f64>>()

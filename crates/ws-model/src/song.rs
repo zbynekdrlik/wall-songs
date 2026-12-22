@@ -7,6 +7,9 @@ use crate::style::{StylePatch, Theme};
 use serde::Deserialize;
 use unicode_segmentation::UnicodeSegmentation;
 
+/// How long a phrase without a length stays when the song plays by itself.
+const DEFAULT_BEATS: f64 = 8.0;
+
 /// A song has two texts that can be on the wall at the same time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Track {
@@ -197,6 +200,11 @@ impl Phrase {
             bpm,
             seconds: self.beats.map(|beats| beats * 60.0 / bpm),
         }
+    }
+
+    /// How long it is on when the song plays by itself.
+    pub fn seconds_alone(&self, bpm: f64) -> f64 {
+        self.beats.unwrap_or(DEFAULT_BEATS) * 60.0 / bpm
     }
 
     fn problem(&self) -> Option<String> {
