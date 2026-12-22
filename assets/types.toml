@@ -12,12 +12,12 @@ motion = ["fade", "drift", "leave"]
 [[types]]
 name = "Zdola"
 about = "The letters slide up from behind a line and breathe with the bass."
-motion = [{ use = "rise", speed = 1.5 }, "breathe", "shut"]
+motion = ["rise", "breathe", "shut"]
 
 [[types]]
 name = "Slovo po slove"
 about = "The words light up one after another out of their own light."
-motion = [{ use = "settle", speed = 2 }, "float", "melt"]
+motion = ["settle", "float", "melt"]
 
 [[types]]
 name = "Silno"
@@ -27,7 +27,7 @@ motion = ["slam", "pulse", "fly"]
 [[types]]
 name = "Zľahka"
 about = "The letters turn up in a quick wave, and the wind takes them away."
-motion = ["cascade", "wave", "blow"]
+motion = [{ use = "cascade", speed = 1.2 }, "wave", "blow"]
 
 [[types]]
 name = "Hravo"
