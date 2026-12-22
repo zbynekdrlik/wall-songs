@@ -144,3 +144,34 @@ test("the page follows the notes and names what is broken", async ({ page, idle 
   await expect(row(page, "Chybné súbory")).toHaveCount(0);
   expect(heard).toEqual([]);
 });
+
+test("the page tells the operator what is heard of the band", async ({ page, service }) => {
+  const heard = complaints(page);
+  await page.goto(service.url);
+  await expect(row(page, "Zvuk")).toHaveText("nenastavený, texty sa hýbu bez neho");
+
+  // The sound itself has a moment on the clock of the computer.
+  const sound = (level: number) => ({
+    at: Number(process.hrtime.bigint()),
+    ...{ low: level, mid: level, high: level, level, mood: level, kick: [], snare: [] },
+  });
+  let message: object = { version: 1, state: "refused", device: "wall" };
+  const stop = service.ears(() => message);
+  await expect(row(page, "Zvuk")).toHaveText("wall, sieť Dante nepúšťa wall-songs dnu");
+  message = { version: 2, state: "hearing" };
+  await expect(row(page, "Zvuk")).toHaveText("program, ktorý počúva kapelu, je z inej verzie");
+  await expect(page.getByTestId("state")).toContainText("the ears speak version 2");
+  message = { version: 1, state: "unconnected", device: "wall" };
+  await expect(row(page, "Zvuk")).toContainText("nikto neposiela zvuk");
+  await expect(page.getByTestId("state")).not.toContainText("the ears");
+  stop();
+  const stopSound = service.ears(() => ({
+    ...{ version: 1, state: "hearing", device: "wall" },
+    sound: sound(0.65),
+  }));
+  await expect(row(page, "Zvuk")).toHaveText("wall, počúva kapelu, sila 65 %");
+  stopSound();
+  // The program is gone. The configuration does not ask for one, so that is no trouble.
+  await expect(row(page, "Zvuk")).toHaveText("nenastavený, texty sa hýbu bez neho");
+  expect(heard).toEqual([]);
+});

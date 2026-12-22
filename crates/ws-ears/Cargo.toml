@@ -1,0 +1,26 @@
+[package]
+name = "ws-ears"
+description = "Listens to the band on the Dante network and tells the service what it hears"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "wall-songs-ears"
+path = "src/main.rs"
+
+[dependencies]
+ws-api = { workspace = true }
+ws-logs = { workspace = true }
+ws-model = { workspace = true }
+ws-sound = { workspace = true }
+ws-wire = { workspace = true }
+dlink = { git = "https://github.com/zbynekdrlik/dstack", tag = "v0.6.322" }
+dstack = { git = "https://github.com/zbynekdrlik/dstack", tag = "v0.6.322" }
+serde = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

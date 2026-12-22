@@ -1,0 +1,133 @@
+//! `wall-songs-ears [--root DIR]`: a Dante device that receives the band, makes values out of it
+//! and tells them to the service. It has no window and no console on Windows.
+//!
+//! It stays at one path when wall-songs is updated: the Dante network lets it in by that path.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod device;
+mod file;
+
+use device::{Device, Heard};
+use file::File;
+use std::io::Write;
+use std::net::{Ipv4Addr, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::mpsc::{SyncSender, sync_channel};
+use std::time::{Duration, Instant};
+use tracing::{error, info};
+use ws_wire::{EVERY, Message, State, default_root};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const USAGE: &str = "wall-songs-ears [--root DIR]\nwall-songs-ears --version";
+/// How often the configuration and the device are looked at.
+const LOOK: Duration = Duration::from_secs(1);
+/// The pause between two looks for new values, of which there are 375 in a second. The device
+/// must not wake anybody up: that could hold its thread.
+const PAUSE: Duration = Duration::from_millis(2);
+/// Without a device there is nothing to look for.
+const IDLE: Duration = Duration::from_millis(100);
+/// Values that wait to be told.
+const ROOM: usize = 64;
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let done = match words[..] {
+        [] => run(&default_root()),
+        ["--root", root] => run(Path::new(root)),
+        ["--version"] => writeln!(std::io::stdout(), "{VERSION}").map_err(|e| e.to_string()),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            error!(error = e, "the ears end");
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Listens until the program is stopped.
+fn run(root: &Path) -> Result<(), String> {
+    // Not "wall-songs-ears": the old files of a program are found by how their names begin.
+    let _logs = ws_logs::start(root, "ears", "info")?;
+    info!(version = VERSION, root = %root.display(), "wall-songs-ears starting");
+    let folder = root.join("ears").join("state");
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
+    let (hear, heard) = sync_channel(ROOM);
+    let mut ears = Ears {
+        root: root.into(),
+        folder,
+        hear,
+        file: File::default(),
+        device: None,
+        state: State::Unset,
+    };
+    let (mut look, mut tell) = (Instant::now(), Instant::now());
+    loop {
+        let now = Instant::now();
+        if now >= look {
+            look = now + LOOK;
+            ears.look();
+        }
+        // Values and hits are all in the newest ones.
+        let sound = heard.try_iter().last();
+        if sound.is_some() || now >= tell {
+            tell = now + EVERY;
+            let message = Message {
+                state: ears.state.clone(),
+                device: ears.file.sound.as_ref().map(|sound| sound.device.clone()),
+                sound,
+            };
+            // When the service does not run, nobody hears it. That is no trouble of ours.
+            let to = (Ipv4Addr::LOCALHOST, ears.file.port);
+            let _ = socket.send_to(&message.write(), to);
+        }
+        let pause = if ears.device.is_some() { PAUSE } else { IDLE };
+        std::thread::sleep(pause);
+    }
+}
+
+struct Ears {
+    root: PathBuf,
+    /// Where the device keeps what it remembers. It stays when wall-songs is updated.
+    folder: PathBuf,
+    hear: SyncSender<Heard>,
+    file: File,
+    device: Option<Device>,
+    state: State,
+}
+
+impl Ears {
+    /// Takes a changed configuration over and sees how the device is doing.
+    fn look(&mut self) {
+        let state = match self.follow() {
+            Ok(()) => self.device.as_ref().map_or(State::Unset, Device::state),
+            Err(e) => State::Failed(e),
+        };
+        if state != self.state {
+            info!(?state, "now");
+            self.state = state;
+        }
+    }
+
+    fn follow(&mut self) -> Result<(), String> {
+        let file = File::read(&self.root)?;
+        if file.sound != self.file.sound {
+            // The old one has to be gone first: both would want the same name and ports.
+            self.device = None;
+        }
+        self.file = file;
+        if let (Some(settings), None) = (&self.file.sound, &self.device) {
+            let device = Device::start(settings, &self.folder, self.hear.clone())?;
+            self.device = Some(device);
+        }
+        Ok(())
+    }
+}

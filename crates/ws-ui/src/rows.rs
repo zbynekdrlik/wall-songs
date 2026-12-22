@@ -1,6 +1,6 @@
 //! The state in words and numbers for the operator.
 
-use ws_api::{Asks, LastNote, Lead, Midi, MidiState, Songs, Spread, Status};
+use ws_api::{Asks, LastNote, Lead, Midi, MidiState, Songs, Sound, SoundState, Spread, Status};
 
 /// Name and value of every line of the table.
 pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
@@ -15,6 +15,7 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
             "Posledná nota",
             status.midi.last.as_ref().map_or("–".into(), last_note),
         ),
+        ("Zvuk", sound(&status.sound)),
         ("Pripravené skladby", ready(&status.songs)),
         (
             "Obraz",
@@ -76,6 +77,36 @@ fn midi(midi: &Midi) -> String {
         MidiState::Missing => format!("{port}, port chýba, skúša sa znova"),
         MidiState::Replay => format!("{port}, prehráva sa záznam, noty: {notes}"),
         MidiState::Ended => format!("{port}, záznam dohral, noty: {notes}"),
+    }
+}
+
+/// Where the sound comes from, whether it runs and how strong it is now.
+fn sound(sound: &Sound) -> String {
+    let device = |state: &str| match &sound.source {
+        Some(name) => format!("{name}, {state}"),
+        None => state.into(),
+    };
+    let heard = |from: &str| {
+        let percent = (sound.level * 100.0).round();
+        let level = if percent < 1.0 {
+            "teraz ticho".into()
+        } else {
+            format!("sila {percent} %")
+        };
+        device(&format!("{from}, {level}"))
+    };
+    match sound.state {
+        SoundState::Starting => "spúšťa sa".into(),
+        SoundState::Unset => "nenastavený, texty sa hýbu bez neho".into(),
+        SoundState::Missing => "program, ktorý počúva kapelu, nebeží".into(),
+        SoundState::Foreign => "program, ktorý počúva kapelu, je z inej verzie".into(),
+        SoundState::Waiting => device("sieťová karta siete Dante nie je pripojená"),
+        SoundState::Refused => device("sieť Dante nepúšťa wall-songs dnu"),
+        SoundState::Failed => device("nedá sa spustiť, skúša sa znova"),
+        SoundState::Unconnected => device("beží, ale v Dante Controlleri mu nikto neposiela zvuk"),
+        SoundState::Hearing => heard("počúva kapelu"),
+        SoundState::File => heard("prehráva sa záznam"),
+        SoundState::MadeUp => "bez záznamu, namiesto kapely vymyslený bubon".into(),
     }
 }
 
@@ -173,6 +204,7 @@ mod tests {
                 ..Output::default()
             },
             midi: Midi::default(),
+            sound: Sound::default(),
             songs: Songs::default(),
         }
     }
@@ -250,6 +282,61 @@ mod tests {
         ] {
             status.midi.state = state;
             assert_eq!(value(&status, "MIDI"), text);
+        }
+    }
+
+    #[test]
+    fn the_sound_is_told_with_its_source_and_strength() {
+        let mut status = status();
+        for (state, text) in [
+            (SoundState::Starting, "spúšťa sa"),
+            (SoundState::Unset, "nenastavený, texty sa hýbu bez neho"),
+            (SoundState::Missing, "program, ktorý počúva kapelu, nebeží"),
+            (
+                SoundState::Foreign,
+                "program, ktorý počúva kapelu, je z inej verzie",
+            ),
+            (
+                SoundState::MadeUp,
+                "bez záznamu, namiesto kapely vymyslený bubon",
+            ),
+            (SoundState::File, "prehráva sa záznam, teraz ticho"),
+        ] {
+            status.sound.state = state;
+            assert_eq!(value(&status, "Zvuk"), text);
+        }
+        status.sound.source = Some("wall".into());
+        for (state, level, text) in [
+            (
+                SoundState::Waiting,
+                0.0,
+                "wall, sieťová karta siete Dante nie je pripojená",
+            ),
+            (
+                SoundState::Refused,
+                0.0,
+                "wall, sieť Dante nepúšťa wall-songs dnu",
+            ),
+            (
+                SoundState::Failed,
+                0.0,
+                "wall, nedá sa spustiť, skúša sa znova",
+            ),
+            (
+                SoundState::Unconnected,
+                0.0,
+                "wall, beží, ale v Dante Controlleri mu nikto neposiela zvuk",
+            ),
+            (
+                SoundState::Hearing,
+                0.004,
+                "wall, počúva kapelu, teraz ticho",
+            ),
+            (SoundState::Hearing, 0.005, "wall, počúva kapelu, sila 1 %"),
+            (SoundState::Hearing, 0.65, "wall, počúva kapelu, sila 65 %"),
+        ] {
+            (status.sound.state, status.sound.level) = (state, level);
+            assert_eq!(value(&status, "Zvuk"), text);
         }
     }
 

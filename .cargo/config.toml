@@ -1,0 +1,4 @@
+# dstack takes this for a test run: its Dante devices are served on the loopback address only and
+# never appear in the network of the site.
+[env]
+DSTACK_TEST_LOOPBACK = "1"

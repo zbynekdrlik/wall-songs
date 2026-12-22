@@ -81,9 +81,14 @@ fn the_configuration_of_the_installer_shows_the_defaults() {
         .collect();
     let shown: Config = toml::from_str(&keys).unwrap();
     assert!(shown.song.is_some() && shown.theme.is_some(), "{keys}");
+    let sound: ws_wire::Settings = toml::from_str("device = \"\"\ninterface = \"\"").unwrap();
+    let shown_sound = shown.sound.clone().unwrap();
+    assert_eq!(shown_sound.channels, sound.channels);
+    assert_eq!(shown_sound.rate, sound.rate);
     let defaults = Config {
         song: None,
         theme: None,
+        sound: None,
         ..shown
     };
     assert_eq!(defaults, Config::default());

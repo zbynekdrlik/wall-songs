@@ -61,13 +61,14 @@ pub fn start(
 ) -> std::io::Result<Running> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
+    let mut hearing = hearing;
     let thread = std::thread::Builder::new()
         .name("engine".into())
         .spawn(move || {
             let mut cues = Cues::default();
             while !stopped.load(Ordering::Relaxed) {
                 board.starting();
-                if let Err(e) = run(&root, &board, &stopped, &notes, &mut cues, &hearing) {
+                if let Err(e) = run(&root, &board, &stopped, &notes, &mut cues, &mut hearing) {
                     error!(error = e, "the engine failed, it starts again in a moment");
                     board.failed(e);
                     std::thread::park_timeout(PAUSE);
@@ -86,7 +87,7 @@ fn run(
     stop: &AtomicBool,
     notes: &Receiver<Heard>,
     cues: &mut Cues,
-    hearing: &Hearing,
+    hearing: &mut Hearing,
 ) -> Result<(), String> {
     let config = Config::load(root)?;
     let library = Library::open(root, &config)?;
@@ -124,6 +125,10 @@ fn run(
         let woke = Instant::now();
         let due = pace.take(woke);
         let heard = listen(notes, cues, due.instant, board);
+        // A song is often chosen long before it is played, a phrase only when it is.
+        if heard.iter().any(|cue| matches!(cue, Cue::Phrase(..))) {
+            hearing.phrase(due.instant);
+        }
         let changed = show.follow(cues.want());
         if changed {
             tell_song(&show, board);
@@ -161,6 +166,7 @@ fn run(
                 engine.draw = times.spread();
                 engine.showing = showing;
             });
+            board.sound(|sound| hearing.tell(sound));
         }
         if log.due(woke) {
             log_minute(board);
@@ -201,7 +207,7 @@ fn tell_song(show: &Show, board: &Board) {
 
 fn log_minute(board: &Board) {
     let status = board.status();
-    let (engine, output) = (status.engine, status.output);
+    let (engine, output, sound) = (status.engine, status.output, status.sound);
     info!(
         pictures = engine.pictures,
         late = engine.late,
@@ -213,6 +219,8 @@ fn log_minute(board: &Board) {
         send_ms = ?output.send,
         longest_gap_ms = output.longest_gap_ms,
         long_gaps = output.long_gaps,
+        sound = ?sound.state,
+        level = sound.level,
         "running"
     );
 }

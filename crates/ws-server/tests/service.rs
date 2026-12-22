@@ -4,11 +4,13 @@
 
 use futures_util::StreamExt;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use ws_api::{Asks, EngineState, Health, Lead, MidiState, OutputState, Status};
+use ws_api::{Asks, EngineState, Health, Lead, MidiState, OutputState, SoundState, Status};
+use ws_model::Sound;
+use ws_wire::{Message, State, clock};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs");
 /// A software graphics card on a busy machine needs a while for the first picture.
@@ -349,6 +351,61 @@ fn without_the_port_it_draws_and_says_what_is_missing() {
     assert_eq!(status.health(), Health::Attention);
     service.until(|s| s.engine.pictures > status.engine.pictures);
     assert!(log_of(&root.path).contains("no notes can come"));
+}
+
+#[test]
+fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
+    let root = Root::new("sound");
+    let config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    let sound = "[sound]\ndevice = \"wall\"\ninterface = \"no such card\"";
+    root.write("config.toml", &format!("{config}\n{sound}"));
+    let mut service = root.start();
+    let missing = service.until(|s| s.sound.state == SoundState::Missing);
+    let drawn = service.until(|s| s.engine.pictures > missing.engine.pictures);
+    assert_eq!(drawn.sound.level, 0.0);
+
+    let ears = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let tell = |level| {
+        let sound = Sound {
+            level,
+            ..Sound::SILENCE
+        };
+        let message = Message {
+            state: State::Hearing,
+            device: Some("wall".into()),
+            sound: Some((clock::now(), sound)),
+        };
+        let to = ("127.0.0.1", root.port);
+        ears.send_to(&message.write(), to).unwrap();
+    };
+    let end = Instant::now() + PATIENCE;
+    let heard = loop {
+        // Every message is new for a while only, so they go on like those of the real program.
+        for _ in 0..20 {
+            tell(0.625);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let status = service.status().unwrap();
+        if status.sound.level > 0.0 {
+            break status;
+        }
+        assert!(Instant::now() < end, "still {status:?}");
+    };
+    assert_eq!(heard.sound.level, 0.625);
+    assert_eq!(heard.sound.state, SoundState::Hearing);
+    assert_eq!(heard.sound.source.as_deref(), Some("wall"));
+
+    let gone = service.until(|s| s.sound.state == SoundState::Missing && s.sound.level == 0.0);
+    service.until(|s| s.engine.pictures > gone.engine.pictures);
+    assert!(log_of(&root.path).contains("state=Hearing"));
+}
+
+#[test]
+fn a_replay_says_that_its_sound_is_not_the_band() {
+    let root = Root::with_songs("made-up");
+    let mut service = root.replay("0 deck 6\n0 main 1\n");
+    let status = service.until(|s| s.sound.state == SoundState::MadeUp);
+    assert_eq!(status.midi.state, MidiState::Ended);
 }
 
 #[test]

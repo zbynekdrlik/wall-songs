@@ -1,0 +1,14 @@
+[package]
+name = "ws-logs"
+description = "The log files of the programs"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+tracing-appender = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[lints]
+workspace = true

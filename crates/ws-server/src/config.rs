@@ -13,6 +13,9 @@ pub struct Config {
     pub fps: u32,
     pub ndi: NdiConfig,
     pub midi: MidiConfig,
+    /// The Dante device that receives the band. It belongs to the program that listens, the
+    /// service only has to know whether there is one.
+    pub sound: Option<ws_wire::Settings>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it that of the built-in sample.
@@ -44,6 +47,7 @@ impl Default for Config {
             fps: 60,
             ndi: NdiConfig::default(),
             midi: MidiConfig::default(),
+            sound: None,
             song: None,
             theme: None,
         }
@@ -103,20 +107,6 @@ impl Config {
     }
 }
 
-/// Where the configuration, the fonts and the logs are unless `--root` says otherwise.
-pub fn default_root() -> PathBuf {
-    let base = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    if cfg!(windows) {
-        base("ProgramData")
-            .unwrap_or_else(|| r"C:\ProgramData".into())
-            .join("wall-songs")
-    } else {
-        base("HOME")
-            .unwrap_or_default()
-            .join(".local/share/wall-songs")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +154,7 @@ mod tests {
             ("[ndi]\nnme = \"X\"", "nme"),
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "no name"),
+            ("[sound]\ndevice = \"wall\"", "interface"),
         ] {
             let error = parse(text).unwrap_err();
             assert!(error.contains(reason), "{text}: {error}");
@@ -185,14 +176,5 @@ mod tests {
         let error = Config::load(&root).unwrap_err();
         std::fs::remove_dir_all(&root).unwrap();
         assert!(error.contains("config.toml"), "{error}");
-    }
-
-    #[test]
-    fn the_usual_root_is_a_directory_of_its_own() {
-        let root = default_root();
-        assert!(
-            root.is_absolute() && root.ends_with("wall-songs"),
-            "{root:?}"
-        );
     }
 }

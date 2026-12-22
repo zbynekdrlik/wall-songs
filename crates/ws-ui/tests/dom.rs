@@ -3,7 +3,7 @@
 
 use leptos::prelude::*;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
-use ws_api::{Engine, EngineState, Midi, Output, OutputState, Songs, Status};
+use ws_api::{Engine, EngineState, Midi, Output, OutputState, Songs, Sound, Status};
 use ws_ui::{LOST, Page};
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -43,6 +43,7 @@ async fn the_page_follows_the_state() {
             ..Output::default()
         },
         midi: Midi::default(),
+        sound: Sound::default(),
         songs: Songs::default(),
     }));
     leptos::task::tick().await;
