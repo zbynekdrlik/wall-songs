@@ -534,6 +534,12 @@ mod tests {
             assert!(inside(letter.ends, word.ends) && inside(word.ends, text.ends));
             assert!(letter.ends[0] < letter.centre[0] && letter.centre[0] < letter.ends[2]);
         }
+        // Without ink beyond its own room a letter ends as far to the left as to the right.
+        for letter in laid("HHH", 0.5).letters {
+            let [left, _, right, _] = letter.ends;
+            let off = left + right - 2.0 * letter.centre[0];
+            assert!(off.abs() < 0.01, "{letter:?}");
+        }
         // Below the line only the last letter goes, above a capital only the accent.
         let [s, _, p, accent, g] = [0, 1, 2, 3, 4].map(|i: usize| text.letters[i].ends);
         assert!(g[1] < p[1] - 10.0 && accent[3] > p[3] + 10.0);
