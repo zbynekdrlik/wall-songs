@@ -38,7 +38,7 @@ fn texts(song: &Song, on: [Option<usize>; 2]) -> Vec<String> {
 }
 
 /// A drum on every beat, for a song without a band.
-fn pulse(seconds: f64, bpm: f64) -> Sound {
+pub(crate) fn pulse(seconds: f64, bpm: f64) -> Sound {
     let beat = (seconds * bpm / 60.0).rem_euclid(1.0) as f32;
     let strength = (-4.0 * beat).exp();
     Sound {

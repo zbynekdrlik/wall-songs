@@ -6,6 +6,10 @@ card = { max-threads = 1 }
 filter = "binary(picture) | test(letters::)"
 test-group = "card"
 
+[[profile.default.overrides]]
+filter = "test(bench::) | test(mcp::)"
+test-group = "card"
+
 # For the mutation gate: a changed program often hangs. That is a failed test like any other,
 # and one failed test is enough.
 [profile.mutants]

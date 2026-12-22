@@ -156,6 +156,25 @@ impl Service {
         Ok((head.to_lowercase(), body.to_string()))
     }
 
+    /// One question of an AI, as its program sends it. `more` are lines of the head.
+    fn ask(&self, more: &str, question: &serde_json::Value) -> (String, String) {
+        let question = question.to_string();
+        let mut connection = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        connection.set_read_timeout(Some(PATIENCE)).unwrap();
+        write!(
+            connection,
+            "POST /mcp HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+             Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\n\
+             Content-Length: {}\r\n{more}\r\n{question}",
+            question.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").expect("an HTTP answer");
+        (head.to_lowercase(), body.to_string())
+    }
+
     fn status(&self) -> Option<Status> {
         let (_, body) = self.get("/api/status").ok()?;
         Some(serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}")))
@@ -337,6 +356,36 @@ fn a_song_can_be_changed_while_it_is_on() {
     );
     let changed = service.until(|s| s.engine.showing == ["Radujme sa, veseľme sa!"]);
     assert!(changed.songs.broken.is_empty());
+}
+
+#[test]
+fn an_ai_changes_the_song_on_the_wall_and_a_page_of_a_stranger_does_not() {
+    let root = Root::with_songs("mcp");
+    let mut service = root.replay("0 deck 6\n0 main 3\n");
+    service.until(showing("Radujme sa!"));
+    let write = |text: &str| {
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "write_song",
+                "arguments": { "toml": CAROL.replace("Radujme sa!", text) },
+            },
+        })
+    };
+    // A browser says from where a page is; also when the page took the name of this address.
+    for origin in ["http://example.com", "http://x"] {
+        let origin = format!("Origin: {origin}\r\n");
+        let (head, _) = service.ask(&origin, &write("Cudzie"));
+        assert!(head.starts_with("http/1.1 403"), "{head}");
+    }
+    let (head, body) = service.ask("", &write("Veseľme sa všetci!"));
+    assert!(head.starts_with("http/1.1 200"), "{head} {body}");
+    assert!(body.contains("Saved as "), "{body}");
+    service.until(showing("Veseľme sa všetci!"));
+    let songs = std::fs::read_dir(root.path.join("songs")).unwrap();
+    assert_eq!(songs.count(), 3, "two songs and the version before");
 }
 
 #[test]

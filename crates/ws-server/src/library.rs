@@ -8,6 +8,7 @@ use crate::decks::Decks;
 use crate::event::{File as Said, Files};
 use crate::texts::{Texts, song_of};
 use crate::times::milliseconds;
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -19,7 +20,7 @@ use ws_engine::{Content, Fonts};
 use ws_model::{Score, Song, Theme};
 use ws_rig::presenter::Presentation;
 
-const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
+pub(crate) const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
 pub(crate) const SAMPLE_THEME: &str = include_str!("../../../assets/sample/theme.toml");
 
 /// A song that can be drawn.
@@ -137,6 +138,16 @@ struct File {
 struct Text {
     presentation: Arc<Presentation>,
     item: Item,
+}
+
+/// A song file in a list. One that cannot be read has no title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    pub number: Option<u16>,
+    pub title: Option<String>,
+    pub phrases: usize,
+    /// Its path from the root folder.
+    pub file: String,
 }
 
 pub(crate) fn prepare(song: Song, theme: &Theme, fonts: &Fonts) -> Result<Prepared, String> {
@@ -543,6 +554,34 @@ impl Library {
                 .chain(twice)
                 .collect(),
         }
+    }
+
+    /// A song that is not in the library, made ready with its theme and its fonts.
+    pub fn check(&self, song: Song) -> Result<Prepared, String> {
+        prepare(song, &self.theme, &self.fonts)
+    }
+
+    /// The file of a song: the first one that can be used, otherwise one that waits for a repair.
+    pub fn path_of(&self, number: u16) -> Option<PathBuf> {
+        let mut files = self.in_folder();
+        let named = files.find(|(_, file)| file.number == Some(number));
+        self.file_of(number).or(named.map(|(path, _)| path.clone()))
+    }
+
+    /// The song files, for whoever writes them.
+    pub fn list(&self) -> Vec<Listed> {
+        let files = self.in_folder();
+        files
+            .map(|(path, file)| {
+                let song = file.item.song();
+                Listed {
+                    number: file.number,
+                    title: song.map(|song| song.title.clone()),
+                    phrases: song.map_or(0, |song| song.main.len() + song.second.len()),
+                    file: self.path_name(path),
+                }
+            })
+            .collect()
     }
 
     /// What the song files say, by the number of the song. When a song is in more than one file,

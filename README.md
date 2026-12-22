@@ -25,6 +25,30 @@ A change of the configuration, the song or the fonts is read when the engine sta
 
 How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.md).
 
+## The next event
+
+With the addresses of AbleSet and Presenter in `config.toml` the page lists the songs that the band plays next, in their order, and says for each of them what would be on the wall. Only one state is an alarm: a song without any text, or with a file that cannot be used. The others are a hint for whoever prepares the songs: a song that has no animated text yet is shown from its slides, and one whose words differ from the slides may have a mistake on either side.
+
+The event is what is switched on in AbleSet between `MODE GO LIVE 1 !!!` and `MODE REC STOP`. wall-songs only reads there and in Presenter; it never writes and never starts anything.
+
+## Tools for an AI
+
+An AI prepares the songs over the Model Context Protocol, at the same address as the page:
+
+```sh
+claude mcp add --transport http wall-songs http://<the PC>:8940/mcp
+```
+
+| Tool | |
+|---|---|
+| `event` | The songs of the next event and what each of them lacks |
+| `songs`, `read_song` | The song files; `read_song` also gives the versions before |
+| `guide` | How a song file is written, with an example and all motions |
+| `draw_phrase`, `draw_row` | A phrase at one moment, or its motion as a row of pictures; also of a draft that is not saved |
+| `write_song` | Saves a song that can be drawn |
+
+A saved song is on the wall within seconds, also while it is being played. The version before stays beside it in `songs\` as `900.toml.<time>`; to go back, read it and write it again. There is no login, so everybody in the network of the PC can use the tools; web pages cannot, they are refused.
+
 ## A picture for a file
 
 `wall-songs still --at 2.5 --out picture.png` draws the picture 2.5 seconds after the start of the song, with the same code as the stream.

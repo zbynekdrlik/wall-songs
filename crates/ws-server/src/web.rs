@@ -1,6 +1,8 @@
-//! The page and the state for it. Nothing here can change what is drawn.
+//! The page and the state for it, which cannot change what is drawn, and beside them the tools for
+//! an AI ([`mcp`](crate::mcp)).
 
 use crate::board::Board;
+use crate::mcp;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
@@ -21,8 +23,9 @@ const EVERY: Duration = Duration::from_secs(1);
 #[folder = "../ws-ui/dist"]
 struct Page;
 
-pub fn router(board: Arc<Board>) -> Router {
+pub fn router(board: Arc<Board>, root: std::path::PathBuf) -> Router {
     Router::new()
+        .route_service("/mcp", mcp::service(board.clone(), root))
         .route("/api/status", get(status))
         .route("/api/ws", get(live))
         .route("/", get(|| async { file("index.html") }))

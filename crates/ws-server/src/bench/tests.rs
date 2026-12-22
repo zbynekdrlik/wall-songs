@@ -1,0 +1,354 @@
+//! With a root folder of its own, and pictures from whatever graphics card there is. The texts
+//! are public-domain carols.
+
+use super::*;
+
+struct Root(PathBuf);
+
+impl Root {
+    fn new(name: &str) -> Root {
+        let path = std::env::temp_dir().join(format!("ws-bench-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Root(path)
+    }
+
+    fn bench(&self) -> Bench {
+        Bench::new(self.0.clone())
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.0.join(name)).unwrap()
+    }
+
+    /// The names in the folder `songs`.
+    fn songs(&self) -> Vec<String> {
+        let files = std::fs::read_dir(self.0.join("songs")).unwrap();
+        let mut names: Vec<String> = files
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort_unstable();
+        names
+    }
+}
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        if let Err(e) = std::fs::remove_dir_all(&self.0) {
+            eprintln!("{}: {e}", self.0.display());
+        }
+    }
+}
+
+fn song(number: u16, text: &str) -> String {
+    format!(
+        "number = {number}\ntitle = \"Koleda\"\nbpm = 60\n[[main]]\nnumber = 1\ntext = \"{text}\""
+    )
+}
+
+/// A path from the root folder, as this system writes it.
+fn in_songs(name: &str) -> String {
+    Path::new("songs").join(name).display().to_string()
+}
+
+#[test]
+fn a_song_is_saved_and_the_versions_before_it_are_kept() {
+    let root = Root::new("versions");
+    let bench = root.bench();
+    assert_eq!(bench.list().unwrap(), []);
+    let texts = ["Narodil sa", "Radujme sa", "Veseľme sa"].map(|text| song(9, text));
+    let first = Written {
+        file: in_songs("009.toml"),
+        kept: None,
+        notes: vec![],
+    };
+    // The folder is not there yet.
+    assert_eq!(bench.write(&texts[0]).unwrap(), first);
+    assert_eq!(bench.write(&texts[0]).unwrap(), first, "it is the same");
+    assert_eq!(root.songs(), ["009.toml"]);
+
+    let mut kept = Vec::new();
+    for text in &texts[1..] {
+        let written = bench.write(text).unwrap();
+        assert_eq!(written.file, first.file);
+        kept.push(written.kept.unwrap());
+    }
+    assert!(kept[0] < kept[1], "sorted by time: {kept:?}");
+    assert_eq!(root.songs().len(), 3, "nothing else is left");
+    assert_eq!(root.read(&kept[0]), texts[0]);
+    let versions = [2, 1, 0].map(|back| bench.read(9, back).unwrap());
+    assert_eq!(versions, texts);
+    let too_far = bench.read(9, 3).unwrap_err();
+    assert_eq!(too_far, "song 9 has 2 older versions");
+
+    let list = bench.list().unwrap();
+    let only = Listed {
+        number: Some(9),
+        title: Some("Koleda".into()),
+        phrases: 1,
+        file: in_songs("009.toml"),
+    };
+    assert_eq!(list, [only], "a version before is not a song");
+}
+
+#[test]
+fn a_song_that_cannot_be_drawn_is_refused_and_changes_nothing() {
+    let root = Root::new("refused");
+    let bench = root.bench();
+    let good = song(900, "Radujme sa!");
+    bench.write(&good).unwrap();
+    for (text, reason) in [
+        ("number = \"nine\"".to_string(), "number"),
+        (song(900, " "), "the text is empty"),
+        (format!("{good}\nmotion = \"nowhere\""), "nowhere"),
+        (format!("{good}\npath = \"../config.toml\""), "path"),
+    ] {
+        let refused = bench.write(&text).unwrap_err();
+        assert!(refused.contains(reason), "{reason}: {refused}");
+    }
+    assert_eq!(root.songs(), ["900.toml"]);
+    assert_eq!(bench.read(900, 0).unwrap(), good);
+}
+
+#[test]
+fn what_is_done_differently_is_told() {
+    let root = Root::new("notes");
+    let text =
+        song(900, "Radujme sa!").replace("[[main]]", "[style]\nfont = \"Nowhere\"\n[[main]]");
+    let notes = root.bench().write(&text).unwrap().notes;
+    assert!(
+        notes.len() == 1 && notes[0].contains("Nowhere"),
+        "{notes:?}"
+    );
+}
+
+#[test]
+fn a_song_goes_into_its_own_file_and_never_out_of_the_folder() {
+    let root = Root::new("files");
+    let bench = root.bench();
+    // The song that plays by itself can be anywhere; it is not one that is written here.
+    root.write("config.toml", "song = \"alone.toml\"");
+    root.write("alone.toml", &song(900, "Sám"));
+    root.write("songs/koleda.toml", &song(901, "Radujme sa"));
+    root.write("songs/902 nova.toml", "number = ");
+    root.write("songs/904.toml", &song(903, "Pán"));
+
+    let written = |number: u16| bench.write(&song(number, "Veseľme sa")).map(|w| w.file);
+    assert_eq!(written(900).unwrap(), in_songs("900.toml"));
+    assert_eq!(root.read("alone.toml"), song(900, "Sám"));
+    assert_eq!(written(901).unwrap(), in_songs("koleda.toml"));
+    assert_eq!(written(902).unwrap(), in_songs("902 nova.toml"));
+    assert_eq!(bench.read(902, 1).unwrap(), "number = ", "it is not lost");
+    assert_eq!(written(903).unwrap(), in_songs("904.toml"));
+    let taken = format!("{} is another song", in_songs("904.toml"));
+    assert_eq!(written(904).unwrap_err(), taken);
+    let missing = bench.read(904, 0).unwrap_err();
+    assert_eq!(missing, "there is no file of song 904 in songs");
+}
+
+#[test]
+fn a_time_can_be_the_name_of_a_file() {
+    let at = OffsetDateTime::from_unix_timestamp_nanos(1_000_000_000_000_042_000).unwrap();
+    assert_eq!(stamp(at), "2001-09-09T01-46-40.000042Z");
+}
+
+#[test]
+fn a_picture_has_the_shape_of_the_wall() {
+    let config = |width, height| Config {
+        width,
+        height,
+        ..Config::default()
+    };
+    assert_eq!(height(&config(1920, 1080), 480), 270);
+    assert_eq!(height(&config(1000, 333), 1280), 426);
+    // A graphics card has its limits.
+    assert_eq!(height(&config(16, 8192), 480), 4096);
+    assert_eq!(height(&config(8192, 16), 480), 16);
+}
+
+#[test]
+fn a_sheet_is_read_like_a_page() {
+    let picture = |value: u8| Still {
+        width: 2,
+        height: 1,
+        rgba: [[value; 4], [value + 1; 4]].concat(),
+    };
+    let sheet = sheet(&[picture(10), picture(20), picture(30)], 2);
+    // Two pictures and the gap between them; two lines and the gap between those.
+    assert_eq!((sheet.width, sheet.height), (8, 6));
+    let mut expected = vec![96; 8 * 6];
+    for (at, value) in [(0, 10), (1, 11), (6, 20), (7, 21), (40, 30), (41, 31)] {
+        expected[at] = value;
+    }
+    let first: Vec<u8> = sheet.rgba.iter().step_by(4).copied().collect();
+    assert_eq!(first, expected);
+    let one = super::sheet(&[picture(10)], 4);
+    assert_eq!(one, picture(10), "no gap around");
+}
+
+/// A low wall: a small picture for a software card, and the shape has to come from here.
+const WALL: &str = "width = 1920\nheight = 288";
+
+/// The first phrase comes slowly out of the dark: a later picture is a brighter one.
+const DAWN: &str = r#"
+number = 900
+title = "Koleda"
+bpm = 60
+motion = []
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+beats = 4
+[[main.whole]]
+set = "opacity"
+keys = [{ second = 0, to = 0 }, { second = 4, to = 1 }]
+[[main]]
+number = 3
+text = "Radujme sa!"
+[[second]]
+number = 1
+text = "Veseľme sa!"
+"#;
+
+/// With two texts in each other's place. The song has the same letters then, and only so the
+/// same text is the same picture to the last bit.
+fn swapped(song: &str, one: &str, other: &str) -> String {
+    let song = song.replace(one, "@").replace(other, one);
+    song.replace('@', other)
+}
+
+fn phrase(track: Track, number: u16) -> Phrase {
+    Phrase {
+        song: 900,
+        draft: None,
+        track,
+        number,
+    }
+}
+
+fn decoded(png: &[u8]) -> Still {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .unwrap();
+    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut rgba).unwrap();
+    Still {
+        width: info.width,
+        height: info.height,
+        rgba,
+    }
+}
+
+/// How much light is in a part of a picture.
+fn light(picture: &Still, [left, top, width, height]: [u32; 4]) -> u64 {
+    let rows = (top..top + height).flat_map(|y| (left..left + width).map(move |x| (x, y)));
+    rows.map(|(x, y)| {
+        let [red, green, blue, alpha] = picture.pixel(x, y);
+        assert_eq!(alpha, 255, "the wall is black, not transparent");
+        u64::from(red) + u64::from(green) + u64::from(blue)
+    })
+    .sum()
+}
+
+// Pictures are compared with `==`, because `assert_eq!` would print all of their bytes.
+
+#[test]
+fn a_phrase_is_drawn_alone_at_its_time() {
+    let root = Root::new("picture");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", DAWN);
+    let bench = root.bench();
+    let draw = |phrase: &Phrase, second| {
+        let drawn = bench.picture(phrase, second).unwrap();
+        assert_eq!(drawn.seconds, [second]);
+        let picture = decoded(&drawn.png);
+        assert_eq!((picture.width, picture.height), (1280, 192));
+        picture
+    };
+    let whole = [0, 0, 1280, 192];
+    let first = phrase(Track::Main, 1);
+    assert_eq!(light(&draw(&first, 0.0), whole), 0);
+    let dawn = draw(&first, 4.0);
+    assert!(light(&dawn, whole) > 0);
+
+    // The number counts, not the place in the list, and the track.
+    let third = draw(&phrase(Track::Main, 3), 4.0);
+    let second = draw(&phrase(Track::Second, 1), 4.0);
+    assert!(third != dawn && second != dawn && third != second);
+
+    // A draft is drawn and not saved.
+    let draft = Phrase {
+        draft: Some(swapped(DAWN, "Narodil sa Kristus Pán", "Radujme sa!")),
+        ..first
+    };
+    assert!(draw(&draft, 4.0) == third, "the same text at the same time");
+    assert_eq!(root.read("songs/900.toml"), DAWN);
+    assert_eq!(root.songs(), ["900.toml"]);
+}
+
+#[test]
+fn a_row_shows_a_phrase_from_its_start_to_its_end() {
+    let root = Root::new("row");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", DAWN);
+    let bench = root.bench();
+    let first = phrase(Track::Main, 1);
+    let row = bench.row(&first, 0.0, None, 5).unwrap();
+    assert_eq!(row.seconds, [0.0, 1.0, 2.0, 3.0, 4.0]);
+    let sheet = decoded(&row.png);
+    assert_eq!((sheet.width, sheet.height), (4 * 480 + 3 * 4, 2 * 72 + 4));
+    let places = [[0, 0], [484, 0], [968, 0], [1452, 0], [0, 76]];
+    let lights = places.map(|[left, top]| light(&sheet, [left, top, 480, 72]));
+    assert!(lights[0] == 0 && lights.is_sorted(), "{lights:?}");
+    assert!(lights[4] > lights[1] && lights[1] > 0, "{lights:?}");
+
+    let part = bench.row(&first, 1.0, Some(2.0), 3).unwrap();
+    assert_eq!(part.seconds, [1.0, 1.5, 2.0]);
+}
+
+#[test]
+fn what_cannot_be_drawn_is_told() {
+    let root = Root::new("wrong");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", DAWN);
+    let bench = root.bench();
+    let first = phrase(Track::Main, 1);
+    for second in [-0.1, f64::NAN, f64::INFINITY, 3600.1] {
+        let refused = bench.picture(&first, second).unwrap_err();
+        assert!(refused.contains("is not a time in a phrase"), "{refused}");
+    }
+    for count in [0, 1, 13] {
+        let refused = bench.row(&first, 0.0, None, count).unwrap_err();
+        assert_eq!(refused, format!("{count} pictures: a row has 2 to 12"));
+    }
+    for (from, to) in [
+        (-1.0, Some(1.0)),
+        (2.0, Some(2.0)),
+        (3.0, Some(2.0)),
+        (4.0, None),
+        (0.0, Some(3600.1)),
+        (f64::NAN, Some(1.0)),
+        (0.0, Some(f64::NAN)),
+    ] {
+        let refused = bench.row(&first, from, to, 2).unwrap_err();
+        assert!(refused.contains("is not a part of a phrase"), "{refused}");
+    }
+    let refused = |change: &dyn Fn(&mut Phrase)| {
+        let mut phrase = first.clone();
+        change(&mut phrase);
+        bench.picture(&phrase, 0.0).unwrap_err()
+    };
+    let other = refused(&|phrase| phrase.number = 2);
+    assert_eq!(other, "song 900 has no main phrase 2");
+    let missing = refused(&|phrase| phrase.song = 901);
+    assert_eq!(missing, "there is no file of song 901 in songs");
+    let draft = refused(&|phrase| phrase.draft = Some(song(901, "Pán")));
+    assert_eq!(draft, "this is song 901, not 900");
+    let broken = refused(&|phrase| phrase.draft = Some("number = ".into()));
+    assert!(broken.contains("cannot be read"), "{broken}");
+}

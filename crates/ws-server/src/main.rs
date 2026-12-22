@@ -109,7 +109,7 @@ async fn run(root: &Path, source: Option<Source>) -> Result<(), String> {
             std::future::pending::<()>().await;
         }
     };
-    let web = web::router(board.clone());
+    let web = web::router(board.clone(), root.to_path_buf());
     tokio::select! {
         served = async { axum::serve(listener, web).await } => {
             served.map_err(|e| e.to_string())?;
