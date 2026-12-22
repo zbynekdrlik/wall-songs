@@ -509,6 +509,23 @@ fn sparks_light_up_over_the_edge_of_a_letter() {
 }
 
 #[test]
+fn there_is_room_for_the_sparks_of_every_letter() {
+    let _turn = turn();
+    let content = content(
+        &theme("#fff4dc", "#ff9a2e"),
+        &format!(
+            "[[main]]\nnumber = 1\ntext = \"Narodil sa Kristus Pán\"\n{}",
+            constant("letters", "sparkles", 1.0)
+        ),
+    );
+    let mut renderer = Renderer::new(&content, WIDTH, HEIGHT).unwrap();
+    let scenes = (0..20).map(|i| content.scene(&on(0, f64::from(i) / 7.0), &Sound::SILENCE));
+    let richest = scenes.max_by_key(|scene| scene.sparks.len()).unwrap();
+    assert!(richest.sparks.len() > 20, "{}", richest.sparks.len());
+    renderer.still(&richest).unwrap();
+}
+
+#[test]
 fn the_same_moment_is_the_same_bytes_whatever_was_drawn_before() {
     let _turn = turn();
     let content = content(
