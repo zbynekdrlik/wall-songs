@@ -7,7 +7,7 @@ use crate::config::Config;
 use crate::cues::Want;
 use crate::library::{Library, Prepared};
 use crate::run::Run;
-use crate::show::pulse;
+use crate::show::made_up;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -224,8 +224,10 @@ impl Clip {
                 Some((alone, at)) => {
                     let playing = |track| (track == alone).then(|| Playing::new(at, seconds));
                     let bpm = song.song().bpm;
-                    let sound = run.sound().unwrap_or_else(|| pulse(seconds, bpm));
-                    song.content.scene(&Track::ALL.map(playing), &sound)
+                    let heard = run.sounds().unwrap_or_else(|| made_up(seconds, bpm));
+                    let [sound, before] = heard;
+                    let stage = Track::ALL.map(playing);
+                    song.content.scene_after(&stage, &sound, &before)
                 }
             };
             let picture = renderer.still(&scene).map_err(|e| e.to_string())?;
@@ -261,6 +263,7 @@ mod tests {
     use super::*;
     use crate::command::{Command, parse};
     use crate::library::prepare;
+    use crate::show::pulse;
     use crate::testing::{Folder, tone};
     use ws_engine::Fonts;
     use ws_model::{Song, Sound, Stage, Theme};

@@ -2,6 +2,7 @@
 //! itself until the first note, or nothing. Changing the song never waits for it.
 
 use crate::cues::{Cues, Want};
+use crate::hearing::Sounds;
 use crate::library::{Index, Prepared};
 use crate::stand::{First, Loaded, News, Request, Stand};
 use crate::times::milliseconds;
@@ -11,24 +12,26 @@ use std::sync::Arc;
 use std::time::Instant;
 use tracing::{info, warn};
 use ws_api::Lead;
-use ws_engine::{Drawn, GpuError, Renderer, Scene};
+use ws_engine::{Drawn, GpuError, Renderer, SHUTTER, Scene};
 use ws_model::{Hit, Hits, Song, Sound, Track};
 
 /// The picture of a song that plays by itself, `seconds` after the start. Without a sound it
 /// follows a made-up drum.
-pub fn alone(song: &Prepared, seconds: f64, sound: Option<Sound>) -> Scene {
-    let sound = sound.unwrap_or_else(|| pulse(seconds, song.song().bpm));
-    song.content.scene(&song.score.stage_at(seconds), &sound)
+pub fn alone(song: &Prepared, seconds: f64, sounds: Option<Sounds>) -> Scene {
+    let [sound, before] = sounds.unwrap_or_else(|| made_up(seconds, song.song().bpm));
+    let stage = song.score.stage_at(seconds);
+    song.content.scene_after(&stage, &sound, &before)
 }
 
 /// The picture of a song at `now` when the notes lead. Without a sound the made-up drum plays on
 /// the beats of the phrase.
-pub fn led(song: &Prepared, cues: &Cues, now: Instant, sound: Option<Sound>) -> Scene {
-    let sound = sound.unwrap_or_else(|| {
+pub fn led(song: &Prepared, cues: &Cues, now: Instant, sounds: Option<Sounds>) -> Scene {
+    let [sound, before] = sounds.unwrap_or_else(|| {
         let phrase = cues.since_phrase(song.song(), now);
-        phrase.map_or(Sound::SILENCE, |s| pulse(s, song.song().bpm))
+        phrase.map_or([Sound::SILENCE; 2], |s| made_up(s, song.song().bpm))
     });
-    song.content.scene(&cues.stage(song.song(), now), &sound)
+    let stage = cues.stage(song.song(), now);
+    song.content.scene_after(&stage, &sound, &before)
 }
 
 /// The texts of a stage, by track.
@@ -38,6 +41,12 @@ fn texts(song: &Song, on: [Option<usize>; 2]) -> Vec<String> {
         .filter_map(|(track, phrase)| song.track(*track).get(phrase?))
         .map(|phrase| phrase.text.clone())
         .collect()
+}
+
+/// What a picture hears of the made-up drummer. Only his hits are blurred.
+pub(crate) fn made_up(seconds: f64, bpm: f64) -> Sounds {
+    let sound = pulse(seconds, bpm);
+    [sound, sound.earlier(SHUTTER)]
 }
 
 /// A made-up drummer, for a song without a band: the bass drum on every beat, the snare on the
@@ -210,13 +219,13 @@ impl Show {
         cues: &Cues,
         now: Instant,
         seconds: f64,
-        sound: Option<Sound>,
+        sounds: Option<Sounds>,
     ) -> Result<Option<Drawn>, GpuError> {
         self.waited += u64::from(!self.there);
         let scene = match self.want {
             _ if !self.there => Scene::default(),
-            Want::Alone => alone(&self.song, seconds, sound),
-            _ => led(&self.song, cues, now, sound),
+            Want::Alone => alone(&self.song, seconds, sounds),
+            _ => led(&self.song, cues, now, sounds),
         };
         self.renderer.draw(&scene)
     }
@@ -379,19 +388,22 @@ mod tests {
         let cues = notes(start, &[(0, Track::Main, 1)]);
         let now = start + Duration::from_secs(2);
         let picture = |show: &mut Show, scene: Option<Scene>| {
-            let drawn = show.draw(&cues, now, 1.0, Some(LOUD)).unwrap().unwrap();
+            let drawn = show
+                .draw(&cues, now, 1.0, Some([LOUD; 2]))
+                .unwrap()
+                .unwrap();
             let drawn = drawn.wait().unwrap().rgba().to_vec();
             let expected = show.renderer.draw(&scene.unwrap_or_default()).unwrap();
             assert!(drawn == expected.unwrap().wait().unwrap().rgba());
             drawn.iter().any(|value| *value > 0)
         };
         assert!(
-            picture(&mut show, Some(alone(&song, 1.0, Some(LOUD)))),
+            picture(&mut show, Some(alone(&song, 1.0, Some([LOUD; 2])))),
             "by itself"
         );
         show.want = Want::Deck(6);
-        let by_notes = led(&song, &cues, now, Some(LOUD));
-        assert!(by_notes != alone(&song, 1.0, Some(LOUD)));
+        let by_notes = led(&song, &cues, now, Some([LOUD; 2]));
+        assert!(by_notes != alone(&song, 1.0, Some([LOUD; 2])));
         assert!(picture(&mut show, Some(by_notes)), "by the notes");
         show.there = false;
         assert!(!picture(&mut show, None), "nothing is there");
@@ -448,7 +460,7 @@ mod tests {
         for ms in [0, 500, 1_250, 3_750] {
             let now = start + Duration::from_millis(20_000 + ms);
             let seconds = 8.0 + ms as f64 / 1000.0;
-            for sound in [None, Some(LOUD)] {
+            for sound in [None, Some([LOUD; 2])] {
                 let by_note = led(&song, &cues, now, sound);
                 assert_eq!(by_note, alone(&song, seconds, sound), "{ms} ms");
             }
@@ -464,13 +476,16 @@ mod tests {
         let start = Instant::now();
         let cues = notes(start, &[(0, Track::Main, 1)]);
         let now = start + Duration::from_millis(2_100);
-        let by_itself = |sound: Option<Sound>| alone(&song, 2.1, sound);
-        let by_notes = |sound: Option<Sound>| led(&song, &cues, now, sound);
-        let pictures: [&dyn Fn(Option<Sound>) -> Scene; 2] = [&by_itself, &by_notes];
+        let by_itself = |sound: Option<Sounds>| alone(&song, 2.1, sound);
+        let by_notes = |sound: Option<Sounds>| led(&song, &cues, now, sound);
+        let pictures: [&dyn Fn(Option<Sounds>) -> Scene; 2] = [&by_itself, &by_notes];
         for picture in pictures {
-            assert_eq!(picture(None), picture(Some(pulse(2.1, 120.0))));
-            assert_ne!(picture(None), picture(Some(Sound::SILENCE)));
-            assert_ne!(picture(Some(LOUD)), picture(Some(Sound::SILENCE)));
+            assert_eq!(picture(None), picture(Some(made_up(2.1, 120.0))));
+            assert_ne!(picture(None), picture(Some([Sound::SILENCE; 2])));
+            assert_ne!(picture(Some([LOUD; 2])), picture(Some([Sound::SILENCE; 2])));
+            // It has just become loud: that is seen in the blur.
+            let louder = picture(Some([LOUD, Sound::SILENCE]));
+            assert_ne!(louder, picture(Some([LOUD; 2])));
         }
     }
 

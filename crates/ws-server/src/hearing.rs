@@ -1,9 +1,11 @@
 //! What the drawing hears.
 
+use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use ws_api::SoundState;
+use ws_engine::SHUTTER;
 use ws_model::Sound;
 use ws_sound::{Recorded, later};
 
@@ -12,6 +14,10 @@ use ws_sound::{Recorded, later};
 const OLD: Duration = Duration::from_millis(200);
 /// Under this a sound cannot be seen. A value goes down slowly and never quite ends.
 const SILENT: f32 = 0.01;
+
+/// What a picture hears: the sound of its moment, and that of one [`SHUTTER`] before, so that what
+/// follows the loudness is blurred along its way.
+pub type Sounds = [Sound; 2];
 
 /// Where the sound of a picture comes from.
 pub enum Source {
@@ -25,8 +31,8 @@ pub enum Source {
 
 pub struct Hearing {
     source: Source,
-    /// The newest values of the band.
-    last: Option<(Instant, Sound)>,
+    /// The last values of the band. The first ones are one [`SHUTTER`] older than the newest.
+    values: VecDeque<(Instant, Sound)>,
     level: f32,
     /// The first and the last phrase that came since there was a sound.
     unheard: Option<(Instant, Instant)>,
@@ -36,33 +42,50 @@ impl Hearing {
     pub fn new(source: Source) -> Hearing {
         Hearing {
             source,
-            last: None,
+            values: VecDeque::new(),
             level: 0.0,
             unheard: None,
         }
     }
 
     /// The sound at `now`. It is there or it is not, nobody waits for it.
-    pub fn at(&mut self, now: Instant) -> Option<Sound> {
-        let since = |at: Instant| now.saturating_duration_since(at);
-        let sound = match &self.source {
+    pub fn at(&mut self, now: Instant) -> Option<Sounds> {
+        let shutter = Duration::from_secs_f64(SHUTTER);
+        let sounds = match &self.source {
             Source::Nothing => None,
             Source::File(sound, start) => {
-                let since = start.get().map(|start| since(*start).as_secs_f64());
-                Some(since.map_or(Sound::SILENCE, |since| sound.at(since)))
+                let since = start
+                    .get()
+                    .map(|start| now.saturating_duration_since(*start));
+                let since = since.map(|since| since.as_secs_f64());
+                Some(since.map_or([Sound::SILENCE; 2], |since| {
+                    [since, since - SHUTTER].map(|seconds| sound.at(seconds))
+                }))
             }
             Source::Band(news) => {
-                self.last = news.try_iter().last().or(self.last);
-                let last = self.last.filter(|(at, _)| since(*at) < OLD);
-                let sound = last.map(|(at, sound)| later(&sound, since(at).as_secs_f64()));
-                Some(sound.unwrap_or(Sound::SILENCE))
+                self.values.extend(news.try_iter());
+                let newest = self.values.back().map(|(at, _)| *at);
+                let far = |(at, _): &(Instant, Sound)| newest >= Some(*at + shutter);
+                while self.values.get(1).is_some_and(far) {
+                    self.values.pop_front();
+                }
+                let heard = |value: Option<&(Instant, Sound)>, now: Instant| {
+                    let (at, sound) = value?;
+                    let age = now.saturating_duration_since(*at);
+                    (age < OLD).then(|| later(sound, age.as_secs_f64()))
+                };
+                let sounds = [
+                    heard(self.values.back(), now),
+                    heard(self.values.front(), now - shutter),
+                ];
+                Some(sounds.map(|sound| sound.unwrap_or(Sound::SILENCE)))
             }
         };
-        self.level = sound.map_or(0.0, |sound| sound.level);
+        self.level = sounds.map_or(0.0, |[now, _]| now.level);
         if self.level >= SILENT {
             self.unheard = None;
         }
-        sound
+        sounds
     }
 
     /// Ableton asked for a phrase. When it plays, there should be a sound too.
@@ -104,14 +127,20 @@ mod tests {
         let source = Source::File(Recorded::read(&file).unwrap(), start.clone());
         let mut hearing = Hearing::new(source);
         let begin = Instant::now() + Duration::from_secs(5);
-        let mut low = |ms| hearing.at(begin + MS(ms)).unwrap().low;
+        let mut low = |ms| hearing.at(begin + MS(ms)).unwrap()[0].low;
         assert_eq!(low(1_500), 0.0, "nothing has begun");
         start.set(begin).unwrap();
         assert_eq!(low(900), 0.0);
         assert!(low(1_500) > 0.9, "{}", low(1_500));
+        // The tone has just begun: a shutter before it was weaker.
+        let [now, before] = hearing.at(begin + MS(1_020)).unwrap();
+        let sound = Recorded::read(&file).unwrap();
+        assert_eq!([now, before], [1.02, 1.02 - SHUTTER].map(|s| sound.at(s)));
+        assert!(before.low < now.low, "{before:?} {now:?}");
+        let mut low = |ms| hearing.at(begin + MS(ms)).unwrap()[0].low;
         assert_eq!(low(2_500), 0.0, "it is over");
         let before = hearing.at(begin - Duration::from_secs(1));
-        assert_eq!(before, Some(Sound::SILENCE));
+        assert_eq!(before, Some([Sound::SILENCE; 2]));
         assert_eq!(Hearing::new(Source::Nothing).at(begin), None);
     }
 
@@ -120,7 +149,8 @@ mod tests {
         let (tell, news) = channel();
         let mut hearing = Hearing::new(Source::Band(news));
         let start = Instant::now();
-        assert_eq!(hearing.at(start), Some(Sound::SILENCE), "nothing came yet");
+        let nothing = Some([Sound::SILENCE; 2]);
+        assert_eq!(hearing.at(start), nothing, "nothing came yet");
         let hit = |seconds| Hit {
             seconds,
             strength: 1.0,
@@ -132,7 +162,7 @@ mod tests {
         };
         tell.send((start, sound(0.2, 0.5))).unwrap();
         tell.send((start + MS(10), sound(0.8, 0.01))).unwrap();
-        let mut heard = |ms| hearing.at(start + MS(ms)).unwrap();
+        let mut heard = |ms| hearing.at(start + MS(ms)).unwrap()[0];
         let now = heard(30);
         assert_eq!(now.level, 0.8);
         let seconds = now.kick.0[0].unwrap().seconds;
@@ -145,6 +175,43 @@ mod tests {
         assert_eq!(heard(490), sound(0.3, 0.02));
         drop(tell);
         assert_eq!(heard(900), Sound::SILENCE, "the program is gone");
+    }
+
+    #[test]
+    fn the_sound_of_a_shutter_before_is_known_too() {
+        let (tell, news) = channel();
+        let mut hearing = Hearing::new(Source::Band(news));
+        let start = Instant::now();
+        let sound = |level, seconds| Sound {
+            level,
+            snare: Hits([
+                Some(Hit {
+                    seconds,
+                    strength: 1.0,
+                }),
+                None,
+                None,
+                None,
+            ]),
+            ..Sound::SILENCE
+        };
+        // A value every 5 ms, and a picture 12 ms after the last one.
+        for step in 0..=20 {
+            let level = step as f32 / 100.0;
+            let value = sound(level, 0.005 * f64::from(step));
+            tell.send((start + MS(5 * step as u64), value)).unwrap();
+        }
+        let [now, before] = hearing.at(start + MS(112)).unwrap();
+        // The newest value that is at least 16.7 ms older than the last one is that of 80 ms.
+        assert_eq!((now.level, before.level), (0.2, 0.16));
+        let seconds = |sound: Sound| sound.snare.0[0].unwrap().seconds;
+        assert!((seconds(now) - 0.112).abs() < 1e-6, "{now:?}");
+        assert!((seconds(before) - 0.112 + SHUTTER).abs() < 1e-6);
+        assert_eq!(hearing.values.len(), 5, "no more are kept");
+        // After a pause the old ones say nothing about the time before.
+        tell.send((start + MS(900), sound(0.5, 0.0))).unwrap();
+        let [now, before] = hearing.at(start + MS(900)).unwrap();
+        assert_eq!((now, before), (sound(0.5, 0.0), Sound::SILENCE));
     }
 
     #[test]

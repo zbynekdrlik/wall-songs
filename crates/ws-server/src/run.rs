@@ -2,14 +2,14 @@
 //! same picture at every try.
 
 use crate::cues::{Cues, Want};
+use crate::hearing::Sounds;
 use crate::library::Prepared;
 use crate::recording::Recording;
 use crate::show;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use ws_engine::Scene;
+use ws_engine::{SHUTTER, Scene};
 use ws_midi::Heard;
-use ws_model::Sound;
 use ws_sound::Recorded;
 
 /// The run at one of its moments.
@@ -53,8 +53,9 @@ impl Run {
     }
 
     /// The sound of the moment; `None` when the run has none.
-    pub fn sound(&self) -> Option<Sound> {
-        self.sound.as_ref().map(|sound| sound.at(self.seconds))
+    pub fn sounds(&self) -> Option<Sounds> {
+        let sound = self.sound.as_ref()?;
+        Some([self.seconds, self.seconds - SHUTTER].map(|seconds| sound.at(seconds)))
     }
 
     /// When the sound is over, in seconds from the start.
@@ -65,8 +66,8 @@ impl Run {
     /// The picture of the moment, with the song that belongs to it.
     pub fn scene(&self, song: &Prepared) -> Scene {
         match self.cues.want() {
-            Want::Alone => show::alone(song, self.seconds, self.sound()),
-            _ => show::led(song, &self.cues, self.now, self.sound()),
+            Want::Alone => show::alone(song, self.seconds, self.sounds()),
+            _ => show::led(song, &self.cues, self.now, self.sounds()),
         }
     }
 }
@@ -77,6 +78,7 @@ mod tests {
     use crate::config::Config;
     use crate::library::Library;
     use crate::testing::{Folder, tone};
+    use ws_model::Sound;
 
     fn sample() -> std::sync::Arc<Prepared> {
         let mut library = Library::open(Path::new("/nowhere"), &Config::default()).unwrap();
@@ -93,17 +95,21 @@ mod tests {
         assert!((run.quiet_from().unwrap() - 4.0).abs() < 0.01);
 
         assert_eq!(run.go_to(0.5), Ok(Want::Alone));
-        let silent = Some(Sound::SILENCE);
+        let silent = Some([Sound::SILENCE; 2]);
         assert_eq!(run.scene(&song), show::alone(&song, 0.5, silent));
         assert_eq!(run.go_to(1.5), Ok(Want::Deck(6)));
         assert_eq!(run.scene(&song), Scene::default());
         // The phrase began at 2 s, and the tone is on.
         assert_eq!(run.go_to(3.25), Ok(Want::Deck(6)));
-        assert!(run.sound().unwrap().low > 0.9);
+        assert!(run.sounds().unwrap()[0].low > 0.9);
         let expected = |sound| show::alone(&song, 1.25, sound);
         let first = |scene: Scene| scene.glyphs[0];
-        assert_eq!(first(run.scene(&song)), first(expected(run.sound())));
+        assert_eq!(first(run.scene(&song)), first(expected(run.sounds())));
         assert_ne!(first(run.scene(&song)), first(expected(silent)));
+        // The tone ends at 4 s: a picture later its end is seen in the blur.
+        assert_eq!(run.go_to(4.0 + SHUTTER / 2.0), Ok(Want::Deck(6)));
+        let [now, before] = run.sounds().unwrap();
+        assert!(now.low < before.low, "{now:?} {before:?}");
     }
 
     #[test]
@@ -111,7 +117,7 @@ mod tests {
         let mut run = Run::read(None, None).unwrap();
         let song = sample();
         assert_eq!(run.go_to(1.25), Ok(Want::Alone));
-        assert_eq!((run.sound(), run.quiet_from()), (None, None));
+        assert_eq!((run.sounds(), run.quiet_from()), (None, None));
         assert_eq!(run.scene(&song), show::alone(&song, 1.25, None));
         assert_eq!(run.go_to(-1.0), Ok(Want::Alone));
         for seconds in [f64::INFINITY, 1e30, 1e19] {
