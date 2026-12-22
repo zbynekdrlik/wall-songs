@@ -3,7 +3,7 @@
 
 use leptos::prelude::*;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
-use ws_api::{Engine, EngineState, Output, OutputState, Status};
+use ws_api::{Engine, EngineState, Midi, Output, OutputState, Songs, Status};
 use ws_ui::{LOST, Page};
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -42,6 +42,8 @@ async fn the_page_follows_the_state() {
             error: Some("no NDI <b>here</b>".into()),
             ..Output::default()
         },
+        midi: Midi::default(),
+        songs: Songs::default(),
     }));
     leptos::task::tick().await;
     assert_eq!(text("version"), "v9.8.7");

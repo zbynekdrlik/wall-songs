@@ -8,10 +8,15 @@ pub enum Command {
     /// Draw, send and serve the page until it is stopped.
     Serve,
     Version,
-    /// One picture of the show into a PNG file.
+    /// The same as `Serve`, but the notes come from a file instead of the MIDI port.
+    Replay(PathBuf),
+    /// The names of the MIDI inputs of this computer.
+    Ports,
+    /// One picture into a PNG file: of the song that plays by itself, or of a file with notes.
     Still {
         at: f64,
         out: PathBuf,
+        notes: Option<PathBuf>,
     },
     /// A phrase or a stretch of a song as pictures.
     Clip(Clip),
@@ -24,9 +29,11 @@ pub struct Arguments {
 }
 
 pub const USAGE: &str = "wall-songs [--root DIR]
-wall-songs still --at SECONDS --out FILE.png [--root DIR]
+wall-songs replay NOTES.txt [--root DIR]
+wall-songs still --at SECONDS --out FILE.png [--notes NOTES.txt] [--root DIR]
 wall-songs clip (--phrase NUMBER | --second NUMBER | --from SECONDS --to SECONDS)
                 --out (FOLDER | -) [--song FILE] [--fps NUMBER] [--width PIXELS] [--root DIR]
+wall-songs ports
 wall-songs --version";
 
 pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, String> {
@@ -34,32 +41,43 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
     if arguments.next_if(|a| a == "clip").is_some() {
         return Clip::parse(arguments);
     }
-    let still = arguments.next_if(|a| a == "still").is_some();
-    let (mut at, mut out, mut root, mut version) = (None, None, None, false);
+    let words = ["still", "replay", "ports"];
+    let word = arguments.next_if(|a| words.contains(&a.as_str()));
+    let word = word.as_deref();
+    let still = word == Some("still");
+    let (mut at, mut out, mut notes, mut root) = (None, None, None, None);
+    let mut version = false;
     while let Some(argument) = arguments.next() {
         let mut value = || {
             let missing = || format!("{argument} needs a value");
             arguments.next().ok_or_else(missing)
         };
         match argument.as_str() {
-            "--version" if !still => version = true,
+            "--version" if word.is_none() => version = true,
             "--root" => root = Some(PathBuf::from(value()?)),
             "--out" if still => out = Some(PathBuf::from(value()?)),
+            "--notes" if still => notes = Some(PathBuf::from(value()?)),
             "--at" if still => {
                 let text = value()?;
                 let seconds = text.parse::<f64>().ok().filter(|s| s.is_finite());
                 at = Some(seconds.ok_or(format!("--at {text}: not a number of seconds"))?);
             }
+            file if word == Some("replay") && notes.is_none() && !file.starts_with('-') => {
+                notes = Some(PathBuf::from(file));
+            }
             _ => return Err(format!("unknown argument {argument}")),
         }
     }
-    let command = match (still, version) {
-        (true, _) => Command::Still {
+    let command = match word {
+        Some("still") => Command::Still {
             at: at.ok_or("still needs --at SECONDS")?,
             out: out.ok_or("still needs --out FILE.png")?,
+            notes,
         },
-        (false, true) => Command::Version,
-        (false, false) => Command::Serve,
+        Some("replay") => Command::Replay(notes.ok_or("replay needs a file with notes")?),
+        Some(_) => Command::Ports,
+        None if version => Command::Version,
+        None => Command::Serve,
     };
     Ok(Arguments { command, root })
 }
@@ -88,8 +106,16 @@ mod tests {
         let still = Command::Still {
             at: 2.5,
             out: "a.png".into(),
+            notes: None,
         };
         assert_eq!(read("still --at 2.5 --out a.png").unwrap().command, still);
+        let of_notes = Command::Still {
+            at: 1.0,
+            out: "a.png".into(),
+            notes: Some("n.txt".into()),
+        };
+        let line = "still --notes n.txt --at 1 --out a.png";
+        assert_eq!(read(line).unwrap().command, of_notes);
         for (line, reason) in [
             ("still --out a.png", "--at"),
             ("still --at 1", "--out"),
@@ -100,9 +126,35 @@ mod tests {
             ("--out a.png", "unknown argument --out"),
             ("still --version", "unknown argument --version"),
             ("serve", "unknown argument serve"),
+            ("--notes n.txt", "unknown argument --notes"),
         ] {
             let error = read(line).unwrap_err();
             assert!(error.contains(reason), "{line}: {error}");
         }
+    }
+
+    #[test]
+    fn a_replay_needs_its_file() {
+        let replay = Command::Replay("n.txt".into());
+        assert_eq!(read("replay n.txt").unwrap().command, replay);
+        let elsewhere = read("replay --root /x n.txt").unwrap();
+        assert_eq!(elsewhere.command, replay);
+        assert_eq!(elsewhere.root, Some("/x".into()));
+        for (line, reason) in [
+            ("replay", "needs a file"),
+            ("replay n.txt m.txt", "unknown argument m.txt"),
+            ("replay --loop", "unknown argument --loop"),
+            ("replay --version", "unknown argument --version"),
+            ("n.txt", "unknown argument n.txt"),
+        ] {
+            let error = read(line).unwrap_err();
+            assert!(error.contains(reason), "{line}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_ports_are_asked_for_alone() {
+        assert_eq!(read("ports").unwrap().command, Command::Ports);
+        assert!(read("ports x").unwrap_err().contains("argument x"));
     }
 }

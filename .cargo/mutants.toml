@@ -9,6 +9,8 @@ exclude_globs = [
   # Needs the NDI runtime, which CI does not have; checked with `watch`.
   "crates/ws-ndi/examples/**",
   "crates/ws-ndi/src/stream.rs",
+  # Needs a MIDI port, which CI does not have; `wall-songs ports` shows it on the songs PC.
+  "crates/ws-midi/src/system.rs",
 ]
 exclude_re = [
   # Whether there is an address depends on the network of the machine that runs the test.

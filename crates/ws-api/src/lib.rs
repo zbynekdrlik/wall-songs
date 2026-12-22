@@ -12,6 +12,8 @@ pub struct Status {
     pub uptime_s: u64,
     pub engine: Engine,
     pub output: Output,
+    pub midi: Midi,
+    pub songs: Songs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -22,6 +24,18 @@ pub enum EngineState {
     Drawing,
     /// Not drawing; it is started again after a short pause.
     Failed,
+}
+
+/// Who decides what is on the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lead {
+    /// Nobody yet: the picture is empty until the first note.
+    #[default]
+    Waiting,
+    /// A song plays by itself until the first note.
+    Alone,
+    Notes,
 }
 
 /// The drawing. Counters and times are since the engine last started.
@@ -35,7 +49,9 @@ pub struct Engine {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    /// The song that is loaded.
+    pub lead: Lead,
+    /// The song that is on. `None` also while it is being opened and when there is no such song;
+    /// then the picture is empty and `notes` say what is wrong.
     pub song: Option<String>,
     /// What is on the picture now, by track.
     pub showing: Vec<String>,
@@ -84,6 +100,66 @@ pub struct Output {
     pub long_gaps: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MidiState {
+    #[default]
+    Starting,
+    Open,
+    /// The port is not there or cannot be opened; it is tried again all the time.
+    Missing,
+    /// Notes from a file are played instead of a port.
+    Replay,
+    /// All the notes of the file were played.
+    Ended,
+}
+
+/// Where the notes of Ableton come in.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Midi {
+    pub state: MidiState,
+    /// The port, by its full name once it is open, or the file.
+    pub port: Option<String>,
+    /// Why it is not open.
+    pub error: Option<String>,
+    /// All the notes since the start, also those that are not for the texts.
+    pub notes: u64,
+    /// The last one that asked for a song or a phrase.
+    pub last: Option<LastNote>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastNote {
+    /// Counted from 1.
+    pub channel: u8,
+    pub note: u8,
+    pub asks: Asks,
+    pub ago_s: u64,
+}
+
+/// What a note asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Asks {
+    /// The song in this deck of Arena.
+    Deck(u16),
+    /// This phrase of the main track.
+    Main(u16),
+    /// This phrase of the second track.
+    Second(u16),
+}
+
+/// The song files of the root folder.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Songs {
+    /// The numbers of the songs that can be drawn at once.
+    pub ready: Vec<u16>,
+    /// Some are still being prepared.
+    pub preparing: bool,
+    /// The files that cannot be used, each with the reason.
+    pub broken: Vec<String>,
+}
+
 /// How a time is spread over many pictures, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Spread {
@@ -106,9 +182,14 @@ impl Status {
     pub fn health(&self) -> Health {
         match (self.engine.state, self.output.state) {
             (EngineState::Failed, _) => Health::Bad,
-            (EngineState::Drawing, OutputState::Sending) => Health::Good,
+            (EngineState::Drawing, OutputState::Sending) if !self.deaf() => Health::Good,
             _ => Health::Attention,
         }
+    }
+
+    /// No note can come in.
+    fn deaf(&self) -> bool {
+        self.midi.state == MidiState::Missing
     }
 
     /// The state in one short line for the operator (Slovak, like the whole page).
@@ -116,6 +197,9 @@ impl Status {
         match (self.engine.state, self.output.state) {
             (EngineState::Failed, _) => "Nekreslí sa",
             (EngineState::Starting, _) => "Spúšťa sa",
+            (EngineState::Drawing, OutputState::Sending) if self.deaf() => {
+                "Obraz sa vysiela, ale chýba MIDI port"
+            }
             (EngineState::Drawing, OutputState::Sending) => "Obraz sa vysiela",
             (EngineState::Drawing, OutputState::Starting) => "Kreslí, vysielanie sa spúšťa",
             (EngineState::Drawing, OutputState::Unavailable) => "Kreslí, ale nevysiela",
@@ -124,7 +208,7 @@ impl Status {
 
     /// The reasons behind a state that is not good.
     pub fn errors(&self) -> impl Iterator<Item = &str> {
-        [&self.engine.error, &self.output.error]
+        [&self.engine.error, &self.output.error, &self.midi.error]
             .into_iter()
             .filter_map(|error| error.as_deref())
     }
@@ -146,6 +230,11 @@ mod tests {
                 state: output,
                 ..Default::default()
             },
+            midi: Midi {
+                state: MidiState::Open,
+                ..Default::default()
+            },
+            songs: Songs::default(),
         }
     }
 
@@ -177,22 +266,49 @@ mod tests {
     }
 
     #[test]
-    fn both_errors_are_told() {
-        let mut both = status(EngineState::Failed, OutputState::Unavailable);
-        assert_eq!(both.errors().count(), 0);
-        both.engine.error = Some("no card".into());
-        both.output.error = Some("no NDI".into());
-        assert_eq!(both.errors().collect::<Vec<_>>(), ["no card", "no NDI"]);
+    fn without_the_midi_port_it_is_not_good() {
+        let mut deaf = status(EngineState::Drawing, OutputState::Sending);
+        deaf.midi.state = MidiState::Missing;
+        assert_eq!(deaf.health(), Health::Attention);
+        assert_eq!(deaf.headline(), "Obraz sa vysiela, ale chýba MIDI port");
+        // A picture that does not get out is the worse trouble.
+        deaf.output.state = OutputState::Unavailable;
+        assert_eq!(deaf.headline(), "Kreslí, ale nevysiela");
+        for state in [MidiState::Starting, MidiState::Replay, MidiState::Ended] {
+            let mut status = status(EngineState::Drawing, OutputState::Sending);
+            status.midi.state = state;
+            assert_eq!(status.health(), Health::Good, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn all_errors_are_told() {
+        let mut all = status(EngineState::Failed, OutputState::Unavailable);
+        assert_eq!(all.errors().count(), 0);
+        all.engine.error = Some("no card".into());
+        all.output.error = Some("no NDI".into());
+        all.midi.error = Some("no port".into());
+        let told: Vec<_> = all.errors().collect();
+        assert_eq!(told, ["no card", "no NDI", "no port"]);
     }
 
     #[test]
     fn the_wire_format_is_what_the_readers_expect() {
-        let status = status(EngineState::Drawing, OutputState::Sending);
+        let mut status = status(EngineState::Drawing, OutputState::Sending);
+        status.midi.last = Some(LastNote {
+            channel: 12,
+            note: 4,
+            asks: Asks::Deck(6),
+            ago_s: 3,
+        });
         let json: serde_json::Value = serde_json::to_value(&status).unwrap();
         assert_eq!(json["version"], "1.2.3");
         assert_eq!(json["engine"]["state"], "drawing");
         assert_eq!(json["output"]["state"], "sending");
         assert_eq!(json["engine"]["draw"]["p99"], 0.0);
+        assert_eq!(json["engine"]["lead"], "waiting");
+        assert_eq!(json["midi"]["state"], "open");
+        assert_eq!(json["midi"]["last"]["asks"]["deck"], 6);
         assert_eq!(serde_json::from_value::<Status>(json).unwrap(), status);
     }
 }

@@ -1,6 +1,6 @@
 //! The state in words and numbers for the operator.
 
-use ws_api::{Spread, Status};
+use ws_api::{Asks, LastNote, Lead, Midi, MidiState, Songs, Spread, Status};
 
 /// Name and value of every line of the table.
 pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
@@ -9,6 +9,13 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
     let mut rows = vec![
         ("Skladba", text(&engine.song)),
         ("Na obraze", or_dash(engine.showing.join("\n"))),
+        ("Riadi", lead(engine.lead).into()),
+        ("MIDI", midi(&status.midi)),
+        (
+            "Posledná nota",
+            status.midi.last.as_ref().map_or("–".into(), last_note),
+        ),
+        ("Pripravené skladby", ready(&status.songs)),
         (
             "Obraz",
             format!(
@@ -46,7 +53,53 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
     if !engine.notes.is_empty() {
         rows.insert(2, ("Upozornenia", engine.notes.join("\n")));
     }
+    if !status.songs.broken.is_empty() {
+        rows.insert(2, ("Chybné súbory", status.songs.broken.join("\n")));
+    }
     rows
+}
+
+fn lead(lead: Lead) -> &'static str {
+    match lead {
+        Lead::Waiting => "nikto, čaká sa na prvú notu",
+        Lead::Alone => "nikto, skladba hrá sama do prvej noty",
+        Lead::Notes => "noty",
+    }
+}
+
+fn midi(midi: &Midi) -> String {
+    let port = midi.port.as_deref().unwrap_or("–");
+    let notes = count(midi.notes);
+    match midi.state {
+        MidiState::Starting => format!("{port}, otvára sa"),
+        MidiState::Open => format!("{port}, počúva, noty: {notes}"),
+        MidiState::Missing => format!("{port}, port chýba, skúša sa znova"),
+        MidiState::Replay => format!("{port}, prehráva sa záznam, noty: {notes}"),
+        MidiState::Ended => format!("{port}, záznam dohral, noty: {notes}"),
+    }
+}
+
+fn last_note(last: &LastNote) -> String {
+    let asks = match last.asks {
+        Asks::Deck(deck) => format!("skladba v decku {deck}"),
+        Asks::Main(number) => format!("fráza {number} hlavného textu"),
+        Asks::Second(number) => format!("fráza {number} druhého textu"),
+    };
+    format!(
+        "{asks}, pred {} (kanál {}, nota {})",
+        uptime(last.ago_s),
+        last.channel,
+        last.note
+    )
+}
+
+fn ready(songs: &Songs) -> String {
+    let numbers: Vec<_> = songs.ready.iter().map(u16::to_string).collect();
+    let mut text = or_dash(numbers.join(", "));
+    if songs.preparing {
+        text.push_str("\nďalšie sa pripravujú");
+    }
+    text
 }
 
 fn or_dash(text: String) -> String {
@@ -119,6 +172,8 @@ mod tests {
                 longest_gap_ms: 19.16,
                 ..Output::default()
             },
+            midi: Midi::default(),
+            songs: Songs::default(),
         }
     }
 
@@ -151,6 +206,8 @@ mod tests {
         for name in [
             "Skladba",
             "Na obraze",
+            "Posledná nota",
+            "Pripravené skladby",
             "Grafická karta",
             "NDI zdroj",
             "NDI runtime",
@@ -165,6 +222,75 @@ mod tests {
         assert!(rows(&status).iter().all(|row| row.0 != "Upozornenia"));
         status.engine.notes = vec!["a".into(), "b".into()];
         assert_eq!(value(&status, "Upozornenia"), "a\nb");
+    }
+
+    #[test]
+    fn who_leads_is_told_in_words() {
+        let mut status = status();
+        assert!(value(&status, "Riadi").contains("čaká sa"));
+        status.engine.lead = Lead::Alone;
+        assert!(value(&status, "Riadi").contains("hrá sama"));
+        status.engine.lead = Lead::Notes;
+        assert_eq!(value(&status, "Riadi"), "noty");
+    }
+
+    #[test]
+    fn the_midi_port_is_told_with_its_state() {
+        let mut status = status();
+        assert_eq!(value(&status, "MIDI"), "–, otvára sa");
+        (status.midi.port, status.midi.notes) = (Some("FOH".into()), 1234);
+        for (state, text) in [
+            (MidiState::Open, "FOH, počúva, noty: 1\u{a0}234"),
+            (MidiState::Missing, "FOH, port chýba, skúša sa znova"),
+            (
+                MidiState::Replay,
+                "FOH, prehráva sa záznam, noty: 1\u{a0}234",
+            ),
+            (MidiState::Ended, "FOH, záznam dohral, noty: 1\u{a0}234"),
+        ] {
+            status.midi.state = state;
+            assert_eq!(value(&status, "MIDI"), text);
+        }
+    }
+
+    #[test]
+    fn the_last_note_says_what_it_asked_for() {
+        let mut status = status();
+        for (asks, text) in [
+            (Asks::Deck(6), "skladba v decku 6"),
+            (Asks::Main(3), "fráza 3 hlavného textu"),
+            (Asks::Second(2), "fráza 2 druhého textu"),
+        ] {
+            status.midi.last = Some(LastNote {
+                channel: 12,
+                note: 4,
+                asks,
+                ago_s: 5,
+            });
+            let expected = format!("{text}, pred 5 s (kanál 12, nota 4)");
+            assert_eq!(value(&status, "Posledná nota"), expected);
+        }
+    }
+
+    #[test]
+    fn the_songs_are_listed_and_the_broken_files_named() {
+        let mut status = status();
+        assert!(rows(&status).iter().all(|row| row.0 != "Chybné súbory"));
+        status.songs = Songs {
+            ready: vec![54, 900],
+            preparing: true,
+            broken: vec!["songs/7.toml: a".into(), "decks.toml: b".into()],
+        };
+        assert_eq!(
+            value(&status, "Pripravené skladby"),
+            "54, 900\nďalšie sa pripravujú"
+        );
+        status.songs.preparing = false;
+        assert_eq!(value(&status, "Pripravené skladby"), "54, 900");
+        assert_eq!(
+            value(&status, "Chybné súbory"),
+            "songs/7.toml: a\ndecks.toml: b"
+        );
     }
 
     #[test]

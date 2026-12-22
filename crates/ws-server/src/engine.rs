@@ -3,18 +3,23 @@
 
 use crate::board::Board;
 use crate::config::Config;
+use crate::cues::{Cue, Cues, Effect};
+use crate::library::Library;
 use crate::pace::{Due, Every, Pace};
 use crate::show::Show;
+use crate::stand::Stand;
 use crate::times::{Times, milliseconds};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 use ws_api::{EngineState, OutputState};
-use ws_engine::{Drawn, RING, Renderer};
+use ws_engine::{Drawn, RING};
+use ws_midi::Heard;
 use ws_ndi::{Frame, Outbox, Refused, Stream};
 
 /// How often the counters go to the board.
@@ -45,16 +50,17 @@ impl Drop for Running {
 }
 
 /// Starts the engine and keeps it running: after a failure it reads its files and opens the
-/// graphics card again.
-pub fn start(root: PathBuf, board: Arc<Board>) -> std::io::Result<Running> {
+/// graphics card again. `notes` say what is on; what they said stays known over a failure.
+pub fn start(root: PathBuf, board: Arc<Board>, notes: Receiver<Heard>) -> std::io::Result<Running> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
     let thread = std::thread::Builder::new()
         .name("engine".into())
         .spawn(move || {
+            let mut cues = Cues::default();
             while !stopped.load(Ordering::Relaxed) {
                 board.starting();
-                if let Err(e) = run(&root, &board, &stopped) {
+                if let Err(e) = run(&root, &board, &stopped, &notes, &mut cues) {
                     error!(error = e, "the engine failed, it starts again in a moment");
                     board.failed(e);
                     std::thread::park_timeout(PAUSE);
@@ -67,36 +73,38 @@ pub fn start(root: PathBuf, board: Arc<Board>) -> std::io::Result<Running> {
     })
 }
 
-fn run(root: &Path, board: &Arc<Board>, stop: &AtomicBool) -> Result<(), String> {
+fn run(
+    root: &Path,
+    board: &Arc<Board>,
+    stop: &AtomicBool,
+    notes: &Receiver<Heard>,
+    cues: &mut Cues,
+) -> Result<(), String> {
     let config = Config::load(root)?;
-    let show = Show::load(&config, root)?;
-    for note in show.notes() {
-        warn!(note, "the show is not exactly as written");
-    }
-    let mut renderer =
-        Renderer::new(show.content(), config.width, config.height).map_err(|e| e.to_string())?;
+    let library = Library::open(root, &config)?;
+    // After a failure: what the notes said meanwhile.
+    listen(notes, cues, Instant::now(), board);
+    let want = cues.want();
+    let size = [config.width, config.height];
+    let (stand, first) = Stand::start(library, want, size, board.clone())?;
+    let mut show = Show::new(stand, first, want);
     info!(
-        song = show.title(),
-        adapter = renderer.adapter(),
+        song = show.song().map(|song| song.title()),
+        adapter = show.adapter(),
         width = config.width,
         height = config.height,
         fps = config.fps,
         "engine ready"
     );
-    // The first picture is the slowest: the graphics card gets its programs with it.
-    renderer
-        .still(&show.scene(0.0))
-        .map_err(|e| e.to_string())?;
     let output = open_output(&config, board)?;
 
     board.engine(|engine| {
         engine.state = EngineState::Drawing;
         engine.error = None;
-        engine.adapter = Some(renderer.adapter().into());
+        engine.adapter = Some(show.adapter().into());
         (engine.width, engine.height, engine.fps) = (config.width, config.height, config.fps);
-        engine.song = Some(show.title());
-        engine.notes = show.notes().to_vec();
     });
+    tell_song(&show, board);
 
     let start = Instant::now();
     let mut pace = Pace::new(config.fps, start);
@@ -107,9 +115,20 @@ fn run(root: &Path, board: &Arc<Board>, stop: &AtomicBool) -> Result<(), String>
         std::thread::sleep(pace.next().saturating_duration_since(Instant::now()));
         let woke = Instant::now();
         let due = pace.take(woke);
-        let scene = show.scene(due.at.as_secs_f64());
-        let job = renderer
-            .draw(&scene)
+        let heard = listen(notes, cues, due.instant, board);
+        let changed = show.follow(cues.want());
+        if changed {
+            tell_song(&show, board);
+        }
+        // A phrase can be asked for before its song is open.
+        for cue in show.song().map_or(vec![], |song| cues.missing(song.song())) {
+            if changed || heard.contains(&cue) {
+                warn!(%cue, "the song has no such phrase, its track is empty");
+            }
+        }
+        let seconds = due.at.as_secs_f64();
+        let job = show
+            .draw(cues, due.instant, seconds)
             .map_err(|e| e.to_string())?
             .map(|drawn| Job {
                 drawn,
@@ -127,7 +146,7 @@ fn run(root: &Path, board: &Arc<Board>, stop: &AtomicBool) -> Result<(), String>
         times.add(woke.elapsed());
 
         if report.due(woke) {
-            let showing = show.showing(due.at.as_secs_f64());
+            let showing = show.showing(cues, due.instant, seconds);
             board.engine(|engine| {
                 engine.pictures = counts.pictures;
                 (engine.late, engine.dropped) = (counts.late, counts.dropped);
@@ -142,6 +161,34 @@ fn run(root: &Path, board: &Arc<Board>, stop: &AtomicBool) -> Result<(), String>
     log_minute(board);
     info!("engine stopped");
     Ok(())
+}
+
+/// Takes the notes that arrived and goes on to `now`; returns the cues that were due.
+fn listen(notes: &Receiver<Heard>, cues: &mut Cues, now: Instant, board: &Board) -> Vec<Cue> {
+    for heard in notes.try_iter() {
+        cues.push(heard);
+    }
+    let due = cues.advance(now);
+    due.into_iter()
+        .map(|(heard, cue, effect)| {
+            let after_ms = milliseconds(now.saturating_duration_since(heard.at));
+            match effect {
+                Effect::Taken => info!(%cue, after_ms, "from this picture on"),
+                Effect::SameSong => info!(%cue, "this song is on already"),
+                Effect::NoSong => warn!(%cue, "a phrase, but its song is not known"),
+            }
+            board.cue(heard, cue);
+            cue
+        })
+        .collect()
+}
+
+fn tell_song(show: &Show, board: &Board) {
+    board.engine(|engine| {
+        engine.lead = show.lead();
+        engine.song = show.song().map(|song| song.title());
+        engine.notes = show.notes();
+    });
 }
 
 fn log_minute(board: &Board) {
