@@ -46,7 +46,8 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 ## Facts about the site (read 22.12.2026)
 - Song number is the key everywhere: Resolume deck `NNN` = Presenter library `NEW LEVEL` song `NNN ...` = AbleSet song `NNN ...`.
 - AbleSet serves the setlist with every song's sections (`children`: name, start in beats, duration) at `GET /api/setlist` on its host; the numeric tempo is often 0 there, the song name carries it (`{A 127 4/4}`).
-- The event in AbleSet = the top block of the setlist, from `MODE GO LIVE 1 !!!` to `MODE REC STOP`; every other song of the set follows it. There is no event date in the API.
+- The event in AbleSet = the entries with `internalMeta.skipped == false` in the top block of the setlist, from `MODE GO LIVE 1 !!!` to `MODE REC STOP`. The operator leaves songs out by that flag, they stay in the block. Every other song of the set follows the block. There is no event date in the API.
+- Playing or not, tempo and position in AbleSet: `GET /api/global/status`.
 - Each song has its own font in Arena today, so style has three levels: event theme, song style, lock on one phrase.
 - Ableton triggers Arena by MIDI notes (Arena preset `Nl songs`, port `Ableton-FOH`): the song on channel 12 (note n = deck n+2 in deck order) and channel 10 (note n = deck n+102); the phrase = column n+1 on channel 14 (text layers 8 and 9 of the UI) and channel 9 (text layer 10). Backgrounds: channel 13; layer 7: channel 15.
 - The tuned lyric clips are shorter phrases than Presenter's slides (song 143: 33 clips, 18 different slides).

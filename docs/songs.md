@@ -1,0 +1,133 @@
+# How a song is written
+
+A song is a file: its phrases, and what each of them does on the wall. An AI writes it and a person can read it. The complete example is [`assets/sample/song.toml`](../assets/sample/song.toml). A picture depends only on the file, the time and the sound, so the same moment always looks the same.
+
+```toml
+number = 900
+title = "Narodil sa Kristus Pán"
+bpm = 120
+motion = ["rise", "breathe", "leave"]   # for every phrase that does not say anything else
+
+[[main]]                                # the large text; [[second]] is the small one below it
+number = 1
+text = "Narodil sa Kristus Pán"         # \n starts a new line
+beats = 8                               # how long it stays
+
+[[main]]
+number = 2
+text = "Radujme sa!"
+beats = 8
+motion = ["slam", { use = "wave", strength = 0.5 }, "blow"]
+lock = { colour = "#ffd166" }           # a style of this phrase alone
+```
+
+## Motions with a name
+
+A motion is made once and used by name. Most phrases need nothing more: one motion for how the text comes, one for while it is on, one for how it leaves. The motions that come with wall-songs, each with a sentence on what it looks like, are in [`assets/motions.toml`](../assets/motions.toml).
+
+A song or the theme of an event can define its own ones. The nearest one counts: song, then event, then wall-songs. So a changed `slam` in the theme changes every song of the event that uses it.
+
+```toml
+number = 1
+title = "x"
+bpm = 90
+
+[motions.knock]
+about = "Every word knocks on the wall."
+[[motions.knock.words]]
+set = "z"
+each = { beat = 1 }
+keys = [{ beat = 0, to = 2 }, { beat = 0.25, to = 0, ease = "in" }]
+
+[[main]]
+number = 1
+text = "Radujme sa!"
+motion = { use = "knock", speed = 2 }
+```
+
+What a phrase can change about a motion it uses:
+
+| | |
+|---|---|
+| `strength` | How far everything goes; 0.5 is half as far. What makes the text visible stays. |
+| `speed` | 2 takes half of the time. |
+| `delay` | It starts later, `{ beat = 2 }`. |
+| `seed` | Another disorder of the letters, any whole number. |
+| `without` | Leaves out some of its properties, `["glow"]`, to write one's own. |
+
+`motion = []` is a phrase without a motion.
+
+## Lanes
+
+A motion is made of lanes, and a phrase can have lanes of its own, down to a single letter. They are added to its motions. A lane sets one property of the text as a `whole`, of its `words` or of its `letters`; each part moves around its own middle.
+
+```toml
+number = 1
+title = "x"
+bpm = 90
+
+[[main]]
+number = 1
+text = "Radujme sa!"
+beats = 8
+
+[[main.letters]]                        # the letters turn up one after another
+set = "tilt"
+across = { beat = 2 }                   # two beats from the first letter to the last one
+order = "middle"
+keys = [{ beat = 0, to = -110 }, { beat = 1, to = 0, ease = "over" }]
+
+[[main.words]]                          # the last word follows the bass
+set = "scale"
+only = -1
+sound = "low"
+quiet = 1
+loud = 1.2
+
+[[main.whole]]                          # everything fades in the last beat
+set = "opacity"
+leave = [{ beat = -1, to = 1 }, { beat = 0, to = 0, ease = "in" }]
+```
+
+What gives a lane its value, one of:
+
+- `keys`: values at times from the start of the phrase, in beats or seconds. With `repeat = { beat = 4 }` they start again and again.
+- `leave`: the same, counted back from the end of the phrase; `beat = 0` is the end.
+- `sound`: `low`, `mid`, `high` or `level`, from the value `quiet` in silence to the value `loud`.
+
+The way to a key: `linear`, `in` (hits at full speed), `out` (settles), `smooth`, `snap` (almost at once), `over` (a little too far and back), `windup` (a little back first), `bounce`, `spring`, `hold` (jumps).
+
+Which words or letters: `only = 3`, `only = [1, -1]`; -1 is the last one. How they follow each other: `each` is the time from one to the next, `across` the time from the first to the last, `order` is `first`, `last`, `middle`, `ends` or `random`.
+
+## What a lane can set
+
+Lengths are in heights of a capital letter, so a motion looks the same on a short and a long text. Angles are in degrees.
+
+| Where it is | |
+|---|---|
+| `x`, `y`, `z` | To the right, up, towards the viewer |
+| `scale` | 1 is the size of the style |
+| `spacing` | More room between the letters; for `whole` and `words` |
+| `tilt`, `turn`, `roll` | The top leans away; like a door, the right side goes away; like a wheel, clockwise |
+| `scatter` | Every part flies its own way, this far |
+| `shake` | Every part jumps about, `every = { beat = 0.125 }` |
+| `wave` | A wave goes through the parts, one takes `every = { beat = 2 }` and is `length = 8` parts long |
+
+| What it looks like | |
+|---|---|
+| `opacity` | 0 to 1 |
+| `reveal` | Uncovered from 0 to 1, `from = "left"`, `right`, `top`, `bottom` or `middle` |
+| `blur` | How far the edges are blurred |
+| `glow` | Light around the letters; 1 is strong |
+| `accent` | From the colour of the style, 0, to its second colour, 1 |
+| `fill`, `outline` | The inside of the letters and the line on their edge, 0 to 1 |
+| `shadow` | 1 is the shadow of the style |
+| `glitch`, `split` | Slices torn aside; red and blue apart |
+| `strips` | Cut into strips, from 0, whole, to 1, gone |
+| `sparkles` | Sparks on the edges, 0 to 1 |
+
+`scatter`, `shake`, `glitch` and `order = "random"` take a `seed`. What moves fast is blurred along its way by itself.
+
+## Style
+
+The theme of the event sets everything, a song changes some of it in `[style]`, and `lock` changes it for one phrase: `font`, `weight`, `size`, `capitals`, `colour`, `glow`, `accent`, `outline`, `shadow` (how dark, 0 to 1) and `shadow_colour`. A change in the theme changes every song that does not say otherwise.

@@ -1,7 +1,9 @@
 //! A song: two text tracks, each a list of phrases. This is the file a person and an AI write.
 
-use crate::style::StylePatch;
-use crate::timeline::{Lane, Part};
+use crate::lane::Lane;
+use crate::motion::{Lanes, Library, Motions, Uses};
+use crate::moves::{Frame, Moves};
+use crate::style::{StylePatch, Theme};
 use serde::Deserialize;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -33,6 +35,11 @@ pub struct Song {
     /// What this song changes on the theme.
     #[serde(default)]
     pub style: StylePatch,
+    /// The motion of every phrase that does not name one.
+    pub motion: Option<Uses>,
+    /// Motions made for this song.
+    #[serde(default)]
+    pub motions: Motions,
     #[serde(default)]
     pub main: Vec<Phrase>,
     #[serde(default)]
@@ -52,13 +59,14 @@ pub struct Phrase {
     /// Style that holds for this phrase whatever the song and the theme say.
     #[serde(default)]
     pub lock: StylePatch,
-    /// Lanes that move the phrase as one piece.
+    /// Named motions. Without it the motion of the song counts, then that of the event.
+    pub motion: Option<Uses>,
+    /// The lanes of this phrase alone, on top of the named motions: of the phrase as one piece,
+    /// of each word around its middle, of each letter around its middle.
     #[serde(default)]
     pub whole: Vec<Lane>,
-    /// Lanes that move each word around its own middle.
     #[serde(default)]
     pub words: Vec<Lane>,
-    /// Lanes that move each letter around its own middle.
     #[serde(default)]
     pub letters: Vec<Lane>,
 }
@@ -92,6 +100,32 @@ impl Song {
         }
     }
 
+    /// The motion of every phrase, by track, with the motions of the event and of the song.
+    pub fn moves(&self, theme: &Theme) -> Result<[Vec<Moves>; 2], SongError> {
+        let library = Library::shipped().with(&theme.motions).with(&self.motions);
+        let nothing = Uses::default();
+        let usual = self.motion.as_ref().or(theme.motion.as_ref());
+        let of = |track: Track| {
+            let phrases = self.track(track).iter();
+            let moves = phrases.map(|phrase| {
+                let uses = phrase.motion.as_ref().or(usual).unwrap_or(&nothing);
+                Moves::new(uses, &library, &phrase.lanes(), &phrase.frame(self.bpm))
+                    .map_err(|problem| self.problem(track, phrase, problem))
+            });
+            moves.collect::<Result<Vec<Moves>, SongError>>()
+        };
+        Ok([of(Track::Main)?, of(Track::Second)?])
+    }
+
+    fn problem(&self, track: Track, phrase: &Phrase, problem: String) -> SongError {
+        SongError::Phrase {
+            song: self.number,
+            track: track.name(),
+            phrase: phrase.number,
+            problem,
+        }
+    }
+
     /// Everything that would only show on the wall as a missing or frozen text.
     fn check(&self) -> Result<(), SongError> {
         if !(self.bpm.is_finite() && self.bpm > 0.0) {
@@ -107,15 +141,10 @@ impl Song {
                 let problem = if twice {
                     Some("this number is used twice".into())
                 } else {
-                    phrase.problem(self.bpm)
+                    phrase.problem()
                 };
                 if let Some(problem) = problem {
-                    return Err(SongError::Phrase {
-                        song: self.number,
-                        track: track.name(),
-                        phrase: phrase.number,
-                        problem,
-                    });
+                    return Err(self.problem(track, phrase, problem));
                 }
             }
         }
@@ -140,27 +169,31 @@ impl Phrase {
         self.text.split_whitespace().map(letter_count).sum()
     }
 
-    fn problem(&self, bpm: f64) -> Option<String> {
+    fn lanes(&self) -> Lanes {
+        Lanes {
+            whole: self.whole.clone(),
+            words: self.words.clone(),
+            letters: self.letters.clone(),
+        }
+    }
+
+    fn frame(&self, bpm: f64) -> Frame {
+        Frame {
+            words: self.word_count(),
+            letters: self.letter_count(),
+            bpm,
+            seconds: self.beats.map(|beats| beats * 60.0 / bpm),
+        }
+    }
+
+    fn problem(&self) -> Option<String> {
         if self.word_count() == 0 {
             return Some("the text is empty".into());
         }
         if self.beats.is_some_and(|b| !(b.is_finite() && b > 0.0)) {
             return Some("`beats` must be more than zero".into());
         }
-        if self.whole.iter().any(|lane| lane.part != Part::TOGETHER) {
-            return Some("`whole`: `only` and `each` are for words and letters".into());
-        }
-        let groups = [
-            ("whole", &self.whole, 1),
-            ("words", &self.words, self.word_count()),
-            ("letters", &self.letters, self.letter_count()),
-        ];
-        groups.iter().find_map(|(name, lanes, parts)| {
-            lanes.iter().enumerate().find_map(|(i, lane)| {
-                let problem = lane.problem(*parts, bpm)?;
-                Some(format!("`{name}` lane {}: {problem}", i + 1))
-            })
-        })
+        None
     }
 }
 
@@ -267,19 +300,75 @@ mod tests {
         }
     }
 
+    fn theme(rest: &str) -> Theme {
+        let style = "[style]\nfont = \"Anton\"\nweight = 400\nsize = 1\ncapitals = true\n\
+                     colour = \"#ffffff\"\nglow = \"#ffffff\"";
+        Theme::from_toml(&format!("name = \"t\"\n{rest}\n{style}")).unwrap()
+    }
+
     #[test]
-    fn lanes_are_checked_against_the_words_and_letters_of_the_text() {
-        let phrase = |group: &str, only: usize| {
+    fn a_problem_of_a_lane_says_in_which_phrase_it_is() {
+        let refused = |lane: &str| {
+            let text = "[[main]]\nnumber = 4\ntext = \"Radujme sa!\"";
+            let song = song(&format!("{text}\n{lane}")).unwrap();
+            song.moves(&theme("")).unwrap_err().to_string()
+        };
+        let keys = "keys = [{ beat = 0, to = 1 }]";
+        assert_eq!(
+            refused(&format!("[[main.words]]\nset = \"glow\"\nonly = 3\n{keys}")),
+            "song 900, main track, phrase 4: `words` lane 1: `only = 3`, but there are 2"
+        );
+        let letter = refused(&format!(
+            "[[main.letters]]\nset = \"glow\"\nonly = 11\n{keys}"
+        ));
+        assert!(letter.contains("there are 10"), "{letter}");
+        assert!(refused("motion = \"slm\"").contains("phrase 4: there is no motion \"slm\""));
+    }
+
+    #[test]
+    fn the_motion_comes_from_the_phrase_the_song_or_the_event() {
+        // Every motion is a glow of its own strength.
+        let motion = |name: &str, glow: u8| {
             format!(
-                "[[main]]\nnumber = 1\ntext = \"Radujme sa!\"\n[[main.{group}]]\nset = \"glow\"\n\
-                 only = {only}\nkeys = [{{ beat = 0, to = 1 }}]"
+                "[[motions.{name}.whole]]\nset = \"glow\"\nkeys = [{{ beat = 0, to = {glow} }}]\n"
             )
         };
-        assert!(song(&phrase("words", 2)).is_ok());
-        assert!(refused(&phrase("words", 3)).contains("`words` lane 1: `only = 3`"));
-        assert!(song(&phrase("letters", 10)).is_ok());
-        assert!(refused(&phrase("letters", 11)).contains("there are 10"));
-        assert!(refused(&phrase("whole", 1)).contains("for words and letters"));
+        let event = |usual: &str| theme(&format!("{usual}\n{}{}", motion("a", 1), motion("b", 2)));
+        let glows = |usual: &str, theme: &Theme| {
+            let text = format!(
+                "{usual}\n{}[[main]]\nnumber = 1\ntext = \"x\"\n\
+                 [[main]]\nnumber = 2\ntext = \"x\"\nmotion = \"b\"\n\
+                 [[second]]\nnumber = 1\ntext = \"x\"\nmotion = []",
+                motion("b", 4)
+            );
+            let [main, second] = song(&text).unwrap().moves(theme).unwrap();
+            let moment = crate::Moment {
+                seconds: 0.0,
+                sound: crate::Sound::SILENCE,
+            };
+            let glow = |moves: &Moves| moves.whole(&moment).paint.glow;
+            [glow(&main[0]), glow(&main[1]), glow(&second[0])]
+        };
+        assert_eq!(glows("", &event("")), [0.0, 4.0, 0.0]);
+        assert_eq!(glows("", &event("motion = \"a\"")), [1.0, 4.0, 0.0]);
+        assert_eq!(
+            glows("motion = [\"a\", \"b\"]", &event("motion = \"a\"")),
+            [5.0, 4.0, 0.0],
+            "the song's own b counts, not that of the event"
+        );
+    }
+
+    #[test]
+    fn a_phrase_ends_after_its_beats() {
+        let text = "[[main]]\nnumber = 1\ntext = \"x\"\nbeats = 4\n[[main.whole]]\n\
+                    set = \"glow\"\nleave = [{ beat = -1, to = 0 }, { beat = 0, to = 1 }]";
+        let [main, _] = song(text).unwrap().moves(&theme("")).unwrap();
+        let glow = |seconds| {
+            let sound = crate::Sound::SILENCE;
+            main[0].whole(&crate::Moment { seconds, sound }).paint.glow
+        };
+        // 120 beats a minute.
+        assert_eq!([glow(1.5), glow(1.75), glow(2.0)], [0.0, 0.5, 1.0]);
     }
 
     #[test]

@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 ws-model = { workspace = true }
 bytemuck = { version = "1", features = ["derive"] }
+glam = "0.34"
 half = { version = "2", features = ["bytemuck"] }
 harfrust = "0.16"
 png = "0.18"

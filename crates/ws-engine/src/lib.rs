@@ -10,13 +10,18 @@ mod atlas;
 mod content;
 mod field;
 mod fonts;
+mod glow;
 mod gpu;
 mod layout;
+mod pipelines;
+mod scene;
+mod space;
 mod still;
 
-pub use content::{Content, Glyph, PrepareError, Scene};
+pub use content::{Content, PrepareError};
 pub use fonts::Fonts;
 pub use gpu::{Drawn, GpuError, Picture, RING, Renderer};
+pub use scene::{Glyph, Scene, Spark};
 pub use still::Still;
 
 /// The wall as the songs are written for it: positions and sizes are in these units, from the

@@ -21,6 +21,10 @@ Everything is in `C:\ProgramData\wall-songs`:
 
 A change of the configuration, the song or the fonts is read when the engine starts. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
 
+## Songs
+
+How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.md).
+
 ## A picture for a file
 
 `wall-songs still --at 2.5 --out picture.png` draws the picture 2.5 seconds after the start of the song, with the same code as the stream.
