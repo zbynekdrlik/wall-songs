@@ -262,7 +262,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use ws_engine::Fonts;
-    use ws_midi::Heard;
+    use ws_midi::{Heard, Note};
     use ws_model::Theme;
 
     fn sample() -> Arc<Prepared> {
@@ -332,6 +332,7 @@ mod tests {
 
         root.remove("songs/900.toml");
         until(&mut show, first, |show| show.index.files.len() == 1);
+        assert_eq!(title(&show).as_deref(), Some("900 t"), "what is on stays");
         assert!(show.follow(second));
         assert_eq!(title(&show).as_deref(), Some("901 t"));
         assert!(show.shelf.is_empty(), "its file is gone");
@@ -344,20 +345,46 @@ mod tests {
         let song = sample();
         let start = Instant::now();
         let cues = notes(start, &[(0, Track::Main, 1)]);
+        let now = start + Duration::from_secs(2);
         let picture = |show: &mut Show, scene: Option<Scene>| {
-            let drawn = show.draw(&cues, start, 2.0).unwrap().unwrap();
+            let drawn = show.draw(&cues, now, 1.0).unwrap().unwrap();
             let drawn = drawn.wait().unwrap().rgba().to_vec();
             let expected = show.renderer.draw(&scene.unwrap_or_default()).unwrap();
             assert!(drawn == expected.unwrap().wait().unwrap().rgba());
             drawn.iter().any(|value| *value > 0)
         };
-        assert!(picture(&mut show, Some(alone(&song, 2.0))), "by itself");
+        assert!(picture(&mut show, Some(alone(&song, 1.0))), "by itself");
         show.want = Want::Deck(6);
-        let by_notes = led(&song, &cues, start);
-        assert!(by_notes != alone(&song, 2.0));
-        picture(&mut show, Some(by_notes));
+        let by_notes = led(&song, &cues, now);
+        assert!(by_notes != alone(&song, 1.0));
+        assert!(picture(&mut show, Some(by_notes)), "by the notes");
         show.there = false;
         assert!(!picture(&mut show, None), "nothing is there");
+    }
+
+    #[test]
+    fn the_tempo_is_that_of_the_song_that_is_there() {
+        let library = Library::open(Path::new("/nowhere"), &Config::default()).unwrap();
+        let mut show = show(library, Want::Alone);
+        let file = show.song().unwrap().song().bpm;
+        let tempo = |tapped| Some(ws_api::Tempo { file, tapped });
+        assert_eq!(show.tempo(&Cues::default()), tempo(None));
+        let start = Instant::now();
+        let mut cues = Cues::default();
+        for tap in 0..8 {
+            let at = start + Duration::from_millis(500 * tap);
+            let (channel, number, velocity) = (1, 69, 100);
+            let note = Note {
+                channel,
+                number,
+                velocity,
+            };
+            cues.push(Heard { at, note });
+        }
+        cues.advance(start + Duration::from_secs(4));
+        assert_eq!(show.tempo(&cues), tempo(Some(120.0)));
+        show.there = false;
+        assert_eq!(show.tempo(&cues), None);
     }
 
     #[test]
