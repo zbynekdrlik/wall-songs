@@ -15,14 +15,19 @@ ws-model = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 leptos = { version = "0.8.23", features = ["csr"] }
+# What the views use of the browser beside what Leptos names itself.
+web-sys = { version = "0.3", features = ["DomRect", "Element"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1"
 # The wasm-bindgen tool must have exactly this version: CI installs it, locally Trunk fetches it.
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
 web-sys = { version = "0.3", features = [
-    "Headers", "Location", "MediaQueryList", "MessageEvent", "RequestInit", "Response", "WebSocket", "Window",
+    "AbortController", "AbortSignal", "BeforeUnloadEvent", "Blob", "CanvasRenderingContext2d", "Headers",
+    "HtmlCanvasElement", "ImageBitmap", "Location", "MediaQueryList", "MessageEvent", "Performance",
+    "RequestInit", "Response", "WebSocket", "Window",
 ] }
 
 [dev-dependencies]

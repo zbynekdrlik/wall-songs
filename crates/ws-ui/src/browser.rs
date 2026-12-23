@@ -1,8 +1,11 @@
 //! The start of the page in the browser, what the service pushes over its WebSockets, and the way
 //! of a tap to it.
 
+mod prepare;
+
 use crate::Page;
 use crate::live::LivePage;
+use crate::prepare::song_of;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::{JsCast, JsValue};
 use serde::de::DeserializeOwned;
@@ -42,9 +45,15 @@ impl Pushed for Live {
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
     console_error_panic_hook::set_once();
+    let path = window().location().pathname().unwrap_or_default();
+    // These pages follow no state: a page that loads itself again would lose what is not saved.
+    match song_of(&path) {
+        Some(Some(number)) => return prepare::song(number),
+        Some(None) => return prepare::songs(),
+        None => {}
+    }
     let (status, set_status) = signal(None);
     connect::<Status>(set_status, StoredValue::new(None));
-    let path = window().location().pathname().unwrap_or_default();
     if path.trim_end_matches('/') == "/live" {
         let (live, set_live) = signal(None);
         connect::<Live>(set_live, StoredValue::new(None));
@@ -59,13 +68,17 @@ pub fn start() {
 /// Seconds that run; they stand still, with the text on, for who does not want moving pictures.
 fn clock() -> ReadSignal<f64> {
     let (now, set_now) = signal(2.0);
-    let still = window().match_media("(prefers-reduced-motion: reduce)");
-    let still = still.ok().flatten().is_some_and(|query| query.matches());
-    if !still {
+    if !stands_still() {
         let seconds = PREVIEW.as_secs_f64();
         set_interval(move || set_now.update(|now| *now += seconds), PREVIEW);
     }
     now
+}
+
+/// Somebody does not want moving pictures.
+fn stands_still() -> bool {
+    let still = window().match_media("(prefers-reduced-motion: reduce)");
+    still.ok().flatten().is_some_and(|query| query.matches())
 }
 
 fn send(tap: Tap) {
