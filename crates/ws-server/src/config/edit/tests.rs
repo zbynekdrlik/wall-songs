@@ -50,11 +50,11 @@ fn a_value_is_replaced_and_everything_else_stays() {
         config.midi.port = "Say \"hi\"".into();
         config.sound.as_mut().unwrap().channels = vec!["a".into(), "b".into()];
     });
+    // A list is written anew; the remarks around it stay.
     let expected = FILE
         .replace("fps = 50 ", "fps = 60 ")
         .replace("'Ableton-FOH'", "'Say \"hi\"'")
-        .replace("\"L\", # left", "\"a\", # left")
-        .replace("\"R\"", "\"b\"");
+        .replace("[\n  \"L\", # left\n  \"R\",\n]", "[\"a\", \"b\"]");
     assert_eq!(done, expected);
     assert_eq!(changed(FILE, |_| {}), FILE);
 }
@@ -128,6 +128,8 @@ port = 'Ableton-FOH'
     let theme = "theme = \"a.toml\"\nfps = 50";
     let without = |config: &mut Config| config.theme = None;
     assert_eq!(changed(theme, without), "fps = 50");
+    let theme = "theme = \"a.toml\"    # of the band\nfps = 50";
+    assert_eq!(changed(theme, without), "# of the band\nfps = 50");
     let theme = "fps = 50\n  theme = \"a.toml\"";
     assert_eq!(changed(theme, without), "fps = 50\n");
 }
@@ -146,12 +148,12 @@ fn other_ways_to_write_a_table_are_kept() {
                     ndi.name = \"y\" # d\nndi.runtime = \"z\"\n";
     assert_eq!(done, expected);
 
-    let machine = "machine = { name = \"songs\", addresses = [\n'10.0.0.7', # a\n] } # b\n";
+    let machine = "machine = { name = 'songs', addresses = ['10.0.0.7'] } # b\n";
     let done = changed(machine, |config| {
         let machine = config.machine.as_mut().unwrap();
         machine.addresses.push("10.0.0.8".into());
     });
-    let more = machine.replace("# a\n", "# a\n\"10.0.0.8\",\n");
+    let more = machine.replace("'10.0.0.7'", "\"10.0.0.7\", \"10.0.0.8\"");
     assert_eq!(done, more);
 
     let machine = "machine = { name = \"songs\", addresses = [] } # a\n";

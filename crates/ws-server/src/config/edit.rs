@@ -1,13 +1,15 @@
 //! A changed configuration in the text of `config.toml`. People write that file, with remarks for
 //! each other, so only what changes is replaced and all the rest stays byte for byte. A value
-//! that goes away leaves the remarks around it.
-
-mod list;
+//! that goes away leaves the remarks around it. A list is one value: when it changes, the remarks
+//! inside it go.
 
 use super::Config;
 use serde_json::Value;
 use std::ops::Range;
 use toml_edit::{Document, Item, Table, Value as Written};
+
+/// There are many ways to write the same thing, and not all of them are known here.
+const ELSEWHERE: &str = "config.toml is written in a way that can only be changed there";
 
 /// The text that says `after`, with as much of `text` as possible.
 pub fn apply(text: &str, after: &Config) -> Result<String, String> {
@@ -25,22 +27,15 @@ pub fn apply(text: &str, after: &Config) -> Result<String, String> {
             new => changed = set(&changed, None, key, new)?,
         }
     }
-    // There are many ways to write the same thing, and what is there now is what counts.
+    // What the file says now is what counts.
     if Config::parse(&changed)? != *after {
-        return Err(elsewhere());
+        return Err(ELSEWHERE.into());
     }
     Ok(changed)
 }
 
 fn json(config: &Config) -> Result<Value, String> {
     serde_json::to_value(config).map_err(|e| e.to_string())
-}
-
-fn elsewhere() -> String {
-    format!(
-        "{} is written in a way that can only be changed there",
-        Config::FILE
-    )
 }
 
 /// A part of the text and what takes its place.
@@ -68,7 +63,9 @@ fn set(text: &str, table: Option<&str>, key: &str, value: &Value) -> Result<Stri
             _ => None,
         },
     };
-    edits.map(|edits| splice(text, edits)).ok_or_else(elsewhere)
+    edits
+        .map(|edits| splice(text, edits))
+        .ok_or(ELSEWHERE.into())
 }
 
 /// In a table with a line for each key, or at the top of the file.
@@ -80,7 +77,7 @@ fn in_lines(
     new: Option<String>,
 ) -> Option<Vec<Edit>> {
     match (table.get(key), new) {
-        (Some(item), Some(new)) => Some(vec![value(text, item.as_value()?, new)?]),
+        (Some(item), Some(new)) => Some(vec![(item.as_value()?.span()?, new)]),
         (Some(_), None) => {
             let mut cuts = Vec::new();
             cut(text, table, key, &mut cuts)?;
@@ -112,18 +109,11 @@ fn in_lines(
     }
 }
 
-/// Another value in the place of `old`.
-fn value(text: &str, old: &Written, new: String) -> Option<Edit> {
-    let span = old.span()?;
-    let list = list::written(&text[span.clone()], &new);
-    Some((span, list.unwrap_or(new)))
-}
-
 /// `table = { key = value }`.
 fn in_braces(text: &str, table: &Written, key: &str, new: Option<String>) -> Option<Edit> {
     let old = table.as_inline_table()?.get(key);
     if let (Some(old), Some(new)) = (old, &new) {
-        return value(text, old, new.clone());
+        return Some((old.span()?, new.clone()));
     }
     let span = table.span()?;
     let mut table: Written = text[span.clone()].parse().ok()?;
