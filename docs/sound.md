@@ -1,6 +1,10 @@
 # The sound of the band
 
-The motions of the texts follow the band. A program of its own, `wall-songs-ears`, is a Dante
+The motions of the texts follow the drums of the band for now (`DRUMS IEM L/R` in the Dante network).
+The goal is the track that the band has in Ableton for driving visuals (`AUDIO FFT`, `FFT RESOLUME
+L/R`): there it chooses which clip drives them, and cuts and shapes it, so that things move only
+where it wants. That track has not been filled for a long time (owner, 23.12.2026); once it is, the
+change is one patch in Dante Controller. A program of its own, `wall-songs-ears`, is a Dante
 device on the songs PC: it receives two channels, makes values out of them (how strong the low,
 middle and high tones are, the hits of the kick and the snare, the mood) and tells the service
 about 375 times a second. The sound itself never leaves it.
@@ -57,9 +61,8 @@ of the ears says what is wrong.
 | `hearing` | the band is heard; `level` says how strong it is now |
 | `file`, `madeup` | a replay with and without a file of sound (`docs/notes.md`) |
 
-When phrases have been coming for 3 minutes without any sound, the page says that the band is not
-heard. What is received are the drums alone, and songs have long parts without them: 100 s of phrases
-in the longest one so far.
+Silence is no trouble, however long: songs have long parts without drums, and on a track of its own
+the band leaves empty what should not move. The page says how strong the sound is.
 
 Only one of them runs at a time: a second one would be another device with the same name, so it
 ends at once and says why in the log.

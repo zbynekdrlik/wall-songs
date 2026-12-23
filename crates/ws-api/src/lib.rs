@@ -284,8 +284,6 @@ pub struct Sound {
     pub error: Option<String>,
     /// How strong it is now, 1 is the strongest of the last while.
     pub level: f32,
-    /// For how long phrases have been coming since there was a sound the last time.
-    pub unheard_s: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

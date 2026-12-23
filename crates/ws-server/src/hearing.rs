@@ -12,8 +12,6 @@ use ws_sound::{Recorded, later};
 /// Values older than this say nothing about now. They come every few milliseconds and are about
 /// 15 ms old by then, the way through the Dante network.
 const OLD: Duration = Duration::from_millis(200);
-/// Under this a sound cannot be seen. A value goes down slowly and never quite ends.
-const SILENT: f32 = 0.01;
 
 /// What a picture hears: the sound of its moment, and that of one [`SHUTTER`] before, so that what
 /// follows the loudness is blurred along its way.
@@ -34,10 +32,6 @@ pub struct Hearing {
     /// The last values of the band. The first ones are one [`SHUTTER`] older than the newest.
     values: VecDeque<(Instant, Sound)>,
     level: f32,
-    /// Whether there is any sound now, if only a soft one.
-    heard: bool,
-    /// The first and the last phrase that came since there was a sound.
-    unheard: Option<(Instant, Instant)>,
 }
 
 impl Hearing {
@@ -46,8 +40,6 @@ impl Hearing {
             source,
             values: VecDeque::new(),
             level: 0.0,
-            heard: false,
-            unheard: None,
         }
     }
 
@@ -84,23 +76,8 @@ impl Hearing {
                 Some(sounds.map(|sound| sound.unwrap_or(Sound::SILENCE)))
             }
         };
-        let now = sounds.map_or(Sound::SILENCE, |[now, _]| now);
-        self.level = now.level;
-        // Soft strings move one part of the sound when the whole does not count as music yet.
-        let values = [now.low, now.mid, now.high, now.level];
-        self.heard = values.iter().any(|value| *value >= SILENT);
-        if self.heard {
-            self.unheard = None;
-        }
+        self.level = sounds.map_or(0.0, |[now, _]| now.level);
         sounds
-    }
-
-    /// Ableton asked for a phrase. When it plays, there should be a sound too.
-    pub fn phrase(&mut self, now: Instant) {
-        if !self.heard {
-            let first = self.unheard.map_or(now, |(first, _)| first);
-            self.unheard = Some((first, now));
-        }
     }
 
     /// Writes down what the last picture was drawn with. How the listening to the band goes is
@@ -112,8 +89,6 @@ impl Hearing {
             Source::Band(_) => {}
         }
         sound.level = self.level;
-        let unheard = self.unheard.map(|(first, last)| last - first);
-        sound.unheard_s = unheard.map_or(0, |time| time.as_secs());
     }
 }
 
@@ -222,89 +197,24 @@ mod tests {
     }
 
     #[test]
-    fn it_tells_how_strong_the_sound_is_and_for_how_long_phrases_come_without_one() {
+    fn it_tells_how_strong_the_sound_is() {
         let (tell, news) = channel();
         let mut hearing = Hearing::new(Source::Band(news));
-        let start = Instant::now();
-        let mut picture = |s, level, phrase| {
-            let now = start + Duration::from_secs(s);
+        let mut told = ws_api::Sound {
+            state: SoundState::Hearing,
+            ..Default::default()
+        };
+        for level in [0.5, 0.0] {
             let sound = Sound {
                 level,
                 ..Sound::SILENCE
             };
+            let now = Instant::now();
             tell.send((now, sound)).unwrap();
             hearing.at(now);
-            if phrase {
-                hearing.phrase(now);
-            }
-            let mut told = ws_api::Sound {
-                state: SoundState::Hearing,
-                ..Default::default()
-            };
             hearing.tell(&mut told);
             assert_eq!((told.state, told.level), (SoundState::Hearing, level));
-            told.unheard_s
-        };
-        assert_eq!(picture(1, 0.5, true), 0);
-        assert_eq!(picture(2, 0.009, false), 0);
-        // One phrase after the end of a song says nothing.
-        assert_eq!(picture(3, 0.0, true), 0);
-        assert_eq!(picture(60, 0.0, false), 0);
-        assert_eq!(picture(63, 0.0, true), 60);
-        assert_eq!(picture(70, 0.0, false), 60, "only phrases count");
-        assert_eq!(picture(75, 0.0, true), 72);
-        assert_eq!(picture(76, 0.01, true), 0, "there it is");
-        assert_eq!(picture(77, 0.0, true), 0);
-        assert_eq!(picture(79, 0.0, true), 2);
-    }
-
-    #[test]
-    fn a_sound_too_soft_for_the_whole_is_heard_all_the_same() {
-        let start = Instant::now();
-        let unheard = |sound: Sound| {
-            let (tell, news) = channel();
-            let mut hearing = Hearing::new(Source::Band(news));
-            for seconds in [0, 30] {
-                let now = start + Duration::from_secs(seconds);
-                tell.send((now, sound)).unwrap();
-                hearing.at(now);
-                hearing.phrase(now);
-            }
-            let mut told = ws_api::Sound::default();
-            hearing.tell(&mut told);
-            told.unheard_s
-        };
-        let silence = Sound::SILENCE;
-        assert_eq!(unheard(silence), 30);
-        // The mood goes on when nobody plays.
-        assert_eq!(
-            unheard(Sound {
-                mood: 0.5,
-                ..silence
-            }),
-            30
-        );
-        assert_eq!(
-            unheard(Sound {
-                low: 0.01,
-                ..silence
-            }),
-            0
-        );
-        assert_eq!(
-            unheard(Sound {
-                mid: 0.01,
-                ..silence
-            }),
-            0
-        );
-        assert_eq!(
-            unheard(Sound {
-                high: 0.01,
-                ..silence
-            }),
-            0
-        );
+        }
     }
 
     #[test]

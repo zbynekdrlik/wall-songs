@@ -1,4 +1,5 @@
 use super::*;
+use crate::SoundState;
 use crate::{Engine, Event, Link, Midi, Output, PowerState, Presenter, Sound};
 
 /// Everything as it should be.
@@ -232,14 +233,15 @@ fn a_song_of_the_event_without_a_text_is_told() {
 #[test]
 fn a_band_that_is_not_heard_is_told() {
     use SoundState as S;
-    let told = |state, unheard_s, error: Option<&str>| {
+    let told = |state, error: Option<&str>| {
         after(|s| {
-            (s.sound.state, s.sound.unheard_s) = (state, unheard_s);
+            s.sound.state = state;
             s.sound.error = error.map(str::to_string);
         })
     };
-    for state in [S::Starting, S::Unset, S::File, S::MadeUp] {
-        assert_eq!(told(state, 99, None), [], "{state:?}");
+    // Songs have long parts without drums: hearing is no trouble however quiet it is.
+    for state in [S::Starting, S::Unset, S::Hearing, S::File, S::MadeUp] {
+        assert_eq!(told(state, None), [], "{state:?}");
     }
     for (state, fault) in [
         (S::Missing, "program, ktorý počúva kapelu, nebeží"),
@@ -253,13 +255,11 @@ fn a_band_that_is_not_heard_is_told() {
         ),
     ] {
         let expected = one(Health::Warn, &format!("Nepočuť kapelu: {fault}"));
-        assert_eq!(told(state, 0, None), expected, "{state:?}");
+        assert_eq!(told(state, None), expected, "{state:?}");
     }
     let failed = "Nepočuť kapelu: nedá sa spustiť, skúša sa znova: no device";
     let expected = one(Health::Warn, failed);
-    assert_eq!(told(S::Failed, 0, Some("no device")), expected);
-    // The band has a track for driving the visuals, and leaves it empty where nothing should move.
-    assert_eq!(told(S::Hearing, 600, None), []);
+    assert_eq!(told(S::Failed, Some("no device")), expected);
 }
 
 #[test]

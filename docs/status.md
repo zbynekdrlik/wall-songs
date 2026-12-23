@@ -28,7 +28,7 @@ While it is off, there is none: somebody wanted that.
 | `warn` | nobody can say whether that computer is connected: somebody is, over that port, but the name cannot be looked up |
 | `warn` | Presenter does not answer |
 | `warn` | a song of the nearest event would have no text |
-| `warn` | the band is not heard ([`sound.md`](sound.md)) |
+| `warn` | the sound that drives the motions cannot come ([`sound.md`](sound.md)) |
 
 What a receiver of the stream loses on its side is not known here; NDI tells it only to the receiver.
 

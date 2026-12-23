@@ -136,11 +136,6 @@ fn run(
             show.keep(outside.texts.clone());
         }
         let (heard, news) = outside.listen(due.instant, show.index(), board);
-        // A song is often chosen long before it is played, a phrase only when it is. A slide or a
-        // tap may come without the band as well.
-        if heard.iter().any(|cue| matches!(cue, Cue::Phrase(..))) {
-            outside.hearing.phrase(due.instant);
-        }
         let cues = &outside.cues;
         let want = cues.want(show.index());
         let changed = show.follow(want.clone());

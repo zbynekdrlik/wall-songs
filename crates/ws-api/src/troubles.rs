@@ -2,8 +2,7 @@
 //! rig before an event, which reads it from `GET /api/status`.
 
 use crate::{
-    EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness,
-    SoundState, Status,
+    EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness, Status,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -41,9 +40,6 @@ impl Trouble {
 
 /// So much of the set rate has to go out. A few late pictures are no trouble.
 const ENOUGH: f32 = 0.95;
-/// So long phrases may come without a sound. It is the drums that are heard, and verses and
-/// choruses without them went on for 100 seconds in the songs of one event.
-const PATIENCE_MIN: u64 = 3;
 
 impl Status {
     /// Everything that is wrong, the worst first. Nothing is while it is off: that was somebody's
@@ -166,17 +162,13 @@ impl Status {
         })
     }
 
-    /// The motions should follow the band, but they cannot.
+    /// The motions should follow the band, but they cannot. Silence is no trouble: songs have long
+    /// parts without drums.
     fn of_the_sound(&self) -> Option<Trouble> {
-        let sound = &self.sound;
-        let why = match (sound.state.fault(), &sound.error) {
-            (Some(fault), Some(error)) => format!("{fault}: {error}"),
-            (Some(fault), None) => fault.into(),
-            (None, _) => {
-                let minutes = sound.unheard_s / 60;
-                let silent = sound.state == SoundState::Hearing && minutes >= PATIENCE_MIN;
-                silent.then(|| format!("texty idú už {minutes} min a zvuk je stále ticho"))?
-            }
+        let fault = self.sound.state.fault()?;
+        let why = match &self.sound.error {
+            Some(error) => format!("{fault}: {error}"),
+            None => fault.into(),
         };
         Some(Trouble {
             health: Health::Warn,

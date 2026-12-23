@@ -860,30 +860,6 @@ fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
 }
 
 #[test]
-fn phrases_without_a_sound_are_counted() {
-    let root = Root::with_songs("unheard");
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 48_000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let sound = root.path.join("silence.wav");
-    let mut file = hound::WavWriter::create(&sound, spec).unwrap();
-    (0..48_000).for_each(|_| file.write_sample(0_i16).unwrap());
-    file.finalize().unwrap();
-    root.write("notes.txt", "0 deck 6\n0 main 1\n1 main 3\n2.5 main 1\n");
-    let notes = root.path.join("notes.txt");
-    let arguments = ["replay", notes.to_str().unwrap(), "--sound"];
-    let mut service = root.start_with(&[&arguments[..], &[sound.to_str().unwrap()]].concat());
-    let counted = service.until(|s| s.sound.unheard_s > 0 && s.midi.state == MidiState::Ended);
-    assert_eq!(counted.sound.state, SoundState::File);
-    // From the first phrase to the last one. The note of a song is no phrase.
-    let counted = service.until(|s| s.sound.unheard_s >= 2).sound.unheard_s;
-    assert!((2..20).contains(&counted), "{counted}");
-}
-
-#[test]
 fn a_replay_says_that_its_sound_is_not_the_band() {
     let root = Root::with_songs("made-up");
     let mut service = root.replay("0 deck 6\n0 main 1\n");
