@@ -1263,6 +1263,10 @@ mod tests {
         run.place(3_300, 900, 12.0);
         run.push_input(3_400, Input::Place(None));
         assert_eq!(run.parts(3_450), [Some(Some(0)), None]);
+        // Now it is in the next passage, but the phrase began before the edge.
+        run.push(4_000, main(3));
+        run.place(4_400, 900, 20.2);
+        assert_eq!(run.parts(4_450), [Some(Some(0)), None]);
     }
 
     #[test]
