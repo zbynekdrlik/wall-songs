@@ -41,8 +41,9 @@ impl Trouble {
 
 /// So much of the set rate has to go out. A few late pictures are no trouble.
 const ENOUGH: f32 = 0.95;
-/// So long phrases may come without a sound; a song can begin softly.
-const PATIENCE_S: u64 = 10;
+/// So long phrases may come without a sound. It is the drums that are heard, and verses and
+/// choruses without them went on for 100 seconds in the songs of one event.
+const PATIENCE_MIN: u64 = 3;
 
 impl Status {
     /// Everything that is wrong, the worst first.
@@ -165,9 +166,9 @@ impl Status {
             (Some(fault), Some(error)) => format!("{fault}: {error}"),
             (Some(fault), None) => fault.into(),
             (None, _) => {
-                let silent = sound.state == SoundState::Hearing && sound.unheard_s >= PATIENCE_S;
-                let seconds = silent.then_some(sound.unheard_s)?;
-                format!("texty idú už {seconds} s a zvuk je stále ticho")
+                let minutes = sound.unheard_s / 60;
+                let silent = sound.state == SoundState::Hearing && minutes >= PATIENCE_MIN;
+                silent.then(|| format!("texty idú už {minutes} min a zvuk je stále ticho"))?
             }
         };
         Some(Trouble {

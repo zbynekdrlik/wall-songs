@@ -53,7 +53,9 @@ of the ears says what is wrong.
 | `hearing` | the band is heard; `level` says how strong it is now |
 | `file`, `madeup` | a replay with and without a file of sound (`docs/notes.md`) |
 
-When phrases have been coming for 10 s without any sound, the page says that the band is not heard.
+When phrases have been coming for 3 minutes without any sound, the page says that the band is not
+heard. What is received are the drums alone, and songs have long parts without them: 100 s of phrases
+in the longest one so far.
 
 Only one of them runs at a time: a second one would be another device with the same name, so it
 ends at once and says why in the log.
