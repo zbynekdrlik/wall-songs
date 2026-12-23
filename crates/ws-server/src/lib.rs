@@ -2,7 +2,8 @@
 //! own clock; the web server only reads what they write on the [`Board`]. So a page can come,
 //! go or hang and the picture does not notice. Songs are read, prepared and opened on a thread
 //! of their own ([`stand`]). What comes from outside ([`input`]) goes through one queue
-//! ([`notes`]), and [`cues`] decides what is on because of it.
+//! ([`notes`]), and [`cues`] decides what is on because of it. All of this is one [`work`], which
+//! the [`switch`] can stop and start while the page stays.
 
 pub mod bench;
 pub mod board;
@@ -11,6 +12,7 @@ pub mod choices;
 pub mod clip;
 pub mod command;
 pub mod config;
+pub mod contract;
 pub mod cues;
 pub mod decks;
 pub mod ears;
@@ -32,14 +34,17 @@ pub mod recording;
 pub mod report;
 pub mod resume;
 pub mod run;
+pub mod settings;
 pub mod show;
 pub mod stand;
+pub mod switch;
 pub mod tempo;
 #[cfg(test)]
 mod testing;
 pub mod texts;
 pub mod times;
 pub mod web;
+pub mod work;
 
 pub use board::Board;
 pub use config::Config;

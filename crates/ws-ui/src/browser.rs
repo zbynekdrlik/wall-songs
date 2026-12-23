@@ -1,11 +1,11 @@
 //! The start of the page in the browser, what the service pushes over its WebSockets, and the way
-//! of a tap to it.
+//! of a tap to it, also of the one that turns it on.
 
 mod prepare;
 
-use crate::Page;
 use crate::live::LivePage;
 use crate::prepare::song_of;
+use crate::{Asked, LOST, Page, refusal};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::{JsCast, JsValue};
 use serde::de::DeserializeOwned;
@@ -61,7 +61,9 @@ pub fn start() {
         let tap = Callback::new(send);
         mount_to_body(move || view! { <LivePage status=status live=live now=now tap=tap/> });
     } else {
-        mount_to_body(move || view! { <Page status=status/> });
+        let asked = RwSignal::new(Asked::default());
+        let on = Callback::new(move |()| turn_on(asked));
+        mount_to_body(move || view! { <Page status=status asked=asked on=on/> });
     }
 }
 
@@ -91,18 +93,38 @@ fn send(tap: Tap) {
 
 async fn post(tap: &Tap) -> Result<(), JsValue> {
     let body = serde_json::to_string(tap).map_err(|e| e.to_string())?;
-    let init = RequestInit::new();
-    init.set_method("POST");
-    init.set_body(&body.into());
-    let headers = web_sys::Headers::new()?;
-    headers.set("content-type", "application/json")?;
-    init.set_headers(&headers);
-    let answer = window().fetch_with_str_and_init("/api/live/tap", &init);
-    let answer: Response = JsFuture::from(answer).await?.dyn_into()?;
+    let answer = ask("POST", "/api/live/tap", &body).await?;
     match answer.ok() {
         true => Ok(()),
         false => Err(format!("the service answered {}", answer.status()).into()),
     }
+}
+
+fn turn_on(asked: RwSignal<Asked>) {
+    asked.set(Asked::Waiting);
+    leptos::task::spawn_local(async move {
+        let refused = match ask("PUT", "/api/state", r#"{"state":"on"}"#).await {
+            Ok(answer) if answer.ok() => None,
+            Ok(answer) => {
+                let text = async { JsFuture::from(answer.text().ok()?).await.ok()?.as_string() };
+                let text = text.await.unwrap_or_default();
+                Some(refusal(answer.status(), &text))
+            }
+            Err(_) => Some(LOST.into()),
+        };
+        asked.set(refused.map_or(Asked::Nothing, Asked::Refused));
+    });
+}
+
+async fn ask(method: &str, path: &str, body: &str) -> Result<Response, JsValue> {
+    let init = RequestInit::new();
+    init.set_method(method);
+    init.set_body(&body.into());
+    let headers = web_sys::Headers::new()?;
+    headers.set("content-type", "application/json")?;
+    init.set_headers(&headers);
+    let answer = window().fetch_with_str_and_init(path, &init);
+    JsFuture::from(answer).await?.dyn_into()
 }
 
 /// Opens one connection; when it ends, the next one is opened after a pause.

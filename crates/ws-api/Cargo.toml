@@ -7,6 +7,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+rig-service = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]

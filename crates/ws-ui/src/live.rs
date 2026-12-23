@@ -29,6 +29,9 @@ pub fn LivePage(
     tap: Callback<Tap>,
 ) -> impl IntoView {
     let there = Memo::new(move |_| live.with(Option::is_some));
+    let off = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(Status::is_off)));
+    // While it is off, a tap would do nothing.
+    let works = move || there.get() && !off.get();
     let title = part(live, |live| live.title.clone());
     let song = part(live, |live| live.song.clone());
     let title = move || match (there.get(), title.get()) {
@@ -37,7 +40,7 @@ pub fn LivePage(
         (true, None) => "Zatiaľ nehrá žiadna skladba".into(),
     };
     let alone = move || {
-        let waits = there.get() && song.with(Option::is_none);
+        let waits = works() && song.with(Option::is_none);
         waits.then(
             || view! { <p class="remark">"Čaká sa na skladbu z Abletonu alebo z Presentera."</p> },
         )
@@ -46,7 +49,7 @@ pub fn LivePage(
     let trouble = Memo::new(move |_| {
         status.with(|status| {
             let status = status.as_ref()?;
-            let wrong = status.health() != Health::Ok;
+            let wrong = status.health() != Health::Ok || status.is_off();
             wrong.then(|| (state_class(Some(status)), status.headline()))
         })
     });
@@ -67,7 +70,7 @@ pub fn LivePage(
         })
     };
     let rest = move || {
-        there.get().then(|| {
+        works().then(|| {
             view! {
                 <div class="sides">
                     <div>

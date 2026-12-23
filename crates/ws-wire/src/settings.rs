@@ -1,9 +1,12 @@
 //! `[sound]` of `config.toml`, which both programs read.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+/// How many sets of ports there are for the Dante devices of one computer.
+pub const SLOTS: u16 = 15;
 
 /// The Dante device that receives the band.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     /// Its name in the Dante network.

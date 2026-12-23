@@ -10,16 +10,17 @@ use crate::library::{Library, Listed, Prepared};
 use crate::show;
 use jpeg_encoder::ColorType;
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use time::OffsetDateTime;
 use tracing::info;
+use ws_api::PowerState;
 use ws_api::prepare::LETTERS;
 use ws_engine::{GpuError, Renderer, Still};
 use ws_model::{Song, Track};
+use ws_wire::file;
 
 /// The width of one picture alone, and of one in a row.
 const WIDTH: [u32; 2] = [1280, 480];
@@ -39,6 +40,10 @@ const LONGEST: f64 = 3600.0;
 /// Bytes of a song file: far more than a song has (30 kB).
 const LARGEST: usize = 256 * 1024;
 
+/// What a tool answers that needs more than files.
+pub const OFF: &str = "wall-songs is off: until somebody turns it on, nothing is drawn, and nobody \
+    knows the event or which files are broken";
+
 pub struct Bench {
     root: PathBuf,
     /// One drawing at a time: the graphics card is needed for the wall.
@@ -50,8 +55,26 @@ pub struct Bench {
 }
 
 /// The graphics card, opened for pictures of a size. It stays open: every opening holds up the
-/// card for about 40 ms, and with it the picture for the wall.
-type Cards = BTreeMap<[u32; 2], Renderer>;
+/// card for about 40 ms, and with it the picture for the wall. Only while wall-songs is off it is
+/// not even opened.
+#[derive(Default)]
+struct Cards {
+    off: bool,
+    open: BTreeMap<[u32; 2], Renderer>,
+}
+
+impl Cards {
+    fn remove(&mut self, size: &[u32; 2]) -> Result<Option<Renderer>, String> {
+        if self.off {
+            return Err(OFF.into());
+        }
+        Ok(self.open.remove(size))
+    }
+
+    fn insert(&mut self, size: [u32; 2], renderer: Renderer) {
+        self.open.insert(size, renderer);
+    }
+}
 
 /// What became of a song that was written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +130,15 @@ impl Bench {
 
     fn alone(&self) -> MutexGuard<'_, Cards> {
         self.cards.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Off gives the graphics card back, after the drawing that may be running.
+    pub fn switch(&self, state: PowerState) {
+        let mut cards = self.alone();
+        cards.off = state == PowerState::Off;
+        if cards.off {
+            cards.open.clear();
+        }
     }
 
     /// What is there now; nothing of it is kept.
@@ -413,29 +445,18 @@ fn replace(path: &Path, before: Option<&[u8]>, text: &str) -> std::io::Result<Op
         name.push(end);
         PathBuf::from(name)
     };
-    let new = beside(".new");
     let kept = before.map(|_| beside(&format!(".{}", stamp(OffsetDateTime::now_utc()))));
-    let replaced = write(&new, text.as_bytes())
-        .and_then(|()| match (&kept, before) {
-            (Some(kept), Some(before)) => write(kept, before),
-            _ => Ok(()),
-        })
-        .and_then(|()| std::fs::rename(&new, path));
-    if replaced.is_err() {
+    let written = match (&kept, before) {
+        (Some(kept), Some(before)) => file::write(kept, before),
+        _ => Ok(()),
+    };
+    let replaced = written.and_then(|()| file::replace(path, text));
+    if let (Err(_), Some(kept)) = (&replaced, &kept) {
         // What a failed attempt leaves would look like an older version. The file may not be
         // there, and the reason to tell is the first one.
-        for left in [&Some(new), &kept].into_iter().flatten() {
-            let _ = std::fs::remove_file(left);
-        }
+        let _ = std::fs::remove_file(kept);
     }
     replaced.map(|()| kept)
-}
-
-/// Writes a file as far as the disk.
-fn write(path: &Path, text: &[u8]) -> std::io::Result<()> {
-    let mut file = std::fs::File::create(path)?;
-    file.write_all(text)?;
-    file.sync_all()
 }
 
 /// A time that can stand in the name of a file on every system; a later one is sorted after it.
@@ -461,7 +482,7 @@ fn with_card<T>(
     draw: impl FnOnce(&mut Renderer) -> Result<T, GpuError>,
 ) -> Result<T, String> {
     let told = |e: GpuError| e.to_string();
-    let mut renderer = match cards.remove(&size) {
+    let mut renderer = match cards.remove(&size)? {
         Some(mut open) => {
             let letters = open.loader().load(&song.content).map_err(told)?;
             open.change(letters);

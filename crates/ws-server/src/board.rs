@@ -10,13 +10,15 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use tokio::sync::watch;
 use ws_api::{
-    Asks, Engine, EngineState, LastNote, Midi, Output, OutputState, Presenter, Songs, Sound, Status,
+    Asks, Engine, EngineState, LastNote, Midi, Output, OutputState, PowerState, Presenter, Songs,
+    Sound, Status,
 };
 use ws_midi::Heard;
 use ws_model::Track;
 
 pub struct Board {
     started: Instant,
+    state: Mutex<PowerState>,
     engine: Mutex<Engine>,
     output: Mutex<Output>,
     rate: Mutex<Rate>,
@@ -35,6 +37,7 @@ impl Default for Board {
     fn default() -> Board {
         Board {
             started: Instant::now(),
+            state: Mutex::default(),
             engine: Mutex::default(),
             output: Mutex::default(),
             rate: Mutex::default(),
@@ -55,6 +58,25 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Board {
+    /// Nobody works now. Whoever starts next writes on an empty board; off, it stays empty.
+    pub fn clear(&self, state: PowerState) {
+        *lock(&self.state) = state;
+        *lock(&self.engine) = Engine::default();
+        *lock(&self.output) = Output::default();
+        *lock(&self.rate) = Rate::default();
+        *lock(&self.midi) = Midi::default();
+        *lock(&self.cue) = None;
+        *lock(&self.sound) = Sound::default();
+        *lock(&self.presenter) = Presenter::default();
+        *lock(&self.songs) = Songs::default();
+        *lock(&self.event) = Desk::default();
+        self.live(Shown::default());
+    }
+
+    pub fn state(&self) -> PowerState {
+        *lock(&self.state)
+    }
+
     pub fn status(&self) -> Status {
         // Both are written at every picture and note, so they are not held while the rest is read.
         let rate = lock(&self.rate).rate(Instant::now());
@@ -62,6 +84,7 @@ impl Board {
         Status {
             version: VERSION.into(),
             uptime_s: self.started.elapsed().as_secs(),
+            state: self.state(),
             engine: lock(&self.engine).clone(),
             output: Output {
                 rate,
@@ -206,6 +229,44 @@ mod tests {
             assert_eq!(last.asks, asks);
             assert!((5..60).contains(&last.ago_s), "{last:?}");
         }
+    }
+
+    #[test]
+    fn a_cleared_board_says_only_whether_it_is_on() {
+        let board = Board::default();
+        assert_eq!(board.state(), PowerState::On);
+        let empty = board.status();
+        board.engine(|engine| engine.state = EngineState::Drawing);
+        board.sending("NDI", Instant::now() - Duration::from_secs(60));
+        board.sent(Instant::now());
+        board.midi(|midi| midi.port = Some("port".into()));
+        let cue = Cue::Deck(6);
+        let (at, note) = (Instant::now(), cue.note().unwrap());
+        board.cue(Heard { at, note }, cue);
+        board.sound(|sound| sound.error = Some("x".into()));
+        board.presenter(|presenter| presenter.error = Some("x".into()));
+        board.songs(Songs {
+            preparing: true,
+            ..Songs::default()
+        });
+        board.event(Desk::asking);
+        let mut shown = Shown::default();
+        shown.live.black = true;
+        board.live(shown);
+        let mut page = board.watch();
+        let full = board.status();
+
+        board.clear(PowerState::Off);
+        let off = Status {
+            state: PowerState::Off,
+            ..empty.clone()
+        };
+        assert_eq!(board.status(), off);
+        assert_ne!(full.output.rate, None);
+        assert!(page.has_changed().unwrap());
+        assert_eq!(*page.borrow_and_update(), Shown::default());
+        board.clear(PowerState::On);
+        assert_eq!(board.status(), empty);
     }
 
     #[test]

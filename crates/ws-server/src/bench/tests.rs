@@ -384,7 +384,7 @@ fn the_graphics_card_stays_open_for_the_next_picture() {
     root.write("config.toml", WALL);
     root.write("songs/900.toml", DAWN);
     let bench = root.bench();
-    let open = || bench.alone().keys().copied().collect::<Vec<_>>();
+    let open = || bench.alone().open.keys().copied().collect::<Vec<_>>();
     let [first, third] = [1, 3].map(|number| phrase(Track::Main, number));
     let before = drawn(&bench, &first, 4.0);
     assert_eq!(open(), [[1280, 192]]);
@@ -401,6 +401,17 @@ fn the_graphics_card_stays_open_for_the_next_picture() {
 
     bench.row(&first, 0.0, None, 2).unwrap();
     assert_eq!(open(), [[480, 72], [1280, 192]]);
+
+    // Until it is switched off.
+    bench.switch(PowerState::Off);
+    assert!(open().is_empty());
+    let refused = bench.picture(&first, 4.0).unwrap_err();
+    assert_eq!(refused, OFF);
+    let no_film = bench.film(&first, bench.turn(false)).unwrap_err();
+    assert_eq!(no_film, OFF);
+    assert!(open().is_empty());
+    bench.switch(PowerState::On);
+    assert!(drawn(&bench, &first, 4.0) == before);
 }
 
 #[test]
@@ -531,7 +542,7 @@ fn a_film_shows_the_whole_phrase_picture_by_picture() {
 
     // It is drawn on the card for the small pictures, and a draft is drawn as well.
     assert_eq!(
-        bench.alone().keys().copied().collect::<Vec<_>>(),
+        bench.alone().open.keys().copied().collect::<Vec<_>>(),
         [[480, 72]]
     );
     let draft = Phrase {

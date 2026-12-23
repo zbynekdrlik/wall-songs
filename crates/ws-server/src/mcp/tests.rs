@@ -30,9 +30,9 @@ impl Site {
         let board = Arc::new(Board::default());
         let router = web::router(
             board.clone(),
-            Service::new(None),
+            Arc::new(Service::new(None)),
             Arc::new(|_| {}),
-            root.clone(),
+            Arc::new(Bench::new(root.clone())),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -170,6 +170,28 @@ async fn the_event_and_the_songs_are_told() {
     let file = std::path::Path::new("songs").join("900.toml");
     let listed = json!({ "number": 900, "title": "Koleda", "phrases": 2, "file": file });
     assert_eq!(songs, json!({ "files": [listed], "broken": broken }));
+
+    // An empty event would be the wrong answer.
+    site.board.clear(ws_api::PowerState::Off);
+    for tool in ["event", "songs"] {
+        assert_eq!(site.call(tool, json!({})).await, Err(OFF.into()));
+    }
+    let song = site.told("read_song", json!({ "number": 900 })).await;
+    assert_eq!(song, SONG, "a file is there all the same");
+    site.board.clear(ws_api::PowerState::On);
+    assert!(
+        site.call("event", json!({})).await.is_ok(),
+        "it only starts"
+    );
+    site.board.failed("no notes".into());
+    for tool in ["event", "songs"] {
+        let why = site.call(tool, json!({})).await.unwrap_err();
+        assert_eq!(why, "wall-songs does not work now: no notes");
+    }
+    // The drawing alone fails: the event is known all the same.
+    site.board
+        .event(|desk| desk.setlist(ableset::Told::Lost("x".into())));
+    assert!(site.call("event", json!({})).await.is_ok());
 }
 
 #[tokio::test]

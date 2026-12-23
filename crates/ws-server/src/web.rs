@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tracing::{debug, info};
-use ws_api::Tap;
+use ws_api::{PowerState, Tap};
 
 /// How often a page gets the state, or at least a sign that the service is there.
 const EVERY: Duration = Duration::from_secs(1);
@@ -39,19 +39,13 @@ struct Shared {
     inlet: Inlet,
 }
 
-pub fn router(
-    board: Arc<Board>,
-    service: Service,
-    inlet: Inlet,
-    root: std::path::PathBuf,
-) -> Router {
+pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc<Bench>) -> Router {
     let page = || async { file("index.html") };
-    // One for both, so that a change by hand and one by an AI are written one after another and
-    // the version before is kept each time.
-    let bench = Arc::new(Bench::new(root));
+    // The bench is the same for both, so that a change by hand and one by an AI are written one
+    // after another and the version before is kept each time.
     let prepare = prepare::router(board.clone(), bench.clone());
     Router::new()
-        .route_service("/mcp", mcp::service(board.clone(), bench.clone()))
+        .route_service("/mcp", mcp::service(board.clone(), bench))
         .route("/api/status", get(status))
         .route("/api/ws", get(follow))
         .route("/api/live/ws", get(follow_live))
@@ -66,7 +60,7 @@ pub fn router(
         )
         .with_state(Shared {
             board,
-            service: Arc::new(service),
+            service,
             inlet,
         })
         .merge(prepare)
@@ -90,7 +84,10 @@ async fn follow_live(upgrade: WebSocketUpgrade, State(shared): State<Shared>) ->
 /// of an operator.
 async fn tap(State(shared): State<Shared>, Json(tap): Json<Tap>) -> Response {
     let at = Instant::now();
-    let meaning = meaning(tap, &shared.board.watch().borrow());
+    let meaning = match shared.board.state() {
+        PowerState::On => meaning(tap, &shared.board.watch().borrow()),
+        PowerState::Off => Err("wall-songs is off".into()),
+    };
     match meaning {
         Ok(tap) => {
             let input = Input::Tap(tap);

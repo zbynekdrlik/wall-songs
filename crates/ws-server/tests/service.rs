@@ -23,6 +23,8 @@ use ws_api::{
 use ws_model::Sound;
 use ws_wire::{State, clock};
 
+#[path = "service/contract.rs"]
+mod contract;
 #[path = "service/prepare.rs"]
 mod prepare;
 
@@ -304,7 +306,9 @@ impl Service {
 fn log_of(root: &Path) -> String {
     let files = std::fs::read_dir(root.join("logs")).unwrap();
     files
-        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .map(|file| file.unwrap().path())
+        .filter(|path| path.is_file())
+        .map(|path| std::fs::read_to_string(path).unwrap())
         .collect()
 }
 

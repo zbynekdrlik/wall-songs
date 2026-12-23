@@ -33,6 +33,10 @@ rate = 96000
 Without `[sound]` there is no sound and the page says so. The patch and everything else that Dante
 Controller tells the device is kept in `<root>\ears\state` and survives an update.
 
+While wall-songs is off ([`settings.md`](settings.md)), the ears give the device back: it is not in the
+Dante network, and nothing of the network card is held. They themselves go on running and make it
+again, with the same patch, when wall-songs is turned on.
+
 The port of the loopback on which the service takes the values is the `port` of the page, which both
 programs read. The service reads it only at its start, so after a change of `port` start it again.
 
