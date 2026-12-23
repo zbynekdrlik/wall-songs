@@ -1,8 +1,8 @@
 //! The state in words and numbers for the operator.
 
 use ws_api::{
-    Asks, LastNote, Lead, Link, LinkState, Midi, MidiState, Output, Presenter, PresenterState,
-    Songs, Sound, SoundState, Spread, Status, Tempo,
+    Asks, Backgrounds, LastNote, Lead, Link, LinkState, Midi, MidiState, Output, Presenter,
+    PresenterState, Songs, Sound, SoundState, Spread, Status, Tempo,
 };
 
 /// Name and value of every line of the table.
@@ -56,6 +56,22 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
         ("NDI runtime", text(&output.runtime)),
         ("Beží", uptime(status.uptime_s)),
     ];
+    if let Some(behind) = &status.backgrounds {
+        let output = &behind.output;
+        let missed = format!(
+            "{} pre meškanie, {} pre plný výstup, {} pre disk",
+            count(behind.late),
+            count(behind.dropped),
+            count(behind.missed)
+        );
+        rows.extend([
+            ("Pozadie", background(behind)),
+            ("NDI zdroj pozadí", or_dash(output.name.clone())),
+            ("Prijímače pozadí", count(output.receivers.into())),
+            ("Odoslané pozadia", sent(output)),
+            ("Vynechané z pozadí", missed),
+        ]);
+    }
     if let Some(link) = &status.midi.link {
         rows.insert(5, ("Počítač s Abletonom", computer(link)));
     }
@@ -66,6 +82,14 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
         rows.insert(2, ("Chybné súbory", status.songs.broken.join("\n")));
     }
     rows
+}
+
+fn background(behind: &Backgrounds) -> String {
+    let Some((song, number)) = behind.song.zip(behind.number) else {
+        return "žiadne, čaká sa na prvú notu".into();
+    };
+    let loops = or_dash(behind.loops.join(" + "));
+    format!("{number} skladby {song}: {loops}")
 }
 
 fn tempo(tempo: &Tempo) -> String {
@@ -172,6 +196,7 @@ fn last_note(last: &LastNote) -> String {
         Asks::Deck(deck) => format!("skladba v decku {deck}"),
         Asks::Main(number) => format!("fráza {number} hlavného textu"),
         Asks::Second(number) => format!("fráza {number} druhého textu"),
+        Asks::Background(number) => format!("pozadie {number}"),
     };
     format!(
         "{asks}, pred {} (kanál {}, nota {})",
@@ -285,6 +310,27 @@ mod tests {
         assert_eq!(value(&status, "Vynechané"), missed);
         let draw = value(&status, "Kreslenie");
         assert!(draw.ends_with("99 % do 1,0 ms, najviac 12,3 ms"), "{draw}");
+    }
+
+    #[test]
+    fn the_background_is_there_when_there_are_any() {
+        let mut status = status();
+        assert!(rows(&status).iter().all(|row| row.0 != "Pozadie"));
+        let mut behind = Backgrounds::default();
+        behind.output.name = "BG".into();
+        (behind.late, behind.dropped, behind.missed) = (1, 2, 3);
+        status.backgrounds = Some(behind.clone());
+        let none = "žiadne, čaká sa na prvú notu";
+        assert_eq!(value(&status, "Pozadie"), none);
+        assert_eq!(value(&status, "NDI zdroj pozadí"), "BG");
+        let missed = "1 pre meškanie, 2 pre plný výstup, 3 pre disk";
+        assert_eq!(value(&status, "Vynechané z pozadí"), missed);
+        (behind.song, behind.number) = (Some(900), Some(2));
+        status.backgrounds = Some(behind.clone());
+        assert_eq!(value(&status, "Pozadie"), "2 skladby 900: –");
+        behind.loops = vec!["a.mov".into(), "b.mov".into()];
+        status.backgrounds = Some(behind);
+        assert_eq!(value(&status, "Pozadie"), "2 skladby 900: a.mov + b.mov");
     }
 
     #[test]
@@ -480,6 +526,7 @@ mod tests {
             (Asks::Deck(6), "skladba v decku 6"),
             (Asks::Main(3), "fráza 3 hlavného textu"),
             (Asks::Second(2), "fráza 2 druhého textu"),
+            (Asks::Background(3), "pozadie 3"),
         ] {
             status.midi.last = Some(LastNote {
                 channel: 12,

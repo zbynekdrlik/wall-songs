@@ -117,6 +117,7 @@ fn the_limits_of_the_schema_are_those_of_the_configuration() {
         if leaf["readOnly"] == true {
             refused(match path[0].as_str() {
                 "ndi" => json!("other.dll"),
+                "backgrounds" => json!(["elsewhere"]),
                 _ => json!(2),
             });
             continue;

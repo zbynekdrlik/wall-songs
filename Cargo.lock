@@ -5583,6 +5583,7 @@ dependencies = [
  "ws-api",
  "ws-engine",
  "ws-logs",
+ "ws-loops",
  "ws-midi",
  "ws-model",
  "ws-ndi",

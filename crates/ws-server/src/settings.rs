@@ -74,6 +74,9 @@ fn sensible(now: &Config, new: &Config) -> Result<(), String> {
     if new.ndi.name != now.ndi.name && blank(&new.ndi.name) {
         return Err("ndi.name: the stream has no name".into());
     }
+    if new.backgrounds.name != now.backgrounds.name && blank(&new.backgrounds.name) {
+        return Err("backgrounds.name: the stream has no name".into());
+    }
     let Some(sound) = new.sound.as_ref().filter(|_| new.sound != now.sound) else {
         return Ok(());
     };
@@ -110,6 +113,9 @@ fn allowed(root: &Path, now: &Config, new: &Config) -> Result<(), String> {
     }
     if new.ndi.runtime != now.ndi.runtime {
         return Err("ndi.runtime is read only: it is a program that is run".into());
+    }
+    if new.backgrounds.folders != now.backgrounds.folders {
+        return Err("backgrounds.folders is read only: they are anywhere on the computer".into());
     }
     for (key, now, new) in [
         ("song", &now.song, &new.song),

@@ -24,6 +24,9 @@ pub struct Status {
     pub state: PowerState,
     pub engine: Engine,
     pub output: Output,
+    /// `None` when the configuration has no folders for them.
+    #[serde(default)]
+    pub backgrounds: Option<Backgrounds>,
     pub midi: Midi,
     #[serde(default)]
     pub sound: Sound,
@@ -94,6 +97,29 @@ pub struct Engine {
     pub dropped: u64,
     /// The work of the drawing thread on one picture.
     pub draw: Spread,
+}
+
+/// What is behind the texts, and its own stream. Counters are since it last started.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Backgrounds {
+    pub state: EngineState,
+    /// Why it does not draw.
+    pub error: Option<String>,
+    /// The background that was asked for last: the number of its song, and its own there.
+    pub song: Option<u16>,
+    pub number: Option<u16>,
+    /// The files that are on.
+    pub loops: Vec<String>,
+    /// What is missing of the backgrounds of this song.
+    pub notes: Vec<String>,
+    pub pictures: u64,
+    /// Pictures left out because the drawing itself came late.
+    pub late: u64,
+    /// Pictures left out because the output still held all the earlier ones.
+    pub dropped: u64,
+    /// Pictures of the loops that the disk did not give in time.
+    pub missed: u64,
+    pub output: Output,
 }
 
 /// Beats a minute.
@@ -226,6 +252,8 @@ pub enum Asks {
     Main(u16),
     /// This phrase of the second track.
     Second(u16),
+    /// This background.
+    Background(u16),
 }
 
 /// How the listening to the band goes.
@@ -436,6 +464,7 @@ mod tests {
                 ..Default::default()
             },
             sound: Sound::default(),
+            backgrounds: None,
             presenter: Presenter::default(),
             songs: Songs::default(),
             event: Event::default(),

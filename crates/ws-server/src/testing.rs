@@ -58,3 +58,14 @@ pub fn tone(from: f64, to: f64) -> Vec<f32> {
     };
     samples.map(sample).collect()
 }
+
+/// Waits for something that another thread does, but not for ever.
+pub fn soon<T>(mut look: impl FnMut() -> Option<T>) -> T {
+    for _ in 0..2000 {
+        if let Some(found) = look() {
+            return found;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("it did not come in ten seconds");
+}

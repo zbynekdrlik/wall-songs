@@ -12,6 +12,7 @@ Whether the computer that sends them is connected at all is watched with `from` 
 | 10 | The song in deck n + 102 |
 | 14 | Phrase n + 1 of the main track |
 | 9 | Phrase n + 1 of the second track |
+| 13 | Background n + 1 of the song |
 | 1 | Note 69: a tap of the tempo |
 
 Channels count from 1, notes from 0. The number of a phrase is the `number` in its song file, so it is the column of Arena. Other channels are only recorded.
@@ -91,6 +92,7 @@ Notes and sound start together: second 0 of the WAV is second 0 of the notes, fo
 0       deck 6      # the song in deck 6
 4.5     main 1      # phrase 1 of the main track, 4.5 seconds after the start
 1:07.5  second 2    # after a minute and 7.5 seconds
+1:10    background 3
 1:20    text 163 Radujme sa!\nVeseľme sa!
 1:30    text 163
 1:40    text -

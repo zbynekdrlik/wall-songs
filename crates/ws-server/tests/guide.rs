@@ -40,7 +40,14 @@ fn the_examples_are_read() {
     let main = Some(Cue::Phrase(Track::Main, 1));
     let second = Some(Cue::Phrase(Track::Second, 2));
     let song = Some(Cue::Deck(6));
-    assert_eq!(cues(by_hand), [(0, song), (4_500, main), (67_500, second)]);
+    let background = Some(Cue::Background(3));
+    let expected = [
+        (0, song),
+        (4_500, main),
+        (67_500, second),
+        (70_000, background),
+    ];
+    assert_eq!(cues(by_hand), expected);
     assert_eq!(cues(recorded), [(0, song), (3_500, main), (3_800, None)]);
 
     let texts = Recording::parse(by_hand).unwrap().list.into_iter();

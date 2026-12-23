@@ -17,6 +17,7 @@ pub struct Config {
     pub height: u32,
     pub fps: u32,
     pub ndi: NdiConfig,
+    pub backgrounds: BackgroundsConfig,
     pub midi: MidiConfig,
     /// The Dante device that receives the band. It belongs to the program that listens, the
     /// service only has to know whether there is one.
@@ -38,6 +39,17 @@ pub struct NdiConfig {
     pub name: String,
     /// The library of the NDI runtime when it is not where its installer puts it.
     pub runtime: Option<PathBuf>,
+}
+
+/// What is behind the texts goes out as a stream of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BackgroundsConfig {
+    /// The name of its NDI source.
+    pub name: String,
+    /// Where the loops and photos are, with everything inside. Without a folder there is no
+    /// second stream.
+    pub folders: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -104,6 +116,7 @@ impl Default for Config {
             height: 1080,
             fps: 60,
             ndi: NdiConfig::default(),
+            backgrounds: BackgroundsConfig::default(),
             midi: MidiConfig::default(),
             sound: None,
             ableset: AbleSetConfig::default(),
@@ -120,6 +133,15 @@ impl Default for NdiConfig {
         NdiConfig {
             name: "TXT".into(),
             runtime: None,
+        }
+    }
+}
+
+impl Default for BackgroundsConfig {
+    fn default() -> BackgroundsConfig {
+        BackgroundsConfig {
+            name: "BG".into(),
+            folders: Vec::new(),
         }
     }
 }
@@ -170,7 +192,8 @@ impl Config {
     /// Relative paths are seen from the root directory.
     fn seen_from(mut self, root: &Path) -> Config {
         let paths = [&mut self.song, &mut self.theme, &mut self.ndi.runtime];
-        for path in paths.into_iter().flatten() {
+        let folders = &mut self.backgrounds.folders;
+        for path in paths.into_iter().flatten().chain(folders) {
             *path = root.join(&path);
         }
         self
@@ -185,6 +208,9 @@ impl Config {
             if !(least..=most).contains(&value) {
                 return Err(format!("{key} = {value} is not between {least} and {most}"));
             }
+        }
+        if self.backgrounds.name == self.ndi.name {
+            return Err("backgrounds.name: the stream of the texts has this name".into());
         }
         if self.midi.port.trim().is_empty() {
             // Every name begins with nothing: it would listen to any port.
@@ -237,6 +263,8 @@ mod tests {
         let config = parse("").unwrap();
         assert_eq!((config.width, config.height, config.fps), (1920, 1080, 60));
         assert_eq!((config.port, config.ndi.name.as_str()), (8940, "TXT"));
+        assert_eq!(config.backgrounds.name, "BG");
+        assert!(config.backgrounds.folders.is_empty(), "no second stream");
         assert_eq!(config.midi.port, "Ableton-FOH");
         assert_eq!((config.ableset.url, config.presenter.url), (None, None));
         assert_eq!(config.presenter.library, "NEW LEVEL");
@@ -254,11 +282,14 @@ mod tests {
             "/opt/ndi.so"
         };
         let config = parse(&format!(
-            "song = \"songs/900.toml\"\n[ndi]\nname = \"TEST\"\nruntime = \"{absolute}\""
+            "song = \"songs/900.toml\"\n[ndi]\nname = \"TEST\"\nruntime = \"{absolute}\"\n\
+             [backgrounds]\nfolders = [\"loops\", \"{absolute}\"]"
         ))
         .unwrap();
         assert_eq!(config.song, Some(Path::new("/root").join("songs/900.toml")));
         assert_eq!(config.ndi.runtime, Some(PathBuf::from(absolute)));
+        let folders = [Path::new("/root").join("loops"), PathBuf::from(absolute)];
+        assert_eq!(config.backgrounds.folders, folders);
         assert_eq!(config.ndi.name, "TEST");
     }
 
@@ -273,6 +304,11 @@ mod tests {
             ("height = 15", "height = 15"),
             ("height = 8193", "height = 8193"),
             ("[ndi]\nnme = \"X\"", "nme"),
+            ("[backgrounds]\nfolder = \"X\"", "folder"),
+            (
+                "[backgrounds]\nname = \"TXT\"",
+                "backgrounds.name: the stream of the texts",
+            ),
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "midi.port: the port has no name"),
             ("[midi]\nfrom = \"foh\"", "\"foh\" is not"),

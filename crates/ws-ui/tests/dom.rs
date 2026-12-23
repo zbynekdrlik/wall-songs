@@ -63,6 +63,7 @@ async fn the_page_follows_the_state() {
         },
         midi: Midi::default(),
         sound: Sound::default(),
+        backgrounds: None,
         presenter: Presenter::default(),
         songs: Songs::default(),
         event: Event {

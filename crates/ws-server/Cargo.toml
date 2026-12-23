@@ -15,6 +15,7 @@ ws-api = { workspace = true }
 ws-engine = { workspace = true }
 ws-midi = { workspace = true }
 ws-logs = { workspace = true }
+ws-loops = { workspace = true }
 ws-model = { workspace = true }
 ws-ndi = { workspace = true }
 ws-rig = { workspace = true }
@@ -45,6 +46,7 @@ tracing-appender = { workspace = true }
 unicode-normalization = { workspace = true }
 
 [dev-dependencies]
+ws-loops = { workspace = true, features = ["write"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 hound = { workspace = true }
 png = "0.18"

@@ -64,6 +64,29 @@
         }
       }
     },
+    "backgrounds": {
+      "title": "Pozadia",
+      "description": "Slučky za textami, vo vlastnom výstupe NDI.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Meno zdroja",
+          "description": "Iné ako meno zdroja s textami.",
+          "type": "string",
+          "minLength": 1,
+          "default": "BG"
+        },
+        "folders": {
+          "title": "Priečinky so slučkami",
+          "description": "Menia sa len v súbore config.toml. Bez priečinka sa pozadia nevysielajú.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "readOnly": true,
+          "default": []
+        }
+      }
+    },
     "midi": {
       "title": "Noty z Abletonu",
       "type": "object",

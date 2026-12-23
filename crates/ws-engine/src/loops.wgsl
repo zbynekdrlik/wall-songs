@@ -7,7 +7,6 @@ struct Loop {
     // The part of the texture that is picture, and the last point in it.
     part: vec2f,
     last: vec2f,
-    strength: f32,
 }
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -17,12 +16,13 @@ struct Loop {
 struct Corner {
     @builtin(position) position: vec4f,
     @location(0) at: vec2f,
+    @location(1) @interpolate(flat) strength: f32,
 }
 
 @vertex
-fn whole(@builtin(vertex_index) index: u32) -> Corner {
+fn whole(@builtin(vertex_index) index: u32, @location(0) strength: f32) -> Corner {
     let at = vec2f(f32(index & 1u) * 2.0, f32(index >> 1u) * 2.0);
-    return Corner(vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0), at);
+    return Corner(vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0), at, strength);
 }
 
 @fragment
@@ -30,12 +30,12 @@ fn lit(in: Corner) -> @location(0) vec4f {
     let at = ((in.at - 0.5) * loop_.cover + 0.5) * loop_.part;
     // Beyond the picture the blocks of the texture hold anything.
     let colour = textureSample(picture, smooth_, clamp(at, loop_.part - loop_.last, loop_.last));
-    return vec4f(colour.rgb * colour.a * loop_.strength, 1.0);
+    return vec4f(colour.rgb * colour.a * in.strength, 1.0);
 }
 
 @group(0) @binding(0) var mixed: texture_2d<f32>;
 
 @fragment
 fn lay(in: Corner) -> @location(0) vec4f {
-    return vec4f(textureLoad(mixed, vec2u(in.position.xy), 0).rgb, 1.0);
+    return vec4f(textureLoad(mixed, vec2u(in.position.xy), 0).rgb * in.strength, in.strength);
 }

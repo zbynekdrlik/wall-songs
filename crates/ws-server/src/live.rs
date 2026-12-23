@@ -246,7 +246,15 @@ mod tests {
         let has_phrases = true;
         Index {
             decks: Decks::parse("6 = 900\n5 = 163").unwrap(),
-            songs: [(900, InFile { key, has_phrases })].into(),
+            songs: [(
+                900,
+                InFile {
+                    key,
+                    has_phrases,
+                    backgrounds: Arc::default(),
+                },
+            )]
+            .into(),
             texts: [
                 presentation("nine", Some(900)),
                 presentation("one", Some(163)),

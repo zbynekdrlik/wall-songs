@@ -16,7 +16,6 @@ const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub struct Sheet {
     facts: Facts,
     texture: wgpu::Texture,
-    uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
     _card: Card,
 }
@@ -41,12 +40,10 @@ struct Uniform {
     cover: [f32; 2],
     part: [f32; 2],
     last: [f32; 2],
-    strength: f32,
-    _room: f32,
 }
 
 /// A loop covers the whole picture; what is too much on two of its sides is cut off.
-fn uniform(facts: Facts, size: [u32; 2], strength: f32) -> Uniform {
+fn uniform(facts: Facts, size: [u32; 2]) -> Uniform {
     let [width, height] = facts.size.map(|side| side as f32);
     let wider = width / height * size[1] as f32 / size[0] as f32;
     let stored = facts.stored().map(|side| side as f32);
@@ -54,8 +51,6 @@ fn uniform(facts: Facts, size: [u32; 2], strength: f32) -> Uniform {
         cover: [1.0 / wider.max(1.0), wider.min(1.0)],
         part: [width / stored[0], height / stored[1]],
         last: [(width - 0.5) / stored[0], (height - 0.5) / stored[1]],
-        strength,
-        _room: 0.0,
     }
 }
 
@@ -114,6 +109,11 @@ impl Mixer {
             bind_group_layouts: &[Some(&layout)],
             ..Default::default()
         });
+        let strength = wgpu::VertexBufferLayout {
+            array_stride: size_of::<f32>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32],
+        };
         let pipeline = |fragment, layout, under, over| {
             // What goes out is never transparent.
             let kept = wgpu::BlendComponent {
@@ -133,7 +133,7 @@ impl Mixer {
                     module: &module,
                     entry_point: Some("whole"),
                     compilation_options: Default::default(),
-                    buffers: &[],
+                    buffers: &[Some(strength.clone())],
                 },
                 primitive: Default::default(),
                 depth_stencil: None,
@@ -152,8 +152,8 @@ impl Mixer {
                 cache: None,
             })
         };
-        use wgpu::BlendFactor::{Constant, One, OneMinusConstant, OneMinusSrc};
-        let lay = pipeline("lay", None, OneMinusConstant, Constant);
+        use wgpu::BlendFactor::{One, OneMinusSrc, OneMinusSrcAlpha};
+        let lay = pipeline("lay", None, OneMinusSrcAlpha, One);
         let usage = wgpu::TextureUsages::TEXTURE_BINDING;
         let one = target(&card, "one background", OUT, [width, height], usage);
         let one = one.create_view(&Default::default());
@@ -215,8 +215,8 @@ impl Mixer {
         });
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("loop"),
-            contents: bytemuck::bytes_of(&uniform(facts, self.size, 0.0)),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            contents: bytemuck::bytes_of(&uniform(facts, self.size)),
+            usage: wgpu::BufferUsages::UNIFORM,
         });
         let view = texture.create_view(&Default::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -240,7 +240,6 @@ impl Mixer {
         Sheet {
             facts,
             texture,
-            uniform,
             group,
             _card: self.card.clone(),
         }
@@ -270,39 +269,40 @@ impl Mixer {
         let Some(room) = self.ring.room()? else {
             return Ok(None);
         };
-        let mut encoder = self.card.device.create_command_encoder(&Default::default());
+        // The strengths in the order in which they are drawn: a loop can be in two backgrounds.
+        let mut strengths: Vec<f32> = Vec::new();
+        for background in backgrounds {
+            strengths.extend(background.loops.iter().map(|lit| lit.strength));
+            strengths.push(background.there.clamp(0.0, 1.0));
+        }
+        let device = &self.card.device;
+        let strengths = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("strengths"),
+            contents: bytemuck::cast_slice(&strengths),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let mut numbers = 0..;
+        let mut whole = |pass: &mut wgpu::RenderPass, pipeline, group| {
+            let number: u32 = numbers.next().expect("they never end");
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.set_vertex_buffer(0, strengths.slice(..));
+            pass.draw(0..3, number..number + 1);
+        };
+        let mut encoder = device.create_command_encoder(&Default::default());
         drop(begin_on_black(&mut encoder, &self.ring.view));
         for background in backgrounds {
-            {
-                let mut pass = begin_on_black(&mut encoder, &self.one);
-                for Lit {
-                    sheet,
-                    over,
-                    strength,
-                } in &background.loops
-                {
-                    let uniform = uniform(sheet.facts, self.size, *strength);
-                    let bytes = bytemuck::bytes_of(&uniform);
-                    self.card.queue.write_buffer(&sheet.uniform, 0, bytes);
-                    pass.set_pipeline(match over {
-                        Over::Add => &self.add,
-                        Over::Screen => &self.screen,
-                    });
-                    pass.set_bind_group(0, &sheet.group, &[]);
-                    pass.draw(0..3, 0..1);
-                }
+            let mut pass = begin_on_black(&mut encoder, &self.one);
+            for lit in &background.loops {
+                let pipeline = match lit.over {
+                    Over::Add => &self.add,
+                    Over::Screen => &self.screen,
+                };
+                whole(&mut pass, pipeline, &lit.sheet.group);
             }
-            let there = f64::from(background.there.clamp(0.0, 1.0));
+            drop(pass);
             let mut pass = go_on(&mut encoder, &self.ring.view);
-            pass.set_pipeline(&self.lay);
-            pass.set_blend_constant(wgpu::Color {
-                r: there,
-                g: there,
-                b: there,
-                a: 1.0,
-            });
-            pass.set_bind_group(0, &self.one_group, &[]);
-            pass.draw(0..3, 0..1);
+            whole(&mut pass, &self.lay, &self.one_group);
         }
         self.ring.send(encoder, room).map(Some)
     }
@@ -419,6 +419,20 @@ mod tests {
         near(both(0.2), [204, 0, 51, 255]);
         near(both(1.0), [0, 0, 255, 255]);
         near(both(1.5), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn a_loop_can_be_in_two_backgrounds_at_once() {
+        let mixer = Mixer::new(16, 16).unwrap();
+        let red = one(&mixer, rgb(31, 0, 0));
+        let laid = |strength, there| Laid {
+            loops: vec![lit(&red, Over::Add, strength)],
+            there,
+        };
+        let point = |backgrounds: &[Laid]| drawn(&mixer, backgrounds).pixel(8, 8);
+        near(point(&[laid(1.0, 1.0), laid(1.0, 0.5)]), [255, 0, 0, 255]);
+        near(point(&[laid(1.0, 1.0), laid(0.2, 0.5)]), [153, 0, 0, 255]);
+        near(point(&[laid(0.2, 1.0), laid(1.0, 0.5)]), [153, 0, 0, 255]);
     }
 
     #[test]

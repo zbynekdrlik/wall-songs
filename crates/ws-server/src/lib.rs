@@ -5,6 +5,7 @@
 //! ([`notes`]), and [`cues`] decides what is on because of it. All of this is one [`work`], which
 //! the [`switch`] can stop and start while the page stays.
 
+pub mod behind;
 pub mod bench;
 pub mod board;
 pub mod change;
@@ -19,6 +20,7 @@ pub mod ears;
 pub mod engine;
 pub mod event;
 pub mod files;
+pub mod films;
 pub mod hearing;
 pub mod input;
 pub mod library;
@@ -26,6 +28,7 @@ pub mod link;
 pub mod live;
 pub mod mcp;
 pub mod notes;
+pub mod output;
 pub mod pace;
 pub mod prepare;
 pub mod presenter;

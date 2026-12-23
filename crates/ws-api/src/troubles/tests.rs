@@ -1,6 +1,8 @@
 use super::*;
 use crate::SoundState;
-use crate::{Engine, Event, Link, Midi, Output, PowerState, Presenter, Recording, Sound};
+use crate::{
+    Backgrounds, Engine, Event, Link, Midi, Output, PowerState, Presenter, Recording, Sound,
+};
 
 /// Everything as it should be.
 fn fine() -> Status {
@@ -80,6 +82,45 @@ fn nothing_is_wrong_when_the_picture_goes_out_and_everything_can_come_in() {
         s.event = Event::default();
     });
     assert_eq!(nothing, []);
+}
+
+#[test]
+fn a_wall_without_its_background_still_has_its_texts() {
+    let with = |change: fn(&mut Backgrounds)| {
+        after(|status| {
+            let mut behind = Backgrounds {
+                state: EngineState::Drawing,
+                output: status.output.clone(),
+                ..Backgrounds::default()
+            };
+            change(&mut behind);
+            status.backgrounds = Some(behind);
+        })
+    };
+    let warn = |sentence| one(Health::Warn, sentence);
+    assert_eq!(with(|_| {}), []);
+    assert_eq!(with(|b| b.output.rate = None), [], "it is just beginning");
+    assert_eq!(with(|b| b.state = EngineState::Starting), []);
+    assert_eq!(with(|b| b.output.rate = Some(57.0)), [], "a few are late");
+    let slow = "Pozadia sa vysielajú pomaly: za sekundu odíde 56,9 obrázkov namiesto 60";
+    assert_eq!(with(|b| b.output.rate = Some(56.9)), warn(slow));
+    let refused = with(|b| {
+        b.output.state = OutputState::Unavailable;
+        b.output.error = Some("no NDI".into());
+    });
+    assert_eq!(refused, warn("Pozadia sa nevysielajú: no NDI"));
+    for state in [EngineState::Starting, EngineState::Failed] {
+        let failed = after(|status| {
+            status.backgrounds = Some(Backgrounds {
+                state,
+                error: Some("no card".into()),
+                ..Backgrounds::default()
+            });
+        });
+        assert_eq!(failed, warn("Pozadia sa nekreslia: no card"));
+    }
+    let missing = with(|b| b.notes = vec!["a.mov: x".into(), "b.mov: y".into()]);
+    assert_eq!(missing, warn("Pozadie skladby chýba: a.mov: x, b.mov: y"));
 }
 
 #[test]

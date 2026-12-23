@@ -5,6 +5,7 @@
 //! The rules, with their reasons, are in the designs on zbynekdrlik/wall-songs#4 (notes) and
 //! zbynekdrlik/wall-songs#6 (slides).
 
+use crate::behind::Behind;
 use crate::input::{Arrived, Input, Tap};
 use crate::library::Index;
 use crate::tempo::{Taps, Tempo};
@@ -33,6 +34,8 @@ pub enum Cue {
     Deck(u16),
     /// A phrase of the song that is on, by the number it has in the song file.
     Phrase(Track, u16),
+    /// A background of that song, by its number there.
+    Background(u16),
 }
 
 /// On both channels of the phrases: Arena brings that track to the front. Ableton sends it with
@@ -52,6 +55,7 @@ impl Cue {
             14 | 9 if note.number == TO_THE_FRONT => None,
             14 => Some(Cue::Phrase(Track::Main, number + 1)),
             9 => Some(Cue::Phrase(Track::Second, number + 1)),
+            13 => Some(Cue::Background(number + 1)),
             _ => None,
         }
     }
@@ -63,6 +67,7 @@ impl Cue {
             Cue::Deck(deck @ 130..=229) => (10, deck - 102),
             Cue::Phrase(Track::Main, phrase @ 1..=128) => (14, phrase - 1),
             Cue::Phrase(Track::Second, phrase @ 1..=128) => (9, phrase - 1),
+            Cue::Background(number @ 1..=128) => (13, number - 1),
             _ => return None,
         };
         let note = Note {
@@ -80,6 +85,7 @@ impl std::fmt::Display for Cue {
         match self {
             Cue::Deck(deck) => write!(f, "deck {deck}"),
             Cue::Phrase(track, number) => write!(f, "{} {number}", track.name()),
+            Cue::Background(number) => write!(f, "background {number}"),
         }
     }
 }
@@ -91,7 +97,9 @@ pub enum Effect {
     Taken,
     /// The song is on already: nothing changes.
     SameSong,
-    /// A phrase, but nobody said of which song.
+    /// The background is on already, and goes on as it is.
+    SameBackground,
+    /// A phrase or a background, but nobody said of which song.
     NoSong,
 }
 
@@ -208,6 +216,9 @@ pub struct Cues {
     in_tempo: bool,
     /// Where AbleSet was, and when.
     place: Option<(Place, Instant)>,
+    /// What was asked for behind the texts. It stays over a change of the song until another one
+    /// is asked for.
+    behind: Option<Behind>,
 }
 
 /// Arena's tempo tap in the same MIDI preset.
@@ -282,6 +293,41 @@ impl Cues {
                 self.begin(track, number, at);
                 Effect::Taken
             }
+            Cue::Background(number) => {
+                let song = self.deck.map(Named::Deck).or_else(|| self.song.clone());
+                let Some(song) = song.and_then(|song| song.number(index)) else {
+                    return Effect::NoSong;
+                };
+                let behind = Some(Behind { song, number });
+                if std::mem::replace(&mut self.behind, behind) == behind {
+                    return Effect::SameBackground;
+                }
+                Effect::Taken
+            }
+        }
+    }
+
+    /// What is asked for behind the texts.
+    pub fn behind(&self) -> Option<Behind> {
+        self.behind
+    }
+
+    /// Nobody plays the notes of a song that comes from Presenter alone, so it begins with its
+    /// first background.
+    fn begin_behind(&mut self, song: &Named, index: &Index) {
+        let Named::Presentation { number, .. } = song else {
+            return;
+        };
+        let song = number.and_then(|number| Some((number, index.songs.get(&number)?)));
+        let first = song.and_then(|(song, file)| {
+            let numbers = file.backgrounds.iter().map(|one| one.number);
+            let number = numbers.min()?;
+            Some(Behind { song, number })
+        });
+        if let Some(first) = first
+            && self.behind.is_none_or(|on| on.song != first.song)
+        {
+            self.behind = Some(first);
         }
     }
 
@@ -361,6 +407,7 @@ impl Cues {
         if self.song.as_ref().is_some_and(|on| on.is(&song, index)) {
             return Effect::SameSong;
         }
+        self.begin_behind(&song, index);
         self.song = Some(song);
         self.begun.clear();
         (self.before, self.source) = (None, None);
@@ -645,8 +692,8 @@ mod tests {
     use crate::decks::Decks;
     use crate::library::{InFile, Key};
     use std::time::Duration;
-    use ws_model::Part;
     use ws_model::motion::Uses;
+    use ws_model::{Background, Part};
 
     const MS: fn(u64) -> Duration = Duration::from_millis;
 
@@ -681,7 +728,16 @@ mod tests {
     fn index() -> Index {
         let file = |number: u16, has_phrases| {
             let key = Key::File(format!("songs/{number}.toml").into());
-            (number, InFile { key, has_phrases })
+            let background = |number| Background {
+                number,
+                loops: Vec::new(),
+            };
+            let file = InFile {
+                key,
+                has_phrases,
+                backgrounds: [4, 2].map(background).into(),
+            };
+            (number, file)
         };
         Index {
             decks: Decks::parse("6 = 900\n7 = 901\n5 = 163\n8 = 12").unwrap(),
@@ -777,10 +833,11 @@ mod tests {
         assert_eq!(of(10, 127), Some(Cue::Deck(229)));
         assert_eq!(of(14, 0), Some(main(1)));
         assert_eq!(of(9, 127), Some(second(128)));
-        for other in [1, 8, 11, 13, 15, 16] {
+        assert_eq!(of(13, 0), Some(Cue::Background(1)));
+        for other in [1, 8, 11, 15, 16] {
             assert_eq!(of(other, 5), None, "channel {other}");
         }
-        for channel in [9, 10, 12, 14] {
+        for channel in [9, 10, 12, 13, 14] {
             let released = Note {
                 channel,
                 number: 5,
@@ -807,6 +864,7 @@ mod tests {
         // Without the one that brings the track to the front.
         assert_eq!(all(main), (1, 128, 127));
         assert_eq!(all(second), (1, 128, 127));
+        assert_eq!(all(Cue::Background), (1, 128, 128));
     }
 
     #[test]
@@ -956,6 +1014,50 @@ mod tests {
     }
 
     #[test]
+    fn a_background_belongs_to_the_song_of_ableton_and_stays_until_the_next() {
+        let on = |song, number| Some(Behind { song, number });
+        let mut run = Run::new(&[]);
+        assert_eq!(run.advance(0).len(), 1);
+        assert_eq!(run.cues.behind(), None, "a song alone asks for none");
+        run.push(100, Cue::Background(4));
+        assert_eq!(run.advance(100), [(Cue::Background(4), Effect::Taken)]);
+        assert_eq!(run.cues.behind(), on(900, 4));
+        run.push(200, Cue::Background(4));
+        let same = [(Cue::Background(4), Effect::SameBackground)];
+        assert_eq!(run.advance(200), same);
+        // The next song is there, but its background was not asked for yet.
+        run.push(300, Cue::Deck(7));
+        run.advance(300);
+        assert_eq!(run.cues.behind(), on(900, 4));
+        run.push(400, Cue::Background(4));
+        assert_eq!(run.advance(400), [(Cue::Background(4), Effect::Taken)]);
+        assert_eq!(run.cues.behind(), on(901, 4));
+        // Nobody knows the song of deck 9.
+        run.push(500, Cue::Deck(9));
+        run.push(500, Cue::Background(1));
+        assert_eq!(run.advance(500)[1], (Cue::Background(1), Effect::NoSong));
+        assert_eq!(run.cues.behind(), on(901, 4));
+    }
+
+    #[test]
+    fn a_song_of_presenter_alone_begins_with_its_first_background() {
+        let on = |song, number| Some(Behind { song, number });
+        let mut run = Run::silent();
+        run.push_input(0, Input::Slide(slide_of(12, "a")));
+        run.advance(0);
+        assert_eq!(run.cues.behind(), None, "it has no file");
+        run.push_input(100, Input::Slide(slide_of(163, "b")));
+        run.advance(100);
+        assert_eq!(run.cues.behind(), on(163, 2));
+        // Ableton names the song as well, and then it leads.
+        run.push(200, Cue::Deck(5));
+        run.push(200, Cue::Background(4));
+        run.push_input(300, Input::Slide(slide_of(163, "c")));
+        run.advance(300);
+        assert_eq!(run.cues.behind(), on(163, 4));
+    }
+
+    #[test]
     fn a_released_key_and_other_notes_change_nothing() {
         let mut run = Run::new(&[(0, main(3))]);
         let released = Note {
@@ -963,12 +1065,12 @@ mod tests {
             ..main(3).note().unwrap()
         };
         run.push_note(100, released);
-        let background = Note {
-            channel: 13,
+        let light = Note {
+            channel: 15,
             number: 5,
             velocity: 100,
         };
-        run.push_note(200, background);
+        run.push_note(200, light);
         assert_eq!(run.advance(300).len(), 2, "the song and the phrase");
         assert_eq!(run.on(300, true)[0], Some((1, 300, 100)));
     }
@@ -985,16 +1087,12 @@ mod tests {
             let due = run.advance(0);
             (due.first().map(|(_, effect)| *effect), run.want(0))
         };
-        let background = Note {
-            channel: 13,
+        let light = Note {
+            channel: 15,
             number: 5,
             velocity: 100,
         };
-        assert_eq!(
-            hear(background),
-            (None, Want::Alone),
-            "not one for the texts"
-        );
+        assert_eq!(hear(light), (None, Want::Alone), "not one for the texts");
         let phrase = main(1).note().unwrap();
         assert_eq!(hear(phrase), (Some(Effect::NoSong), Want::Unknown));
         let deck = Cue::Deck(6).note().unwrap();
