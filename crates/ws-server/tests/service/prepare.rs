@@ -213,7 +213,8 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
 
 #[test]
 fn the_card_is_open_before_somebody_asks_for_a_film() {
-    // Opening it holds up the picture on the wall, so it is done while nothing is there yet.
+    // Opening it holds up the picture on the wall, so it is done at once after the start. The
+    // wall comes first: two cards are never opened at the same time.
     let root = root("opened");
     let mut service = root.start();
     service.until(|s| s.engine.pictures > 0);
@@ -223,7 +224,9 @@ fn the_card_is_open_before_somebody_asks_for_a_film() {
     let question = json(&question(beats(&song.version, 1.0)));
     let film = ask(&service, "POST", "/902/film", JSON, &question);
     assert!(film.is(200), "{}", film.head);
-    logged(&root.path, "a film was drawn");
+    let log = logged(&root.path, "a film was drawn");
+    let [wall, page] = ["engine ready", opened].map(|line| log.find(line).unwrap());
+    assert!(wall < page, "{log}");
     counted(&root, opened, 2);
 }
 
