@@ -29,13 +29,13 @@ mod tests {
     #[test]
     fn it_goes_like_the_clock_of_the_standard_library() {
         let (start, begin) = (Instant::now(), now());
-        std::thread::sleep(Duration::from_millis(50));
+        // Longer than a second, or a clock that loses the whole ones could pass.
+        let pause = Duration::from_millis(1_050);
+        std::thread::sleep(pause);
         let (end, passed) = (now(), start.elapsed());
         let counted = Duration::from_nanos((end - begin) as u64);
-        assert!(counted >= Duration::from_millis(50), "{counted:?}");
+        assert!(counted >= pause, "{counted:?}");
         assert!(counted <= passed, "{counted:?} {passed:?}");
-        // It counts all the time since then, not only the part of the last second.
-        assert!(begin > 1_000_000_000, "{begin}");
     }
 
     #[test]
