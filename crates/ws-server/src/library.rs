@@ -594,10 +594,8 @@ impl Library {
     /// The song to show, prepared now if it was not before.
     pub fn song(&mut self, want: &Want) -> Result<Option<Arc<Prepared>>, String> {
         let song = self.key(want).and_then(|key| self.prepared(&key));
-        match self.why(want) {
-            Some(why) if song.is_none() => Err(why),
-            _ => Ok(song),
-        }
+        // A song that is there never has a reason why it cannot be shown.
+        self.why(want).map_or(Ok(song), Err)
     }
 
     /// The song is on the graphics card, or cannot be put there for the reason in `failed`. It is
