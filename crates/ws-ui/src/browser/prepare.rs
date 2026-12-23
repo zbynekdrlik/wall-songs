@@ -339,6 +339,9 @@ async fn filmed(
                 TURN
             }
             Ok(answer) => {
+                if desk.trouble.get_untracked() == Some(Trouble::Off) {
+                    desk.trouble.set(None);
+                }
                 let film = picture(&answer).await;
                 return match film {
                     Ok(film) if is_newest() => Some(film),
@@ -356,6 +359,11 @@ async fn filmed(
                 };
             }
             Err(Trouble::Lost) => TRY_AGAIN,
+            // The film comes as soon as somebody has turned it on.
+            Err(Trouble::Off) => {
+                desk.trouble.set(Some(Trouble::Off));
+                TRY_AGAIN
+            }
             Err(Trouble::Stale) => return None,
             Err(trouble) => {
                 desk.trouble.set(Some(trouble));
@@ -467,6 +475,7 @@ async fn ask<T: Serialize>(
         200..300 => Ok(answer),
         404 => Err(Trouble::Missing),
         409 => Err(Trouble::Stale),
+        503 => Err(Trouble::Off),
         _ => {
             let phrase = answer.headers().get(ELSEWHERE).ok().flatten();
             match phrase.and_then(|phrase| serde_json::from_str(&phrase).ok()) {

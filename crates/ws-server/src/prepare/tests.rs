@@ -140,6 +140,23 @@ fn a_song_that_is_not_there_or_broken_is_told() {
 }
 
 #[test]
+fn a_film_while_it_is_off_is_told_apart_from_a_mistake() {
+    let (_root, bench) = root("off");
+    bench.switch(ws_api::PowerState::Off);
+    let of = |number| Phrase {
+        song: 900,
+        draft: None,
+        track: Track::Main,
+        number,
+    };
+    let refused = |number| Refused::from(bench.film(&of(number), bench.turn(false)).unwrap_err());
+    assert_eq!(refused(1), Refused::Off);
+    assert!(matches!(refused(2), Refused::Change(_)));
+    let answer = Refused::Off.into_response();
+    assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[test]
 fn a_change_is_made_only_on_the_version_that_is_on_the_page() {
     let (root, bench) = root("changed");
     let library = bench.open().unwrap().1;

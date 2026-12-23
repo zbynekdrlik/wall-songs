@@ -14,6 +14,8 @@ pub enum Trouble {
     /// Somebody else has written the song since it was opened.
     Stale,
     Lost,
+    /// wall-songs is off: nothing is drawn.
+    Off,
     /// There is no file of this song.
     Missing,
     /// This phrase can be changed like that only in the song file.
@@ -31,6 +33,9 @@ impl Trouble {
                     .into()
             }
             Trouble::Lost => format!("{LOST}. Skúša sa znova."),
+            Trouble::Off => "wall-songs je vypnutý, preto tu nie je ukážka. Zapneš ho na stránke \
+                             stavu."
+                .into(),
             Trouble::Missing => "Táto skladba nemá súbor. Pripraví ho AI.".into(),
             Trouble::Elsewhere(_, phrase) => format!(
                 "Toto sa vo fráze {phrase} dá zmeniť len priamo v súbore skladby. \
@@ -156,6 +161,7 @@ mod tests {
     fn a_trouble_says_what_to_do() {
         assert!(Trouble::Stale.text().contains("Načítaj ju znova"));
         assert_eq!(Trouble::Lost.text(), "Služba neodpovedá. Skúša sa znova.");
+        assert!(Trouble::Off.text().contains("Zapneš ho"));
         assert!(Trouble::Missing.text().contains("nemá súbor"));
         let elsewhere = Trouble::Elsewhere(Track::Second, 3).text();
         assert!(elsewhere.contains("vo fráze 3 "), "{elsewhere}");

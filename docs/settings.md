@@ -44,5 +44,6 @@ Off gives everything back: the graphics card, the NDI stream, the MIDI port, the
 - The answer comes when it is done, after a picture that an AI may be drawing just then. Only the Dante device goes a second or two later: it belongs to a program of its own, which looks once a second. While one change is being made, another one gets 409.
 - On with a `config.toml` that cannot be read is refused with the reason, and it stays off.
 - While it is off, an AI is told so when it asks for a picture, the event or the list of songs: it draws on the same card, and nobody follows the event.
+- The page for preparation still opens and saves songs then; its film waits until somebody turns it on.
 - `wall-songs replay` plays also in a folder that is off.
 - Versions before 0.1.6 do not know off. After a way back to one of them it draws, and the next update finds `state.json` and is off as before: turn it on before you go back.

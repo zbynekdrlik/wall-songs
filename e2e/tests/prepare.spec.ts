@@ -412,3 +412,28 @@ test("a song that somebody else has changed is not overwritten", async ({ page, 
   expect(heard.filter((line) => !refusal.test(line))).toEqual([]);
   expect(heard).toHaveLength(2);
 });
+
+test("while wall-songs is off, the film waits until somebody turns it on", async ({ page, idle }) => {
+  const heard = complaints(page);
+  await start(idle);
+  const turn = (state: string) =>
+    fetch(`${idle.url}/api/state`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ state }),
+    });
+  expect((await turn("off")).status).toBe(202);
+  await page.goto(`${idle.url}/prepare/900`);
+  const trouble = page.getByTestId("trouble");
+  await expect(trouble).toHaveText(
+    "wall-songs je vypnutý, preto tu nie je ukážka. Zapneš ho na stránke stavu.",
+  );
+  // The song itself is only a file.
+  await expect(phrase(page, "Radujme sa!")).toBeVisible();
+  expect((await turn("on")).status).toBe(202);
+  await filmed(page);
+  await expect(trouble).toHaveCount(0);
+
+  const refusal = /^(503 .*\/api\/prepare\/songs\/900\/film(\?.*)?$|error: Failed to load resource: .* 503 )/;
+  expect(heard.filter((line) => !refusal.test(line))).toEqual([]);
+});

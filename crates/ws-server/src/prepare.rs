@@ -6,7 +6,7 @@
 //! from outside leads out of the folder `songs`. A change has to say that it is JSON, which no
 //! other web site can do from the browser of somebody here.
 
-use crate::bench::{Bench, Film, Phrase, alone, parse};
+use crate::bench::{Bench, Film, OFF, Phrase, alone, parse};
 use crate::board::Board;
 use crate::change::{self, apply, track};
 use crate::library::{Library, Listed};
@@ -34,12 +34,17 @@ enum Refused {
     Missing(String),
     /// The file is not the one that is on the page: somebody else has written it.
     Stale,
+    /// wall-songs is off: nothing is drawn.
+    Off,
     Change(change::Refused),
 }
 
 impl From<String> for Refused {
     fn from(why: String) -> Refused {
-        Refused::Change(why.into())
+        match why == OFF {
+            true => Refused::Off,
+            false => Refused::Change(why.into()),
+        }
     }
 }
 
@@ -55,6 +60,7 @@ impl IntoResponse for Refused {
         match self {
             Refused::Missing(why) => (StatusCode::NOT_FOUND, why).into_response(),
             Refused::Stale => (StatusCode::CONFLICT, "the file has changed since").into_response(),
+            Refused::Off => (StatusCode::SERVICE_UNAVAILABLE, OFF).into_response(),
             Refused::Change(why) => {
                 let text = why.to_string();
                 // The page has words of its own for this one.
