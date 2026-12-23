@@ -747,6 +747,34 @@ fn an_ai_changes_the_song_on_the_wall_and_a_page_of_a_stranger_does_not() {
     assert_eq!(songs.count(), 3, "two songs and the version before");
 }
 
+/// Through a tunnel the page is read from the internet, under a public name.
+#[test]
+fn under_a_public_name_there_are_pages_but_no_tools_for_an_ai() {
+    let root = Root::new("public");
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let ask = |method: &str, path: &str, host: &str| {
+        let mut connection = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
+        connection.set_read_timeout(Some(PATIENCE)).unwrap();
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\
+             Content-Length: 0\r\n\r\n"
+        );
+        connection.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).unwrap();
+        answer.split(' ').nth(1).unwrap().to_string()
+    };
+    for method in ["GET", "POST", "DELETE", "OPTIONS"] {
+        assert_eq!(ask(method, "/mcp", "songs.example.com"), "404", "{method}");
+        assert_eq!(ask(method, "/mcp", "songs.example.com:8940"), "404");
+        assert_ne!(ask(method, "/mcp", "songs.lan:8940"), "404", "{method}");
+    }
+    for page in ["/", "/prepare", "/api/status"] {
+        assert_eq!(ask("GET", page, "songs.example.com"), "200", "{page}");
+    }
+}
+
 #[test]
 fn without_the_port_it_draws_and_says_what_is_missing() {
     let root = Root::new("no-port");

@@ -44,6 +44,8 @@ An AI prepares the songs over the Model Context Protocol, at the same address as
 claude mcp add --transport http wall-songs http://<the PC>:8940/mcp
 ```
 
+They have no login and write what the wall shows, so they answer only in the network of the site: under an address, a name without a dot, or one that ends in `.lan` or `.local`. Under a public name `/mcp` is not there.
+
 | Tool | |
 |---|---|
 | `event` | The songs of the next event and what each of them lacks |
