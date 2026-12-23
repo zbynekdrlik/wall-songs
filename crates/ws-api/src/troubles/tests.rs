@@ -258,13 +258,8 @@ fn a_band_that_is_not_heard_is_told() {
     let failed = "Nepočuť kapelu: nedá sa spustiť, skúša sa znova: no device";
     let expected = one(Health::Warn, failed);
     assert_eq!(told(S::Failed, 0, Some("no device")), expected);
-    // A whole chorus at the end of a song without the drums, as on 23 December 2026.
-    assert_eq!(told(S::Hearing, 100, None), []);
-    assert_eq!(told(S::Hearing, 179, None), []);
-    let silent = "Nepočuť kapelu: texty idú už 3 min a zvuk je stále ticho";
-    assert_eq!(told(S::Hearing, 180, None), one(Health::Warn, silent));
-    let silent = "Nepočuť kapelu: texty idú už 4 min a zvuk je stále ticho";
-    assert_eq!(told(S::Hearing, 299, None), one(Health::Warn, silent));
+    // The band has a track for driving the visuals, and leaves it empty where nothing should move.
+    assert_eq!(told(S::Hearing, 600, None), []);
 }
 
 #[test]
