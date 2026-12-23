@@ -133,15 +133,11 @@ fn put(table: &mut InlineTable, key: &str, value: Value, usual: bool) {
     let name = name.and_then(|space| space.as_str()).unwrap_or_default();
     let behind = table.trailing().as_str().unwrap_or_default().to_string();
     let remark = name.contains('#') || behind.contains('#');
-    match table.get_mut(key) {
-        Some(old) => {
-            let (before, after) = around(old);
-            if !usual || remark || before.contains('#') || after.contains('#') {
-                return exchange(old, value);
-            }
+    if let Some(old) = table.get_mut(key) {
+        let (_, after) = around(old);
+        if !usual || remark || after.contains('#') {
+            return exchange(old, value);
         }
-        None if usual => return,
-        None => {}
     }
     // The space before the end of the table stays there, and a remark with what it is about.
     let last = table.iter_mut().last();

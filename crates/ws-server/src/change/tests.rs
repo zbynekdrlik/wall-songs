@@ -204,6 +204,14 @@ fn a_motion_is_changed_and_the_others_stay_as_they_are_written() {
     let before = "strength = 0.5, seed = 7 },  # quiet, sparks";
     assert_eq!(changed, with(before, written));
 
+    // Not even the way the others are written is touched.
+    let song = with("\"blow\", # and gone", "'blow', # and gone");
+    let mut motion = Vec::from(three());
+    motion[1].strength = 0.3;
+    let motion = Some(motion);
+    let changed = applied(&song, Change { motion, ..main(3) }).unwrap();
+    assert_eq!(changed, song.replace("strength = 0.5", "strength = 0.3"));
+
     let usual = Used {
         strength: 1.0,
         ..sparkle.clone()
@@ -283,9 +291,11 @@ fn a_remark_inside_a_value_stays_or_nothing_is_changed() {
     let later = later(0.5);
     let expected = moving("{ use = \"land\", # hard\n delay = { beat = 0.5 },\n }");
     assert_eq!(moves(comma, later).unwrap(), expected);
-    let strong = "{ use = \"land\", strength = 1.5, # hard\n }";
-    let expected = moving(&strong.replace("1.5", "1"));
-    assert_eq!(moves(strong, vec![land.clone()]).unwrap(), expected);
+    for strong in ["strength = 1.5, # hard\n", "strength = 1.5 # hard\n"] {
+        let strong = format!("{{ use = \"land\", {strong} }}");
+        let expected = moving(&strong.replace("1.5", "1"));
+        assert_eq!(moves(&strong, vec![land.clone()]).unwrap(), expected);
+    }
 
     // Here a remark would go with what it is about.
     let without = "[{ use = \"land\", without = [\"y\" # why\n] }]";
