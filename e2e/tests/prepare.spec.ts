@@ -164,6 +164,26 @@ test("a phrase is moved by hand, looked at and saved", async ({ page, idle, site
   expect(heard).toEqual([]);
 });
 
+test("while a song is being saved, nobody asks about the version before", async ({ page, idle }) => {
+  const heard = complaints(page);
+  await start(idle);
+  await page.goto(`${idle.url}/prepare/900`);
+  await filmed(page);
+  // The song is written at once, and the page learns it a second later.
+  await page.route("**/api/prepare/songs/900", async (route) => {
+    if (route.request().method() !== "PUT") return await route.continue();
+    const response = await route.fetch();
+    await new Promise((done) => setTimeout(done, 1000));
+    await route.fulfill({ response });
+  });
+  await page.getByTestId("text").fill("Narodil sa nám");
+  await page.getByTestId("save").click();
+  await expect(saved(page)).toHaveText("Všetko je uložené.");
+  await filmed(page);
+  await expect(page.getByTestId("trouble")).toHaveCount(0);
+  expect(heard).toEqual([]);
+});
+
 test.describe("on a tablet", () => {
   test.use({ hasTouch: true, viewport: { width: 800, height: 1100 } });
 
