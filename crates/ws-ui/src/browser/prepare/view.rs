@@ -36,7 +36,7 @@ pub struct Desk {
     pub trouble: RwSignal<Option<Trouble>>,
     /// What the service does differently than the phrase asks.
     pub notes: RwSignal<Vec<String>>,
-    /// The song is being saved or opened: nothing can be changed.
+    /// The song is being saved or opened: nothing can be changed or looked at.
     pub busy: RwSignal<bool>,
     pub sheet: RwSignal<Option<Sheet>>,
     /// A newer film is being drawn.

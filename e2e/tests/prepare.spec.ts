@@ -420,6 +420,9 @@ test("a song that somebody else has changed is not overwritten", async ({ page, 
   expect(idle.read("songs/900.toml")).toBe(theirs);
   // What was written here is still there to be read.
   await expect(page.getByTestId("text")).toHaveValue("Narodil sa nám");
+  // It is not asked about any more, however long that takes; the film is the last one there was.
+  await page.waitForTimeout(1000);
+  await filmed(page);
   page.on("dialog", (dialog) => dialog.accept());
   await trouble.getByRole("button", { name: "Načítať znova" }).click();
   await expect(trouble).toHaveCount(0);

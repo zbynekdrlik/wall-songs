@@ -184,7 +184,9 @@ fn save(desk: Desk, number: u16) {
     });
 }
 
-/// Looks at the chosen phrase again and draws its film after every change of it.
+/// Looks at the chosen phrase again and draws its film after every change of it. While the song is
+/// being saved or opened, and when somebody else has changed it, nothing is asked: the service
+/// would refuse the version that is not the newest any more.
 fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalStorage>) {
     let question = Memo::new(move |_| {
         let place = desk.place.get();
@@ -194,7 +196,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
     let newest = StoredValue::new(0_u32);
     let running = StoredValue::new_local(None::<AbortController>);
     Effect::new(move |before: Option<Option<Question>>| {
-        let question = question.get();
+        let (before, question) = (before.flatten(), question.get());
         let turn = newest.with_value(|turn| turn + 1);
         newest.set_value(turn);
         running.update_value(|running| {
@@ -202,8 +204,14 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 running.abort();
             }
         });
+        let stale = |trouble: &Option<Trouble>| trouble == &Some(Trouble::Stale);
+        let stale = desk.trouble.with_untracked(stale);
+        if desk.busy.get() || stale {
+            desk.waiting.update(|waiting| *waiting &= !stale);
+            return before;
+        }
         let of = |question: &Question| (question.track, question.number);
-        let known = before.flatten().as_ref().map(of);
+        let known = before.as_ref().map(of);
         if known != question.as_ref().map(of) {
             // Another phrase: the film of the one before says nothing about it.
             desk.sheet.set(None);
@@ -212,10 +220,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
         }
         desk.waiting.set(question.is_some());
         // What was wrong before this change need not be wrong any more.
-        if desk
-            .trouble
-            .with_untracked(|trouble| trouble != &Some(Trouble::Stale))
-        {
+        if before != question {
             desk.trouble.set(None);
         }
         let Some(asked) = question.clone() else {
