@@ -1,6 +1,8 @@
 //! `config.toml` in the root directory. Every key is optional.
 
+use rig_service::Machine;
 use serde::Deserialize;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use ws_api::DEFAULT_PORT;
 
@@ -18,6 +20,8 @@ pub struct Config {
     pub sound: Option<ws_wire::Settings>,
     pub ableset: AbleSetConfig,
     pub presenter: PresenterConfig,
+    /// The name of this PC in the rig and its addresses there, for the check of the rig.
+    pub machine: Option<Machine>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it that of the built-in sample.
@@ -38,6 +42,9 @@ pub struct NdiConfig {
 pub struct MidiConfig {
     /// How the name of the port begins on which Ableton sends its notes.
     pub port: String,
+    /// `name:port`, the computer that sends the notes and the port of its connection with this
+    /// one. Without it nobody watches whether it is there.
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -69,6 +76,7 @@ impl Default for Config {
             sound: None,
             ableset: AbleSetConfig::default(),
             presenter: PresenterConfig::default(),
+            machine: None,
             song: None,
             theme: None,
         }
@@ -88,6 +96,7 @@ impl Default for MidiConfig {
     fn default() -> MidiConfig {
         MidiConfig {
             port: "Ableton-FOH".into(),
+            from: None,
         }
     }
 }
@@ -126,6 +135,20 @@ impl Config {
             // Every name begins with nothing: it would listen to any port.
             return Err("midi: the port has no name".into());
         }
+        if let Some(from) = &config.midi.from {
+            let port = from.rsplit_once(':').filter(|(name, _)| !name.is_empty());
+            if port
+                .and_then(|(_, port)| port.parse::<u16>().ok())
+                .is_none()
+            {
+                return Err(format!(
+                    "midi: {from:?} is not a name and a port, name:37000"
+                ));
+            }
+        }
+        if let Some(machine) = &config.machine {
+            check(machine).map_err(|e| format!("machine: {e}"))?;
+        }
         let addresses = [
             ("ableset", &config.ableset.url),
             ("presenter", &config.presenter.url),
@@ -141,6 +164,24 @@ impl Config {
         }
         Ok(config)
     }
+}
+
+/// The check of the rig puts everything together that has one name or one address, so a blank name
+/// or the address that every PC has for itself would join strangers.
+fn check(machine: &Machine) -> Result<(), String> {
+    if machine.name.trim().is_empty() {
+        return Err("the name is blank".into());
+    }
+    for address in &machine.addresses {
+        let parsed: Result<Ipv4Addr, _> = address.parse();
+        if !parsed.is_ok_and(|ip| !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified())
+        {
+            return Err(format!(
+                "{address:?} is no address in the rig, like 10.0.0.7"
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -192,7 +233,15 @@ mod tests {
             ("[ndi]\nnme = \"X\"", "nme"),
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "no name"),
+            ("[midi]\nfrom = \"foh\"", "\"foh\" is not"),
+            ("[midi]\nfrom = \"foh:x\"", "\"foh:x\" is not"),
+            ("[midi]\nfrom = \":37000\"", "\":37000\" is not"),
             ("[sound]\ndevice = \"wall\"", "interface"),
+            ("[machine]\nname = \"x\"", "addresses"),
+            (
+                "[machine]\nname = \" \"\naddresses = []",
+                "machine: the name",
+            ),
             ("[ableset]\nadress = \"X\"", "adress"),
             (
                 "[ableset]\nurl = \"ableset\"",
@@ -208,6 +257,25 @@ mod tests {
             assert!(error.contains(reason), "{text}: {error}");
         }
         assert!(parse("fps = 240\nwidth = 16\nheight = 8192").is_ok());
+        for address in ["songs", "127.0.0.1", "169.254.1.2", "0.0.0.0", "fd00::7"] {
+            let text = format!("[machine]\nname = \"x\"\naddresses = [\"10.0.0.7\", {address:?}]");
+            let error = parse(&text).unwrap_err();
+            assert!(error.contains(&format!("{address:?} is no")), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_rig_is_named_there() {
+        let text =
+            "[midi]\nfrom = \"foh:37000\"\n[machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]";
+        let config = parse(text).unwrap();
+        assert_eq!(config.midi.port, "Ableton-FOH");
+        assert_eq!(config.midi.from.as_deref(), Some("foh:37000"));
+        let machine = config.machine.unwrap();
+        assert_eq!(
+            (machine.name.as_str(), machine.addresses.len()),
+            ("songs", 1)
+        );
     }
 
     #[test]

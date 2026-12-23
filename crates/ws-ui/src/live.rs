@@ -46,7 +46,7 @@ pub fn LivePage(
     let trouble = Memo::new(move |_| {
         status.with(|status| {
             let status = status.as_ref()?;
-            let wrong = status.health() != Health::Good;
+            let wrong = status.health() != Health::Ok;
             wrong.then(|| (state_class(Some(status)), status.headline()))
         })
     });

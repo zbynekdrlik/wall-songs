@@ -5,10 +5,13 @@ use crate::VERSION;
 use crate::cues::Cue;
 use crate::event::Desk;
 use crate::live::Shown;
+use crate::rate::Rate;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use tokio::sync::watch;
-use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Presenter, Songs, Sound, Status};
+use ws_api::{
+    Asks, Engine, EngineState, LastNote, Midi, Output, OutputState, Presenter, Songs, Sound, Status,
+};
 use ws_midi::Heard;
 use ws_model::Track;
 
@@ -16,6 +19,7 @@ pub struct Board {
     started: Instant,
     engine: Mutex<Engine>,
     output: Mutex<Output>,
+    rate: Mutex<Rate>,
     midi: Mutex<Midi>,
     /// The last note that meant something, and what.
     cue: Mutex<Option<(Heard, Cue)>>,
@@ -33,6 +37,7 @@ impl Default for Board {
             started: Instant::now(),
             engine: Mutex::default(),
             output: Mutex::default(),
+            rate: Mutex::default(),
             midi: Mutex::default(),
             cue: Mutex::default(),
             sound: Mutex::default(),
@@ -55,7 +60,10 @@ impl Board {
             version: VERSION.into(),
             uptime_s: self.started.elapsed().as_secs(),
             engine: lock(&self.engine).clone(),
-            output: lock(&self.output).clone(),
+            output: Output {
+                rate: lock(&self.rate).rate(Instant::now()),
+                ..lock(&self.output).clone()
+            },
             midi: Midi {
                 last: lock(&self.cue).map(last_note),
                 ..lock(&self.midi).clone()
@@ -73,6 +81,29 @@ impl Board {
 
     pub fn output(&self, write: impl FnOnce(&mut Output)) {
         write(&mut lock(&self.output));
+    }
+
+    /// The stream is open; the pictures are counted from then on.
+    pub fn sending(&self, runtime: &str, since: Instant) {
+        self.output(|output| {
+            output.state = OutputState::Sending;
+            output.runtime = Some(runtime.into());
+        });
+        lock(&self.rate).begin(Some(since));
+    }
+
+    /// Nothing is sent any more, or never was.
+    pub fn unavailable(&self, error: String) {
+        self.output(|output| {
+            output.state = OutputState::Unavailable;
+            output.error = Some(error);
+        });
+        lock(&self.rate).begin(None);
+    }
+
+    /// A picture went out.
+    pub fn sent(&self, at: Instant) {
+        lock(&self.rate).sent(at);
     }
 
     pub fn midi(&self, write: impl FnOnce(&mut Midi)) {
@@ -124,6 +155,7 @@ impl Board {
             }
         });
         self.output(|output| *output = Output::default());
+        lock(&self.rate).begin(None);
     }
 
     pub fn failed(&self, error: String) {
@@ -132,6 +164,7 @@ impl Board {
             engine.error = Some(error);
         });
         self.output(|output| output.state = Default::default());
+        lock(&self.rate).begin(None);
     }
 }
 
@@ -152,7 +185,6 @@ fn last_note((heard, cue): (Heard, Cue)) -> LastNote {
 mod tests {
     use super::*;
     use std::time::Duration;
-    use ws_api::OutputState;
 
     #[test]
     fn the_last_note_is_told_with_its_age_and_meaning() {
@@ -189,6 +221,39 @@ mod tests {
         assert!(page.borrow_and_update().live.black);
         board.live(black());
         assert!(!page.has_changed().unwrap());
+    }
+
+    #[test]
+    fn how_fast_the_pictures_go_out_is_known_only_while_there_is_a_stream() {
+        let board = Board::default();
+        let ago = |seconds| Instant::now() - Duration::from_secs(seconds);
+        let open = || {
+            board.sending("NDI", ago(60));
+            for _ in 0..20 {
+                board.sent(ago(1));
+            }
+            let output = board.status().output;
+            assert_eq!(
+                (output.state, output.rate),
+                (OutputState::Sending, Some(2.0))
+            );
+            assert_eq!(output.runtime.as_deref(), Some("NDI"));
+        };
+        assert_eq!(board.status().output.rate, None);
+        open();
+        board.unavailable("no NDI".into());
+        let output = board.status().output;
+        assert_eq!(
+            (output.state, output.rate),
+            (OutputState::Unavailable, None)
+        );
+        assert_eq!(output.error.as_deref(), Some("no NDI"));
+        open();
+        board.failed("no card".into());
+        assert_eq!(board.status().output.rate, None);
+        open();
+        board.starting();
+        assert_eq!(board.status().output.rate, None);
     }
 
     #[test]

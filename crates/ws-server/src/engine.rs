@@ -21,7 +21,7 @@ use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
-use ws_api::{EngineState, OutputState};
+use ws_api::EngineState;
 use ws_engine::{Drawn, RING};
 use ws_ndi::{Frame, Outbox, Refused, Stream};
 
@@ -347,18 +347,12 @@ fn open_output(config: &Config, board: &Arc<Board>) -> Result<Outbox<Job>, Strin
     let stream = match Stream::open(&name, config.fps, config.ndi.runtime.as_deref()) {
         Ok(stream) => {
             info!(name, runtime = stream.runtime(), "NDI stream open");
-            board.output(|output| {
-                output.state = OutputState::Sending;
-                output.runtime = Some(stream.runtime().into());
-            });
+            board.sending(stream.runtime(), Instant::now());
             Some(stream)
         }
         Err(e) => {
             error!(name, error = %e, "nothing is sent");
-            board.output(|output| {
-                output.state = OutputState::Unavailable;
-                output.error = Some(e.to_string());
-            });
+            board.unavailable(e.to_string());
             None
         }
     };
@@ -375,10 +369,7 @@ fn open_output(config: &Config, board: &Arc<Board>) -> Result<Outbox<Job>, Strin
     let work = move |job: Job| match sending.send(job) {
         Ok(()) => ControlFlow::Continue(()),
         Err(e) => {
-            sending.board.output(|output| {
-                output.state = OutputState::Unavailable;
-                output.error = Some(e);
-            });
+            sending.board.unavailable(e);
             ControlFlow::Break(())
         }
     };
@@ -409,6 +400,7 @@ impl Sending {
             };
             stream.send(frame).map_err(|e| e.to_string())?;
             self.send.add(handed.elapsed());
+            self.board.sent(handed);
             if let Some(gap) = self.sent.add(handed) {
                 warn!(
                     gap_ms = milliseconds(gap),

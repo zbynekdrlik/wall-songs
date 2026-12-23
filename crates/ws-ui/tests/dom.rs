@@ -70,9 +70,9 @@ async fn the_page_follows_the_state() {
     assert_eq!(text("version"), "v9.8.7");
     assert_eq!(
         text("state"),
-        "Kreslí, ale nevysiela".to_owned() + "no NDI <b>here</b>"
+        "Obraz sa kreslí, ale nevysiela".to_owned() + "no NDI <b>here</b>"
     );
-    assert_eq!(part("state").class_name(), "state attention");
+    assert_eq!(part("state").class_name(), "state bad");
     assert!(text("rows").contains("Radujme sa!"));
     // The worst first above, the order of the event below.
     assert_eq!(text("kinds"), "Bez textu: 054Pripravené: 900");

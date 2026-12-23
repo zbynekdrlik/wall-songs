@@ -1,8 +1,8 @@
 //! The state in words and numbers for the operator.
 
 use ws_api::{
-    Asks, LastNote, Lead, Midi, MidiState, Presenter, PresenterState, Songs, Sound, SoundState,
-    Spread, Status, Tempo,
+    Asks, LastNote, Lead, Link, LinkState, Midi, MidiState, Output, Presenter, PresenterState,
+    Songs, Sound, SoundState, Spread, Status, Tempo,
 };
 
 /// Name and value of every line of the table.
@@ -42,7 +42,7 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
         ("Kreslenie", spread(&engine.draw)),
         ("NDI zdroj", or_dash(output.name.clone())),
         ("Prijímače", count(output.receivers.into())),
-        ("Odoslané", count(output.sent)),
+        ("Odoslané", sent(output)),
         ("Hotové po termíne o", spread(&output.ready)),
         ("Odoslanie", spread(&output.send)),
         (
@@ -56,6 +56,9 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
         ("NDI runtime", text(&output.runtime)),
         ("Beží", uptime(status.uptime_s)),
     ];
+    if let Some(link) = &status.midi.link {
+        rows.insert(5, ("Počítač s Abletonom", computer(link)));
+    }
     if !engine.notes.is_empty() {
         rows.insert(2, ("Upozornenia", engine.notes.join("\n")));
     }
@@ -105,6 +108,24 @@ fn midi(midi: &Midi) -> String {
         MidiState::Missing => format!("{port}, port chýba, skúša sa znova"),
         MidiState::Replay => format!("{port}, prehráva sa záznam, noty: {notes}"),
         MidiState::Ended => format!("{port}, záznam dohral, noty: {notes}"),
+    }
+}
+
+fn computer(link: &Link) -> String {
+    let state = match link.state {
+        LinkState::Starting => "zisťuje sa",
+        LinkState::Up => "pripojený",
+        LinkState::Down => "nepripojený",
+        LinkState::Unknown => "nevie sa",
+    };
+    format!("{}, {state}", link.with)
+}
+
+fn sent(output: &Output) -> String {
+    let all = count(output.sent);
+    match output.rate {
+        Some(rate) => format!("{all}, teraz {} za sekundu", number(rate)),
+        None => all,
     }
 }
 
@@ -209,7 +230,7 @@ fn uptime(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, Event, Output};
+    use ws_api::{Engine, Output};
 
     fn status() -> Status {
         Status {
@@ -235,11 +256,7 @@ mod tests {
                 longest_gap_ms: 19.16,
                 ..Output::default()
             },
-            midi: Midi::default(),
-            sound: Sound::default(),
-            presenter: Presenter::default(),
-            songs: Songs::default(),
-            event: Event::default(),
+            ..Status::default()
         }
     }
 
@@ -352,6 +369,36 @@ mod tests {
             status.midi.state = state;
             assert_eq!(value(&status, "MIDI"), text);
         }
+    }
+
+    #[test]
+    fn the_computer_with_ableton_is_told_when_it_is_watched() {
+        let mut status = status();
+        let name = "Počítač s Abletonom";
+        assert!(rows(&status).iter().all(|row| row.0 != name));
+        for (state, text) in [
+            (LinkState::Starting, "foh:37000, zisťuje sa"),
+            (LinkState::Up, "foh:37000, pripojený"),
+            (LinkState::Down, "foh:37000, nepripojený"),
+            (LinkState::Unknown, "foh:37000, nevie sa"),
+        ] {
+            let (with, error) = ("foh:37000".into(), None);
+            status.midi.link = Some(Link { with, state, error });
+            assert_eq!(value(&status, name), text);
+        }
+        let names: Vec<_> = rows(&status).iter().map(|row| row.0).collect();
+        let midi = names.iter().position(|name| *name == "MIDI").unwrap();
+        assert_eq!(names[midi + 1], name, "beside the port");
+    }
+
+    #[test]
+    fn the_rate_is_told_when_it_is_known() {
+        let mut status = status();
+        status.output.sent = 1234;
+        assert_eq!(value(&status, "Odoslané"), "1\u{a0}234");
+        status.output.rate = Some(59.94);
+        let told = "1\u{a0}234, teraz 59,9 za sekundu";
+        assert_eq!(value(&status, "Odoslané"), told);
     }
 
     #[test]

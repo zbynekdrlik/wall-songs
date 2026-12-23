@@ -20,10 +20,11 @@ use ws_server::input::{Arrived, Input};
 use ws_server::library::Library;
 use ws_server::notes::Source;
 use ws_server::recording::Recording;
+use ws_server::report::Service;
 use ws_server::resume::{self, Before};
 use ws_server::run::Run;
 use ws_server::texts::Texts;
-use ws_server::{Board, VERSION, ears, engine, event, notes, presenter, web};
+use ws_server::{Board, VERSION, ears, engine, event, link, notes, presenter, web};
 use ws_sound::Recorded;
 use ws_wire::default_root;
 
@@ -182,13 +183,19 @@ async fn run(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> 
             std::future::pending::<()>().await;
         }
     };
-    let web = web::router(board.clone(), inlet.clone(), root.to_path_buf());
+    let web = {
+        let service = Service::new(config.machine.clone());
+        web::router(board.clone(), service, inlet.clone(), root.to_path_buf())
+    };
+    // The notes of a file come from no other computer.
+    let sender = config.midi.from.as_deref().filter(|_| live);
     tokio::select! {
         served = async { axum::serve(listener, web).await } => {
             served.map_err(|e| e.to_string())?;
         }
         never = event::follow(&config, &board, ahead) => match never {},
         never = slides => match never {},
+        never = link::follow(sender, &board) => match never {},
         () = stopped => {}
     }
     drop(notes);

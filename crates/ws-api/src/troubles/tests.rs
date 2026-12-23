@@ -1,0 +1,276 @@
+use super::*;
+use crate::{Engine, Event, Link, Midi, Output, Presenter, Sound};
+
+/// Everything as it should be.
+fn fine() -> Status {
+    let engine = Engine {
+        state: EngineState::Drawing,
+        fps: 60,
+        ..Engine::default()
+    };
+    let output = Output {
+        state: OutputState::Sending,
+        rate: Some(60.0),
+        ..Output::default()
+    };
+    let link = Link {
+        with: "ableton:37000".into(),
+        state: LinkState::Up,
+        error: None,
+    };
+    let midi = Midi {
+        state: MidiState::Open,
+        link: Some(link),
+        ..Midi::default()
+    };
+    let state = PresenterState::Connected;
+    let presenter = Presenter {
+        state,
+        ..Presenter::default()
+    };
+    let sound = Sound {
+        state: SoundState::Hearing,
+        ..Sound::default()
+    };
+    Status {
+        engine,
+        output,
+        midi,
+        presenter,
+        sound,
+        ..Status::default()
+    }
+}
+
+fn song(number: u16, readiness: Readiness) -> EventSong {
+    EventSong {
+        number,
+        title: "Koleda".into(),
+        bpm: Some(127.0),
+        readiness,
+    }
+}
+
+/// The weight and the sentence of everything that is wrong after this change.
+fn after(change: impl FnOnce(&mut Status)) -> Vec<(Health, String)> {
+    let mut status = fine();
+    change(&mut status);
+    let troubles = status.troubles();
+    let first = troubles.first();
+    assert_eq!(status.health(), first.map_or(Health::Ok, |t| t.health));
+    let headline = first.map_or("Obraz sa vysiela", |trouble| trouble.what);
+    assert_eq!(status.headline(), headline);
+    let told = |trouble: &Trouble| (trouble.health, trouble.sentence());
+    troubles.iter().map(told).collect()
+}
+
+fn one(health: Health, sentence: &str) -> Vec<(Health, String)> {
+    vec![(health, sentence.into())]
+}
+
+#[test]
+fn nothing_is_wrong_when_the_picture_goes_out_and_everything_can_come_in() {
+    assert_eq!(after(|_| {}), []);
+    // What the configuration does not ask for is no trouble.
+    let nothing = after(|s| {
+        s.midi.link = None;
+        s.presenter = Presenter::default();
+        s.sound.state = SoundState::Unset;
+        s.output.rate = None;
+        s.event = Event::default();
+    });
+    assert_eq!(nothing, []);
+}
+
+#[test]
+fn without_a_picture_the_wall_is_dark() {
+    use {EngineState as E, OutputState as O};
+    let cases = [
+        (
+            E::Failed,
+            O::Sending,
+            Health::Bad,
+            "Obraz sa nekreslí: no card",
+        ),
+        (E::Starting, O::Sending, Health::Warn, "Spúšťa sa: no card"),
+        (
+            E::Drawing,
+            O::Unavailable,
+            Health::Bad,
+            "Obraz sa kreslí, ale nevysiela: no NDI",
+        ),
+        (
+            E::Drawing,
+            O::Starting,
+            Health::Warn,
+            "Obraz sa kreslí, vysielanie sa spúšťa",
+        ),
+    ];
+    for (engine, output, health, sentence) in cases {
+        let told = after(|s| {
+            (s.engine.state, s.output.state) = (engine, output);
+            s.engine.error = Some("no card".into());
+            s.output.error = Some("no NDI".into());
+        });
+        assert_eq!(told, one(health, sentence), "{engine:?} {output:?}");
+    }
+    let told = after(|s| s.engine.state = E::Failed);
+    assert_eq!(told, one(Health::Bad, "Obraz sa nekreslí"));
+}
+
+#[test]
+fn a_picture_that_goes_out_too_slowly_is_as_bad_as_none() {
+    for (rate, sentence) in [
+        (0.0, Some("0,0")),
+        (56.9, Some("56,9")),
+        (57.0, None),
+        (60.0, None),
+    ] {
+        let told = after(|s| s.output.rate = Some(rate));
+        let expected = sentence.map_or(vec![], |rate| {
+            let why = format!("za sekundu odíde {rate} obrázkov namiesto 60");
+            one(Health::Bad, &format!("Obraz sa vysiela pomaly: {why}"))
+        });
+        assert_eq!(told, expected, "{rate}");
+    }
+    // The rate it is set to counts.
+    let slower = after(|s| (s.engine.fps, s.output.rate) = (50, Some(47.6)));
+    assert_eq!(slower, []);
+}
+
+#[test]
+fn the_notes_need_the_port_and_the_computer_that_plays_into_it() {
+    for state in [MidiState::Starting, MidiState::Replay, MidiState::Ended] {
+        assert_eq!(after(|s| s.midi.state = state), [], "{state:?}");
+    }
+    let no_port = after(|s| {
+        s.midi.state = MidiState::Missing;
+        s.midi.error = Some("no port".into());
+    });
+    assert_eq!(no_port, one(Health::Bad, "Chýba MIDI port: no port"));
+
+    let link = |state, error: Option<&str>| {
+        after(|s| {
+            let link = s.midi.link.as_mut().unwrap();
+            (link.state, link.error) = (state, error.map(str::to_string));
+        })
+    };
+    assert_eq!(link(LinkState::Starting, None), []);
+    let down = "Počítač s Abletonom nie je pripojený: noty z ableton:37000 neprídu";
+    assert_eq!(link(LinkState::Down, None), one(Health::Bad, down));
+    let unknown = "Nevie sa, či je pripojený počítač s Abletonom";
+    for (error, why) in [(Some("no name"), "no name"), (None, "ableton:37000")] {
+        let expected = one(Health::Warn, &format!("{unknown}: {why}"));
+        assert_eq!(link(LinkState::Unknown, error), expected);
+    }
+}
+
+#[test]
+fn a_lost_presenter_is_told_and_one_that_is_off_is_not() {
+    for state in [PresenterState::Off, PresenterState::Connecting] {
+        assert_eq!(after(|s| s.presenter.state = state), [], "{state:?}");
+    }
+    let lost = after(|s| {
+        s.presenter.state = PresenterState::Lost;
+        s.presenter.error = Some("no answer".into());
+    });
+    let expected = one(Health::Warn, "Presenter neodpovedá: no answer");
+    assert_eq!(lost, expected);
+}
+
+#[test]
+fn a_song_of_the_event_without_a_text_is_told() {
+    let ready = || song(1, Readiness::Ready { compared: true });
+    let told = |readiness: &Readiness, slides_error: Option<&str>| {
+        after(|s| {
+            let other = || song(54, readiness.clone());
+            s.event.songs = vec![ready(), other(), ready(), other()];
+            s.event.slides_error = slides_error.map(str::to_string);
+        })
+    };
+    let expected = one(Health::Warn, "Skladba akcie nie je pripravená: 054 Koleda");
+    let why = "x".to_string();
+    for alarm in [
+        Readiness::Broken { why },
+        Readiness::Textless,
+        Readiness::Deckless,
+    ] {
+        assert_eq!(told(&alarm, None), expected, "{alarm:?}");
+    }
+    let (added, missing) = (vec![], vec!["x".into()]);
+    for usable in [
+        Readiness::Slides,
+        Readiness::Differs { added, missing },
+        Readiness::Ready { compared: false },
+    ] {
+        assert_eq!(told(&usable, Some("no answer")), [], "{usable:?}");
+    }
+    // As long as nobody can say whether a song has slides, it may have no text.
+    assert_eq!(told(&Readiness::Unknown, None), []);
+    assert_eq!(told(&Readiness::Unknown, Some("no answer")), expected);
+    let two = after(|s| {
+        s.event.songs = vec![song(54, Readiness::Textless), song(7, Readiness::Textless)];
+    });
+    let both = "Skladba akcie nie je pripravená: 054 Koleda, 007 Koleda";
+    assert_eq!(two, one(Health::Warn, both));
+}
+
+#[test]
+fn a_band_that_is_not_heard_is_told() {
+    use SoundState as S;
+    let told = |state, unheard_s| {
+        after(|s| {
+            (s.sound.state, s.sound.unheard_s) = (state, unheard_s);
+            s.sound.error = Some("no sound".into());
+        })
+    };
+    for state in [S::Starting, S::Unset, S::File, S::MadeUp] {
+        assert_eq!(told(state, 99), [], "{state:?}");
+    }
+    for state in [
+        S::Missing,
+        S::Foreign,
+        S::Waiting,
+        S::Refused,
+        S::Failed,
+        S::Unconnected,
+    ] {
+        let expected = one(Health::Warn, "Nepočuť kapelu: no sound");
+        assert_eq!(told(state, 0), expected, "{state:?}");
+    }
+    assert_eq!(told(S::Hearing, 9), []);
+    let silent = "Nepočuť kapelu: texty idú už 10 s a zvuk je stále ticho";
+    assert_eq!(told(S::Hearing, 10), one(Health::Warn, silent));
+}
+
+#[test]
+fn the_worst_is_told_first_and_nothing_is_left_out() {
+    let all = after(|s| {
+        s.output.state = OutputState::Starting;
+        s.midi.state = MidiState::Missing;
+        s.midi.link.as_mut().unwrap().state = LinkState::Down;
+        s.presenter.state = PresenterState::Lost;
+        s.event.songs = vec![song(1, Readiness::Textless)];
+        s.sound.state = SoundState::Missing;
+    });
+    use Health::{Bad, Warn};
+    let expected = [
+        (Bad, "Chýba MIDI port"),
+        (
+            Bad,
+            "Počítač s Abletonom nie je pripojený: noty z ableton:37000 neprídu",
+        ),
+        (Warn, "Obraz sa kreslí, vysielanie sa spúšťa"),
+        (Warn, "Presenter neodpovedá"),
+        (Warn, "Skladba akcie nie je pripravená: 001 Koleda"),
+        (Warn, "Nepočuť kapelu"),
+    ];
+    let expected = expected.map(|(health, text)| (health, text.to_string()));
+    assert_eq!(all, expected);
+}
+
+#[test]
+fn the_weights_have_the_names_of_the_contract() {
+    let names = [Health::Ok, Health::Warn, Health::Bad].map(|h| serde_json::json!(h));
+    assert_eq!(names, ["ok", "warn", "bad"]);
+}
