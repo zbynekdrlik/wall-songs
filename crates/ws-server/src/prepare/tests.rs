@@ -247,3 +247,16 @@ fn another_text_is_another_version() {
     assert_eq!(version(SONG).len(), 16);
     assert_ne!(version(SONG), version(&SONG.replace("Koleda", "Koledy")));
 }
+
+#[test]
+fn a_film_that_made_room_for_a_newer_one_has_no_content() {
+    assert_eq!(sheet(None).status(), StatusCode::NO_CONTENT);
+    let film = Film {
+        jpeg: vec![1, 2],
+        count: 1,
+        columns: 1,
+        size: [480, 270],
+        rate: 25,
+    };
+    assert_eq!(sheet(Some(film)).status(), StatusCode::OK);
+}

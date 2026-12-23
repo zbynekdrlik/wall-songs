@@ -21,7 +21,7 @@ pub enum Act {
     Again,
     /// The version before the one that is saved.
     Before,
-    /// One phrase as it was.
+    /// The change of one phrase that is not possible here.
     Restore(Track, u16),
 }
 
@@ -138,7 +138,7 @@ pub fn SongPage(
             let way = match trouble {
                 Trouble::Stale => Some((Act::Again, "Načítať znova")),
                 Trouble::Elsewhere(track, phrase) => {
-                    Some((Act::Restore(track, phrase), "Vrátiť frázu"))
+                    Some((Act::Restore(track, phrase), "Vrátiť späť"))
                 }
                 _ => None,
             };

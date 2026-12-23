@@ -131,7 +131,8 @@ fn exchange(old: &mut Value, mut new: Value) {
 fn put(table: &mut InlineTable, key: &str, value: Value, usual: bool) {
     let name = table.key(key).and_then(|key| key.leaf_decor().prefix());
     let name = name.and_then(|space| space.as_str()).unwrap_or_default();
-    let remark = name.contains('#');
+    let behind = table.trailing().as_str().unwrap_or_default().to_string();
+    let remark = name.contains('#') || behind.contains('#');
     match table.get_mut(key) {
         Some(old) => {
             let (before, after) = around(old);
@@ -152,7 +153,6 @@ fn put(table: &mut InlineTable, key: &str, value: Value, usual: bool) {
         last.decor_mut().set_suffix("");
         Some(space)
     });
-    let behind = table.trailing().as_str().unwrap_or_default().to_string();
     if usual {
         table.remove(key);
     } else {

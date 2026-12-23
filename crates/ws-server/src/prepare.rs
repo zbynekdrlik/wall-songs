@@ -155,10 +155,7 @@ async fn film(
         };
         Ok(bench.film(&phrase, turn)?)
     });
-    Ok(match film.await? {
-        Some(film) => sheet(film),
-        None => StatusCode::NO_CONTENT.into_response(),
-    })
+    Ok(sheet(film.await?))
 }
 
 async fn save(
@@ -174,7 +171,10 @@ async fn save(
     Ok(Json(saved.await?))
 }
 
-fn sheet(film: Film) -> Response {
+fn sheet(film: Option<Film>) -> Response {
+    let Some(film) = film else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
     let [width, height] = film.size;
     let facts = [
         (names::COUNT, film.count),

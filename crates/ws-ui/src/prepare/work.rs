@@ -100,11 +100,17 @@ impl Work {
         Some(format!("Fráza {} nemá text.", empty.number))
     }
 
-    /// Puts one phrase back as it was. The changes of the others stay.
+    /// Puts the motions of one phrase back as they were, or all of it when they are. Its other
+    /// changes and those of the other phrases stay.
     pub fn restore(&mut self, track: Track, number: u16) {
         let pairs = self.phrases.iter_mut().zip(&self.base.phrases);
         for (now, was) in pairs.filter(|(_, was)| (was.track, was.number) == (track, number)) {
-            now.clone_from(was);
+            if now.motion == was.motion {
+                now.clone_from(was);
+            } else {
+                now.motion.clone_from(&was.motion);
+                now.shape.blocks.clone_from(&was.shape.blocks);
+            }
         }
     }
 
@@ -418,6 +424,12 @@ mod tests {
             let phrases = work.phrases().iter();
             phrases.map(|phrase| phrase.beats).collect::<Vec<_>>()
         };
+        assert_eq!(lengths(&work), [Some(6.0), Some(6.0), None]);
+        // Its motions go back first: they are what mostly cannot be changed.
+        work.remove(1, 0);
+        work.restore(Track::Main, 3);
+        assert_eq!(names(&work, 1), [(Some(0), "rise")]);
+        assert_eq!(work.phrases()[1].shape.blocks, [block(2.0)]);
         assert_eq!(lengths(&work), [Some(6.0), Some(6.0), None]);
         work.restore(Track::Main, 3);
         assert_eq!(lengths(&work), [Some(6.0), None, None]);

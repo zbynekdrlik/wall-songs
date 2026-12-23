@@ -192,8 +192,30 @@ test.describe("on a tablet", () => {
     await touch("touchEnd");
     // The browser must not take that for a throw: it would swallow the next tap.
     const motion = page.getByTestId("motion");
-    await page.getByTestId("lane-leave").getByRole("button").tap();
-    await expect(motion.getByRole("heading")).toHaveText("leave");
+    await page.getByTestId("lane-rise").getByRole("button").tap();
+    await expect(motion.getByRole("heading")).toHaveText("rise");
+    // The same with the beginning of a block that cannot be moved as a whole.
+    const leaves = page.getByTestId("lane-leave").locator(".block");
+    const late = (await leaves.boundingBox())!;
+    const grip = (await leaves.locator(".grip").boundingBox())!;
+    const [gx, gy] = [grip.x + grip.width / 2, grip.y + grip.height / 2];
+    await touch("touchStart", gx, gy);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", gx - (i * pixels) / 8, gy + i * 4);
+    await touch("touchEnd");
+    await page.getByTestId("lane-rise").getByRole("button").tap();
+    await expect(motion.getByRole("heading")).toHaveText("rise");
+    await expect
+      .poll(async () => late.x - (await leaves.boundingBox())!.x)
+      .toBeGreaterThan(0.7 * pixels);
+    // On the block itself there is nothing to drag, so a finger there scrolls the page.
+    const block = (await leaves.boundingBox())!;
+    const before = await page.evaluate(() => window.scrollY);
+    const [bx, by] = [block.x + block.width - 8, block.y + block.height / 2];
+    await touch("touchStart", bx, by);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", bx, by + i * 20);
+    await page.waitForTimeout(150);
+    await touch("touchEnd");
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(before - 50);
     await expect(saved(page)).toHaveText("Máš neuložené zmeny.");
     await expect
       .poll(async () => (await pulse.boundingBox())!.x - box.x)
@@ -329,6 +351,7 @@ test("what can be changed only in the file is said in words", async ({ page, idl
   // This change stays.
   await page.getByTestId("text").fill("Narodil sa nám");
   await phrase(page, "Radujme sa!").click();
+  await page.getByTestId("text").fill("Radujme sa všetci!");
   await page.getByTestId("lane-rise").getByRole("button").click();
   await expect(page.getByTestId("block")).toHaveText(/^Príde a skončí\./);
   await filmed(page);
@@ -341,9 +364,10 @@ test("what can be changed only in the file is said in words", async ({ page, idl
   await show(page.getByTestId("add"));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
   await expect(trouble.getByRole("button")).toBeInViewport({ ratio: 1, timeout: 2000 });
-  await trouble.getByRole("button", { name: "Vrátiť frázu" }).click();
+  await trouble.getByRole("button", { name: "Vrátiť späť" }).click();
   await expect(trouble).toHaveCount(0);
   await expect(page.getByTestId("lane-rise")).toBeVisible();
+  await expect(page.getByTestId("text")).toHaveValue("Radujme sa všetci!");
   // A sign that the font does not have.
   await page.getByTestId("text").fill("Radujme sa 中");
   await expect(page.getByTestId("lack")).toHaveText(/^Na stene to bude vyzerať inak:/);

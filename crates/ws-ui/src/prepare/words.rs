@@ -34,7 +34,7 @@ impl Trouble {
             Trouble::Missing => "Táto skladba nemá súbor. Pripraví ho AI.".into(),
             Trouble::Elsewhere(_, phrase) => format!(
                 "Toto sa vo fráze {phrase} dá zmeniť len priamo v súbore skladby. \
-                 Vráť ju, ako bola, a popros o to AI."
+                 Vráť to späť a popros o to AI."
             ),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
         }

@@ -283,6 +283,9 @@ fn a_remark_inside_a_value_stays_or_nothing_is_changed() {
     let later = later(0.5);
     let expected = moving("{ use = \"land\", # hard\n delay = { beat = 0.5 },\n }");
     assert_eq!(moves(comma, later).unwrap(), expected);
+    let strong = "{ use = \"land\", strength = 1.5, # hard\n }";
+    let expected = moving(&strong.replace("1.5", "1"));
+    assert_eq!(moves(strong, vec![land.clone()]).unwrap(), expected);
 
     // Here a remark would go with what it is about.
     let without = "[{ use = \"land\", without = [\"y\" # why\n] }]";

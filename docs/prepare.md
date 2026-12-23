@@ -28,7 +28,7 @@ The chosen motion can be made stronger or weaker, replaced by another one, or ta
 
 After every change the film is drawn again, but only `Uložiť` writes the file, and the wall has the change within seconds, also while the song is on.
 
-- Only the values that were changed are written anew. Everything else in the file stays as it is, with the remarks and the line ends. What cannot be changed like that is refused; the page says that it is possible only in the file and offers to put that phrase back: a motion written as a table of its own (`[main.motion]`), or one with a remark inside that would go with it.
+- Only the values that were changed are written anew. Everything else in the file stays as it is, with the remarks and the line ends. What cannot be changed like that is refused; the page says that it is possible only in the file and offers to put that change back: a motion written as a table of its own (`[main.motion]`), or one with a remark inside that would go with it.
 - The version before stays beside the file, as for an AI. `Predošlá verzia` brings it back; it counts when it is saved.
 - When somebody else has changed the file since the page was opened, nothing is saved and the page says so.
 - `Zahodiť zmeny` opens the song again as it is saved. Before that, and before the page is left, it asks. Safari on an iPad does not ask when the tab itself is closed.
