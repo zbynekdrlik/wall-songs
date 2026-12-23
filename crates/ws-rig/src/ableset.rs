@@ -164,7 +164,7 @@ impl Playing<'_> {
                 self.answered = now;
                 place.map(|place| place.after((now - asked).as_secs_f64() / 2.0))
             }
-            Err(_) if now - self.answered < self.patience => return None,
+            Err(_) if (..self.patience).contains(&(now - self.answered)) => return None,
             Err(why) => {
                 // Once, and again when it was known in between.
                 if !matches!(self.told, Some(None)) {

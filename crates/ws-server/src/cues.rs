@@ -1255,6 +1255,11 @@ mod tests {
         assert_eq!(run.parts(2_050), [Some(Some(0)), None]);
         run.place(2_400, 900, 20.8);
         assert_eq!(run.parts(2_450), [Some(Some(1)), None]);
+        // Now it is in the next passage, but the phrase began before the edge.
+        run.push(2_500, main(3));
+        run.place(2_900, 900, 20.2);
+        assert_eq!(run.parts(2_950), [Some(Some(0)), None]);
+        run.place(2_950, 900, 20.9);
         // What has been on for longer stays as it is, and a stop says nothing about it.
         run.place(2_700, 900, 0.0);
         assert_eq!(run.parts(2_750), [Some(Some(1)), None]);
