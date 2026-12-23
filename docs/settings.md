@@ -22,7 +22,7 @@ curl -s  -X PUT -H 'If-Match: "<the ETag>"' -d @config.json http://songs:8940/ap
 
 - The whole configuration goes back, not a part: a missing key is refused, so that nothing is reset by a mistake.
 - `If-Match` names the settings that were read. When somebody has changed them meanwhile, also in the file, the answer is 412: read them again. Without it 428.
-- It lands in `config.toml`, where only the changed values are touched; the remarks and the order stay, in a list too. The log says who changed what.
+- It lands in `config.toml`, where only the changed values are touched; the remarks and the order stay, in a list too, where the remark of a text that goes away is left alone on its line. The log says who changed what.
 - The picture starts again with the new settings, which takes a second or two of the wall. A change of `sound` or `machine` alone does not touch the picture.
 - When it does not start again, the answer is 500 and the new settings are in the file. It is tried again every 5 seconds until it works or somebody turns it off, and the page says why it does not.
 - `port` and `ndi.runtime` are changed only in the file: the first would take the page away, the second is a program that is run. `song` and `theme` are files in the folder of wall-songs.

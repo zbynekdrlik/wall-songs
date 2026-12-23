@@ -21,30 +21,57 @@ pub fn written(old: &str, new: &str) -> Option<String> {
     let (old, new): (Value, Value) = (old.parse().ok()?, new.parse().ok()?);
     let (old, new) = (old.as_array()?, new.as_array()?);
     let (before, after) = (texts(old)?, texts(new)?);
+    let trailing_comma = old.trailing_comma();
 
-    // Those that are the same at the start and at the end stay; what is between them is changed.
-    let start = before.iter().zip(&after).take_while(|(a, b)| a == b);
-    let start = start.count();
-    let ends = before[start..]
-        .iter()
-        .rev()
-        .zip(after[start..].iter().rev());
-    let end = ends.take_while(|(a, b)| a == b).count();
-    let (gone, come) = (before.len() - end, after.len() - end);
-    let both = gone.min(come);
-
+    // From the end, so that the places before stay what they are.
     let (mut entries, mut tail) = split(old);
-    let changed = before.iter().zip(&after).take(both).enumerate();
-    for (place, (_, new)) in changed.filter(|(_, (old, new))| old != new) {
-        entries[place].value = quoted(new);
+    let (mut old_end, mut new_end) = (before.len(), after.len());
+    let start = [None];
+    let stays = kept(&before, &after);
+    let stays = start.into_iter().chain(stays.into_iter().map(Some)).rev();
+    for stays in stays {
+        // What is between two that stay takes the places that are there, one for one.
+        let (old, new) = stays.map_or((0, 0), |(old, new)| (old + 1, new + 1));
+        let both = (old_end - old).min(new_end - new);
+        for (entry, text) in entries[old..].iter_mut().zip(&after[new..new + both]) {
+            entry.value = quoted(text);
+        }
+        for place in (old + both..old_end).rev() {
+            remove(&mut entries, &mut tail, place);
+        }
+        for (more, text) in after[new + both..new_end].iter().enumerate() {
+            insert(&mut entries, old + both + more, quoted(text), line_end);
+        }
+        // The one that stays is before them.
+        (old_end, new_end) = stays.unwrap_or_default();
     }
-    for place in (both..gone).rev() {
-        remove(&mut entries, &mut tail, place);
+    Some(join(&entries, &tail, trailing_comma, line_end))
+}
+
+/// The places in both lists of the texts that stay: as many as can keep their order.
+fn kept(before: &[&str], after: &[&str]) -> Vec<(usize, usize)> {
+    // How many can stay from these two places on.
+    let mut most = vec![vec![0; after.len() + 1]; before.len() + 1];
+    for (i, old) in before.iter().enumerate().rev() {
+        for (j, new) in after.iter().enumerate().rev() {
+            most[i][j] = match old == new {
+                true => most[i + 1][j + 1] + 1,
+                false => most[i + 1][j].max(most[i][j + 1]),
+            };
+        }
     }
-    for (place, new) in after.iter().enumerate().take(come).skip(both) {
-        insert(&mut entries, place, quoted(new), line_end);
+    let (mut i, mut j, mut kept) = (0, 0, Vec::new());
+    while i < before.len() && j < after.len() {
+        if before[i] == after[j] {
+            kept.push((i, j));
+            (i, j) = (i + 1, j + 1);
+        } else if most[i + 1][j] == most[i][j] {
+            i += 1;
+        } else {
+            j += 1;
+        }
     }
-    Some(join(&entries, &tail, old.trailing_comma()))
+    kept
 }
 
 fn texts(list: &Array) -> Option<Vec<&str>> {
@@ -97,17 +124,30 @@ fn rest_goes_to(entry: Option<&mut Entry>, gap: String) -> String {
     }
 }
 
-fn join(entries: &[Entry], tail: &str, trailing_comma: bool) -> String {
+fn join(entries: &[Entry], tail: &str, trailing_comma: bool, line_end: &str) -> String {
     let mut text = String::from("[");
-    for (i, entry) in entries.iter().enumerate() {
-        text += &entry.above;
-        text += &entry.value;
-        if trailing_comma || i + 1 < entries.len() {
-            text.push(',');
+    // A remark goes on to the end of its line, so nothing else may come behind it there.
+    let mut remark = false;
+    let mut put = |part: &str, is_value: bool| {
+        if remark && !part.starts_with(['\r', '\n']) {
+            text.push_str(line_end);
         }
-        text += &entry.behind;
+        text.push_str(part);
+        let last_line = part.rsplit('\n').next().unwrap_or_default();
+        remark = !is_value && last_line.contains('#');
+    };
+    for (i, entry) in entries.iter().enumerate() {
+        put(&entry.above, false);
+        let comma = trailing_comma || i + 1 < entries.len();
+        put(
+            &format!("{}{}", entry.value, if comma { "," } else { "" }),
+            true,
+        );
+        put(&entry.behind, false);
     }
-    text + tail + "]"
+    put(tail, false);
+    put("]", true);
+    text
 }
 
 /// Takes one out; its remarks stay.
@@ -131,8 +171,8 @@ fn insert(entries: &mut Vec<Entry>, place: usize, value: String, line_end: &str)
         Some(at) => format!("{line_end}{}", &last[at + 1..]),
         None => " ".into(),
     };
-    match place.checked_sub(1) {
-        None => match entries.first_mut() {
+    if place == 0 {
+        match entries.first_mut() {
             None => above.clear(),
             // What stands behind the bracket stays there.
             Some(first) => {
@@ -147,11 +187,7 @@ fn insert(entries: &mut Vec<Entry>, place: usize, value: String, line_end: &str)
                     false => (rest, bracket + &above),
                 };
             }
-        },
-        Some(before) if entries[before].behind.contains('#') && !above.contains('\n') => {
-            above = line_end.into();
         }
-        Some(_) => {}
     }
     let behind = String::new();
     entries.insert(
@@ -228,7 +264,7 @@ mod tests {
         assert_eq!(becomes("[ # none\n]", &["a"]), "[\"a\" # none\n]");
         // Nothing may come behind a remark.
         let done = becomes("['a', 'b' # x\n]", &["a", "b", "c"]);
-        assert_eq!(done, "['a', 'b', # x\n\"c\"\n]");
+        assert_eq!(done, "['a', 'b', # x\n \"c\"\n]");
     }
 
     #[test]
@@ -247,6 +283,78 @@ mod tests {
         // One of two that are the same.
         assert_eq!(becomes("['a', 'a']", &["a"]), "['a']");
         assert_eq!(becomes("['a']", &["a", "a"]), "['a', \"a\"]");
+    }
+
+    #[test]
+    fn nothing_comes_behind_a_remark() {
+        // The end of the list, and the start with the others on one line.
+        let old = "[ 'a', # x\n  'b' ]";
+        assert_eq!(becomes(old, &["a"]), "[ 'a' # x\n ]");
+        assert_eq!(becomes(old, &[]), "[ # x \n]");
+        let old = "[ # x\n 'a', 'b'\n]";
+        assert_eq!(
+            becomes(old, &["c", "a", "b"]),
+            "[ # x \n\"c\",\n 'a', 'b'\n]"
+        );
+        let old = "['a', # x\n 'b', 'c#d', 'e']";
+        assert_eq!(becomes(old, &["a", "c#d", "e"]), "['a', # x\n 'c#d', 'e']");
+    }
+
+    #[test]
+    fn a_remark_stays_with_its_text_when_others_come_and_go() {
+        let old = "[\n  'a', # A\n  'b', # B\n  'c', # C\n  'd', # D\n]";
+        let done = becomes(old, &["b", "c"]);
+        assert_eq!(done, "[\n  # A\n  'b', # B\n  'c', # C\n  # D\n]");
+        let done = becomes(old, &["b", "c", "d", "e"]);
+        assert_eq!(
+            done,
+            "[\n  # A\n  'b', # B\n  'c', # C\n  'd', # D\n  \"e\",\n]"
+        );
+        // The longer part stays where it is.
+        let done = becomes(old, &["d", "a", "b", "c"]);
+        assert_eq!(
+            done,
+            old.replace("\n  'a'", "\n  \"d\",\n  'a'")
+                .replace("'d', # D", "# D")
+        );
+        let done = becomes(old, &["b", "a", "d"]);
+        assert_eq!(done, "[\n  # A\n  'b', # B\n  \"a\", # C\n  'd', # D\n]");
+    }
+
+    /// Every way to write a few texts and remarks, and every change of them.
+    #[test]
+    fn no_text_and_no_remark_is_ever_lost() {
+        let gaps = ["", " ", " # x\n", "\n  ", " # x\n  # y\n  ", "\n# x\n"];
+        let news: &[&[&str]] = &[
+            &[],
+            &["a"],
+            &["b"],
+            &["c"],
+            &["a", "b"],
+            &["b", "a"],
+            &["a", "c"],
+            &["c", "b"],
+            &["c", "a", "b"],
+            &["a", "c", "b"],
+            &["a", "b", "c"],
+            &["b", "c", "a", "d"],
+        ];
+        // Every number is one choice of three gaps.
+        for choice in 0..gaps.len().pow(3) {
+            let gap = |i: u32| gaps[choice / gaps.len().pow(i) % gaps.len()];
+            let (first, second, last) = (gap(0), gap(1), gap(2));
+            for old in [
+                format!("[{first}'a',{second}'b'{last}]"),
+                format!("[{first}'a',{second}'b',{last}]"),
+                format!("[{first}'a'{second}]"),
+            ] {
+                for new in news {
+                    let done = becomes(&old, new);
+                    let remarks = |text: &str| text.matches('#').count();
+                    assert_eq!(remarks(&done), remarks(&old), "{old}\n{new:?}\n{done}");
+                }
+            }
+        }
     }
 
     #[test]
