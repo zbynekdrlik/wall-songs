@@ -57,6 +57,10 @@ mod tests {
             std::fs::write(root.join(FILE), text).unwrap();
             wrong.push(read(&root).unwrap_err());
         }
+        // Something that is there and cannot be read is not the same as nothing.
+        std::fs::remove_file(root.join(FILE)).unwrap();
+        std::fs::create_dir(root.join(FILE)).unwrap();
+        wrong.push(read(&root).unwrap_err());
         std::fs::remove_dir_all(&root).unwrap();
         for error in wrong {
             assert!(error.starts_with("recording.json: "), "{error}");
