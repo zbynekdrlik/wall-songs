@@ -7,6 +7,7 @@
 use crate::board::Board;
 use crate::config::{Config, PresenterConfig};
 use crate::decks::Decks;
+use crate::words;
 use futures_util::future::join_all;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
@@ -15,7 +16,6 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::sleep;
 use tracing::{info, warn};
-use unicode_normalization::UnicodeNormalization;
 use ws_api::{Event, EventSong, EventState, Readiness};
 use ws_rig::ableset::{self, Told};
 use ws_rig::presenter::{Presentation, Reader};
@@ -31,6 +31,8 @@ pub enum File {
     Broken(String),
     /// The texts of its phrases; none when it has only a style.
     Phrases(Vec<String>),
+    /// The texts of phrases that the slides of Presenter start.
+    Slides(Vec<String>),
 }
 
 /// The song files by the number of the song.
@@ -51,20 +53,24 @@ pub struct Answer {
 
 /// What would be on the wall if the band played this song now.
 pub fn readiness(number: u16, files: &Files, decks: &Decks, slides: &Slides) -> Readiness {
-    let ours = match files.get(&number) {
+    let (ours, by_notes) = match files.get(&number) {
         Some(File::Broken(why)) => return Readiness::Broken { why: why.clone() },
-        Some(File::Phrases(texts)) => words(texts.iter().map(String::as_str)),
-        None => Vec::new(),
+        Some(File::Phrases(texts)) => (&texts[..], true),
+        Some(File::Slides(texts)) => (&texts[..], false),
+        None => (&[][..], true),
     };
     let presentation = slides.get(&number);
     let pages = presentation.into_iter().flatten().flat_map(|p| &p.pages);
-    let theirs = words(pages.map(|page| page.text.as_str()));
+    let theirs = different(pages.map(|page| page.text.as_str()));
+    // Without a slide nothing starts what the slides start.
+    let started = by_notes || !theirs.is_empty();
+    let ours = different(ours.iter().filter(|_| started).map(String::as_str));
     match (ours.is_empty(), theirs.is_empty()) {
         (true, true) if presentation.is_none() => Readiness::Unknown,
         (true, true) => Readiness::Textless,
         (true, false) => Readiness::Slides,
         // The slides do not need a note, but whoever made the animated text expects to see it.
-        (false, _) if !decks.has(number) => Readiness::Deckless,
+        (false, _) if by_notes && !decks.has(number) => Readiness::Deckless,
         (false, true) => Readiness::Ready { compared: false },
         (false, false) => {
             let (added, missing) = (without(&ours, &theirs), without(&theirs, &ours));
@@ -79,20 +85,14 @@ pub fn readiness(number: u16, files: &Files, decks: &Decks, slides: &Slides) -> 
 
 /// Every different word once, without its case and its punctuation. The phrases are cut in other
 /// places than the slides and repeat other parts, so only the words can be compared.
-fn words<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut words = Vec::new();
-    for text in texts {
-        // An accent can be a letter of its own.
-        let text = text.nfc().collect::<String>().to_lowercase();
-        // "don't" is one word, however its apostrophe is written.
-        let text = text.replace(['\'', '’', '‘', '`', '´'], "");
-        for word in text.split(|letter: char| !letter.is_alphanumeric()) {
-            if !word.is_empty() && words.iter().all(|known| known != word) {
-                words.push(word.to_string());
-            }
+fn different<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut different = Vec::new();
+    for word in texts.flat_map(words::of) {
+        if !different.contains(&word) {
+            different.push(word);
         }
     }
-    words
+    different
 }
 
 /// Those of the first words that are not among the others.
@@ -189,7 +189,7 @@ impl Desk {
         let numbers = self.numbers().into_iter();
         let shown = numbers.filter(|number| match files.get(number) {
             Some(File::Phrases(texts)) => texts.is_empty(),
-            Some(File::Broken(_)) | None => true,
+            Some(File::Broken(_) | File::Slides(_)) | None => true,
         });
         shown
             .filter_map(|number| self.slides.get(&number)?.clone())

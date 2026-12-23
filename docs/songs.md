@@ -23,6 +23,25 @@ lock = { colour = "#ffd166" }           # a style of this phrase alone
 
 The phrases of `[[second]]` stand in the same place and size as those of `[[main]]` and take turns with them. With `second_place = "below"` in the head of the song they are small, in a strip under the main text, and both can be on at once.
 
+### A song that Ableton does not start phrase by phrase
+
+Phrases wait for the notes of Ableton. A song without such notes says who starts them instead:
+
+```toml
+number = 900
+title = "Narodil sa Kristus Pán"
+bpm = 120
+led_by = "presenter"
+motion = ["rise", "breathe", "leave"]
+
+[[main]]
+number = 1
+text = "Radujme sa!"
+motion = ["slam", "punch", "leave"]
+```
+
+A slide of Presenter with the words of a phrase then moves and looks as that phrase does; case, punctuation and line breaks do not matter. The text itself and its lines are those of the slide, and it stays as long as the slide; `beats` is only for pictures of the phrase alone. A slide that no phrase has gets the type of animation. Of two phrases with the same words the first one counts, and there is no `[[second]]`.
+
 ## Motions with a name
 
 A motion is made once and used by name. Most phrases need nothing more: one motion for how the text comes, one for while it is on, one for how it leaves. The motions that come with wall-songs, each with a sentence on what it looks like, are in [`assets/motions.toml`](../assets/motions.toml).

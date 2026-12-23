@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
 use ws_model::motion::Uses;
-use ws_model::{Score, Song, Theme};
+use ws_model::{LedBy, Phrase, Score, Song, Theme};
 use ws_rig::presenter::Presentation;
 
 pub(crate) const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
@@ -107,7 +107,7 @@ pub struct Index {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InPresenter {
     pub presentation: Arc<Presentation>,
-    /// The type of animation; `None` when the song file has a motion of its own.
+    /// The type of animation; `None` when the song file has motions of its own.
     pub kind: Option<String>,
     pub chosen_by: ChosenBy,
 }
@@ -115,7 +115,8 @@ pub struct InPresenter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InFile {
     pub key: Key,
-    /// Without phrases a file only says how the text of Presenter looks.
+    /// Phrases that notes start. Without them a file only says how the text of Presenter looks
+    /// and moves.
     pub has_phrases: bool,
 }
 
@@ -194,6 +195,22 @@ pub struct Listed {
     pub phrases: usize,
     /// Its path from the root folder.
     pub file: String,
+}
+
+/// The phrases of a song file that the slides of Presenter start. None when the operator chose a
+/// type of animation for this very song.
+fn tuned(file: Option<&Song>, by: ChosenBy) -> Vec<Phrase> {
+    let ours = |file: &&Song| file.led_by == LedBy::Presenter && by != ChosenBy::Song;
+    let Some(file) = file.filter(ours) else {
+        return Vec::new();
+    };
+    // A type for all songs takes the place of the motion of the file, but not here.
+    let own = |phrase: &Phrase| phrase.motion.clone().or_else(|| file.motion.clone());
+    let phrases = file.main.iter().map(|phrase| Phrase {
+        motion: own(phrase),
+        ..phrase.clone()
+    });
+    phrases.collect()
 }
 
 pub(crate) fn prepare(song: Song, theme: &Theme, fonts: &Fonts) -> Result<Prepared, String> {
@@ -316,8 +333,12 @@ impl Library {
             .map(|(id, text)| {
                 let file = text.presentation.number.and_then(|n| self.file_of(n));
                 let file = file.and_then(|path| self.files[&path].item.song());
-                let (_, motion, _) = self.type_for(&text.presentation, file);
-                (id.clone(), song_of(&text.presentation, file, motion))
+                let (_, motion, by) = self.type_for(&text.presentation, file);
+                let tuned = tuned(file, by);
+                (
+                    id.clone(),
+                    song_of(&text.presentation, file, motion, &tuned),
+                )
             })
             .collect();
         for (id, song) in songs {
@@ -492,7 +513,8 @@ impl Library {
                 // The first one counts; the state names the others.
                 songs.entry(song.number).or_insert_with(|| InFile {
                     key: Key::File(path.clone()),
-                    has_phrases: !(song.main.is_empty() && song.second.is_empty()),
+                    has_phrases: song.led_by == LedBy::Notes
+                        && !(song.main.is_empty() && song.second.is_empty()),
                 });
             }
         }
@@ -508,6 +530,7 @@ impl Library {
                     let file = presentation.number.and_then(|n| self.file_of(n));
                     let file = file.and_then(|path| self.files[&path].item.song());
                     let (kind, _, chosen_by) = self.type_for(presentation, file);
+                    let kind = kind.filter(|_| tuned(file, chosen_by).is_empty());
                     let text = InPresenter {
                         presentation: presentation.clone(),
                         kind: kind.map(String::from),
@@ -719,11 +742,12 @@ impl Library {
                 None => {
                     let song = file.item.song();
                     let phrases = song.map(|song| song.main.iter().chain(&song.second));
-                    let texts = phrases
-                        .into_iter()
-                        .flatten()
-                        .map(|phrase| phrase.text.clone());
-                    Said::Phrases(texts.collect())
+                    let phrases = phrases.into_iter().flatten();
+                    let texts = phrases.map(|phrase| phrase.text.clone()).collect();
+                    match song.map(|song| song.led_by) {
+                        Some(LedBy::Presenter) => Said::Slides(texts),
+                        Some(LedBy::Notes) | None => Said::Phrases(texts),
+                    }
                 }
             };
             let before = files.entry(number).or_insert_with(|| said.clone());
@@ -963,7 +987,7 @@ pub(crate) mod tests {
         assert_eq!(files[&904], said(&["e"]));
         let broken = |file: &Said, name: &str, reason: &str| match file {
             Said::Broken(why) => assert!(why.contains(name) && why.contains(reason), "{why}"),
-            Said::Phrases(texts) => panic!("{name}: {texts:?}"),
+            Said::Phrases(texts) | Said::Slides(texts) => panic!("{name}: {texts:?}"),
         };
         broken(&files[&901], "901 Druhá.toml: ", "title");
         // Some mistakes show only when it is prepared.
@@ -1233,6 +1257,47 @@ pub(crate) mod tests {
         root.write("songs/901.toml", &song(901, "b"));
         assert!(library.look());
         assert!(library.index().has_phrases(901));
+    }
+
+    #[test]
+    fn the_slides_start_the_phrases_of_a_file_that_presenter_leads() {
+        let root = Root::with_songs("slides");
+        root.write(
+            "songs/163.toml",
+            "number = 163\ntitle = \"t\"\nbpm = 60\nled_by = \"presenter\"\nmotion = \"wipe\"\n\
+             [[main]]\nnumber = 1\ntext = \"Radujme sa!\"\nmotion = \"slam\"\n\
+             [[main]]\nnumber = 2\ntext = \"Haj\"",
+        );
+        let mut library = root.open(&Config::default());
+        assert!(!library.index().has_phrases(163), "no note starts them");
+        let ours = ["Radujme sa!", "Haj"].map(String::from);
+        assert_eq!(library.files()[&163], Said::Slides(ours.into()));
+
+        let pages = ["RADUJME\nSA", "Haj", "Iné"];
+        let mut texts = Texts {
+            live: Some(presentation("p", Some(163), &pages)),
+            ..Texts::default()
+        };
+        // The type of the text and the motion of every slide by itself.
+        let mut told = |library: &mut Library, choose: Option<Choose>| {
+            choose.iter().for_each(|choose| texts.choices.set(choose));
+            library.set_texts(&texts);
+            let kind = library.index().texts["p"].kind.clone();
+            let song = library.prepared(&Key::Text("p".into())).unwrap();
+            let own = song.song().main.iter().map(|phrase| {
+                let uses = phrase.motion.as_ref()?;
+                Some(uses.0[0].name.clone())
+            });
+            (kind, own.collect::<Vec<_>>())
+        };
+        let motions = |names: [Option<&str>; 3]| names.map(|name| name.map(String::from)).to_vec();
+        let tuned = motions([Some("slam"), Some("wipe"), None]);
+        assert_eq!(told(&mut library, None), (None, tuned.clone()));
+        // A type for all songs is not for the tuned slides, one for this song is.
+        let all = told(&mut library, Some(choose(None, "Zdola")));
+        assert_eq!(all, (None, tuned));
+        let own = told(&mut library, Some(choose(Some("163"), "Hravo")));
+        assert_eq!(own, (Some("Hravo".into()), motions([None; 3])));
     }
 
     #[test]

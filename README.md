@@ -2,7 +2,7 @@
 
 LED-wall visuals for the live band during songs on the SNV **songs PC**: transitions, audio- and tempo-reactive effects, text effects and song lyrics. It replaces the Resolume set-up the team calls "resolume songs".
 
-Today it is the foundation: a service draws the lyrics of one song (a built-in sample of a public-domain carol) and sends them as the NDI stream `TXT`, 1920 × 1080, 60 pictures a second, with a transparent background. Project rules for contributors and agents: `CLAUDE.md`.
+A service draws the lyrics, moved by the notes of Ableton, the slides of Presenter and the sound of the band, and sends them as the NDI stream `TXT`, 1920 × 1080, 60 pictures a second, with a transparent background. Project rules for contributors and agents: `CLAUDE.md`.
 
 ## Install on Windows
 

@@ -39,6 +39,17 @@ pub enum SecondPlace {
     Below,
 }
 
+/// Who starts the phrases of a song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LedBy {
+    /// Ableton, with a note for every phrase.
+    #[default]
+    Notes,
+    /// Presenter: a slide with the words of a phrase moves as that phrase says.
+    Presenter,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Song {
@@ -46,6 +57,8 @@ pub struct Song {
     pub number: u16,
     pub title: String,
     pub bpm: f64,
+    #[serde(default)]
+    pub led_by: LedBy,
     /// What this song changes on the theme.
     #[serde(default)]
     pub style: StylePatch,
@@ -173,6 +186,12 @@ impl Song {
             return Err(SongError::Song {
                 song: self.number,
                 problem: format!("the tempo is {} beats a minute", self.bpm),
+            });
+        }
+        if self.led_by == LedBy::Presenter && !self.second.is_empty() {
+            return Err(SongError::Song {
+                song: self.number,
+                problem: "Presenter shows one text at a time, so it leads only [[main]]".into(),
             });
         }
         for track in Track::ALL {
@@ -350,6 +369,16 @@ mod tests {
             let error = Song::from_toml(&text).unwrap_err().to_string();
             assert!(error.contains("tempo"), "{bpm}: {error}");
         }
+    }
+
+    #[test]
+    fn notes_lead_a_song_unless_it_says_presenter_which_has_one_track() {
+        let text = |track| format!("[[{track}]]\nnumber = 1\ntext = \"a\"");
+        assert_eq!(song(&text("second")).unwrap().led_by, LedBy::Notes);
+        let slides = |track| format!("led_by = \"presenter\"\n{}", text(track));
+        assert_eq!(song(&slides("main")).unwrap().led_by, LedBy::Presenter);
+        let second = refused(&slides("second"));
+        assert!(second.contains("leads only [[main]]"), "{second}");
     }
 
     #[test]

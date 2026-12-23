@@ -15,6 +15,6 @@ pub mod style;
 pub use look::{Glitch, Look, Paint, Place};
 pub use moves::{Block, Blocks, Frame, Kind, Moment, Moves};
 pub use score::{Playing, Score, Stage};
-pub use song::{Phrase, SecondPlace, Song, SongError, Track};
+pub use song::{LedBy, Phrase, SecondPlace, Song, SongError, Track};
 pub use sound::{Band, Drum, Hit, Hits, Sound};
 pub use style::{Area, Colour, Style, StylePatch, Theme, ThemeError, Type};

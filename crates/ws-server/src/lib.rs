@@ -44,6 +44,7 @@ mod testing;
 pub mod texts;
 pub mod times;
 pub mod web;
+pub mod words;
 pub mod work;
 
 pub use board::Board;
