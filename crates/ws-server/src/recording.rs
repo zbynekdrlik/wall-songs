@@ -67,11 +67,9 @@ impl Recording {
             if time.is_empty() || time.starts_with('#') {
                 continue;
             }
+            let before = list.last().map(|(before, _)| *before).unwrap_or_default();
             let entry = Time::parse(time).and_then(|time| {
-                let at = time.since(*first.get_or_insert(time))?;
-                if list.last().is_some_and(|(before, _)| at < *before) {
-                    return Err("this is earlier than the line before".into());
-                }
+                let at = time.since(*first.get_or_insert(time), before)?;
                 Ok((at, input(what, &mut texts)?))
             });
             list.push(entry.map_err(|e| format!("line {}: {e}", i + 1))?);
@@ -203,6 +201,9 @@ fn unescape(text: &str) -> String {
     parts.fold(first, |text, part| text + "\\" + &part)
 }
 
+/// What wall-songs writes comes on several ways, and two lines can cross. They came together then.
+const CROSSED: time::Duration = time::Duration::milliseconds(100);
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Time {
     Date(OffsetDateTime),
@@ -229,13 +230,22 @@ impl Time {
             .map_err(|_| wrong())
     }
 
-    /// The time from the start of a file whose first line has the time `first`.
-    fn since(self, first: Time) -> Result<Duration, String> {
+    /// The time from the start of a file whose first line has the time `first`. The line before
+    /// this one has the time `before`.
+    fn since(self, first: Time, before: Duration) -> Result<Duration, String> {
+        let earlier = || String::from("this is earlier than the line before");
         match (self, first) {
-            (Time::FromStart(time), Time::FromStart(_)) => Ok(time),
-            (Time::Date(date), Time::Date(first)) => (date - first)
-                .try_into()
-                .map_err(|_| "this is earlier than the first line".into()),
+            (Time::FromStart(time), Time::FromStart(_)) => {
+                (time >= before).then_some(time).ok_or_else(earlier)
+            }
+            (Time::Date(date), Time::Date(first)) => {
+                let since = date - first;
+                let back = before - since;
+                if back > CROSSED {
+                    return Err(earlier());
+                }
+                Ok(Duration::try_from(since).unwrap_or_default().max(before))
+            }
             _ => Err("dates and times from the start cannot be mixed in one file".into()),
         }
     }

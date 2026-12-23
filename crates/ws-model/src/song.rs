@@ -155,8 +155,10 @@ impl Song {
     }
 
     /// The passage that a phrase belongs to when it starts at this beat of the song, by its place
-    /// in the list.
+    /// in the list. Phrases start with their passage, and the beat is only known to a quarter, so
+    /// half a beat before the edge counts for what begins there.
     pub fn part_at(&self, beat: f64) -> Option<usize> {
+        let beat = beat + 0.5;
         let mut parts = self.part.iter();
         parts.position(|part| (part.from..part.to).contains(&beat))
     }

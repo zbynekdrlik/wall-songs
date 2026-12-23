@@ -18,6 +18,7 @@ use reqwest::header::{ETAG, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Client, Response, StatusCode};
 use serde::Deserialize;
 use std::convert::Infallible;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
 use tracing::warn;
@@ -74,9 +75,10 @@ struct Patience {
     pause: Duration,
     /// For the place, which is a short answer and is worth nothing later.
     place: Duration,
-    /// Between two questions for the place: a passage lasts many seconds, so after a jump it is
-    /// known before the first phrase of the next one.
+    /// Between two questions for the place.
     look: Duration,
+    /// So long without an answer the place goes on as it was. Then nobody knows it any more.
+    silence: Duration,
 }
 
 const PATIENCE: Patience = Patience {
@@ -84,6 +86,7 @@ const PATIENCE: Patience = Patience {
     pause: Duration::from_secs(5),
     place: Duration::from_secs(1),
     look: Duration::from_millis(250),
+    silence: Duration::from_secs(5),
 };
 
 /// Follows AbleSet at `address` (`http://name` or `http://name:port`) until it is dropped.
@@ -91,69 +94,100 @@ pub async fn follow(address: &str, told: impl FnMut(Told)) -> Infallible {
     follow_with(address, PATIENCE, told).await
 }
 
-async fn follow_with(address: &str, patience: Patience, mut told: impl FnMut(Told)) -> Infallible {
+async fn follow_with(address: &str, patience: Patience, told: impl FnMut(Told)) -> Infallible {
     let address = address.trim_end_matches('/');
+    let (told, starts) = (Mutex::new(told), Mutex::new(None));
+    let tell = |news| told.lock().unwrap_or_else(PoisonError::into_inner)(news);
     let mut setlist = Source {
         url: format!("{address}/api/setlist"),
         client: client(patience.answer),
         last: None,
-        starts: Starts::default(),
+        starts: &starts,
     };
     let mut playing = Playing {
         url: format!("{address}/api/global/status"),
         client: client(patience.place),
+        patience: patience.silence,
+        answered: Instant::now(),
         told: None,
-        trouble: false,
+        starts: &starts,
     };
-    let mut before = None;
-    loop {
-        let asked = Instant::now();
-        let news = match setlist.event().await {
-            Ok(event) => Told::Event(event),
-            Err(why) => Told::Lost(why),
-        };
-        if before.as_ref() != Some(&news) {
-            told(news.clone());
-            before = Some(news);
+    let event = async {
+        let mut before = None;
+        loop {
+            let news = match setlist.event().await {
+                Ok(event) => Told::Event(event),
+                Err(why) => Told::Lost(why),
+            };
+            if before.as_ref() != Some(&news) {
+                tell(news.clone());
+                before = Some(news);
+            }
+            sleep(patience.pause).await;
         }
-        while asked.elapsed() < patience.pause {
-            if let Some(news) = playing.news(&setlist.starts).await {
-                told(Told::Place(news));
+    };
+    // On its own: the setlist can take seconds, and a song jumps whenever the band wants.
+    let place = async {
+        loop {
+            if let Some(news) = playing.news().await {
+                tell(Told::Place(news));
             }
             sleep(patience.look).await;
         }
-    }
+    };
+    tokio::join!(event, place).0
 }
+
+/// Where the songs begin, once the setlist was read.
+type Known = Mutex<Option<Starts>>;
 
 /// The place, as it was told last.
-struct Playing {
+struct Playing<'a> {
     url: String,
     client: Result<Client, String>,
-    told: Option<(Place, Instant)>,
-    /// The last answer was none.
-    trouble: bool,
+    patience: Duration,
+    /// The last answer from which one can tell.
+    answered: Instant,
+    told: Option<Option<(Place, Instant)>>,
+    starts: &'a Known,
 }
 
-impl Playing {
+impl Playing<'_> {
     /// The place when it is not where it has to be by now.
-    async fn news(&mut self, starts: &Starts) -> Option<Option<Place>> {
+    async fn news(&mut self) -> Option<Option<Place>> {
         let asked = Instant::now();
-        let answer = self.transport().await;
-        if let Err(why) = &answer
-            && !self.trouble
-        {
-            warn!(why, "AbleSet does not say where in the song it is");
-        }
-        self.trouble = answer.is_err();
-        let place = answer.ok().and_then(|transport| starts.place(&transport));
-        // It was there in the middle between the question and the answer.
-        let place = place.map(|place| place.after(asked.elapsed().as_secs_f64() / 2.0));
+        let answer = self.place().await;
         let now = Instant::now();
-        let told = self.told.map(|(told, at)| (told, (now - at).as_secs_f64()));
-        is_news(told, place).then(|| {
-            self.told = place.map(|place| (place, now));
-            place
-        })
+        let place = match answer {
+            // It was there in the middle between the question and the answer.
+            Ok(place) => {
+                self.answered = now;
+                place.map(|place| place.after((now - asked).as_secs_f64() / 2.0))
+            }
+            Err(_) if now - self.answered < self.patience => return None,
+            Err(why) => {
+                // Once, and again when it was known in between.
+                if !matches!(self.told, Some(None)) {
+                    warn!(why, "nobody knows where in the song AbleSet is");
+                }
+                None
+            }
+        };
+        let told = self
+            .told
+            .map(|told| told.map(|(told, at)| (told, (now - at).as_secs_f64())));
+        if told.is_some_and(|told| !is_news(told, place)) {
+            return None;
+        }
+        self.told = Some(place.map(|place| (place, now)));
+        Some(place)
+    }
+
+    async fn place(&self) -> Result<Option<Place>, String> {
+        let transport = self.transport().await?;
+        let starts = self.starts.lock().unwrap_or_else(PoisonError::into_inner);
+        let starts = starts.as_ref().ok_or("the setlist was not read yet")?;
+        Ok(starts.place(&transport))
     }
 
     async fn transport(&self) -> Result<Transport, String> {
@@ -164,15 +198,15 @@ impl Playing {
     }
 }
 
-struct Source {
+struct Source<'a> {
     url: String,
     client: Result<Client, String>,
     /// The mark of the last setlist, and what it said.
     last: Option<(HeaderValue, Result<Event, String>)>,
-    starts: Starts,
+    starts: &'a Known,
 }
 
-impl Source {
+impl Source<'_> {
     async fn event(&mut self) -> Result<Event, String> {
         let mut request = self.client.clone()?.get(&self.url);
         if let Some((mark, _)) = &self.last {
@@ -187,7 +221,7 @@ impl Source {
         }
         let mark = answer.headers().get(ETAG).cloned();
         let setlist: Setlist = answer.json().await.map_err(|e| reason(&e))?;
-        self.starts = setlist.starts();
+        *self.starts.lock().unwrap_or_else(PoisonError::into_inner) = Some(setlist.starts());
         let event = setlist.event();
         self.last = mark.map(|mark| (mark, event.clone()));
         event
@@ -311,7 +345,7 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::routing::get;
     use serde_json::json;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use tokio::net::TcpListener;
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -463,8 +497,9 @@ mod tests {
         setlist: String,
         /// The body stops in the middle.
         hangs: bool,
-        /// How many times it was asked where it is.
+        /// How many times it was asked where it is, and how long it takes to answer that.
         asked: u32,
+        slow: Duration,
         /// It gives no mark with its answers.
         markless: bool,
         /// The answers so far: how many whole ones, how many "nothing new".
@@ -536,9 +571,13 @@ mod tests {
     }
 
     async fn transport(State(ableset): State<AbleSet>) -> impl IntoResponse {
-        let mut desk = ableset.0.lock().unwrap();
-        desk.asked += 1;
-        let Some((time, tempo, playing)) = desk.transport else {
+        let (transport, slow) = {
+            let mut desk = ableset.0.lock().unwrap();
+            desk.asked += 1;
+            (desk.transport, desk.slow)
+        };
+        sleep(slow).await;
+        let Some((time, tempo, playing)) = transport else {
             return StatusCode::NOT_FOUND.into_response();
         };
         let more = json!({ "sessionLength": 94202.6, "globalQuantization": "q_no_q" });
@@ -558,6 +597,7 @@ mod tests {
             pause: Duration::from_millis(10),
             place: Duration::from_millis(400),
             look: Duration::from_millis(2),
+            silence: Duration::from_millis(150),
         };
         tokio::spawn(async move {
             follow_with(&address, patience, move |news| tell.send(news).unwrap()).await
@@ -655,6 +695,29 @@ mod tests {
         assert!(place(&mut told).await.is_some());
         ableset.set(|desk| desk.transport = Some((1300.0, slow, true)));
         assert_eq!(place(&mut told).await, None, "no song");
+    }
+
+    /// The answer is as old as its way back.
+    #[tokio::test]
+    async fn the_place_is_that_of_the_middle_between_question_and_answer() {
+        let ableset = AbleSet::with(&[("MODE GO LIVE 1 !!!", ON), ("900 a {C 60 4/4}", ON)]);
+        let mut list: serde_json::Value =
+            serde_json::from_str(&ableset.0.lock().unwrap().setlist).unwrap();
+        list["songs"][1]["time"] = json!(100);
+        ableset.set(|desk| {
+            desk.setlist = list.to_string();
+            // A hundred beats a second.
+            desk.transport = Some((100.0, 6000.0, true));
+            desk.slow = Duration::from_millis(200);
+        });
+        let (address, _running) = ableset.start("127.0.0.1:0").await;
+        let mut told = follow_quickly(&address);
+        let begun = loop {
+            if let Told::Place(Some(place)) = next(&mut told).await {
+                break place;
+            }
+        };
+        assert!((10.0..19.0).contains(&begun.beat), "{begun:?}");
     }
 
     /// The setlist is large and can take seconds. A song may jump meanwhile.
