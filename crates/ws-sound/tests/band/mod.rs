@@ -395,6 +395,21 @@ pub fn pieces() -> Vec<Piece> {
     mix.add(0.0, 0.15, &pad(&[220.0, 277.2, 329.6], 16.0));
     piece("the whole band", mix, &odd, &even);
 
+    // A verse before the snare comes in.
+    let mut mix = silence();
+    mix.each(&odd, 0.45, &kick());
+    mix.each(&eighths, 0.1, &hat(0.03));
+    walk(&mut mix, 0.2);
+    mix.each(&odd, 0.2, &guitar(&chord, 0.95));
+    piece("the band without a snare", mix, &odd, &[]);
+    let mut mix = silence();
+    mix.each(&beats, 0.45, &kick());
+    mix.each(&eighths, 0.1, &hat(0.03));
+    walk(&mut mix, 0.2);
+    mix.each(&odd, 0.2, &guitar(&chord, 0.95));
+    mix.add(0.0, 0.15, &pad(&[220.0, 277.2, 329.6], 16.0));
+    piece("the band without a snare, with strings", mix, &beats, &[]);
+
     let mut mix = silence();
     mix.add(0.0, 0.5, &pad(&[110.0, 220.0, 277.2, 329.6], 8.0));
     mix.add(8.0, 0.5, &pad(&[82.4, 164.8, 207.6, 246.9], 8.0));

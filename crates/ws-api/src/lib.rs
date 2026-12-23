@@ -684,10 +684,11 @@ mod tests {
 
         // A page or an icon that is newer than the service: it says nothing about these yet.
         let mut older = serde_json::to_value(&status).unwrap();
-        for part in ["presenter", "event"] {
+        for part in ["sound", "presenter", "event"] {
             older.as_object_mut().unwrap().remove(part);
         }
         let older: Status = serde_json::from_value(older).unwrap();
+        assert_eq!(older.sound, Sound::default());
         assert_eq!(older.event, Event::default());
         assert_eq!(older.songs, status.songs);
     }
