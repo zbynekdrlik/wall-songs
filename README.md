@@ -34,6 +34,8 @@ With the addresses of AbleSet and Presenter in `config.toml` the page lists the 
 
 The event is what is switched on in AbleSet between `MODE GO LIVE 1 !!!` and `MODE REC STOP`. wall-songs only reads there and in Presenter; it never writes and never starts anything.
 
+A song that nobody has prepared gets a ticket by itself. How it is worked: [`docs/new-song.md`](docs/new-song.md).
+
 ## Tools for an AI
 
 An AI prepares the songs over the Model Context Protocol, at the same address as the page:

@@ -34,6 +34,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with: { toolchain: "${{ env.RUST }}", components: rustfmt }
       - run: cargo fmt --all --check
+      - name: The scripts
+        run: python3 -m unittest discover scripts
 
   version:
     if: github.event_name == 'pull_request'

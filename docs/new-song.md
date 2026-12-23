@@ -1,0 +1,38 @@
+# A new song, from the setlist to the wall
+
+wall-songs finds the songs of the next event in AbleSet by itself, and shows a song that nobody prepared from its slides in Presenter. Once an hour `scripts/new_songs.py` opens a ticket for every song that lacks more than that. This is how such a ticket is worked. No text of the band goes into the ticket or the repository.
+
+## 1. Read the texts, and see who starts them
+
+- `event` over MCP says what the song lacks, `slides` gives its slides, `guide` how a song file is written.
+- Does Ableton send notes for its phrases? Look into `logs\notes.<date>.txt` on the songs PC after the song was played: after its note on channel 12 or 10 come phrase notes on channels 14 and 9, or none ([`notes.md`](notes.md)).
+- **With phrase notes:** note n is `number = n + 1`. The texts are those of the clips in Arena's deck, column by column, shorter than the slides. The song needs its line in `decks.toml`.
+- **Without them:** `led_by = "presenter"`, one `[[main]]` for every different slide ([`songs.md`](songs.md)). It needs no line in `decks.toml`.
+
+## 2. Write it
+
+- The tempo is the first number in the name of the song in AbleSet.
+- The style of the event comes from the theme. The song gets only what makes it different: its font, its colour.
+- The motion follows the song, not the list of motions: a quiet verse comes and stays (`rise`, `breathe`), the chorus lands and hits with the drums (`slam`, `punch`, `flash`, `crack`), a long note grows. The same chorus the third time may be stronger, where notes start it.
+- Look at every phrase of the draft: `draw_phrase` for how it reads, `draw_row` for how it comes and leaves. A line that is too long for the wall is broken by hand.
+
+## 3. Let it run
+
+- `write_song` saves it, and it is on the stream within seconds. Before the stream is on the wall that disturbs nobody; afterwards only when the song is not being played.
+- Playing a song in Ableton outside an event: the rule is in `CLAUDE.md`.
+- Record both outputs of the songs PC at the same time, `Arena - TXT` and `TXT`, and lay them side by side at the same moments. Ours has to be at least usable against Arena's: the text is there when it is sung, it can be read, it moves with the band, nothing is cut off.
+- `GET /api/status` before and after: no late and no dropped picture.
+- The recordings stay out of the repository. The tools for them are on dev1, in `~/.claude/work-products/wall-songs-event/compare`.
+
+## 4. The owner's approval
+
+A preview is one short video with the sound of the song: its loudest and its quietest part, Arena above and wall-songs below. It is sent as a link, with one question: is it good like this. What the owner says goes on the ticket; the ticket is closed with the approval.
+
+## The hourly check
+
+On dev1 it is a timer of the user, `wall-songs-new-songs.timer`. It starts `scripts/new_songs.py` of the checkout with the address of the songs PC; the address is only in the unit. A song gets one ticket in its life: closed without an animated text it means that the slides are enough.
+
+```sh
+systemctl --user list-timers wall-songs-new-songs.timer
+journalctl --user -u wall-songs-new-songs.service
+```
