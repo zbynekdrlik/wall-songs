@@ -49,6 +49,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 hound = { workspace = true }
 png = "0.18"
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { workspace = true }
 zune-jpeg = "0.5"
 

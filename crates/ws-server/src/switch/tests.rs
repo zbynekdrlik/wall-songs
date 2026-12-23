@@ -122,3 +122,23 @@ fn the_picture_begins_again_only_for_what_it_depends_on() {
     new.midi.port = "x".into();
     assert!(differs(&now, &new));
 }
+
+/// The clock jumps ahead while everybody waits, but not while a card is being opened.
+#[tokio::test(start_paused = true)]
+async fn the_page_gets_its_card_once_the_wall_is_drawn() {
+    let root = Folder::new("after");
+    let bench = Arc::new(Bench::new(root.0.clone()));
+    let board = Arc::new(Board::default());
+    let ready = || get_ready(board.clone(), bench.clone());
+    let minute = Duration::from_secs(60);
+    for state in [EngineState::Starting, EngineState::Failed] {
+        board.engine(|engine| engine.state = state);
+        let early = tokio::time::timeout(minute, ready()).await;
+        assert!(early.is_err(), "{state:?}: the wall comes first");
+    }
+    board.engine(|engine| engine.state = EngineState::Drawing);
+    ready().await;
+    // Off meanwhile: nobody will ever draw.
+    board.clear(PowerState::Off);
+    ready().await;
+}

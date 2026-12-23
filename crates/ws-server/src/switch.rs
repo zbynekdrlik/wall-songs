@@ -19,11 +19,14 @@ use std::time::Duration;
 use tokio::sync::{Mutex as Turn, Notify, OwnedMutexGuard};
 use tokio::task::spawn_blocking;
 use tracing::{info, warn};
+use ws_api::EngineState;
 use ws_wire::file::replace;
 use ws_wire::power::{self, PowerState};
 
 /// After a start that failed.
 const AGAIN: Duration = Duration::from_secs(5);
+/// How often is looked whether the wall is drawn.
+const LOOK: Duration = Duration::from_millis(100);
 
 /// Why something is not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,22 +228,13 @@ impl Switch {
 
     async fn start(&self, work: &mut Option<Work>, config: Config) -> Result<(), String> {
         self.board.clear(PowerState::On);
-        // Beside the start: the wall never waits for the pictures of the page.
-        let bench = self.bench.clone();
-        spawn_blocking(move || {
-            if let Err(e) = bench.get_ready() {
-                warn!(
-                    error = e,
-                    "the first drawing for the page will hold up the wall"
-                );
-            }
-        });
         let (root, files, board) = (self.root.clone(), self.files.clone(), self.board.clone());
         let started = spawn_blocking(move || Work::start(&root, config, files.as_ref(), &board));
         let started = started.await.map_err(|e| e.to_string()).flatten();
         let started = started.map_err(|e| self.broken(e))?;
         *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(started.inlet());
         *work = Some(started);
+        tokio::spawn(get_ready(self.board.clone(), self.bench.clone()));
         Ok(())
     }
 
@@ -272,6 +266,24 @@ impl Switch {
         if let Some(work) = work.take() {
             work.stop().await;
         }
+    }
+}
+
+/// Opens the card for the pictures of the page once the wall is drawn: the wall comes first, and
+/// two cards are never opened at the same time. Nobody waits for it.
+async fn get_ready(board: Arc<Board>, bench: Arc<Bench>) {
+    while board.status().engine.state != EngineState::Drawing {
+        if board.state() == PowerState::Off {
+            return;
+        }
+        tokio::time::sleep(LOOK).await;
+    }
+    let ready = spawn_blocking(move || bench.get_ready()).await;
+    if let Err(e) = ready.map_err(|e| e.to_string()).flatten() {
+        warn!(
+            error = e,
+            "the first drawing for the page will hold up the wall"
+        );
     }
 }
 

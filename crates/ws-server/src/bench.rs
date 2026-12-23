@@ -55,8 +55,8 @@ pub struct Bench {
 }
 
 /// The graphics card, opened for pictures of a size. It stays open: every opening holds up the
-/// card for 40 to 70 ms, and with it the picture for the wall. So it is opened when wall-songs
-/// starts, before anything is on the wall, and only while wall-songs is off it is not open.
+/// card for 40 to 70 ms, and with it the picture for the wall. So it is opened as soon as the wall
+/// is drawn, long before a song, and only while wall-songs is off it is not open.
 #[derive(Default)]
 struct Cards {
     off: bool,
