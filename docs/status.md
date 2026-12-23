@@ -7,13 +7,15 @@
 | `app`, `version`, `contract` | `wall-songs`, its version, `2` |
 | `run_id` | another one after every start |
 | `machine` | the part `[machine]` of `config.toml`; left out without it |
-| `state`, `switchable` | always `on` and `false`: it draws as long as it runs |
+| `state`, `switchable` | `on` or `off`, and `true`: it can be turned off and on ([`settings.md`](settings.md)) |
 | `health` | the weight of the worst trouble, `ok` without one |
 | `problems` | every trouble in one Slovak sentence, the worst first |
 
-The same comes every second over the websocket `/api/ws`. All other keys are its own state (`engine`, `output`, `midi`, `sound`, `presenter`, `songs`, `event`). The settings, the schema and the sources of the contract are not there yet.
+The same comes every second over the websocket `/api/ws`. All other keys are its own state (`engine`, `output`, `midi`, `sound`, `presenter`, `songs`, `event`). How the settings are read and changed is in [`settings.md`](settings.md).
 
 ## Troubles
+
+While it is off, there is none: somebody wanted that.
 
 | `health` | What is wrong |
 |---|---|
@@ -47,4 +49,4 @@ A computer that lost its power says no goodbye: its connection counts until Wind
 
 ## A broken `config.toml`
 
-A file that cannot be read when the program starts is told as a picture that is not drawn. Once it can be read, the program ends by itself and the task `watchdog` starts it again within a minute, because only a start takes over everything that is in it.
+A file that cannot be read when the program starts is told as a picture that is not drawn. Once it can be read, the program ends by itself and the task `watchdog` starts it again within a minute, because only a start takes over everything that is in it, the port of the page too. A broken file cannot come from the page or from dcontroller: they are told what is wrong and nothing changes.
