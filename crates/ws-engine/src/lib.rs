@@ -9,6 +9,7 @@
 //! ```
 
 mod atlas;
+mod card;
 mod content;
 mod field;
 mod fonts;

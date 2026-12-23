@@ -9,6 +9,7 @@
 //! waits for more than one.
 
 use crate::atlas::Atlas;
+use crate::card::Card;
 use crate::content::Content;
 use crate::gpu::{GpuError, PATIENCE};
 use crate::scene::{Glyph, SPARKS, Spark};
@@ -26,16 +27,16 @@ pub struct Letters {
     pub(crate) sparks: wgpu::Buffer,
     /// The glyphs and the texture with the letters, as the shader reads them.
     pub(crate) group: wgpu::BindGroup,
+    _card: Card,
 }
 
 /// Puts letters on the graphics card of a [`Renderer`](crate::Renderer). It can be sent to
 /// another thread and used there while the renderer draws.
 #[derive(Clone)]
 pub struct Loader {
-    pub(crate) device: wgpu::Device,
-    pub(crate) queue: wgpu::Queue,
     pub(crate) layout: wgpu::BindGroupLayout,
     pub(crate) sampler: wgpu::Sampler,
+    pub(crate) card: Card,
 }
 
 impl Loader {
@@ -52,7 +53,7 @@ impl Loader {
             wgpu::ErrorFilter::Validation,
             wgpu::ErrorFilter::Internal,
         ]
-        .map(|filter| self.device.push_error_scope(filter));
+        .map(|filter| self.card.device.push_error_scope(filter));
         let done = work();
         let errors: Vec<String> = scopes
             .into_iter()
@@ -70,7 +71,7 @@ impl Loader {
         // Never empty, also for a song without a text.
         let most = content.most_glyphs().max(1);
         let buffer = |label, bytes: usize, usage| {
-            self.device.create_buffer(&wgpu::BufferDescriptor {
+            self.card.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size: bytes as u64,
                 usage: usage | wgpu::BufferUsages::COPY_DST,
@@ -88,35 +89,39 @@ impl Loader {
             wgpu::BufferUsages::VERTEX,
         );
         let field = self.field(content.atlas())?;
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("letters"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&field),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: glyphs.as_entire_binding(),
-                },
-            ],
-        });
+        let group = self
+            .card
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("letters"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&field),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: glyphs.as_entire_binding(),
+                    },
+                ],
+            });
         Ok(Letters {
             glyphs,
             sparks,
             group,
+            _card: self.card.clone(),
         })
     }
 
     /// The distance fields as a texture.
     fn field(&self, atlas: &Atlas) -> Result<wgpu::TextureView, GpuError> {
         let (width, height) = (atlas.width as u32, atlas.height as u32);
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = self.card.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("field"),
             size: wgpu::Extent3d {
                 width,
@@ -133,6 +138,7 @@ impl Loader {
         });
         // `MAP_WRITE` is what makes it a buffer that is written to directly.
         let source = self
+            .card
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("field on its way"),
@@ -141,7 +147,7 @@ impl Loader {
             });
         let row = width * size_of::<half::f16>() as u32;
         for top in (0..height).step_by(BAND as usize) {
-            let mut encoder = self.device.create_command_encoder(&Default::default());
+            let mut encoder = self.card.device.create_command_encoder(&Default::default());
             encoder.copy_buffer_to_texture(
                 wgpu::TexelCopyBufferInfo {
                     buffer: &source,
@@ -163,12 +169,13 @@ impl Loader {
                     depth_or_array_layers: 1,
                 },
             );
-            let submission = self.queue.submit([encoder.finish()]);
+            let submission = self.card.queue.submit([encoder.finish()]);
             // Without a submission it was refused; the scope or the renderer knows why.
             if submission.is_none() {
                 return Err(GpuError::Failed("it refused the letters".into()));
             }
-            self.device
+            self.card
+                .device
                 .poll(wgpu::PollType::Wait {
                     submission_index: submission,
                     timeout: Some(PATIENCE),
