@@ -14,7 +14,10 @@ pub fn established() -> Result<Vec<Pair>, ProcError> {
 
 /// A computer without IPv6 has no table of it, and no such connections.
 fn if_there<T>(table: Result<Vec<T>, ProcError>) -> Result<Vec<T>, ProcError> {
-    table
+    match table {
+        Err(ProcError::NotFound(_)) => Ok(Vec::new()),
+        table => table,
+    }
 }
 
 #[cfg(test)]
