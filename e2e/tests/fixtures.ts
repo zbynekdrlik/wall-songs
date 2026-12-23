@@ -1,5 +1,5 @@
 import { test as base, expect, Page } from "@playwright/test";
-import { Service, Site } from "./service";
+import { freePort, Service, Site } from "./service";
 
 /** Everything the browser complains about on the page. */
 export function complaints(page: Page): string[] {
@@ -25,7 +25,7 @@ export async function drawing(service: Service) {
 export const test = base.extend<{ idle: Service; service: Service; site: Site }>({
   /** Not started yet. */
   idle: async ({}, use) => {
-    const service = new Service(18941);
+    const service = new Service(await freePort());
     await use(service);
     await service.remove();
   },
