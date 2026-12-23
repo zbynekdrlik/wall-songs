@@ -224,8 +224,7 @@ pub fn Timeline(desk: Desk) -> impl IntoView {
                     {marks}
                     <span
                         class="grip phrase-end"
-                        role="button"
-                        aria-label="Koniec frázy"
+                        title="Koniec frázy"
                         data-testid="phrase-end"
                         style:left=move || board.at(board.length())
                         on:pointerdown=move |event| board.hold(&event, Held::Phrase)

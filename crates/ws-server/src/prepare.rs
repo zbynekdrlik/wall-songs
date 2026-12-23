@@ -112,14 +112,22 @@ async fn look(
     Ok(Json(looked.await?))
 }
 
+#[derive(Deserialize)]
+struct Turn {
+    /// The film that is being drawn may be finished first.
+    #[serde(default)]
+    wait: bool,
+}
+
 /// Nothing when somebody has asked for a newer film meanwhile.
 async fn film(
     State(shared): State<Shared>,
     Path(number): Path<u16>,
+    Query(Turn { wait }): Query<Turn>,
     Json(question): Json<Question>,
 ) -> Result<Response, Refused> {
     // The turn is taken at once: a film that is being drawn ends now.
-    let turn = shared.bench.turn();
+    let turn = shared.bench.turn(wait);
     let film = work(shared.bench, move |bench| {
         let text = changed(bench, &bench.open()?.1, number, &question.draft)?;
         let phrase = Phrase {

@@ -8,8 +8,6 @@ exclude_globs = [
   "crates/ws-ui/src/browser.rs",
   "crates/ws-ui/src/browser/**",
   "crates/ws-ui/src/live.rs",
-  "crates/ws-ui/src/prepare/view.rs",
-  "crates/ws-ui/src/prepare/view/**",
   # The clock and the connections of Windows: tested there, but this gate runs on Linux.
   "crates/ws-wire/src/clock/counter.rs",
   "crates/ws-rig/src/link/windows.rs",

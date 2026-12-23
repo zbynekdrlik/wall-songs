@@ -181,14 +181,15 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
     let mut service = root.start();
     service.until(|s| s.engine.pictures > 0);
     let song: Song = get(&service, "/902").read();
-    let film = |draft: Draft| {
+    let asked = |path: &str, draft: Draft| {
         let question = json(&question(draft));
-        let answer = ask(&service, "POST", "/902/film", JSON, &question);
+        let answer = ask(&service, "POST", path, JSON, &question);
         assert!(answer.is(200), "{} {}", answer.head, answer.text());
         assert!(answer.head.contains("content-type: image/jpeg"));
         assert!(answer.body.starts_with(&[0xFF, 0xD8]) && answer.body.ends_with(&[0xFF, 0xD9]));
         answer
     };
+    let film = |draft| asked("/902/film", draft);
     // One beat is half a second.
     let first = film(beats(&song.version, 1.0));
     let facts = [
@@ -203,7 +204,8 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
     let facts = [film::COUNT, film::COLUMNS];
     assert_eq!(facts.map(|name| longer.fact(name)), [19, 16]);
     // The same phrase is the same film, and another text another one.
-    assert!(film(beats(&song.version, 1.0)).body == first.body);
+    let again = asked("/902/film?wait=true", beats(&song.version, 1.0));
+    assert!(again.body == first.body);
     let mut other = beats(&song.version, 1.0);
     other.changes[0].text = Some("Nám, nám!".into());
     assert!(film(other).body != first.body);

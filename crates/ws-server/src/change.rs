@@ -39,9 +39,16 @@ fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, String> {
     let document = Document::parse(text).map_err(|e| e.to_string())?;
     let written = document.get(track.name());
     let written = written.and_then(|phrases| Written::find(phrases, place));
-    let written = written.ok_or_else(|| elsewhere(change.number))?;
+    // Every phrase has a text.
+    let written = written.and_then(|phrase| Some((phrase, phrase.span("text")?.end)));
+    let (written, after) = written.ok_or_else(|| elsewhere(change.number))?;
 
-    let mut edits = Edits::new(text, written);
+    let mut edits = Edits {
+        text,
+        phrase: written,
+        after,
+        parts: Vec::new(),
+    };
     if let Some(new) = change.text.as_ref().filter(|new| **new != phrase.text) {
         wanted.text.clone_from(new);
         // The two formats write a text in the same way.
@@ -67,7 +74,7 @@ fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, String> {
         }
     }
 
-    let changed = edits.done().ok_or_else(|| elsewhere(change.number))?;
+    let changed = edits.done();
     let after = read(&changed)?;
     let mut expected = before.clone();
     match track {
@@ -174,40 +181,22 @@ fn differ(a: f64, b: f64) -> bool {
 struct Edits<'a> {
     text: &'a str,
     phrase: Written<'a>,
+    /// Where the text of the phrase ends.
+    after: usize,
     /// Where something is replaced or added, and by what.
     parts: Vec<(Range<usize>, String)>,
-    /// A value has no place in the text.
-    lost: bool,
 }
 
-impl<'a> Edits<'a> {
-    fn new(text: &'a str, phrase: Written<'a>) -> Edits<'a> {
-        Edits {
-            text,
-            phrase,
-            parts: Vec::new(),
-            lost: false,
-        }
-    }
-
+impl Edits<'_> {
     /// Replaces the value of a key, or adds the key after the text of the phrase.
     fn set(&mut self, key: &str, value: String) {
-        if self.phrase.has(key) {
-            match self.phrase.span(key) {
-                Some(span) => self.parts.push((span, value)),
-                None => self.lost = true,
-            }
-            return;
+        if let Some(span) = self.phrase.span(key) {
+            return self.parts.push((span, value));
         }
-        // Every phrase has a text.
-        let Some(after) = self.phrase.span("text").map(|text| text.end) else {
-            self.lost = true;
-            return;
-        };
+        let after = self.after;
         if let Written::Inline(_) = self.phrase {
-            self.parts
-                .push((after..after, format!(", {key} = {value}")));
-            return;
+            let new = format!(", {key} = {value}");
+            return self.parts.push((after..after, new));
         }
         // A remark may stand behind the text.
         let rest = &self.text[after..];
@@ -217,26 +206,21 @@ impl<'a> Edits<'a> {
             None => (&rest[..end], "\n"),
         };
         let at = after + line.len();
-        self.parts
-            .push((at..at, format!("{line_end}{key} = {value}")));
+        let new = format!("{line_end}{key} = {value}");
+        self.parts.push((at..at, new));
     }
 
-    fn done(self) -> Option<String> {
-        if self.lost {
-            return None;
-        }
-        let mut parts = self.parts;
+    fn done(mut self) -> String {
         // Those that are added at one place keep their order.
-        parts.sort_by_key(|(at, _)| at.start);
+        self.parts.sort_by_key(|(at, _)| at.start);
         let mut done = String::new();
         let mut from = 0;
-        for (at, new) in parts {
+        for (at, new) in self.parts {
             done += &self.text[from..at.start];
             done += &new;
             from = at.end;
         }
-        done += &self.text[from..];
-        Some(done)
+        done + &self.text[from..]
     }
 }
 

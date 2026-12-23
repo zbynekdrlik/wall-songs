@@ -507,7 +507,7 @@ fn a_film_shows_the_whole_phrase_picture_by_picture() {
     root.write("songs/900.toml", SHORT);
     let bench = root.bench();
     let last = phrase(Track::Second, 4);
-    let film = bench.film(&last, bench.turn()).unwrap().unwrap();
+    let film = bench.film(&last, bench.turn(false)).unwrap().unwrap();
     // 2.1 beats are 1.05 seconds, and the last picture begins before the end.
     assert_eq!((film.count, film.columns, film.rate), (27, 16, 25));
     assert_eq!(film.size, [480, 72]);
@@ -538,7 +538,7 @@ fn a_film_shows_the_whole_phrase_picture_by_picture() {
         draft: Some(SHORT.replace("beats = 2.1", "beats = 1")),
         ..last
     };
-    let film = bench.film(&draft, bench.turn()).unwrap().unwrap();
+    let film = bench.film(&draft, bench.turn(false)).unwrap().unwrap();
     assert_eq!((film.count, film.columns), (13, 13));
 }
 
@@ -549,8 +549,9 @@ fn a_film_ends_when_a_newer_one_is_asked_for() {
     root.write("songs/900.toml", DAWN);
     let bench = root.bench();
     let third = phrase(Track::Main, 3);
-    let [older, newer] = [bench.turn(), bench.turn()];
-    assert!(older < newer);
+    let [older, newer] = [bench.turn(false), bench.turn(false)];
+    assert_eq!((older, newer), (1, 2));
+    assert_eq!(bench.turn(true), newer, "who waits ends no film");
     assert_eq!(bench.film(&third, older), Ok(None));
     std::thread::scope(|scope| {
         // Eight seconds are 200 pictures.
@@ -559,7 +560,7 @@ fn a_film_ends_when_a_newer_one_is_asked_for() {
             assert!(!film.is_finished(), "it did not wait for the newer one");
             std::thread::yield_now();
         }
-        bench.turn();
+        bench.turn(false);
         assert_eq!(film.join().unwrap(), Ok(None));
     });
     // The card is still there for the next one.
@@ -573,7 +574,7 @@ fn a_film_that_cannot_be_drawn_is_told() {
     root.write("config.toml", WALL);
     root.write("songs/900.toml", SHORT);
     let bench = root.bench();
-    let refused = |phrase: &Phrase| bench.film(phrase, bench.turn()).unwrap_err();
+    let refused = |phrase: &Phrase| bench.film(phrase, bench.turn(false)).unwrap_err();
     let missing = refused(&phrase(Track::Main, 4));
     assert_eq!(missing, "song 900 has no main phrase 4");
     let draft = Phrase {

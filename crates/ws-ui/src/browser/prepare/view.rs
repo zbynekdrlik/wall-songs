@@ -4,9 +4,9 @@
 pub mod songs;
 mod timeline;
 
-use super::film::Sheet;
-use super::words::{self, Trouble};
-use super::work::Work;
+use crate::prepare::film::Sheet;
+use crate::prepare::words::{self, Trouble};
+use crate::prepare::work::Work;
 use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
 use leptos::prelude::*;

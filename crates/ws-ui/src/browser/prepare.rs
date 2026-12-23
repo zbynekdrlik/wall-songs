@@ -1,10 +1,10 @@
 //! The pages for preparation in the browser: what they ask the service, the film on the canvas,
 //! and the warning before something that is not saved is lost.
 
+mod view;
+
 use super::TRY_AGAIN;
 use crate::prepare::film::Sheet;
-use crate::prepare::view::songs::SongsPage;
-use crate::prepare::view::{Act, Desk, SongPage};
 use crate::prepare::words::Trouble;
 use crate::prepare::work::Work;
 use leptos::ev::beforeunload;
@@ -14,6 +14,8 @@ use leptos::wasm_bindgen::{JsCast, JsValue};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::time::Duration;
+use view::songs::SongsPage;
+use view::{Act, Desk, SongPage};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
@@ -23,7 +25,7 @@ use ws_api::prepare::{Looked, Question, Song};
 
 /// So long nobody types or drags before the film is drawn again.
 const PAUSE: Duration = Duration::from_millis(300);
-/// Somebody else has asked for a film at the same time.
+/// Somebody else has asked for a film at the same time: this long until the next question.
 const TURN: Duration = Duration::from_secs(1);
 
 const LOSE: &str = "Máš neuložené zmeny. Naozaj ich chceš zahodiť?";
@@ -310,7 +312,10 @@ async fn filmed(
     signal: &AbortSignal,
     is_newest: impl Fn() -> bool,
 ) -> Option<(Sheet, ImageBitmap)> {
-    let address = address(number, "/film");
+    // The first question ends the film of somebody else. To do that again and again would leave
+    // both without one.
+    let mut address = address(number, "/film");
+    let wait = format!("{address}?wait=true");
     loop {
         let answer = ask("POST", &address, Some(question), Some(signal)).await;
         if !is_newest() {
@@ -318,7 +323,10 @@ async fn filmed(
         }
         let pause = match answer {
             // Somebody else has asked for a newer one: this one waits its turn.
-            Ok(answer) if answer.status() == 204 => TURN,
+            Ok(answer) if answer.status() == 204 => {
+                address.clone_from(&wait);
+                TURN
+            }
             Ok(answer) => {
                 let film = picture(&answer).await;
                 if let Err(e) = &film {

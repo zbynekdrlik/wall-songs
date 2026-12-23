@@ -216,9 +216,12 @@ impl Bench {
         })
     }
 
-    /// Takes a turn for a film. From now on those that were asked for before are given up.
-    pub fn turn(&self) -> u64 {
-        self.newest.fetch_add(1, Ordering::Relaxed) + 1
+    /// Takes a turn for a film. From now on those that were asked for before are given up. One
+    /// that waits ends no other film: two people who look at films at the same time would only
+    /// end those of each other.
+    pub fn turn(&self, wait: bool) -> u64 {
+        let one = u64::from(!wait);
+        self.newest.fetch_add(one, Ordering::Relaxed) + one
     }
 
     fn is_newest(&self, turn: u64) -> bool {
