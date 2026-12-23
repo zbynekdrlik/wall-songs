@@ -208,7 +208,6 @@ impl Scene {
         let strength = strength.clamp(0.0, 1.0);
         let now = Pose::at(laid, moves, moment);
         let opened = Moment {
-            seconds: (moment.seconds - SHUTTER).max(0.0),
             sound: *before,
             ..moment.earlier(SHUTTER)
         };

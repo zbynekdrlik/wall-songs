@@ -24,10 +24,11 @@ pub struct Moment {
 }
 
 impl Moment {
-    /// The same phrase so many seconds before, with the sound of then as far as it is known.
+    /// The same phrase so many seconds before, but not before it began, with the sound of then as
+    /// far as it is known.
     pub fn earlier(&self, seconds: f64) -> Moment {
         Moment {
-            seconds: self.seconds - seconds,
+            seconds: (self.seconds - seconds).max(0.0),
             sound: self.sound.earlier(seconds),
             // Before something took its place it did not leave.
             leaving: self
@@ -505,6 +506,7 @@ mod tests {
         assert_eq!(now.earlier(half / 2.0).leaving, Some(0.25));
         assert_eq!(now.earlier(half * 1.01).leaving, None);
         assert_eq!(at(2.0).earlier(half).leaving, None);
+        assert_eq!(at(half / 2.0).earlier(half).seconds, 0.0, "it began");
     }
 
     /// Where the words are at a time.
