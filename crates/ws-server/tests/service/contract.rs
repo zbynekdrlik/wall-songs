@@ -84,21 +84,6 @@ fn workers(service: &Service) -> Vec<String> {
     names
 }
 
-/// Waits until the log has this so many times; it is written a moment later than it happens.
-fn counted(root: &Root, text: &str, times: usize) {
-    let end = Instant::now() + PATIENCE;
-    loop {
-        let log = log_of(&root.path);
-        let found = log.matches(text).count();
-        if found == times {
-            return;
-        }
-        let late = found > times || Instant::now() > end;
-        assert!(!late, "{found} times {text:?}: {log}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn off_gives_everything_back_and_lasts_over_a_restart() {
     let root = Root::with_songs("off");

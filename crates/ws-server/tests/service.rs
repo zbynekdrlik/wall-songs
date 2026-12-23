@@ -312,6 +312,21 @@ fn log_of(root: &Path) -> String {
         .collect()
 }
 
+/// Waits until the log has this so many times; it is written a moment later than it happens.
+fn counted(root: &Root, text: &str, times: usize) {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let log = log_of(&root.path);
+        let found = log.matches(text).count();
+        if found == times {
+            return;
+        }
+        let late = found > times || Instant::now() > end;
+        assert!(!late, "{found} times {text:?}: {log}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Waits until a line is in the log: it can come a moment after what the status says.
 fn logged(root: &Path, line: &str) -> String {
     let end = Instant::now() + PATIENCE;

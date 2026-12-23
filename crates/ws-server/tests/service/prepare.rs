@@ -212,6 +212,22 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
 }
 
 #[test]
+fn the_card_is_open_before_somebody_asks_for_a_film() {
+    // Opening it holds up the picture on the wall, so it is done while nothing is there yet.
+    let root = root("opened");
+    let mut service = root.start();
+    let opened = "a card is open for pictures";
+    counted(&root, opened, 2);
+    service.until(|s| s.engine.pictures > 0);
+    let song: Song = get(&service, "/902").read();
+    let question = json(&question(beats(&song.version, 1.0)));
+    let film = ask(&service, "POST", "/902/film", JSON, &question);
+    assert!(film.is(200), "{}", film.head);
+    logged(&root.path, "a film was drawn");
+    counted(&root, opened, 2);
+}
+
+#[test]
 fn the_wall_goes_on_while_a_film_is_drawn() {
     let root = root("beside");
     let mut service = root.start();
