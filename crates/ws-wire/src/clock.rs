@@ -34,6 +34,8 @@ mod tests {
         let counted = Duration::from_nanos((end - begin) as u64);
         assert!(counted >= Duration::from_millis(50), "{counted:?}");
         assert!(counted <= passed, "{counted:?} {passed:?}");
+        // It counts all the time since then, not only the part of the last second.
+        assert!(begin > 1_000_000_000, "{begin}");
     }
 
     #[test]
