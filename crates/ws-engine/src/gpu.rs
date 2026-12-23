@@ -80,9 +80,14 @@ impl Renderer {
     }
 
     async fn open(content: &Content, width: u32, height: u32) -> Result<Renderer, GpuError> {
-        // WGPU_BACKEND and the like can override the choice, for tests and for diagnosis.
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let mut asked = wgpu::InstanceDescriptor::new_without_display_handle();
+        // A build with debug assertions asks for the debugging of Vulkan, and wgpu then gives names
+        // to things on the card. The loader 1.4.341 looks for the card of each name without a
+        // lock: when another thread opens a card at that moment, the program ends with a memory
+        // fault. Without it the tests have the same card as the wall.
+        asked.flags -= wgpu::InstanceFlags::DEBUG | wgpu::InstanceFlags::VALIDATION;
+        // For a diagnosis: WGPU_DEBUG, WGPU_VALIDATION, WGPU_BACKEND and the like.
+        let instance = wgpu::Instance::new(asked.with_env());
         let options = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
