@@ -304,17 +304,9 @@ impl Drums {
         let stays = self.times.stays;
         let snare = self.snare.step(&self.times, begins, |steps| {
             let peak = loudest(past.since(steps)).over(before);
-            // What rings like a snare can be a soft one. What only hisses on has to be one of the
-            // loudest: hi-hats over a bass guitar have all that a snare has, but for the ring.
-            let least = if rings(peak, loudest_whole) {
-                ratio(-10.0)
-            } else if past.hisses(steps, stays) {
-                ratio(-4.5)
-            } else {
-                return None;
-            };
+            let share = share(peak, loudest_whole, past.hisses(steps, stays))?;
             let added = mean(past.since(steps)).over(before);
-            snare(added, peak, before, least * top)
+            snare(added, peak, before, share * top)
         });
         [kick, snare]
     }
@@ -352,6 +344,22 @@ fn rings(peak: Parts, whole: f64) -> bool {
     peak.ring > whole * ratio(-16.0) || peak.ring > clear
 }
 
+/// How much of the loudest hiss a snare has at least; `None` when this is a click. `hisses` says
+/// whether the hiss stayed, the others are those of [`rings`].
+fn share(peak: Parts, whole: f64, hisses: bool) -> Option<f64> {
+    // The more it rings, the softer it can be. Hi-hats over a bass guitar have all that a snare
+    // has, but they add nothing that rings.
+    if rings(peak, whole) {
+        Some(ratio(-10.0))
+    } else if !hisses {
+        None
+    } else if peak.ring > peak.wires * ratio(-8.0) {
+        Some(ratio(-8.2))
+    } else {
+        Some(ratio(-4.5))
+    }
+}
+
 /// The same as [`kick`] for the snare. `peak` is what was added at the loudest moment; `added` is
 /// the mean, because a hiss goes up and down by itself. It has to be more than `least`.
 fn snare(added: Parts, peak: Parts, before: Parts, least: f64) -> Option<f64> {
@@ -381,7 +389,7 @@ mod tests {
             low,
             knock,
             body,
-            // Only [`rings`] asks for it.
+            // Only [`rings`] and [`share`] ask for it.
             ring: 0.0,
             crack,
             wires,
@@ -588,6 +596,32 @@ mod tests {
             };
             let what = format!("{ring} over {wires} in {whole}");
             assert_eq!(rings(peak, ratio(whole)), expected, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_snare_can_be_the_softer_the_more_it_rings() {
+        // The ring over a hiss of 0 dB, whether the hiss stayed, and the share.
+        for (ring, hisses, expected) in [
+            (5.0, false, Some(-10.0)),
+            (5.0, true, Some(-10.0)),
+            (3.0, false, None),
+            (3.0, true, Some(-8.2)),
+            (-7.9, true, Some(-8.2)),
+            (-8.0, true, Some(-4.5)),
+            (-8.1, true, Some(-4.5)),
+            (-8.1, false, None),
+        ] {
+            let peak = Parts {
+                ring: ratio(ring),
+                ..parts(with(NOTHING, &[(WIRES, 0.0)]))
+            };
+            let what = format!("{ring}, stays {hisses}");
+            assert_eq!(
+                share(peak, ratio(24.0), hisses),
+                expected.map(ratio),
+                "{what}"
+            );
         }
     }
 

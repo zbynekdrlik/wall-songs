@@ -73,9 +73,10 @@ and was back 2 seconds later.
 
 ## What the drums are told by
 
-`crates/ws-sound/src/drums.rs` has the rules. Two things they cannot do: a drum machine's snare half
-as high as the bass drum that hits with it, or less, is not told, and the first sound of strings or
-of a voice after silence can be taken for a hit. How well they do shows
+`crates/ws-sound/src/drums.rs` has the rules. What they cannot do: a drum machine's snare half
+as high as the bass drum that hits with it, or less, is not told. A snare right after a loud crash
+cymbal can be missed. The first sound of strings or of a voice after silence can be taken for a hit,
+a crash together with a bass drum for a snare. How well they do shows
 
 ```sh
 cargo run --release -p ws-sound --example measure                      # made-up music
