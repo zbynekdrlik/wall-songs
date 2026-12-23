@@ -155,8 +155,10 @@ impl Song {
     }
 
     /// The passage that a phrase belongs to when it starts at this beat of the song, by its place
-    /// in the list.
+    /// in the list. Phrases start with their passage, and the beat is only known to a quarter, so
+    /// half a beat before the edge counts for what begins there.
     pub fn part_at(&self, beat: f64) -> Option<usize> {
+        let beat = beat + 0.5;
         let mut parts = self.part.iter();
         parts.position(|part| (part.from..part.to).contains(&beat))
     }
@@ -526,8 +528,11 @@ mod tests {
         };
         let two = part("16", "32", "\"a\"") + &part("32", "40.5", "[]");
         let song = written(&two).unwrap();
-        let parts = [15.9, 16.0, 31.9, 32.0, 40.4, 40.5].map(|beat| song.part_at(beat));
-        assert_eq!(parts, [None, Some(0), Some(0), Some(1), Some(1), None]);
+        // A phrase on the edge belongs to what begins there, also when the place in the song is
+        // told a little too early or too late.
+        let parts = [15.4, 15.6, 16.4, 31.4, 31.6, 39.9, 40.1].map(|beat| song.part_at(beat));
+        let expected = [None, Some(0), Some(0), Some(0), Some(1), Some(1), None];
+        assert_eq!(parts, expected);
         let glows = |part| {
             let [main, _] = song.moves(&theme(""), part).unwrap();
             let moment = crate::Moment {

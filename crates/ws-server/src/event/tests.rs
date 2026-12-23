@@ -568,8 +568,16 @@ async fn the_place_in_a_song_goes_to_the_drawing_and_not_to_the_event() {
     let mut followed = Followed::start(site, false).await;
     let known = followed.until(|event| event.songs.len() == 2).await;
     followed.set(|site| site.song_time = 2040.0);
-    let place = tokio::time::timeout(Duration::from_secs(20), followed.place.recv()).await;
-    let place = place.unwrap().unwrap().unwrap();
+    // Before that it may be told that nothing plays.
+    let place = async {
+        loop {
+            if let Some(place) = followed.place.recv().await.unwrap() {
+                break place;
+            }
+        }
+    };
+    let place = tokio::time::timeout(Duration::from_secs(20), place).await;
+    let place = place.unwrap();
     assert_eq!((place.song, place.beat.round()), (901, 40.0));
     assert_eq!(followed.board.status().event, known);
 }

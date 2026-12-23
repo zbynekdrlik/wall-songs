@@ -1,4 +1,5 @@
-//! The real sound of the songs in a file, while somebody wants it.
+//! The real sound of the songs in a file, while somebody wants it, and beside it the sound that
+//! drives the motions: with both, the picture of that time can be drawn again.
 //!
 //! The thread of the Dante device must not wait, so it only copies the samples into a [`Piece`]
 //! and hands it over; another thread writes. When that one is too slow, pieces are lost, and their
@@ -42,7 +43,7 @@ struct Piece {
     number: u64,
     /// When that sample was played, by [`clock`].
     at: i64,
-    /// The channels in turn.
+    /// All channels in turn.
     samples: Vec<i32>,
 }
 
@@ -51,12 +52,21 @@ pub struct Feed {
     wanted: Arc<AtomicU64>,
     empty: Receiver<Piece>,
     full: SyncSender<Piece>,
+    /// Those of the device.
+    channels: usize,
     number: u64,
 }
 
+/// The channels of the device that go into one file, and how the names of such files end.
+#[derive(Clone)]
+pub struct Part {
+    pub channels: Range<usize>,
+    pub ending: &'static str,
+}
+
 impl Feed {
-    /// Takes the `channels` of a block whose first sample was played at `at`.
-    pub fn take(&mut self, at: i64, block: &Block<'_>, channels: Range<usize>) {
+    /// Takes a block whose first sample was played at `at`.
+    pub fn take(&mut self, at: i64, block: &Block<'_>) {
         let number = self.number;
         self.number += block.frames() as u64;
         if self.wanted.load(Ordering::Relaxed) == NOBODY {
@@ -70,7 +80,7 @@ impl Feed {
         piece.samples.clear();
         for i in 0..block.frames() {
             let sample = |channel| (block.input(channel)[i].clamp(-1.0, 1.0) * FULL).round() as i32;
-            piece.samples.extend(channels.clone().map(sample));
+            piece.samples.extend((0..self.channels).map(sample));
         }
         // There is a place for every piece.
         let _ = self.full.try_send(piece);
@@ -81,7 +91,9 @@ impl Feed {
 #[derive(Clone)]
 pub struct Tape {
     folder: PathBuf,
-    spec: WavSpec,
+    /// All that a recording has. Whoever asks is told the file of the first one.
+    parts: Vec<Part>,
+    rate: u32,
     /// How much of the disk is free, in bytes.
     free: fn(&Path) -> std::io::Result<u64>,
     /// Until when somebody wants the sound, in seconds since 1970.
@@ -90,15 +102,11 @@ pub struct Tape {
 }
 
 impl Tape {
-    pub fn new(folder: PathBuf, channels: u16, rate: u32) -> Tape {
+    pub fn new(folder: PathBuf, parts: Vec<Part>, rate: u32) -> Tape {
         Tape {
             folder,
-            spec: WavSpec {
-                channels,
-                sample_rate: rate,
-                bits_per_sample: 24,
-                sample_format: SampleFormat::Int,
-            },
+            parts,
+            rate,
             free: |folder| fs4::available_space(folder),
             wanted: Arc::default(),
             told: Arc::default(),
@@ -124,8 +132,14 @@ impl Tape {
             wanted: self.wanted.clone(),
             empty,
             full,
+            channels: self.channels(),
             number: 0,
         })
+    }
+
+    /// Those of the device: every one of them is in a file.
+    fn channels(&self) -> usize {
+        self.parts.iter().map(|part| part.channels.len()).sum()
     }
 
     /// The wish of [`Tape::want`], in seconds since 1970.
@@ -151,7 +165,7 @@ impl Tape {
     }
 
     fn seconds(&self, seconds: u64) -> u64 {
-        seconds * u64::from(self.spec.sample_rate)
+        seconds * u64::from(self.rate)
     }
 
     fn room(&self) -> Result<(), String> {
@@ -169,7 +183,8 @@ impl Tape {
 
 struct Open {
     name: String,
-    file: WavWriter<BufWriter<File>>,
+    /// One for each part.
+    files: Vec<WavWriter<BufWriter<File>>>,
     /// The number of the sample that comes next.
     next: u64,
     /// The number after which the file is looked after, and the one after which it is full.
@@ -233,7 +248,7 @@ impl Writer {
             Some(open) => open,
             None => self.open(piece)?,
         };
-        let channels = u64::from(self.tape.spec.channels);
+        let channels = self.tape.channels();
         let missing = piece.number.saturating_sub(open.next);
         if missing != 0 {
             open.lost += missing;
@@ -243,18 +258,25 @@ impl Writer {
                 "sound is lost, there is silence instead"
             );
         }
-        let silence = (0..missing * channels).map(|_| 0);
-        let written = silence
-            .chain(piece.samples.iter().copied())
-            .try_for_each(|sample| open.file.write_sample(sample));
-        open.next = piece.number + piece.samples.len() as u64 / channels;
+        let silence = vec![0; channels];
+        let silence = (0..missing).map(|_| &silence[..]);
+        let mut frames = silence.chain(piece.samples.chunks_exact(channels));
+        let written = frames.try_for_each(|frame| {
+            let mut parts = self.tape.parts.iter().zip(&mut open.files);
+            parts.try_for_each(|(part, file)| {
+                let mut samples = frame[part.channels.clone()].iter();
+                samples.try_for_each(|sample| file.write_sample(*sample))
+            })
+        });
+        open.next = piece.number + (piece.samples.len() / channels) as u64;
         let looked = written.map_err(|e| e.to_string()).and_then(|()| {
             if open.next < open.look {
                 return Ok(());
             }
             open.look = open.next + self.tape.seconds(CHECK);
             // From here on the file can be read as far as this, whatever happens.
-            open.file.flush().map_err(|e| e.to_string())?;
+            let flushed = open.files.iter_mut().try_for_each(WavWriter::flush);
+            flushed.map_err(|e| e.to_string())?;
             self.tape.room()
         });
         self.open = Some(open);
@@ -266,14 +288,25 @@ impl Writer {
         std::fs::create_dir_all(&self.tape.folder).map_err(told)?;
         self.tape.room()?;
         let ago = Duration::from_nanos(u64::try_from(clock::now() - piece.at).unwrap_or(0));
-        let name = format!("{}.wav", stamp((SystemTime::now() - ago).into()));
-        let file = WavWriter::create(self.tape.folder.join(&name), self.tape.spec);
-        let file = file.map_err(|e| format!("{name}: {e}"))?;
+        let moment = stamp((SystemTime::now() - ago).into());
+        let files = self.tape.parts.iter().map(|part| {
+            let name = format!("{moment}{}", part.ending);
+            let spec = WavSpec {
+                channels: part.channels.len() as u16,
+                sample_rate: self.tape.rate,
+                bits_per_sample: 24,
+                sample_format: SampleFormat::Int,
+            };
+            let file = WavWriter::create(self.tape.folder.join(&name), spec);
+            file.map_err(|e| format!("{name}: {e}"))
+        });
+        let files = files.collect::<Result<_, _>>()?;
+        let name = format!("{moment}{}", self.tape.parts[0].ending);
         info!(file = name, "the sound is recorded");
         self.tape.tell(Some(name.clone()), None);
         Ok(Open {
             name,
-            file,
+            files,
             next: piece.number,
             look: piece.number + self.tape.seconds(CHECK),
             end: piece.number + self.tape.seconds(LONGEST),
@@ -285,8 +318,9 @@ impl Writer {
         let Some(open) = self.open.take() else {
             return;
         };
-        let (file, samples, lost) = (open.name, open.file.duration(), open.lost);
-        match open.file.finalize() {
+        let samples = open.files[0].duration();
+        let (file, lost) = (open.name, open.lost);
+        match open.files.into_iter().try_for_each(WavWriter::finalize) {
             Ok(()) => info!(file, samples, lost, "the recording is over"),
             Err(e) => error!(file, error = %e, "the recording is not whole"),
         }
@@ -299,6 +333,7 @@ mod tests {
     use std::time::Instant;
 
     const RATE: u32 = 48_000;
+    const MOTIONS: &str = ".motions.wav";
     const FRAMES: usize = 480;
 
     /// A folder of its own for recordings. It goes away at the end.
@@ -310,7 +345,18 @@ mod tests {
             Folder(std::env::temp_dir().join(name))
         }
 
+        /// The files with the real sound. Each has one beside it with the sound of the motions.
         fn names(&self) -> Vec<String> {
+            let mut names = self.all();
+            names.retain(|name| !name.ends_with(MOTIONS));
+            let all = names
+                .iter()
+                .flat_map(|name| [name.replace(".wav", MOTIONS), name.clone()]);
+            assert_eq!(self.all(), all.collect::<Vec<_>>());
+            names
+        }
+
+        fn all(&self) -> Vec<String> {
             let files = std::fs::read_dir(&self.0).into_iter().flatten();
             let mut names: Vec<String> = files
                 .map(|file| file.unwrap().file_name().into_string().unwrap())
@@ -342,8 +388,14 @@ mod tests {
         }
     }
 
-    /// Three channels of a block: the first is not recorded, and every sample of the others says
-    /// which one it is.
+    /// The first channel of three drives the motions.
+    fn parts() -> Vec<Part> {
+        let part = |channels, ending| Part { channels, ending };
+        vec![part(1..3, ".wav"), part(0..1, MOTIONS)]
+    }
+
+    /// Three channels of a block: the first is always the same, and every sample of the others
+    /// says which one it is.
     fn block(number: usize) -> Vec<f64> {
         let sample = |i| ((number * FRAMES + i) as f64 + 1.0) / 1e6;
         let channel = |sign: f64| (0..FRAMES).map(move |i| sign * sample(i));
@@ -354,7 +406,7 @@ mod tests {
     fn play(feed: &mut Feed, numbers: Range<usize>) {
         for number in numbers {
             let (input, mut out) = (block(number), []);
-            feed.take(clock::now(), &Block::new(FRAMES, &input, &mut out), 1..3);
+            feed.take(clock::now(), &Block::new(FRAMES, &input, &mut out));
             // As fast as the writer can take it, not as fast as this can be made.
             std::thread::sleep(Duration::from_micros(100));
         }
@@ -377,7 +429,7 @@ mod tests {
     #[test]
     fn what_is_played_while_somebody_wants_it_is_in_the_file() {
         let folder = Folder::new("wanted");
-        let tape = Tape::new(folder.0.clone(), 2, RATE);
+        let tape = Tape::new(folder.0.clone(), parts(), RATE);
         let mut feed = tape.feed().unwrap();
         play(&mut feed, 0..5);
         assert_eq!((tape.told(), tape.until()), ((None, None), None));
@@ -388,7 +440,7 @@ mod tests {
         // Played three seconds before it came here.
         let (input, mut out) = (block(5), []);
         let first = Block::new(FRAMES, &input, &mut out);
-        feed.take(clock::now() - 3_000_000_000, &first, 1..3);
+        feed.take(clock::now() - 3_000_000_000, &first);
         play(&mut feed, 6..20);
         until("it says which file", || tape.told().0.is_some());
         // Another moment for the end changes nothing in what runs.
@@ -400,6 +452,15 @@ mod tests {
         let names = folder.names();
         assert_eq!(names.len(), 1, "{names:?}");
         assert_eq!(folder.read(&names[0]), samples(5..25));
+        // As long as the other one: what stands in one place was played at one moment.
+        let motions = folder.0.join(names[0].replace(".wav", MOTIONS));
+        let motions = hound::WavReader::open(motions).unwrap();
+        assert_eq!(
+            (motions.spec().channels, motions.spec().sample_rate),
+            (1, RATE)
+        );
+        let motions: Vec<i32> = motions.into_samples().map(Result::unwrap).collect();
+        assert_eq!(motions, [4_194_304; 20 * FRAMES]);
         let at = |ago| {
             format!(
                 "{}.wav",
@@ -429,18 +490,18 @@ mod tests {
             wanted: Arc::new(AtomicU64::new(1)),
             empty,
             full,
+            channels: 3,
             number: 0,
         };
         play(&mut feed, 0..3);
         let piece = pieces.try_recv().unwrap();
-        assert_eq!((piece.number, piece.samples.len()), (0, 2 * FRAMES));
+        assert_eq!((piece.number, piece.samples.len()), (0, 3 * FRAMES));
         give.try_send(piece).unwrap();
         play(&mut feed, 3..4);
         let piece = pieces.try_recv().unwrap();
-        assert_eq!(
-            (piece.number, piece.samples),
-            (3 * FRAMES as u64, samples(3..4))
-        );
+        assert_eq!(piece.number, 3 * FRAMES as u64);
+        let recorded = piece.samples.chunks(3).flat_map(|frame| &frame[1..]);
+        assert_eq!(recorded.copied().collect::<Vec<_>>(), samples(3..4));
     }
 
     #[test]
@@ -449,7 +510,7 @@ mod tests {
         const RATE: u32 = 100;
         let folder = Folder::new("lost");
         let mut writer = Writer {
-            tape: Tape::new(folder.0.clone(), 2, RATE),
+            tape: Tape::new(folder.0.clone(), parts(), RATE),
             open: None,
             given_up: None,
         };
@@ -458,7 +519,7 @@ mod tests {
             writer.take(&Piece {
                 number,
                 at: clock::now(),
-                samples: vec![sample; 2],
+                samples: vec![sample; 3],
             });
         };
         let begin = 1_000;
@@ -474,6 +535,18 @@ mod tests {
         take(end, 5);
         take(end + 1, 6);
         assert_eq!(writer.open.as_ref().unwrap().lost, 0, "none of this file");
+        let mut again = |number| {
+            writer.take(&Piece {
+                number,
+                at: clock::now(),
+                samples: vec![6; 3],
+            });
+            writer.open.as_ref().unwrap().lost
+        };
+        assert_eq!(
+            [end + 2, end + 5, end + 6, end + 8].map(&mut again),
+            [0, 2, 2, 3]
+        );
         writer.close();
         let both = folder.names();
         assert_eq!((names.len(), both.len()), (1, 2), "{both:?}");
@@ -482,7 +555,8 @@ mod tests {
         let lost = [1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 3, 3, 0, 0];
         assert_eq!(first[..18], lost);
         assert_eq!(first[first.len() - 4..], [0, 0, 4, 4]);
-        assert_eq!(folder.read(&both[1]), [5, 5, 6, 6]);
+        let second = [5, 5, 6, 6, 6, 6, 0, 0, 0, 0, 6, 6, 6, 6, 0, 0, 6, 6];
+        assert_eq!(folder.read(&both[1]), second);
     }
 
     #[test]
@@ -491,7 +565,7 @@ mod tests {
         let mut writer = Writer {
             tape: Tape {
                 free: |_| Ok(LEAVE - 1),
-                ..Tape::new(folder.0.clone(), 2, RATE)
+                ..Tape::new(folder.0.clone(), parts(), RATE)
             },
             open: None,
             given_up: None,
@@ -499,7 +573,7 @@ mod tests {
         let piece = |number| Piece {
             number,
             at: clock::now(),
-            samples: vec![7; 2],
+            samples: vec![7; 3],
         };
         writer.tape.want(later(60));
         writer.take(&piece(0));
@@ -516,9 +590,11 @@ mod tests {
         let told = writer.tape.told();
         assert_eq!((told.0.as_ref(), told.1), (folder.names().first(), None));
 
+        let every = CHECK * u64::from(RATE);
+        writer.take(&piece(2 + every - 1));
         // It gets full while something is recorded: what is there can be read.
         writer.tape.free = |_| Ok(0);
-        let look = 2 + CHECK * u64::from(RATE);
+        let look = 2 + 2 * every;
         writer.take(&piece(look - 2));
         assert!(
             writer.tape.told().0.is_some(),
@@ -527,17 +603,14 @@ mod tests {
         writer.take(&piece(look - 1));
         assert!(writer.tape.told().1.unwrap().starts_with("only 0 GB"));
         let names = folder.names();
-        assert_eq!(
-            folder.read(&names[0]).len(),
-            2 * CHECK as usize * RATE as usize
-        );
+        assert_eq!(folder.read(&names[0]).len(), 2 * 2 * every as usize);
     }
 
     #[test]
     fn a_folder_that_cannot_be_is_told() {
         let folder = Folder::new("folder");
         std::fs::write(&folder.0, "a file").unwrap();
-        let tape = Tape::new(folder.0.clone(), 2, RATE);
+        let tape = Tape::new(folder.0.clone(), parts(), RATE);
         let mut feed = tape.feed().unwrap();
         tape.want(later(60));
         play(&mut feed, 0..2);
