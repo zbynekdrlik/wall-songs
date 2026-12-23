@@ -21,13 +21,14 @@ use serde_json::json;
 use std::sync::Arc;
 use ws_api::{EngineState, EventState, Status};
 use ws_model::Track;
+use ws_rig::presenter::Presentation;
 
 const GUIDE: &str = include_str!("../../../docs/songs.md");
 const MOTIONS: &str = include_str!("../../../assets/motions.toml");
 const INSTRUCTIONS: &str = "wall-songs draws the animated song texts of a band on an LED wall. \
     Start with `event`: it says which songs the band plays next and which of them have no \
-    animated text, or other words than the slides of Presenter. `guide` says how a song file is \
-    written. Work on a draft and look at it with `draw_phrase` and `draw_row`. The owner decides \
+    animated text, or other words than the slides of Presenter. `slides` gives the texts for a \
+    new song, `guide` says how a song file is written. Work on a draft and look at it with `draw_phrase` and `draw_row`. The owner decides \
     about the texts: show him the pictures before you save anything, because `write_song` puts it \
     on the wall within seconds, also when the song is just being played.";
 
@@ -49,6 +50,12 @@ pub fn service(
         .disable_allowed_hosts()
         .enforce_origin_validation();
     StreamableHttpService::new(move || Ok(tools.clone()), Arc::default(), config)
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct Slides {
+    /// The number of a song of the event.
+    number: u16,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -138,6 +145,25 @@ impl Tools {
     #[tool(annotations(read_only_hint = true))]
     async fn event(&self) -> Result<String, String> {
         pretty(&self.status()?.event)
+    }
+
+    /// The slides that Presenter has for a song of the event, in its order: the texts a new song
+    /// file starts from. An empty one is where nothing is shown.
+    #[tool(annotations(read_only_hint = true))]
+    async fn slides(
+        &self,
+        Parameters(Slides { number }): Parameters<Slides>,
+    ) -> Result<String, String> {
+        self.status()?;
+        let of = |presentation: &Presentation| {
+            let texts = presentation.pages.iter().map(|page| page.text.as_str());
+            json!({ "name": presentation.name, "slides": texts.collect::<Vec<_>>() })
+        };
+        let slides = self.board.event(|desk| desk.presentation(number).map(of));
+        pretty(
+            &slides
+                .ok_or_else(|| format!("no slides of song {number} are known: `event` says why"))?,
+        )
     }
 
     /// The song files, and everything that the service cannot use, with the reason.

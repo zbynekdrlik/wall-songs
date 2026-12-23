@@ -12,6 +12,7 @@ use rmcp::{RoleClient, ServiceExt};
 use serde_json::Value;
 use std::path::PathBuf;
 use ws_rig::ableset;
+use ws_rig::presenter::Page;
 
 const SONG: &str = "number = 900\ntitle = \"Koleda\"\nbpm = 60\n\
                     [[main]]\nnumber = 1\ntext = \"Radujme sa!\"\n\
@@ -111,6 +112,7 @@ async fn an_ai_reads_what_it_can_do_here() {
         "event",
         "guide",
         "read_song",
+        "slides",
         "songs",
         "write_song",
     ];
@@ -159,6 +161,34 @@ async fn the_event_and_the_songs_are_told() {
     );
     assert_eq!(told["songs"][0]["readiness"]["state"], "broken");
     assert_eq!(told["songs"][1]["readiness"]["state"], "unknown");
+
+    let page = |text: &str| Page {
+        id: "s".into(),
+        text: text.into(),
+    };
+    let presentation = Presentation {
+        id: "p".into(),
+        name: "901 Koleda".into(),
+        library: None,
+        number: Some(901),
+        pages: ["Radujme\nsa!", ""].map(page).into(),
+    };
+    let slides = [(901, Some(Arc::new(presentation))), (900, None)].into();
+    site.board.event(|desk| {
+        desk.slides(crate::event::Answer {
+            slides,
+            trouble: None,
+        })
+    });
+    let slides = site.told("slides", json!({ "number": 901 })).await;
+    let slides: Value = serde_json::from_str(&slides).unwrap();
+    let expected = json!({ "name": "901 Koleda", "slides": ["Radujme\nsa!", ""] });
+    assert_eq!(slides, expected);
+    for number in [900, 902] {
+        let why = site.call("slides", json!({ "number": number })).await;
+        let why = why.unwrap_err();
+        assert!(why.contains(&format!("song {number} ")), "{why}");
+    }
 
     std::fs::write(site.root.join("songs/900.toml"), SONG).unwrap();
     let broken = vec!["songs/901.toml: x".to_string()];

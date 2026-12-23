@@ -175,6 +175,11 @@ impl Desk {
         })
     }
 
+    /// The slides of a song of the event, as far as Presenter told them.
+    pub fn presentation(&self, number: u16) -> Option<&Presentation> {
+        self.slides.get(&number)?.as_deref()
+    }
+
     /// The numbers of the songs, each once.
     pub fn numbers(&self) -> BTreeSet<u16> {
         self.told.songs.iter().map(|song| song.number).collect()

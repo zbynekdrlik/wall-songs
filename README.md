@@ -45,6 +45,7 @@ claude mcp add --transport http wall-songs http://<the PC>:8940/mcp
 | Tool | |
 |---|---|
 | `event` | The songs of the next event and what each of them lacks |
+| `slides` | The slides of Presenter for a song of the event, the texts a new song file starts from |
 | `songs`, `read_song` | The song files; `read_song` also gives the versions before |
 | `guide` | How a song file is written, with an example and all motions |
 | `draw_phrase`, `draw_row` | A phrase at one moment, or its motion as a row of pictures; also of a draft that is not saved |
