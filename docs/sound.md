@@ -67,6 +67,8 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
 - An hour of two channels at 96 kHz has 2 GB. Nobody deletes the files; when less than 20 GB of the disk are free, it stops.
 - `sound.recording` in `GET /api/status`: whether anybody sends the sound (`connected`), until when it is wanted, the
   `file` that is written, and the `error` when there is none. The page warns when it is wanted and does not go.
+- Before `record` is taken away again, or an older version is installed, its channels have to be unpatched in Dante
+  Controller: a device with a patch on a channel that it no longer has does not start, and then the motions stop as well.
 - When the disk cannot follow, the lost part is silence, so that everything after it stays in its place, and the log says so.
 - A page in a browser cannot ask for it, nor get the files: they are for the band only and never go into the repository.
 
