@@ -4,7 +4,8 @@
   version before is started again.
 .DESCRIPTION
   Run it as administrator from the unpacked bundle. To go back to the version before, run it with
-  -Source C:\ProgramData\wall-songs\app\<version>.
+  -Source C:\ProgramData\wall-songs\app\<version>. A version from before the ears does not know the
+  part [sound] of config.toml: put a # before its lines first.
 .PARAMETER User
   The desktop user the engine and the icon run for. Without it, the one who is logged on.
 #>

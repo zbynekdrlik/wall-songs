@@ -1,19 +1,21 @@
-//! The way of a note: from the port or a file to the drawing, and beside it to the log and the
-//! recording. The two ways are apart, so a slow disk cannot delay a phrase.
+//! The way of everything that comes from outside: to the drawing, and beside it to the log, the
+//! recording and the file with the choices of the operator. The two ways are apart, so a slow disk cannot delay a phrase.
 
 use crate::board::Board;
+use crate::choices::{Choices, Keeper};
 use crate::cues::Cue;
+use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::recording::{Clock, Recording, line};
 use std::io::Write;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime};
 use tracing::{debug, error, info, warn};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use ws_api::{EngineState, MidiState};
-use ws_midi::{Heard, Played, Port, Sink, System, Worker};
+use ws_midi::{Heard, Played, Port, System, Worker};
 
 const KEPT_DAYS: usize = 30;
 
@@ -21,20 +23,35 @@ const KEPT_DAYS: usize = 30;
 pub enum Source {
     /// The MIDI port whose name starts like this.
     Port(String),
-    /// A file with its name; it is played once, as soon as every song is prepared.
-    File(String, Recording),
+    /// A file; it is played once, as soon as every song is prepared.
+    File {
+        name: String,
+        notes: Recording,
+        /// Gets the moment when it begins.
+        start: Arc<OnceLock<Instant>>,
+    },
 }
 
 /// The running source of the notes. It stops when this is dropped.
 pub struct Notes {
     source: Option<Worker>,
+    inlet: Inlet,
+    /// To the desk; `None` ends it. Others can still hold the inlet then.
+    to_desk: Sender<Option<Arrived>>,
     desk: Option<JoinHandle<()>>,
+}
+
+impl Notes {
+    /// For everything else that comes from outside.
+    pub fn inlet(&self) -> Inlet {
+        self.inlet.clone()
+    }
 }
 
 impl Drop for Notes {
     fn drop(&mut self) {
-        // The desk ends when nobody can send it a note any more.
         drop(self.source.take());
+        let _ = self.to_desk.send(None);
         if let Some(desk) = self.desk.take()
             && desk.join().is_err()
         {
@@ -43,35 +60,59 @@ impl Drop for Notes {
     }
 }
 
-/// Starts to listen. The returned receiver gets every note, for the drawing.
+/// What is written on the disk.
+struct Papers<W> {
+    recorder: W,
+    keeper: Keeper,
+}
+
+/// Starts to listen. The returned receiver gets everything, for the drawing. `choices` are those
+/// of the last run.
 pub fn start(
     source: Source,
     root: &Path,
+    choices: Choices,
     board: &Arc<Board>,
-) -> Result<(Notes, Receiver<Heard>), String> {
+) -> Result<(Notes, Receiver<Arrived>), String> {
     let told = board.clone();
     match source {
         Source::Port(wanted) => {
             board.midi(|midi| midi.port = Some(wanted.clone()));
-            let recorder = recorder(root)?;
-            connect(Some(recorder), board, |sink| {
-                ws_midi::listen(System, wanted, sink, move |port| tell_port(&told, port))
+            let papers = Papers {
+                recorder: recorder(root)?,
+                keeper: Keeper::new(root, choices),
+            };
+            connect(Some(papers), board, |inlet| {
+                let hear = Arc::new(move |Heard { at, note }| {
+                    let input = Input::Note(note);
+                    inlet(Arrived { at, input });
+                });
+                ws_midi::listen(System, wanted, hear, move |port| tell_port(&told, port))
             })
         }
-        Source::File(name, Recording(notes)) => {
+        Source::File {
+            name,
+            notes: Recording { list, .. },
+            start,
+        } => {
             board.midi(|midi| midi.port = Some(name.clone()));
             let asked = board.clone();
             let ready = move || {
                 let status = asked.status();
                 status.engine.state == EngineState::Drawing && !status.songs.preparing
             };
-            // What is played is recorded already.
-            connect(None::<RollingFileAppender>, board, |sink| {
-                ws_midi::play(notes, ready, sink, move |played| {
+            // What is played is recorded already, and a preview does not choose for the band.
+            connect(None::<Papers<RollingFileAppender>>, board, |inlet| {
+                let hear = move |at, input| inlet(Arrived { at, input });
+                ws_midi::play(list, ready, hear, move |played| {
                     info!(name, ?played, "notes from a file");
+                    if let Played::Begun(at) = played {
+                        // It begins once, so nothing can be there yet.
+                        start.get_or_init(|| at);
+                    }
                     told.midi(|midi| {
                         midi.state = match played {
-                            Played::Begun => MidiState::Replay,
+                            Played::Begun(_) => MidiState::Replay,
                             Played::Ended => MidiState::Ended,
                         }
                     });
@@ -110,49 +151,69 @@ fn recorder(root: &Path) -> Result<RollingFileAppender, String> {
 
 /// Puts the two ways together and gives their beginning to `source`.
 fn connect(
-    recorder: Option<impl Write + Send + 'static>,
+    papers: Option<Papers<impl Write + Send + 'static>>,
     board: &Arc<Board>,
-    source: impl FnOnce(Sink) -> std::io::Result<Worker>,
-) -> Result<(Notes, Receiver<Heard>), String> {
+    source: impl FnOnce(Inlet) -> std::io::Result<Worker>,
+) -> Result<(Notes, Receiver<Arrived>), String> {
     let (to_drawing, drawing) = channel();
-    let (to_desk, desk) = channel();
+    let (to_desk, desk) = channel::<Option<Arrived>>();
     let board = board.clone();
     // Set before the first note can arrive: a note before it would have no time.
     let clock = Clock::start(Instant::now(), SystemTime::now());
     let desk = std::thread::Builder::new()
         .name("notes".into())
-        .spawn(move || write_down(&desk, clock, recorder, &board))
+        .spawn(move || write_down(desk.iter().map_while(|next| next), clock, papers, &board))
         .map_err(|e| e.to_string())?;
-    let sink: Sink = Arc::new(move |heard| {
+    let beside = to_desk.clone();
+    let inlet: Inlet = Arc::new(move |arrived: Arrived| {
         // Either may be gone while the service ends.
-        let _ = to_drawing.send(heard);
-        let _ = to_desk.send(heard);
+        let _ = to_drawing.send(arrived.clone());
+        let _ = beside.send(Some(arrived));
     });
-    let source = source(sink).map_err(|e| e.to_string())?;
-    let notes = Notes {
-        source: Some(source),
+    let mut notes = Notes {
+        source: None,
+        inlet: inlet.clone(),
+        to_desk,
         desk: Some(desk),
     };
+    notes.source = Some(source(inlet).map_err(|e| e.to_string())?);
     Ok((notes, drawing))
 }
 
-/// Logs, counts and records the notes until the source is gone.
+/// Logs, counts, records and keeps what arrives until the end.
 fn write_down(
-    notes: &Receiver<Heard>,
+    all: impl Iterator<Item = Arrived>,
     mut clock: Clock,
-    mut recorder: Option<impl Write>,
+    mut papers: Option<Papers<impl Write>>,
     board: &Board,
 ) {
     let mut trouble = Trouble::default();
-    for Heard { at, note } in notes {
+    for Arrived { at, input } in all {
         let arrived = clock.date(at, || SystemTime::now() - at.elapsed());
-        match Cue::of(&note) {
-            Some(cue) => info!(arrived, ?note, %cue, "note"),
-            None => debug!(arrived, ?note, "a note that is not for the texts"),
+        match &input {
+            Input::Note(note) => {
+                match Cue::of(note) {
+                    Some(cue) => info!(arrived, ?note, %cue, "note"),
+                    None => debug!(arrived, ?note, "a note that is not for the texts"),
+                }
+                board.midi(|midi| midi.notes += u64::from(note.velocity > 0));
+            }
+            Input::Slide(slide) => {
+                info!(arrived, number = slide.number, text = slide.text, "slide");
+            }
+            Input::Tap(tap) => info!(arrived, ?tap, "a tap on the page"),
+            Input::Live(_) | Input::Ahead(_) => {}
         }
-        board.midi(|midi| midi.notes += u64::from(note.velocity > 0));
-        if let Some(file) = &mut recorder {
-            let written = file.write_all(line(&arrived, &note).as_bytes());
+        let Some(papers) = &mut papers else {
+            continue;
+        };
+        if let Input::Tap(Tap::Type(choose)) = &input
+            && let Err(e) = papers.keeper.keep(choose)
+        {
+            error!(error = e, "after a restart the type will not be as chosen");
+        }
+        if let Some(line) = line(&arrived, &input) {
+            let written = papers.recorder.write_all(line.as_bytes());
             if let Some(e) = trouble.news(written.err()) {
                 error!(error = %e, "the notes cannot be recorded");
             }
@@ -209,24 +270,29 @@ mod tests {
     };
 
     /// Sends the notes one millisecond apart through both ways and waits for the end.
-    fn send(notes: &[Note], disk: &Disk) -> (Vec<Heard>, Arc<Board>) {
+    fn send(notes: &[Note], disk: &Disk) -> (Vec<Arrived>, Arc<Board>) {
         let board = Arc::new(Board::default());
-        let list = (0..).map(Duration::from_millis).zip(notes.iter().copied());
-        let list = list.collect();
+        let list = notes.iter().map(|note| Input::Note(*note));
+        let list = (0..).map(Duration::from_millis).zip(list).collect();
         let (told, ended) = channel();
-        let source = |sink| {
+        let source = |inlet: Inlet| {
             ws_midi::play(
                 list,
                 || true,
-                sink,
-                move |played| {
-                    told.send(played).unwrap();
-                },
+                move |at, input| inlet(Arrived { at, input }),
+                move |played| told.send(played).unwrap(),
             )
         };
-        let (running, drawing) = connect(Some(disk.clone()), &board, source).unwrap();
+        let papers = Papers {
+            recorder: disk.clone(),
+            keeper: Keeper::new(Path::new("/nowhere"), Choices::default()),
+        };
+        let (running, drawing) = connect(Some(papers), &board, source).unwrap();
         while ended.recv().unwrap() != Played::Ended {}
+        // Somebody else can still hold the inlet; it ends all the same.
+        let inlet = running.inlet();
         drop(running);
+        drop(inlet);
         (drawing.iter().collect(), board)
     }
 
@@ -235,8 +301,8 @@ mod tests {
         let disk = Disk::default();
         let (drawn, board) = send(&[PRESSED, RELEASED, PRESSED], &disk);
         assert_eq!(
-            drawn.iter().map(|h| h.note).collect::<Vec<_>>(),
-            [PRESSED, RELEASED, PRESSED]
+            drawn.iter().map(|h| h.input.clone()).collect::<Vec<_>>(),
+            [PRESSED, RELEASED, PRESSED].map(Input::Note)
         );
         assert_eq!(
             board.status().midi.notes,
@@ -244,8 +310,9 @@ mod tests {
             "a released key is not another note"
         );
         let written = disk.0.lock().unwrap().0.clone();
-        let Recording(read) = Recording::parse(&written).unwrap();
-        let expected: Vec<_> = drawn.iter().map(|h| (h.at - drawn[0].at, h.note)).collect();
+        let read = Recording::parse(&written).unwrap().list;
+        let expected = drawn.iter().map(|h| (h.at - drawn[0].at, h.input.clone()));
+        let expected: Vec<_> = expected.collect();
         assert_eq!(read, expected, "{written}");
     }
 
@@ -271,15 +338,20 @@ mod tests {
         let now = Instant::now();
         let (send, notes) = channel();
         for at in [now - hour, now] {
-            send.send(Heard { at, note: PRESSED }).unwrap();
+            let input = Input::Note(PRESSED);
+            send.send(Arrived { at, input }).unwrap();
         }
         drop(send);
         let disk = Disk::default();
         // Both come after a long pause, so the date is asked for each of them.
         let clock = Clock::start(now - 3 * hour, SystemTime::UNIX_EPOCH);
-        write_down(&notes, clock, Some(disk.clone()), &Board::default());
+        let papers = Papers {
+            recorder: disk.clone(),
+            keeper: Keeper::new(Path::new("/nowhere"), Choices::default()),
+        };
+        write_down(notes.into_iter(), clock, Some(papers), &Board::default());
         let written = disk.0.lock().unwrap().0.clone();
-        let Recording(read) = Recording::parse(&written).unwrap();
+        let read = Recording::parse(&written).unwrap().list;
         let apart = read[1].0.as_secs_f64();
         assert!((apart - 3600.0).abs() < 1.0, "{written}");
     }

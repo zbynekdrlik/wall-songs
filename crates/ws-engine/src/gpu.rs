@@ -8,7 +8,7 @@
 //! [`Renderer::change`] says which of them are drawn.
 
 use crate::content::Content;
-use crate::glow::{self, Glow, begin};
+use crate::glow::{self, Glow, begin, begin_on_black};
 use crate::letters::{Letters, Loader};
 use crate::pipelines::{LIGHT, OUT, Pipelines};
 use crate::scene::Scene;
@@ -245,7 +245,8 @@ impl Renderer {
             });
         }
         {
-            let mut pass = begin(&mut encoder, &self.light);
+            let start = if scene.black { begin_on_black } else { begin };
+            let mut pass = start(&mut encoder, &self.light);
             draw(&mut pass, &pipelines.letters, 0..shadows);
             if glows {
                 self.glow.lay(&mut pass, pipelines);

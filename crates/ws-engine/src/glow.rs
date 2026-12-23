@@ -125,6 +125,14 @@ impl Glow {
 
 const EMPTY: wgpu::LoadOp<wgpu::Color> = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
 
+/// A pass that draws on an opaque black picture.
+pub fn begin_on_black<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+) -> wgpu::RenderPass<'a> {
+    pass(encoder, target, wgpu::LoadOp::Clear(wgpu::Color::BLACK))
+}
+
 /// A pass that draws on an empty, fully transparent picture.
 pub fn begin<'a>(
     encoder: &'a mut wgpu::CommandEncoder,

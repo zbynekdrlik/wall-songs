@@ -5,10 +5,10 @@ BeforeAll {
 }
 
 AfterAll {
-    foreach ($task in 'wall-songs engine', 'wall-songs watchdog', 'wall-songs tray') {
+    foreach ($task in 'wall-songs engine', 'wall-songs ears', 'wall-songs watchdog', 'wall-songs tray') {
         Unregister-ScheduledTask -TaskPath '\wall-songs\' -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
     }
-    Remove-NetFirewallRule -Name 'wall-songs' -ErrorAction SilentlyContinue
+    Remove-NetFirewallRule -Name 'wall-songs', 'wall-songs ears' -ErrorAction SilentlyContinue
 }
 
 Describe 'Get-ServicePort' {
@@ -76,15 +76,72 @@ Describe 'Versions side by side' {
     }
 }
 
-Describe 'Grant-LogAccess' {
-    It 'lets every user of the machine write the logs' {
+Describe 'Install-Ears' {
+    BeforeEach {
+        $root = Join-Path $TestDrive ([guid]::NewGuid())
+        $source = Join-Path $TestDrive ([guid]::NewGuid())
+        New-Item -ItemType Directory $source | Out-Null
+        $exe = Join-Path $root 'ears\wall-songs-ears.exe'
+    }
+    It 'puts every version at the same path and leaves the state of the device' {
+        foreach ($text in 'one', 'two') {
+            Set-Content (Join-Path $source 'wall-songs-ears.exe') $text
+            Install-Ears -Source $source -Root $root
+            Get-Content $exe | Should -Be $text
+            Add-Content (Join-Path $root 'ears\state\dante.toml') $text
+        }
+        Get-Content (Join-Path $root 'ears\state\dante.toml') | Should -Be @('one', 'two')
+    }
+    It 'keeps those that are there when a version has none' {
+        Set-Content (Join-Path $source 'wall-songs-ears.exe') 'one'
+        Install-Ears -Source $source -Root $root
+        Remove-Item (Join-Path $source 'wall-songs-ears.exe')
+        Install-Ears -Source $source -Root $root
+        Get-Content $exe | Should -Be 'one'
+    }
+    It 'lets the users write only the state, not beside the program' {
+        # As a folder in ProgramData is: its rights go on to everything in it.
+        Grant-UserAccess $root
+        Set-Content (Join-Path $source 'wall-songs-ears.exe') 'one'
+        Install-Ears -Source $source -Root $root
+        function Get-Rights([string]$Path) {
+            $rules = (Get-Acl $Path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+            $rules | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" } | Sort-Object -Unique
+        }
+        $closed = @(
+            'S-1-5-18 FullControl'
+            'S-1-5-32-544 FullControl'
+            'S-1-5-32-545 ReadAndExecute, Synchronize'
+        )
+        Get-Rights (Join-Path $root 'ears') | Should -Be $closed
+        Get-Rights $exe | Should -Be $closed
+        Get-Rights (Join-Path $root 'ears\state') | Should -Contain 'S-1-5-32-545 Modify, Synchronize'
+    }
+}
+
+Describe 'Grant-WriteAccess' {
+    BeforeAll {
         $root = Join-Path $TestDrive 'acl'
-        Grant-LogAccess $root
-        $users = [Security.Principal.SecurityIdentifier]'S-1-5-32-545'
-        $rules = (Get-Acl (Join-Path $root 'logs')).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])
-        $rule = $rules | Where-Object IdentityReference -eq $users
+        New-Item -ItemType Directory (Join-Path $root 'songs') | Out-Null
+        $song = Join-Path $root 'songs\900.toml'
+        Set-Content $song 'number = 900'
+        Grant-WriteAccess $root
+
+        # What the group Users may do, by a rule of its own or an inherited one.
+        function Get-UserRule([string]$Path, [bool]$Inherited) {
+            $users = [Security.Principal.SecurityIdentifier]'S-1-5-32-545'
+            $rules = (Get-Acl $Path).GetAccessRules(-not $Inherited, $Inherited, [Security.Principal.SecurityIdentifier])
+            $rules | Where-Object IdentityReference -eq $users
+        }
+    }
+    It 'lets every user of the machine write the <_>' -ForEach 'logs', 'songs' {
+        $rule = Get-UserRule (Join-Path $root $_) $false
         $rule.FileSystemRights.ToString() | Should -Match 'Modify'
         $rule.InheritanceFlags.ToString() | Should -Be 'ContainerInherit, ObjectInherit'
+    }
+    It 'lets them replace a song that was there before' {
+        $rights = Get-UserRule $song $true | ForEach-Object { $_.FileSystemRights.ToString() }
+        $rights -join ' ' | Should -Match 'Modify'
     }
 }
 
@@ -105,8 +162,18 @@ Describe 'Tasks and firewall' {
         $task.Settings.ExecutionTimeLimit | Should -Be 'PT0S'
         "$($task.Settings.MultipleInstances)" | Should -Be 'IgnoreNew'
     }
-    It 'gives the engine the normal priority' {
-        (Get-Task 'wall-songs engine').Settings.Priority | Should -Be 4
+    It 'gives the engine and the ears the normal priority' {
+        foreach ($name in 'wall-songs engine', 'wall-songs ears') {
+            (Get-Task $name).Settings.Priority | Should -Be 4
+        }
+    }
+    It 'runs the ears the same way, but from a path without a version' {
+        $task = Get-Task 'wall-songs ears'
+        $task.Actions[0].Execute | Should -Be (Join-Path $root 'ears\wall-songs-ears.exe')
+        $task.Actions[0].Arguments | Should -Be "--root `"$root`""
+        $task.Triggers[0].CimClass.CimClassName | Should -Be 'MSFT_TaskLogonTrigger'
+        "$($task.Principal.RunLevel)" | Should -Be 'Limited'
+        $task.Settings.ExecutionTimeLimit | Should -Be 'PT0S'
     }
     It 'shows the icon at the logon and does not bring it back after Exit' {
         $task = Get-Task 'wall-songs tray'
@@ -114,7 +181,7 @@ Describe 'Tasks and firewall' {
         $task.Triggers[0].CimClass.CimClassName | Should -Be 'MSFT_TaskLogonTrigger'
         $task.Settings.RestartCount | Should -Be 0
     }
-    It 'looks every minute whether the engine runs' {
+    It 'looks every minute whether the engine and the ears run' {
         $task = Get-Task 'wall-songs watchdog'
         $task.Principal.UserId | Should -BeIn 'SYSTEM', 'S-1-5-18'
         $task.Triggers[0].Repetition.Interval | Should -Be 'PT1M'
@@ -123,6 +190,15 @@ Describe 'Tasks and firewall' {
         $errors = $null
         [Management.Automation.Language.Parser]::ParseFile($watchdog, [ref]$null, [ref]$errors) | Out-Null
         $errors | Should -BeNullOrEmpty
+        $text = Get-Content $watchdog -Raw
+        $text | Should -Match "'wall-songs' = 'wall-songs engine'"
+        $text | Should -Match "'wall-songs-ears' = 'wall-songs ears'"
+    }
+    It 'lets the local network speak to the Dante device' {
+        $rule = @(Get-NetFirewallRule -Name 'wall-songs ears')
+        $rule.Count | Should -Be 1
+        ($rule | Get-NetFirewallAddressFilter).RemoteAddress | Should -Be 'LocalSubnet'
+        ($rule | Get-NetFirewallApplicationFilter).Program | Should -Be (Join-Path $root 'ears\wall-songs-ears.exe')
     }
     It 'lets in only the local network, and only one version' {
         Register-Version -Root $root -Version '1.2.4' -User $env:USERNAME
@@ -134,6 +210,32 @@ Describe 'Tasks and firewall' {
     }
 }
 
+Describe 'Wait-WallSongs' {
+    BeforeAll {
+        $root = Join-Path $TestDrive 'wait'
+        New-Item -ItemType Directory $root | Out-Null
+        # Global, because the mocks run for the module.
+        $global:answers = New-Object Collections.Queue
+        Mock -ModuleName WallSongs.Install Start-Sleep {}
+        Mock -ModuleName WallSongs.Install Invoke-RestMethod { $global:answers.Dequeue() }
+        function Add-Answer([string]$Sound) {
+            $status = @{ version = '1.2.3'; engine = @{ state = 'drawing'; error = $null } }
+            if ($Sound) { $status.sound = @{ state = $Sound; error = $null } }
+            $global:answers.Enqueue(($status | ConvertTo-Json | ConvertFrom-Json))
+        }
+    }
+    AfterAll { Remove-Variable -Name answers -Scope Global }
+    It 'waits until it is known whether the ears run' {
+        Add-Answer 'starting'
+        Add-Answer 'missing'
+        (Wait-WallSongs -Root $root -Version '1.2.3').sound.state | Should -Be 'missing'
+    }
+    It 'does not ask a version from before the ears about them' {
+        Add-Answer ''
+        Get-SoundText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be ''
+    }
+}
+
 Describe 'Install-WallSongs' {
     It 'refuses a folder without the programs before it touches anything' {
         Mock -ModuleName WallSongs.Install Stop-WallSongs { throw 'must not be called' }
@@ -141,12 +243,25 @@ Describe 'Install-WallSongs' {
         { Install-WallSongs -Source $TestDrive -Root $root -User 'x' } | Should -Throw '*has no wall-songs.exe*'
         Test-Path $root | Should -BeFalse
     }
+    It 'needs the ears in a bundle, but not in a version that is installed already' {
+        Mock -ModuleName WallSongs.Install Get-ExeVersion { throw 'far enough' }
+        $root = Join-Path $TestDrive 'before the ears'
+        $bundle = Join-Path $TestDrive 'bundle'
+        foreach ($folder in $bundle, (Join-Path $root 'app\0.1.0')) {
+            New-Item -ItemType Directory -Force $folder | Out-Null
+            foreach ($exe in 'wall-songs.exe', 'wall-songs-tray.exe') { Set-Content (Join-Path $folder $exe) 'x' }
+        }
+        { Install-WallSongs -Source $bundle -Root $root -User 'x' } | Should -Throw '*has no wall-songs-ears.exe*'
+        { Install-WallSongs -Source (Join-Path $root 'app\0.1.0') -Root $root -User 'x' } | Should -Throw 'far enough'
+    }
     It 'goes back to the version before when the new one does not draw' {
         $root = Join-Path $TestDrive 'back'
         $source = Join-Path $TestDrive 'new'
         New-Item -ItemType Directory -Force $source, (Join-Path $root 'app\0.1.0') | Out-Null
-        foreach ($exe in 'wall-songs.exe', 'wall-songs-tray.exe') { Set-Content (Join-Path $source $exe) 'x' }
-        Set-Content (Join-Path $root 'app\0.1.0\wall-songs.exe') 'x'
+        foreach ($exe in 'wall-songs.exe', 'wall-songs-ears.exe', 'wall-songs-tray.exe') {
+            Set-Content (Join-Path $source $exe) 'new'
+            Set-Content (Join-Path $root "app\0.1.0\$exe") 'old'
+        }
         Set-Content (Join-Path $root 'current.txt') '0.1.0' -NoNewline
         Mock -ModuleName WallSongs.Install Get-ExeVersion { '0.2.0' }
         Mock -ModuleName WallSongs.Install Stop-WallSongs {}
@@ -157,6 +272,7 @@ Describe 'Install-WallSongs' {
         Should -Invoke -ModuleName WallSongs.Install Start-WallSongs -Times 2 -Exactly
         Should -Invoke -ModuleName WallSongs.Install Register-Version -Times 1 -Exactly -ParameterFilter { $Version -eq '0.1.0' }
         Get-CurrentVersion $root | Should -Be '0.1.0'
+        Get-Content (Join-Path $root 'ears\wall-songs-ears.exe') | Should -Be 'old'
         Get-Content (Join-Path $root 'logs\install.log') -Raw | Should -Match 'going back to 0\.1\.0'
     }
 }

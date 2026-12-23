@@ -1,0 +1,152 @@
+//! The start of the page in the browser, what the service pushes over its WebSockets, and the way
+//! of a tap to it.
+
+use crate::Page;
+use crate::live::LivePage;
+use leptos::prelude::*;
+use leptos::wasm_bindgen::{JsCast, JsValue};
+use serde::de::DeserializeOwned;
+use std::time::Duration;
+use wasm_bindgen::prelude::Closure;
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{MessageEvent, RequestInit, Response, WebSocket};
+use ws_api::{Live, Status, Tap};
+
+const TRY_AGAIN: Duration = Duration::from_secs(2);
+/// The service speaks every second. A connection that is silent this long is dead even when the
+/// browser does not know yet.
+const SILENCE: Duration = Duration::from_secs(5);
+/// The previews are smooth enough with this and easy for a tablet.
+const PREVIEW: Duration = Duration::from_millis(40);
+
+/// What one address pushes.
+trait Pushed: DeserializeOwned + Send + Sync + 'static {
+    const PATH: &str;
+    fn version(&self) -> &str;
+}
+
+impl Pushed for Status {
+    const PATH: &str = "/api/ws";
+    fn version(&self) -> &str {
+        &self.version
+    }
+}
+
+impl Pushed for Live {
+    const PATH: &str = "/api/live/ws";
+    fn version(&self) -> &str {
+        &self.version
+    }
+}
+
+#[wasm_bindgen::prelude::wasm_bindgen(start)]
+pub fn start() {
+    console_error_panic_hook::set_once();
+    let (status, set_status) = signal(None);
+    connect::<Status>(set_status, StoredValue::new(None));
+    let path = window().location().pathname().unwrap_or_default();
+    if path.trim_end_matches('/') == "/live" {
+        let (live, set_live) = signal(None);
+        connect::<Live>(set_live, StoredValue::new(None));
+        let now = clock();
+        let tap = Callback::new(send);
+        mount_to_body(move || view! { <LivePage status=status live=live now=now tap=tap/> });
+    } else {
+        mount_to_body(move || view! { <Page status=status/> });
+    }
+}
+
+/// Seconds that run; they stand still, with the text on, for who does not want moving pictures.
+fn clock() -> ReadSignal<f64> {
+    let (now, set_now) = signal(2.0);
+    let still = window().match_media("(prefers-reduced-motion: reduce)");
+    let still = still.ok().flatten().is_some_and(|query| query.matches());
+    if !still {
+        let seconds = PREVIEW.as_secs_f64();
+        set_interval(move || set_now.update(|now| *now += seconds), PREVIEW);
+    }
+    now
+}
+
+fn send(tap: Tap) {
+    leptos::task::spawn_local(async move {
+        if let Err(e) = post(&tap).await {
+            leptos::logging::error!("the tap did not arrive: {e:?}");
+        }
+    });
+}
+
+async fn post(tap: &Tap) -> Result<(), JsValue> {
+    let body = serde_json::to_string(tap).map_err(|e| e.to_string())?;
+    let init = RequestInit::new();
+    init.set_method("POST");
+    init.set_body(&body.into());
+    let headers = web_sys::Headers::new()?;
+    headers.set("content-type", "application/json")?;
+    init.set_headers(&headers);
+    let answer = window().fetch_with_str_and_init("/api/live/tap", &init);
+    let answer: Response = JsFuture::from(answer).await?.dyn_into()?;
+    match answer.ok() {
+        true => Ok(()),
+        false => Err(format!("the service answered {}", answer.status()).into()),
+    }
+}
+
+/// Opens one connection; when it ends, the next one is opened after a pause.
+fn connect<T: Pushed>(set: WriteSignal<Option<T>>, version: StoredValue<Option<String>>) {
+    let location = window().location();
+    let host = location.host().unwrap_or_default();
+    let secure = location.protocol().is_ok_and(|p| p == "https:");
+    let scheme = if secure { "wss" } else { "ws" };
+    let again = move || {
+        set.set(None);
+        set_timeout(move || connect(set, version), TRY_AGAIN);
+    };
+    let Ok(socket) = WebSocket::new(&format!("{scheme}://{host}{}", T::PATH)) else {
+        return again();
+    };
+
+    let heard = StoredValue::new(true);
+    let watched = socket.clone();
+    let watch = set_interval_with_handle(
+        move || {
+            if !heard.get_value() {
+                // This ends in `onclose` like every other end.
+                let _ = watched.close();
+            }
+            heard.set_value(false);
+        },
+        SILENCE,
+    );
+
+    let message = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+        heard.set_value(true);
+        let text = event.data().as_string().unwrap_or_default();
+        if text.is_empty() {
+            // Nothing changed, the service is there.
+            return;
+        }
+        match serde_json::from_str::<T>(&text) {
+            Ok(news) => {
+                let known = version.get_value();
+                if known.is_some_and(|known| known != news.version()) {
+                    // The service was updated while this page was open: get its new page.
+                    let _ = window().location().reload();
+                }
+                version.set_value(Some(news.version().into()));
+                set.set(Some(news));
+            }
+            Err(e) => leptos::logging::error!("the state cannot be read: {e}"),
+        }
+    });
+    socket.set_onmessage(Some(message.as_ref().unchecked_ref()));
+    let closed = Closure::once_into_js(move || {
+        // Kept alive until the connection ends.
+        drop(message);
+        if let Ok(watch) = watch {
+            watch.clear();
+        }
+        again();
+    });
+    socket.set_onclose(Some(closed.unchecked_ref()));
+}

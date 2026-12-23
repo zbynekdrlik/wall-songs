@@ -51,6 +51,10 @@ pub struct Song {
     pub style: StylePatch,
     /// The motion of every phrase that does not name one.
     pub motion: Option<Uses>,
+    /// The type of animation for the text of Presenter, by its name in the theme. Without it the
+    /// text moves as `motion` says, and without that as the first type.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
     /// Motions made for this song.
     #[serde(default)]
     pub motions: Motions,
@@ -169,6 +173,20 @@ impl Song {
 }
 
 impl Phrase {
+    /// A text without anything of its own: it moves and looks like the song says.
+    pub fn new(number: u16, text: &str) -> Phrase {
+        Phrase {
+            number,
+            text: text.into(),
+            beats: None,
+            lock: StylePatch::default(),
+            motion: None,
+            whole: Vec::new(),
+            words: Vec::new(),
+            letters: Vec::new(),
+        }
+    }
+
     /// The text by lines and words, as it is written.
     pub fn lines(&self) -> impl Iterator<Item = Vec<&str>> {
         self.text
@@ -366,6 +384,7 @@ mod tests {
             let moment = crate::Moment {
                 seconds: 0.0,
                 sound: crate::Sound::SILENCE,
+                leaving: None,
             };
             let glow = |moves: &Moves| moves.whole(&moment).paint.glow;
             [glow(&main[0]), glow(&main[1]), glow(&second[0])]
@@ -385,8 +404,12 @@ mod tests {
                     set = \"glow\"\nleave = [{ beat = -1, to = 0 }, { beat = 0, to = 1 }]";
         let [main, _] = song(text).unwrap().moves(&theme("")).unwrap();
         let glow = |seconds| {
-            let sound = crate::Sound::SILENCE;
-            main[0].whole(&crate::Moment { seconds, sound }).paint.glow
+            let moment = crate::Moment {
+                seconds,
+                sound: crate::Sound::SILENCE,
+                leaving: None,
+            };
+            main[0].whole(&moment).paint.glow
         };
         // 120 beats a minute.
         assert_eq!([glow(1.5), glow(1.75), glow(2.0)], [0.0, 0.5, 1.0]);

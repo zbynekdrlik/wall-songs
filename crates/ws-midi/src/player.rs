@@ -1,6 +1,5 @@
-//! Notes from a list, at their times. They go the same way as those from a port.
+//! Plays a list at its times: notes instead of those of a port, or whatever else arrived.
 
-use crate::note::{Heard, Note, Sink};
 use crate::worker::Worker;
 use std::time::{Duration, Instant};
 
@@ -9,17 +8,18 @@ const ASK: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Played {
-    Begun,
+    /// The moment from which the times of the list count.
+    Begun(Instant),
     Ended,
 }
 
-/// Plays the notes once, as soon as `ready` says so. Every note carries the moment it belongs to,
-/// not the moment this thread woke up, so the times between the notes are exactly those of the
-/// list. `notes` are in the order of their times.
-pub fn play(
-    notes: Vec<(Duration, Note)>,
+/// Plays the list once, as soon as `ready` says so. `hear` gets the moment each entry belongs to,
+/// not the moment this thread woke up, so the times between them are exactly those of the list.
+/// The list is in the order of its times.
+pub fn play<T: Send + 'static>(
+    list: Vec<(Duration, T)>,
     ready: impl Fn() -> bool + Send + 'static,
-    hear: Sink,
+    mut hear: impl FnMut(Instant, T) + Send + 'static,
     mut told: impl FnMut(Played) + Send + 'static,
 ) -> std::io::Result<Worker> {
     Worker::spawn("replay", move |stop| {
@@ -28,14 +28,14 @@ pub fn play(
                 return;
             }
         }
-        told(Played::Begun);
         let start = Instant::now();
-        for (time, note) in notes {
+        told(Played::Begun(start));
+        for (time, entry) in list {
             let at = start + time;
             if stop.after(at.saturating_duration_since(Instant::now())) {
                 return;
             }
-            hear(Heard { at, note });
+            hear(at, entry);
         }
         told(Played::Ended);
     })
@@ -44,6 +44,7 @@ pub fn play(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::note::Note;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::channel;
@@ -69,7 +70,7 @@ mod tests {
         let _player = play(
             list,
             move || asked.load(Ordering::Relaxed),
-            Arc::new(move |note| hear.send((note, Instant::now())).unwrap()),
+            move |at, note| hear.send((at, note, Instant::now())).unwrap(),
             move |played| tell.send(played).unwrap(),
         );
         assert!(
@@ -77,13 +78,15 @@ mod tests {
             "it is not ready yet"
         );
         ready.store(true, Ordering::Relaxed);
-        assert_eq!(told.recv_timeout(PATIENCE), Ok(Played::Begun));
+        let Ok(Played::Begun(start)) = told.recv_timeout(PATIENCE) else {
+            panic!("it does not begin");
+        };
         let got = [(); 4].map(|()| heard.recv_timeout(PATIENCE).unwrap());
         assert_eq!(told.recv_timeout(PATIENCE), Ok(Played::Ended));
-        assert_eq!(got.map(|(heard, _)| heard.note.number), [1, 2, 3, 4]);
-        assert_eq!(got.map(|(heard, _)| heard.at - got[0].0.at), times);
-        for (heard, came) in got {
-            assert!(came >= heard.at, "never before its time");
+        assert_eq!(got.map(|(_, note, _)| note.number), [1, 2, 3, 4]);
+        assert_eq!(got.map(|(at, ..)| at - start), times);
+        for (at, _, came) in got {
+            assert!(came >= at, "never before its time");
         }
     }
 
@@ -94,10 +97,11 @@ mod tests {
         let player = play(
             vec![(Duration::from_secs(3600), note(1))],
             || true,
-            Arc::new(|_| panic!("it was stopped")),
+            |_, _| panic!("it was stopped"),
             move |played| tell.send(played).unwrap(),
         );
-        assert_eq!(told.recv_timeout(PATIENCE), Ok(Played::Begun));
+        let begun = told.recv_timeout(PATIENCE);
+        assert!(matches!(begun, Ok(Played::Begun(_))), "{begun:?}");
         drop(player);
         assert!(start.elapsed() < PATIENCE);
         assert!(told.recv().is_err(), "it did not get to the end");

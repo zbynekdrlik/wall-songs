@@ -13,15 +13,21 @@ fn check(song: &str) -> Result<(), String> {
 }
 
 #[test]
-fn every_example_is_a_song() {
+fn every_example_can_be_read() {
     let examples: Vec<&str> = GUIDE
         .split("```toml\n")
         .skip(1)
         .map(|rest| rest.split("```").next().unwrap())
         .collect();
-    assert_eq!(examples.len(), 3);
-    for example in examples {
+    let (themes, songs): (Vec<&str>, Vec<&str>) =
+        examples.iter().partition(|text| text.starts_with("[area]"));
+    assert_eq!((songs.len(), themes.len()), (3, 1));
+    for example in songs {
         assert_eq!(check(example), Ok(()), "{example}");
+    }
+    for example in themes {
+        let theme = Theme::from_toml(&format!("{THEME}\n{example}"));
+        assert_eq!(theme.unwrap().area.top, 406.0, "{example}");
     }
 }
 

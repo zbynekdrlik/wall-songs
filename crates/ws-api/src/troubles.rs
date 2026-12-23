@@ -1,0 +1,182 @@
+//! What is wrong, judged in this one place: for the page, for the icon and for the check of the
+//! rig before an event, which reads it from `GET /api/status`.
+
+use crate::{
+    EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness,
+    SoundState, Status,
+};
+use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+
+/// By its names in the contract of the rig (dcontroller, `docs/rig-service-contract.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Health {
+    /// The picture is drawn and sent, and everything can come in that leads it.
+    Ok,
+    /// The texts come, but something is missing, or it is just starting, or something has to be
+    /// done before the band plays.
+    Warn,
+    /// The wall would stay dark or stand still.
+    Bad,
+}
+
+/// One thing that is wrong, in the words of the operator (Slovak, like the whole page).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trouble {
+    pub health: Health,
+    /// Short enough for a headline.
+    pub what: &'static str,
+    pub why: Option<String>,
+}
+
+impl Trouble {
+    pub fn sentence(&self) -> String {
+        match &self.why {
+            Some(why) => format!("{}: {why}", self.what),
+            None => self.what.into(),
+        }
+    }
+}
+
+/// So much of the set rate has to go out. A few late pictures are no trouble.
+const ENOUGH: f32 = 0.95;
+/// So long phrases may come without a sound; a song can begin softly.
+const PATIENCE_S: u64 = 10;
+
+impl Status {
+    /// Everything that is wrong, the worst first.
+    pub fn troubles(&self) -> Vec<Trouble> {
+        let all = [
+            self.of_the_picture(),
+            self.of_the_port(),
+            self.of_the_computer_with_ableton(),
+            self.of_presenter(),
+            // A text that is missing is worse than one that moves without the band.
+            self.of_the_event(),
+            self.of_the_sound(),
+        ];
+        let mut all: Vec<Trouble> = all.into_iter().flatten().collect();
+        all.sort_by_key(|trouble| Reverse(trouble.health));
+        all
+    }
+
+    pub fn health(&self) -> Health {
+        let worst = self.troubles().first().map(|trouble| trouble.health);
+        worst.unwrap_or(Health::Ok)
+    }
+
+    /// The state in one short line.
+    pub fn headline(&self) -> &'static str {
+        let worst = self.troubles().first().map(|trouble| trouble.what);
+        worst.unwrap_or("Obraz sa vysiela")
+    }
+
+    fn of_the_picture(&self) -> Option<Trouble> {
+        let (engine, output) = (&self.engine, &self.output);
+        let (health, what, why) = match (engine.state, output.state) {
+            (EngineState::Failed, _) => (Health::Bad, "Obraz sa nekreslí", engine.error.clone()),
+            // It failed before, and may do it again and again.
+            (EngineState::Starting, _) if engine.error.is_some() => {
+                (Health::Bad, "Obraz sa nekreslí", engine.error.clone())
+            }
+            (EngineState::Starting, _) => (Health::Warn, "Spúšťa sa", None),
+            (EngineState::Drawing, OutputState::Unavailable) => {
+                let what = "Obraz sa kreslí, ale nevysiela";
+                (Health::Bad, what, output.error.clone())
+            }
+            (EngineState::Drawing, state) => match output.rate {
+                Some(rate) if state == OutputState::Sending => {
+                    if rate >= ENOUGH * engine.fps as f32 {
+                        return None;
+                    }
+                    let rate = format!("{rate:.1}").replace('.', ",");
+                    let why = format!("za sekundu odíde {rate} obrázkov namiesto {}", engine.fps);
+                    (Health::Bad, "Obraz sa vysiela pomaly", Some(why))
+                }
+                // Without a rate nobody knows yet whether the pictures really go out.
+                _ => (Health::Warn, "Obraz sa kreslí, vysielanie sa spúšťa", None),
+            },
+        };
+        Some(Trouble { health, what, why })
+    }
+
+    /// No note can come in.
+    fn of_the_port(&self) -> Option<Trouble> {
+        (self.midi.state == MidiState::Missing).then(|| Trouble {
+            health: Health::Bad,
+            what: "Chýba MIDI port",
+            why: self.midi.error.clone(),
+        })
+    }
+
+    /// The port is there also when the computer that plays into it is not.
+    fn of_the_computer_with_ableton(&self) -> Option<Trouble> {
+        let link = self.midi.link.as_ref()?;
+        let (health, what, why) = match link.state {
+            LinkState::Starting | LinkState::Up => return None,
+            LinkState::Down => {
+                let why = format!("noty z {} neprídu", link.with);
+                (Health::Bad, "Počítač s Abletonom nie je pripojený", why)
+            }
+            LinkState::Unknown => {
+                let why = link.error.clone().unwrap_or_else(|| link.with.clone());
+                let what = "Nevie sa, či je pripojený počítač s Abletonom";
+                (Health::Warn, what, why)
+            }
+        };
+        let why = Some(why);
+        Some(Trouble { health, what, why })
+    }
+
+    /// No slide can come in, although it should.
+    fn of_presenter(&self) -> Option<Trouble> {
+        (self.presenter.state == PresenterState::Lost).then(|| Trouble {
+            health: Health::Warn,
+            what: "Presenter neodpovedá",
+            why: self.presenter.error.clone(),
+        })
+    }
+
+    /// The nearest event has a song that would have no text, or nobody can say whether it has one.
+    fn of_the_event(&self) -> Option<Trouble> {
+        let untold = |song: &EventSong| {
+            song.readiness == Readiness::Unknown && self.event.slides_error.is_some()
+        };
+        let mut songs: Vec<String> = Vec::new();
+        for song in &self.event.songs {
+            let name = format!("{:03} {}", song.number, song.title);
+            // A song can be played twice.
+            if (song.readiness.is_alarm() || untold(song)) && !songs.contains(&name) {
+                songs.push(name);
+            }
+        }
+        (!songs.is_empty()).then(|| Trouble {
+            health: Health::Warn,
+            what: "Skladba akcie nie je pripravená",
+            why: Some(songs.join(", ")),
+        })
+    }
+
+    /// The motions should follow the band, but they cannot.
+    fn of_the_sound(&self) -> Option<Trouble> {
+        let sound = &self.sound;
+        let why = match (sound.state.fault(), &sound.error) {
+            (Some(fault), Some(error)) => format!("{fault}: {error}"),
+            (Some(fault), None) => fault.into(),
+            (None, _) => {
+                let silent = sound.state == SoundState::Hearing && sound.unheard_s >= PATIENCE_S;
+                let seconds = silent.then_some(sound.unheard_s)?;
+                format!("texty idú už {seconds} s a zvuk je stále ticho")
+            }
+        };
+        Some(Trouble {
+            health: Health::Warn,
+            what: "Nepočuť kapelu",
+            why: Some(why),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

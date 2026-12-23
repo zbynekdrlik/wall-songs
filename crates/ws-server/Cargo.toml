@@ -14,24 +14,35 @@ path = "src/main.rs"
 ws-api = { workspace = true }
 ws-engine = { workspace = true }
 ws-midi = { workspace = true }
+ws-logs = { workspace = true }
 ws-model = { workspace = true }
 ws-ndi = { workspace = true }
-axum = { version = "0.8.9", features = ["ws"] }
+ws-rig = { workspace = true }
+ws-sound = { workspace = true }
+ws-wire = { workspace = true }
+axum = { workspace = true, features = ["ws"] }
+base64 = "0.23"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+# The types of the contract that every service of the rig follows.
+rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v1.9.35" }
+rmcp = { workspace = true, features = ["base64", "macros", "server", "transport-streamable-http-server"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 toml = { workspace = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
-tracing-subscriber = { workspace = true }
+unicode-normalization = { workspace = true }
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+hound = { workspace = true }
 png = "0.18"
-tokio-tungstenite = "0.30"
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+tokio-tungstenite = { workspace = true }
 
 [lints]
 workspace = true

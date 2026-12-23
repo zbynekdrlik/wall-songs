@@ -1,6 +1,8 @@
 //! `config.toml` in the root directory. Every key is optional.
 
+use rig_service::Machine;
 use serde::Deserialize;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use ws_api::DEFAULT_PORT;
 
@@ -13,6 +15,13 @@ pub struct Config {
     pub fps: u32,
     pub ndi: NdiConfig,
     pub midi: MidiConfig,
+    /// The Dante device that receives the band. It belongs to the program that listens, the
+    /// service only has to know whether there is one.
+    pub sound: Option<ws_wire::Settings>,
+    pub ableset: AbleSetConfig,
+    pub presenter: PresenterConfig,
+    /// The name of this PC in the rig and its addresses there, for the check of the rig.
+    pub machine: Option<Machine>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it that of the built-in sample.
@@ -33,6 +42,49 @@ pub struct NdiConfig {
 pub struct MidiConfig {
     /// How the name of the port begins on which Ableton sends its notes.
     pub port: String,
+    /// The computer that sends the notes. Without it nobody watches whether it is there.
+    pub from: Option<Sender>,
+}
+
+/// Written `name:port` or `address:port`; the port is that of its connection with this computer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Sender {
+    pub name: String,
+    pub port: u16,
+}
+
+impl TryFrom<String> for Sender {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Sender, String> {
+        let parts = text.rsplit_once(':');
+        let good = |name: &str| !name.is_empty() && !name.contains(['/', ':', ' ']);
+        match parts.map(|(name, port)| (name, port.parse())) {
+            Some((name, Ok(port))) if good(name) => Ok(Sender {
+                name: name.into(),
+                port,
+            }),
+            _ => Err(format!("{text:?} is not a name and a port, name:37000")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AbleSetConfig {
+    /// `http://name`. Without it nobody knows the songs of the nearest event.
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct PresenterConfig {
+    /// Its address, `http://name` or `http://name:port`. Without it Presenter is not followed.
+    pub url: Option<String>,
+    /// The library with the songs of the band. Only there a number means the song that has this
+    /// number everywhere.
+    pub library: String,
 }
 
 impl Default for Config {
@@ -44,6 +96,10 @@ impl Default for Config {
             fps: 60,
             ndi: NdiConfig::default(),
             midi: MidiConfig::default(),
+            sound: None,
+            ableset: AbleSetConfig::default(),
+            presenter: PresenterConfig::default(),
+            machine: None,
             song: None,
             theme: None,
         }
@@ -63,6 +119,16 @@ impl Default for MidiConfig {
     fn default() -> MidiConfig {
         MidiConfig {
             port: "Ableton-FOH".into(),
+            from: None,
+        }
+    }
+}
+
+impl Default for PresenterConfig {
+    fn default() -> PresenterConfig {
+        PresenterConfig {
+            url: None,
+            library: "NEW LEVEL".into(),
         }
     }
 }
@@ -73,12 +139,9 @@ impl Config {
     /// Reads the configuration of a root directory; a missing file is the default.
     pub fn load(root: &Path) -> Result<Config, String> {
         let path = root.join(Config::FILE);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(format!("{}: {e}", path.display())),
-        };
-        Config::parse(&text, root).map_err(|e| format!("{}: {e}", path.display()))
+        let told = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        let text = crate::files::read_text(&path).map_err(|e| told(&e))?;
+        Config::parse(&text.unwrap_or_default(), root).map_err(|e| told(&e))
     }
 
     /// Relative paths are seen from the root directory.
@@ -95,6 +158,18 @@ impl Config {
             // Every name begins with nothing: it would listen to any port.
             return Err("midi: the port has no name".into());
         }
+        if let Some(machine) = &config.machine {
+            check(machine).map_err(|e| format!("machine: {e}"))?;
+        }
+        let addresses = [
+            ("ableset", &config.ableset.url),
+            ("presenter", &config.presenter.url),
+        ];
+        for (name, url) in addresses {
+            if let Some(url) = url.as_ref().filter(|url| !url.starts_with("http://")) {
+                return Err(format!("{name}: {url:?} does not begin with http://"));
+            }
+        }
         let paths = [&mut config.song, &mut config.theme, &mut config.ndi.runtime];
         for path in paths.into_iter().flatten() {
             *path = root.join(&path);
@@ -103,18 +178,22 @@ impl Config {
     }
 }
 
-/// Where the configuration, the fonts and the logs are unless `--root` says otherwise.
-pub fn default_root() -> PathBuf {
-    let base = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    if cfg!(windows) {
-        base("ProgramData")
-            .unwrap_or_else(|| r"C:\ProgramData".into())
-            .join("wall-songs")
-    } else {
-        base("HOME")
-            .unwrap_or_default()
-            .join(".local/share/wall-songs")
+/// The check of the rig puts everything together that has one name or one address, so a blank name
+/// or the address that every PC has for itself would join strangers.
+fn check(machine: &Machine) -> Result<(), String> {
+    if machine.name.trim().is_empty() {
+        return Err("the name is blank".into());
     }
+    for address in &machine.addresses {
+        let parsed: Result<Ipv4Addr, _> = address.parse();
+        if !parsed.is_ok_and(|ip| !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified())
+        {
+            return Err(format!(
+                "{address:?} is no address in the rig, like 10.0.0.7"
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -131,6 +210,8 @@ mod tests {
         assert_eq!((config.width, config.height, config.fps), (1920, 1080, 60));
         assert_eq!((config.port, config.ndi.name.as_str()), (8940, "TXT"));
         assert_eq!(config.midi.port, "Ableton-FOH");
+        assert_eq!((config.ableset.url, config.presenter.url), (None, None));
+        assert_eq!(config.presenter.library, "NEW LEVEL");
         assert_eq!(
             (config.song, config.theme, config.ndi.runtime),
             (None, None, None)
@@ -164,11 +245,55 @@ mod tests {
             ("[ndi]\nnme = \"X\"", "nme"),
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "no name"),
+            ("[midi]\nfrom = \"foh\"", "\"foh\" is not"),
+            ("[midi]\nfrom = \"foh:x\"", "\"foh:x\" is not"),
+            ("[midi]\nfrom = \":37000\"", "\":37000\" is not"),
+            ("[midi]\nfrom = \"foh:99999\"", "\"foh:99999\" is not"),
+            (
+                "[midi]\nfrom = \"http://foh:37000\"",
+                "\"http://foh:37000\" is not",
+            ),
+            ("[sound]\ndevice = \"wall\"", "interface"),
+            ("[machine]\nname = \"x\"", "addresses"),
+            (
+                "[machine]\nname = \" \"\naddresses = []",
+                "machine: the name",
+            ),
+            ("[ableset]\nadress = \"X\"", "adress"),
+            (
+                "[ableset]\nurl = \"ableset\"",
+                "ableset: \"ableset\" does not",
+            ),
+            ("[presenter]\nlibary = \"X\"", "libary"),
+            (
+                "[presenter]\nurl = \"https://x\"",
+                "presenter: \"https://x\" does not",
+            ),
         ] {
             let error = parse(text).unwrap_err();
             assert!(error.contains(reason), "{text}: {error}");
         }
         assert!(parse("fps = 240\nwidth = 16\nheight = 8192").is_ok());
+        for address in ["songs", "127.0.0.1", "169.254.1.2", "0.0.0.0", "fd00::7"] {
+            let text = format!("[machine]\nname = \"x\"\naddresses = [\"10.0.0.7\", {address:?}]");
+            let error = parse(&text).unwrap_err();
+            assert!(error.contains(&format!("{address:?} is no")), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_rig_is_named_there() {
+        let text =
+            "[midi]\nfrom = \"foh:37000\"\n[machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]";
+        let config = parse(text).unwrap();
+        assert_eq!(config.midi.port, "Ableton-FOH");
+        let (name, port) = ("foh".into(), 37000);
+        assert_eq!(config.midi.from, Some(Sender { name, port }));
+        let machine = config.machine.unwrap();
+        assert_eq!(
+            (machine.name.as_str(), machine.addresses.len()),
+            ("songs", 1)
+        );
     }
 
     #[test]
@@ -185,14 +310,5 @@ mod tests {
         let error = Config::load(&root).unwrap_err();
         std::fs::remove_dir_all(&root).unwrap();
         assert!(error.contains("config.toml"), "{error}");
-    }
-
-    #[test]
-    fn the_usual_root_is_a_directory_of_its_own() {
-        let root = default_root();
-        assert!(
-            root.is_absolute() && root.ends_with("wall-songs"),
-            "{root:?}"
-        );
     }
 }

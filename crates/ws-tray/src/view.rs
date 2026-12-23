@@ -24,8 +24,8 @@ pub fn view(status: Option<&Status>) -> View {
     };
     View {
         colour: match status.health() {
-            Health::Good => GREEN,
-            Health::Attention => AMBER,
+            Health::Ok => GREEN,
+            Health::Warn => AMBER,
             Health::Bad => RED,
         },
         line: format!("wall-songs v{}: {}", status.version, status.headline()),
@@ -51,22 +51,21 @@ pub fn icon(colour: [u8; 3]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, EngineState, Midi, Output, OutputState, Songs};
+    use ws_api::{Engine, EngineState, Output, OutputState};
 
     fn status(engine: EngineState, output: OutputState) -> Status {
         Status {
             version: "1.2.3".into(),
-            uptime_s: 0,
             engine: Engine {
                 state: engine,
                 ..Engine::default()
             },
             output: Output {
                 state: output,
+                rate: Some(60.0),
                 ..Output::default()
             },
-            midi: Midi::default(),
-            songs: Songs::default(),
+            ..Status::default()
         }
     }
 
@@ -77,8 +76,12 @@ mod tests {
         assert_eq!(good.colour, GREEN);
         assert_eq!(good.line, "wall-songs v1.2.3: Obraz sa vysiela");
         assert_eq!(
-            of(EngineState::Drawing, OutputState::Unavailable).colour,
+            of(EngineState::Drawing, OutputState::Starting).colour,
             AMBER
+        );
+        assert_eq!(
+            of(EngineState::Drawing, OutputState::Unavailable).colour,
+            RED
         );
         assert_eq!(of(EngineState::Failed, OutputState::Starting).colour, RED);
         let none = view(None);

@@ -1,19 +1,27 @@
-//! The page and the state for it. Nothing here can change what is drawn.
+//! The two pages, the state for them, and the taps of the operator. A tap goes into the same
+//! queue as the notes; nothing else here can change what is drawn. Beside them are the tools for
+//! an AI ([`mcp`](crate::mcp)).
 
 use crate::board::Board;
+use crate::input::{Arrived, Inlet, Input};
+use crate::live::{Shown, meaning};
+use crate::mcp;
+use crate::report::Service;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use rust_embed::RustEmbed;
+use serde::Serialize;
 use std::sync::Arc;
-use std::time::Duration;
-use tracing::debug;
-use ws_api::Status;
+use std::time::{Duration, Instant};
+use tokio::sync::watch;
+use tracing::{debug, info};
+use ws_api::Tap;
 
-/// How often a page gets the state.
+/// How often a page gets the state, or at least a sign that the service is there.
 const EVERY: Duration = Duration::from_secs(1);
 
 /// The page as Trunk built it.
@@ -21,41 +29,79 @@ const EVERY: Duration = Duration::from_secs(1);
 #[folder = "../ws-ui/dist"]
 struct Page;
 
-pub fn router(board: Arc<Board>) -> Router {
+#[derive(Clone)]
+struct Shared {
+    board: Arc<Board>,
+    service: Arc<Service>,
+    inlet: Inlet,
+}
+
+pub fn router(
+    board: Arc<Board>,
+    service: Service,
+    inlet: Inlet,
+    root: std::path::PathBuf,
+) -> Router {
+    let page = || async { file("index.html") };
     Router::new()
+        .route_service("/mcp", mcp::service(board.clone(), root))
         .route("/api/status", get(status))
-        .route("/api/ws", get(live))
-        .route("/", get(|| async { file("index.html") }))
+        .route("/api/ws", get(follow))
+        .route("/api/live/ws", get(follow_live))
+        .route("/api/live/tap", post(tap))
+        .route("/", get(page))
+        .route("/live", get(page))
         .route(
             "/{*path}",
             get(|Path(path): Path<String>| async move { file(&path) }),
         )
-        .with_state(board)
+        .with_state(Shared {
+            board,
+            service: Arc::new(service),
+            inlet,
+        })
 }
 
-async fn status(State(board): State<Arc<Board>>) -> Json<Status> {
-    Json(board.status())
+async fn status(State(shared): State<Shared>) -> Response {
+    let report = shared.service.report(shared.board.status());
+    Json(report).into_response()
 }
 
-async fn live(upgrade: WebSocketUpgrade, State(board): State<Arc<Board>>) -> Response {
-    upgrade.on_upgrade(|socket| push(socket, board))
+async fn follow(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
+    upgrade.on_upgrade(|socket| push(socket, shared))
 }
 
-async fn push(mut socket: WebSocket, board: Arc<Board>) {
+async fn follow_live(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
+    let shown = shared.board.watch();
+    upgrade.on_upgrade(|socket| push_live(socket, shown))
+}
+
+/// `Json` takes only what says that it is JSON. No other web site can send that from the browser
+/// of an operator.
+async fn tap(State(shared): State<Shared>, Json(tap): Json<Tap>) -> Response {
+    let at = Instant::now();
+    let meaning = meaning(tap, &shared.board.watch().borrow());
+    match meaning {
+        Ok(tap) => {
+            let input = Input::Tap(tap);
+            (shared.inlet)(Arrived { at, input });
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(why) => {
+            info!(why, "a tap that is not possible any more");
+            (StatusCode::CONFLICT, why).into_response()
+        }
+    }
+}
+
+/// The same as `GET /api/status`, every second.
+async fn push(mut socket: WebSocket, shared: Shared) {
     let mut tick = tokio::time::interval(EVERY);
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                let status = board.status();
-                let text = match serde_json::to_string(&status) {
-                    Ok(text) => text,
-                    Err(e) => {
-                        tracing::error!(error = %e, "the state cannot be written as JSON");
-                        return;
-                    }
-                };
-                if let Err(e) = socket.send(Message::text(text)).await {
-                    debug!(error = %e, "a page went away");
+                let report = shared.service.report(shared.board.status());
+                if !say(&mut socket, Some(&report)).await {
                     return;
                 }
             }
@@ -63,6 +109,46 @@ async fn push(mut socket: WebSocket, board: Arc<Board>) {
             message = socket.recv() => if !matches!(message, Some(Ok(_))) { return },
         }
     }
+}
+
+/// Everything at once and again at every change. An empty message says that nothing changed and
+/// the service is there.
+async fn push_live(mut socket: WebSocket, mut shown: watch::Receiver<Shown>) {
+    let mut tick = tokio::time::interval(EVERY);
+    shown.mark_changed();
+    loop {
+        let live = tokio::select! {
+            changed = shown.changed() => match changed {
+                Ok(()) => Some(shown.borrow_and_update().live.clone()),
+                Err(_) => return,
+            },
+            _ = tick.tick() => None,
+            message = socket.recv() => match message {
+                Some(Ok(_)) => continue,
+                _ => return,
+            },
+        };
+        if !say(&mut socket, live.as_ref()).await {
+            return;
+        }
+    }
+}
+
+/// `false` when nobody is there any more.
+async fn say(socket: &mut WebSocket, what: Option<&impl Serialize>) -> bool {
+    let text = what.map_or(Ok(String::new()), serde_json::to_string);
+    let text = match text {
+        Ok(text) => text,
+        Err(e) => {
+            tracing::error!(error = %e, "the state cannot be written as JSON");
+            return false;
+        }
+    };
+    let sent = socket.send(Message::text(text)).await;
+    if let Err(e) = &sent {
+        debug!(error = %e, "a page went away");
+    }
+    sent.is_ok()
 }
 
 fn file(path: &str) -> Response {

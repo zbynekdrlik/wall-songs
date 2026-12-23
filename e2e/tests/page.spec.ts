@@ -1,7 +1,7 @@
 import { test as base, expect, Page } from "@playwright/test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { Service } from "./service";
+import { Service, Site } from "./service";
 
 const version = /^version = "([^"]+)"/m.exec(
   readFileSync(join(__dirname, "../../Cargo.toml"), "utf8"),
@@ -28,12 +28,20 @@ async function drawing(service: Service) {
   }).toPass({ timeout: 60_000 });
 }
 
-const test = base.extend<{ idle: Service; service: Service }>({
+const test = base.extend<{ idle: Service; service: Service; site: Site }>({
   /** Not started yet. */
   idle: async ({}, use) => {
     const service = new Service(18941);
     await use(service);
     await service.remove();
+  },
+  /** An AbleSet and a Presenter that the service follows. */
+  site: async ({ idle }, use) => {
+    const site = new Site();
+    const url = await site.start();
+    idle.configure(`[ableset]\nurl = "${url}"\n[presenter]\nurl = "${url}"\nlibrary = "TEST"\n`);
+    await use(site);
+    await site.stop();
   },
   service: async ({ idle }, use) => {
     idle.start();
@@ -60,15 +68,16 @@ test("the page shows the version and what the engine does", async ({ page, servi
   await expect(page.getByTestId("version")).toHaveText(`v${version}`);
   expect((await service.status()).version).toBe(version);
   // It draws, but NDI is not there: said in the headline, with the reason and the way out.
-  await expect(page.getByTestId("state")).toContainText("Kreslí, ale nevysiela");
+  await expect(page.getByTestId("state")).toContainText("Obraz sa kreslí, ale nevysiela");
   await expect(page.getByTestId("state")).toContainText("Install NDI 6 Runtime");
-  await expect(page.getByTestId("state")).toHaveClass("state attention");
+  await expect(page.getByTestId("state")).toHaveClass("state bad");
   await expect(page.getByTestId("rows")).toContainText("900 Narodil sa Kristus Pán (ukážka)");
   await expect(page.getByTestId("rows")).toContainText("640 × 360, 30 za sekundu");
   // The missing port is told in the same place, and who leads without notes.
   await expect(row(page, "MIDI")).toHaveText("no-port-here, port chýba, skúša sa znova");
   await expect(row(page, "Riadi")).toHaveText("nikto, skladba hrá sama do prvej noty");
   await expect(row(page, "Posledná nota")).toHaveText("–");
+  await expect(row(page, "Presenter")).toHaveText("nesleduje sa");
 
   // The numbers move without a reload.
   const before = await numberIn(page, "Nakreslené");
@@ -81,7 +90,7 @@ test("the page shows the version and what the engine does", async ({ page, servi
 test("the engine draws on when the page is closed", async ({ page, service }) => {
   const heard = complaints(page);
   await page.goto(service.url);
-  await expect(page.getByTestId("state")).toContainText("Kreslí");
+  await expect(page.getByTestId("state")).toContainText("Obraz sa kreslí");
   const open = await service.status();
   expect(heard).toEqual([]);
   await page.close();
@@ -97,13 +106,13 @@ test("the engine draws on when the page is closed", async ({ page, service }) =>
 test("the page says when the service is gone and comes back with it", async ({ page, service }) => {
   const heard = complaints(page);
   await page.goto(service.url);
-  await expect(page.getByTestId("state")).toContainText("Kreslí");
+  await expect(page.getByTestId("state")).toContainText("Obraz sa kreslí");
 
   await service.stop();
   await expect(page.getByTestId("state")).toHaveText("Služba neodpovedá");
   await expect(page.getByTestId("state")).toHaveClass("state bad");
   service.start();
-  await expect(page.getByTestId("state")).toContainText("Kreslí, ale nevysiela");
+  await expect(page.getByTestId("state")).toContainText("Obraz sa kreslí, ale nevysiela");
 
   // Chrome itself writes a line for every attempt while nobody listens; nothing else may appear.
   const refused = /^error: WebSocket connection to .* failed: .*ERR_CONNECTION_REFUSED/;
@@ -143,4 +152,234 @@ test("the page follows the notes and names what is broken", async ({ page, idle 
   await expect(row(page, "Pripravené skladby")).toHaveText("54, 900");
   await expect(row(page, "Chybné súbory")).toHaveCount(0);
   expect(heard).toEqual([]);
+});
+
+test("the page tells the operator what is heard of the band", async ({ page, service }) => {
+  const heard = complaints(page);
+  await page.goto(service.url);
+  await expect(row(page, "Zvuk")).toHaveText("nenastavený, texty sa hýbu bez neho");
+
+  // The sound itself has a moment on the clock of the computer.
+  const sound = (level: number) => ({
+    at: Number(process.hrtime.bigint()),
+    ...{ low: level, mid: level, high: level, level, mood: level, kick: [], snare: [] },
+  });
+  let message: object = { version: 1, state: "refused", device: "wall" };
+  const stop = service.ears(() => message);
+  await expect(row(page, "Zvuk")).toHaveText("wall, sieť Dante nepúšťa wall-songs dnu");
+  message = { version: 2, state: "hearing" };
+  await expect(row(page, "Zvuk")).toHaveText("program, ktorý počúva kapelu, je z inej verzie");
+  await expect(page.getByTestId("state")).toContainText("the ears speak version 2");
+  message = { version: 1, state: "unconnected", device: "wall" };
+  await expect(row(page, "Zvuk")).toContainText("nikto neposiela zvuk");
+  await expect(page.getByTestId("state")).not.toContainText("the ears");
+  stop();
+  const stopSound = service.ears(() => ({
+    ...{ version: 1, state: "hearing", device: "wall" },
+    sound: sound(0.65),
+  }));
+  await expect(row(page, "Zvuk")).toHaveText("wall, počúva kapelu, sila 65 %");
+  stopSound();
+  // The program is gone. The configuration does not ask for one, so that is no trouble.
+  await expect(row(page, "Zvuk")).toHaveText("nenastavený, texty sa hýbu bez neho");
+  expect(heard).toEqual([]);
+});
+
+test("the page says how ready every song of the next event is", async ({ page, idle, site }) => {
+  const heard = complaints(page);
+  const song = (number: number, text: string) =>
+    `number = ${number}\ntitle = "Koleda"\nbpm = 90\n[[main]]\nnumber = 1\ntext = "${text}"\n`;
+  idle.write("songs/900.toml", song(900, "Narodil sa Kristus Pán"));
+  idle.write("songs/901.toml", song(901, "Radujme sa dnes"));
+  idle.write("decks.toml", "6 = 900\n7 = 901\n");
+  site.setlist = [
+    "MODE GO LIVE 1 !!!",
+    "900 Narodil sa {A 127 4/4}",
+    "-904 Vynechaná {C 60 4/4}",
+    "901 Radujme sa {D 90 4/4}",
+    "MODE modlitba",
+    "902 Čas radosti {E 75 6/8}",
+    "054 Bez textu",
+    "MODE REC STOP",
+    "905 Po akcii",
+  ];
+  site.library = {
+    "900 Narodil sa": ["Narodil sa\nKristus Pán!"],
+    "901 Radujme sa": ["Radujme sa,", "veseľme sa!"],
+    "902 Čas radosti": ["Čas radosti, veselosti"],
+  };
+  idle.start();
+  await drawing(idle);
+  await page.goto(idle.url);
+
+  // The worst first, then every song in the order in which it is played.
+  await expect(page.getByTestId("kinds").locator("li")).toHaveText([
+    "Bez textu: 054",
+    "Len slajdy z Presentera: 902",
+    "Iné slová ako v Presenteri: 901",
+    "Pripravené: 900",
+  ]);
+  const songs = page.getByTestId("songs").locator("li");
+  await expect(songs).toHaveText([
+    "900Narodil saPripravená.",
+    "901Radujme saAnimovaný text má iné slová ako slajdy, navyše: dnes, chýba: veseľme.",
+    "902Čas radostiNemá animovaný text, ukážu sa slajdy z Presentera.",
+    "054Bez textuNemá žiadny text.",
+  ]);
+  await expect(songs.last()).toHaveClass("bad");
+  // Their slides are prepared before anybody chooses them.
+  await expect(row(page, "Pripravené skladby")).toContainText("902 Čas radosti");
+  const status = await idle.status();
+  expect(status.event.songs[0]).toEqual({
+    number: 900,
+    title: "Narodil sa",
+    bpm: 127,
+    readiness: { state: "ready", compared: true },
+  });
+
+  // Somebody writes the text, and the operator puts another song into the event.
+  idle.write("songs/54.toml", song(54, "Haj, haj"));
+  await expect(songs.last()).toHaveText(
+    "054Bez textuMá animovaný text, ale chýba v decks.toml, takže ju nota z Abletonu nespustí.",
+  );
+  await expect(songs.last()).toHaveClass("bad");
+  idle.write("decks.toml", "6 = 900\n7 = 901\n8 = 54\n");
+  await expect(songs.last()).toHaveText(
+    "054Bez textuPripravená, slová sa nedali porovnať s Presenterom.",
+  );
+  await expect(page.getByTestId("kinds")).not.toContainText("Bez textu");
+  site.setlist[2] = "904 Pridaná {C 60 4/4}";
+  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text.");
+
+  // AbleSet does not know the event any more: said, and the list stays.
+  site.setlist = [];
+  await expect(page.getByTestId("event")).toContainText("AbleSet teraz nepovie, čo sa bude hrať");
+  await expect(songs).toHaveCount(5);
+  expect(heard).toEqual([]);
+});
+
+test("without the address of AbleSet the page says what is missing", async ({ page, service }) => {
+  const heard = complaints(page);
+  await page.goto(service.url);
+  await expect(page.getByTestId("event")).toContainText("V config.toml chýba adresa AbleSetu");
+  await expect(page.getByTestId("songs").locator("li")).toHaveCount(0);
+  expect(heard).toEqual([]);
+});
+
+/** A phrase has no length here: it stays until the next one. */
+const CAROL = `number = 900
+title = "Koleda"
+bpm = 90
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+[[main]]
+number = 2
+text = "Radujme sa!"
+[[main]]
+number = 3
+text = "Veseľme sa!"
+`;
+
+test("the operator leads the wall by taps on the live page", async ({ page, idle }) => {
+  const heard = complaints(page);
+  idle.write("songs/900.toml", CAROL);
+  idle.write("decks.toml", "6 = 900\n");
+  idle.replay("0 deck 6\n0 text 900 Nesiem vám noviny\n0 text 900 Čas radosti\n0 text 900\n");
+  await drawing(idle);
+  await page.setViewportSize({ width: 800, height: 1100 });
+  await page.goto(`${idle.url}/live`);
+  const wall = async () => (await idle.status()).engine.showing;
+
+  // The song of Ableton with its phrases; nothing is on, the first one is the next.
+  await expect(page.getByTestId("song")).toHaveText("900 Koleda");
+  const lines = page.getByTestId("lines").getByRole("button");
+  await expect(lines.first()).toContainText("ďalší");
+  expect(await wall()).toEqual([]);
+
+  // A tap puts a phrase on the wall, and the next one is marked.
+  const phrase = lines.filter({ hasText: "Radujme sa!" });
+  await phrase.click();
+  await expect(phrase).toHaveAttribute("aria-current", "true");
+  await expect(phrase).toContainText("na stene");
+  await expect(page.locator(".line.next")).toContainText("Veseľme sa!");
+  await expect.poll(wall).toEqual(["Radujme sa!"]);
+
+  // The text goes away and comes back with the next tap.
+  const hide = page.getByTestId("hide");
+  await hide.click();
+  await expect(hide).toHaveText("Text je vypnutý – zapnúť");
+  await expect.poll(wall).toEqual([]);
+  await expect(page.locator(".line.on")).toHaveCount(0);
+  await lines.first().click();
+  await expect(hide).toHaveText("Vypnúť text");
+  await expect.poll(wall).toEqual(["Narodil sa Kristus Pán"]);
+
+  // The text of Presenter instead: its slides, and a tap on one of them.
+  await page.getByTestId("source").getByRole("button", { name: "Presenter" }).click();
+  await expect(lines).toHaveText([/^Nesiem vám noviny/, /^Čas radosti/]);
+  await lines.nth(1).click();
+  await expect.poll(wall).toEqual(["Čas radosti"]);
+
+  // Black covers all of it.
+  const black = page.getByTestId("black");
+  await black.click();
+  await expect(black).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(wall).toEqual([]);
+  await black.click();
+  await expect.poll(wall).toEqual(["Čas radosti"]);
+
+  // A type for this song, then one for all; the previews move.
+  const types = page.getByTestId("types");
+  await expect(types.locator(".tiles button")).toHaveCount(6);
+  await expect(types.getByRole("button", { name: "Pokojne" })).toHaveAttribute("aria-pressed", "true");
+  const letter = types.locator(".tiles button").nth(3).locator(".word span").first();
+  const still = await letter.getAttribute("style");
+  const whole = types.locator(".tiles button").nth(3).locator(".whole");
+  const before = [still, await whole.getAttribute("style")];
+  await expect
+    .poll(async () => [await letter.getAttribute("style"), await whole.getAttribute("style")])
+    .not.toEqual(before);
+  await types.getByRole("button", { name: "Silno" }).click();
+  await expect(types.getByRole("button", { name: "Silno" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("chosen")).toContainText("Zvolené pre túto skladbu.");
+  await types.getByRole("button", { name: "Všetky skladby" }).click();
+  await types.getByRole("button", { name: "Hravo" }).click();
+  await expect(types.getByRole("button", { name: "Hravo" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("chosen")).toContainText("Zvolené pre všetky skladby.");
+  await types.getByRole("button", { name: "Zrušiť voľbu" }).click();
+  await expect(types.getByRole("button", { name: "Pokojne" })).toHaveAttribute("aria-pressed", "true");
+  // The text stays on through all of it.
+  expect(await wall()).toEqual(["Čas radosti"]);
+
+  // The wall does not need the page.
+  expect(heard).toEqual([]);
+  const open = await idle.status();
+  await page.close();
+  await expect
+    .poll(async () => (await idle.status()).engine.pictures)
+    .toBeGreaterThan(open.engine.pictures + 30);
+  expect(await wall()).toEqual(["Čas radosti"]);
+});
+
+test("two pages of the operator show the same", async ({ page, idle, context }) => {
+  const heard = complaints(page);
+  idle.write("songs/900.toml", CAROL);
+  idle.write("decks.toml", "6 = 900\n");
+  idle.replay("0 deck 6\n");
+  await drawing(idle);
+  await page.goto(`${idle.url}/live`);
+  const other = await context.newPage();
+  const heardThere = complaints(other);
+  // A tablet held sideways has all of it at once.
+  await other.setViewportSize({ width: 1280, height: 800 });
+  await other.goto(`${idle.url}/live`);
+  await expect(other.getByRole("button", { name: "Hravo" })).toBeInViewport({ ratio: 1 });
+  await expect(other.getByTestId("lines")).toBeInViewport({ ratio: 1 });
+  await expect(other.getByTestId("lines").getByRole("button").first()).toContainText("ďalší");
+  await page.getByTestId("lines").getByRole("button").first().click();
+  await expect(other.locator(".line.on")).toHaveCount(1);
+  await other.getByTestId("hide").click();
+  await expect(page.getByTestId("hide")).toHaveAttribute("aria-pressed", "true");
+  expect([...heard, ...heardThere]).toEqual([]);
 });

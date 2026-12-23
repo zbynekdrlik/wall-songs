@@ -117,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
@@ -136,12 +136,14 @@ jobs:
           # A changed program can ask for terabytes and take the whole runner down with it. The
           # limit is for the tests only: a build out of memory would pass as "unviable".
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=5000000000
-        # The page is not in git, but the build needs it: hence --gitignore=false.
+        # The page is not in git, but the build needs it: hence --gitignore=false. A test that
+        # hangs is ended by the profile after 30 seconds; the limit here is for all the tests of a
+        # crate, which take up to two minutes on two cores when only one of the last ones notices.
         run: |
           git diff origin/main...HEAD -- '*.rs' > "$RUNNER_TEMP/pr.diff"
           if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then echo "no Rust in this change"; exit 0; fi
-          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/20 \
-            --sharding round-robin --baseline=skip --timeout 90 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/30 \
+            --sharding round-robin --baseline=skip --timeout 300 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
 
   e2e:
     needs: [ui]
@@ -182,17 +184,18 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests, drawing on the software card of Windows (WARP)
         run: cargo nextest run --workspace
-      - run: cargo build --release -p ws-server -p ws-tray
+      - run: cargo build --release -p ws-server -p ws-ears -p ws-tray
       - name: Bundle
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           Import-Module ./installer/WallSongs.Install.psm1 -Force
-          $version = Get-ExeVersion target/release/wall-songs.exe
+          $programs = 'wall-songs', 'wall-songs-ears', 'wall-songs-tray' | ForEach-Object { "target/release/$_.exe" }
+          $version = Get-ExeVersion $programs[0]
           $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($version -ne $want) { throw "the exe says $version, Cargo.toml $want" }
           New-Item -ItemType Directory bundle/licenses | Out-Null
-          Copy-Item target/release/wall-songs.exe, target/release/wall-songs-tray.exe bundle
+          Copy-Item $programs bundle
           Copy-Item installer/*.ps1, installer/*.psm1 bundle
           Copy-Item assets/fonts/*-OFL.txt bundle/licenses
       - name: Install the bundle, let the watchdog work, remove it

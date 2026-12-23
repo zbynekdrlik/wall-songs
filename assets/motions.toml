@@ -7,9 +7,13 @@
 # [[motions.NAME.whole]]; one with the same name replaces the one here for that event or song.
 #
 # Lengths are in heights of a capital letter, angles in degrees. `keys` count from the start of
-# the phrase, `leave` counts from its end.
+# the phrase, `leave` counts from its end, and with `on` from every hit of a drum.
 
 # ---------------------------------------------------------------- how a text comes
+#
+# All of a text can be read 0.4 seconds after its note, in every tempo: what comes in parts comes
+# in seconds, and only what goes on in the light and in the last bit of a movement follows the
+# beat. A test watches that. A phrase that should grow as it is sung says so: `speed = 0.2`.
 
 [fade]
 about = "Comes: the whole text fades in. The quietest one, for anything."
@@ -21,39 +25,39 @@ keys = [{ second = 0, to = 0 }, { second = 0.4, to = 1, ease = "smooth" }]
 about = "Comes: letters slide up from behind a line, one after another. Elegant, for slow songs."
 [[rise.letters]]
 set = "y"
-across = { beat = 1 }
-keys = [{ beat = 0, to = -1.3 }, { beat = 1.5, to = 0, ease = "snap" }]
+across = { second = 0.15 }
+keys = [{ second = 0, to = -1.3 }, { second = 0.4, to = 0, ease = "snap" }]
 [[rise.letters]]
 set = "reveal"
 from = "top"
-across = { beat = 1 }
-keys = [{ beat = 0, to = 0 }, { beat = 1.5, to = 1, ease = "snap" }]
+across = { second = 0.15 }
+keys = [{ second = 0, to = 0 }, { second = 0.4, to = 1, ease = "snap" }]
 
 [drop]
 about = "Comes: letters fall from above and bounce on the line. Playful, for happy songs."
 [[drop.letters]]
 set = "y"
-across = { beat = 1 }
-keys = [{ beat = 0, to = 4 }, { beat = 1.5, to = 0, ease = "bounce" }]
+across = { second = 0.1 }
+keys = [{ second = 0, to = 4 }, { second = 0.4, to = 0, ease = "bounce" }]
 [[drop.letters]]
 set = "opacity"
-across = { beat = 1 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.2, to = 1 }]
+across = { second = 0.1 }
+keys = [{ second = 0, to = 0 }, { second = 0.05, to = 1 }]
 
 [land]
-about = "Comes: each word falls from the viewer onto the wall, one every half beat, and flashes where it hits."
+about = "Comes: the words fall from the viewer onto the wall, quickly one after another, and each flashes where it hits."
 [[land.words]]
 set = "z"
-each = { beat = 0.5 }
-keys = [{ beat = 0, to = 5 }, { beat = 0.35, to = 0, ease = "in" }]
+across = { second = 0.15 }
+keys = [{ second = 0, to = 5 }, { second = 0.2, to = 0, ease = "in" }]
 [[land.words]]
 set = "opacity"
-each = { beat = 0.5 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.25, to = 1 }]
+across = { second = 0.15 }
+keys = [{ second = 0, to = 0 }, { second = 0.12, to = 1 }]
 [[land.words]]
 set = "glow"
-each = { beat = 0.5 }
-keys = [{ beat = 0.3, to = 0 }, { beat = 0.35, to = 1.6 }, { beat = 1.5, to = 0, ease = "out" }]
+across = { second = 0.15 }
+keys = [{ second = 0.17, to = 0 }, { second = 0.2, to = 1.6 }, { beat = 1.5, to = 0, ease = "out" }]
 
 [slam]
 about = "Comes: the whole text hits the wall at once and everything shakes. For the first words of a loud part."
@@ -77,136 +81,139 @@ keys = [{ beat = 0.25, to = 0 }, { beat = 0.25, to = 0.1 }, { beat = 1, to = 0, 
 about = "Comes: letters turn up out of the depth in a quick wave and settle. Lively, for any tempo."
 [[cascade.letters]]
 set = "tilt"
-across = { beat = 1.5 }
-keys = [{ beat = 0, to = -110 }, { beat = 1, to = 0, ease = "over" }]
+across = { second = 0.18 }
+keys = [{ second = 0, to = -110 }, { second = 0.35, to = 0, ease = "over" }]
 [[cascade.letters]]
 set = "y"
-across = { beat = 1.5 }
-keys = [{ beat = 0, to = -0.8 }, { beat = 1, to = 0, ease = "over" }]
+across = { second = 0.18 }
+keys = [{ second = 0, to = -0.8 }, { second = 0.35, to = 0, ease = "over" }]
 [[cascade.letters]]
 set = "opacity"
-across = { beat = 1.5 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.3, to = 1 }]
+across = { second = 0.18 }
+keys = [{ second = 0, to = 0 }, { second = 0.1, to = 1 }]
 
 [pop]
-about = "Comes: words jump up like on a spring, one every half beat. Playful and rhythmic."
+about = "Comes: words jump up like on a spring, quickly one after another. Playful and rhythmic."
 [[pop.words]]
 set = "scale"
-each = { beat = 0.5 }
-keys = [{ beat = 0, to = 0 }, { beat = 1.5, to = 1, ease = "spring" }]
+across = { second = 0.12 }
+keys = [{ second = 0, to = 0 }, { second = 0.6, to = 1, ease = "spring" }]
 [[pop.words]]
 set = "opacity"
-each = { beat = 0.5 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.1, to = 1 }]
+across = { second = 0.12 }
+keys = [{ second = 0, to = 0 }, { second = 0.05, to = 1 }]
 
 [doors]
-about = "Comes: each word opens like a door, one on every beat. Wide and calm."
+about = "Comes: the words open like doors, one after another. Wide and calm."
 [[doors.words]]
 set = "turn"
-each = { beat = 1 }
-keys = [{ beat = 0, to = -100 }, { beat = 1.5, to = 0, ease = "snap" }]
+across = { second = 0.15 }
+keys = [{ second = 0, to = -100 }, { second = 0.6, to = 0, ease = "snap" }]
 [[doors.words]]
 set = "opacity"
-each = { beat = 1 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.3, to = 1 }]
+across = { second = 0.15 }
+keys = [{ second = 0, to = 0 }, { second = 0.12, to = 1 }]
 
 [swing]
 about = "Comes: each word swings around its middle like a sign and calms down."
 [[swing.words]]
 set = "tilt"
-each = { beat = 0.5 }
-keys = [{ beat = 0, to = 100 }, { beat = 3, to = 0, ease = "spring" }]
+across = { second = 0.12 }
+keys = [{ second = 0, to = 100 }, { second = 1.2, to = 0, ease = "spring" }]
 [[swing.words]]
 set = "opacity"
-each = { beat = 0.5 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.15, to = 1 }]
+across = { second = 0.12 }
+keys = [{ second = 0, to = 0 }, { second = 0.06, to = 1 }]
 
 [typewriter]
 about = "Comes: letters are there one by one, without any motion. Dry and exact."
 [[typewriter.letters]]
 set = "opacity"
-across = { beat = 3 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.05, to = 1, ease = "hold" }]
+across = { second = 0.35 }
+keys = [{ second = 0, to = 0 }, { second = 0.02, to = 1, ease = "hold" }]
 
 [focus]
-about = "Comes: a blurred, wide text draws together and becomes sharp. Like the title of a film, for slow songs."
+about = "Comes: a blurred, large text becomes sharp and goes on drawing back. Like the title of a film, for slow songs."
 [[focus.whole]]
 set = "blur"
-keys = [{ beat = 0, to = 0.5 }, { beat = 2.5, to = 0, ease = "out" }]
+keys = [{ second = 0, to = 0.5 }, { second = 0.35, to = 0.05, ease = "out" }, { beat = 2.5, to = 0 }]
 [[focus.whole]]
-set = "spacing"
-keys = [{ beat = 0, to = 0.35 }, { beat = 4, to = 0, ease = "snap" }]
+set = "scale"
+keys = [{ beat = 0, to = 1.18 }, { beat = 4, to = 1, ease = "out" }]
 [[focus.whole]]
 set = "opacity"
-keys = [{ beat = 0, to = 0 }, { beat = 1.5, to = 1, ease = "smooth" }]
+keys = [{ second = 0, to = 0 }, { second = 0.3, to = 1, ease = "smooth" }]
 
 [gather]
 about = "Comes: letters fly together from all over the room. For a big entrance."
 [[gather.letters]]
 set = "scatter"
-across = { beat = 0.5 }
+across = { second = 0.1 }
 order = "random"
-keys = [{ beat = 0, to = 4 }, { beat = 2, to = 0, ease = "out" }]
+keys = [{ second = 0, to = 4 }, { second = 0.4, to = 0, ease = "out" }]
 [[gather.letters]]
 set = "opacity"
-across = { beat = 0.5 }
+across = { second = 0.1 }
 order = "random"
-keys = [{ beat = 0, to = 0 }, { beat = 0.8, to = 1 }]
+keys = [{ second = 0, to = 0 }, { second = 0.15, to = 1 }]
 
 [settle]
-about = "Comes: words appear out of their own light, one every half beat, and calm down. For slow songs."
+about = "Comes: words appear out of their own light, quickly one after another, and calm down. For slow songs."
 [[settle.words]]
 set = "opacity"
-each = { beat = 0.5 }
-keys = [{ beat = 0, to = 0 }, { beat = 1.2, to = 1, ease = "smooth" }]
-[[settle.words]]
+across = { second = 0.12 }
+keys = [{ second = 0, to = 0 }, { second = 0.3, to = 1, ease = "smooth" }]
+[[settle.whole]]
 set = "scale"
-each = { beat = 0.5 }
-keys = [{ beat = 0, to = 1.25 }, { beat = 1.6, to = 1, ease = "out" }]
+keys = [{ beat = 0, to = 1.12 }, { beat = 1.6, to = 1, ease = "out" }]
 [[settle.words]]
 set = "glow"
-each = { beat = 0.5 }
+across = { second = 0.12 }
 keys = [{ beat = 0, to = 1.1 }, { beat = 2.2, to = 0, ease = "out" }]
 
 [write]
-about = "Comes: letter after letter out of the light, as if a hand wrote it. For fonts like handwriting."
+about = "Comes: letter after letter out of the light, as if a quick hand wrote it, and the light goes after it. For fonts like handwriting."
 [[write.letters]]
 set = "reveal"
-across = { beat = 2.5 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.4, to = 1 }]
+across = { second = 0.28 }
+keys = [{ second = 0, to = 0 }, { second = 0.1, to = 1 }]
 [[write.letters]]
 set = "glow"
-across = { beat = 2.5 }
+across = { second = 0.28 }
 keys = [{ beat = 0, to = 1.4 }, { beat = 1.6, to = 0, ease = "out" }]
 
 [wipe]
-about = "Comes: the text is uncovered from the left to the right, as it is sung."
+about = "Comes: the text is uncovered from the left to the right. With `speed = 0.2` as slowly as it is sung."
 [[wipe.whole]]
 set = "reveal"
-keys = [{ beat = 0, to = 0 }, { beat = 2, to = 1, ease = "smooth" }]
+keys = [{ second = 0, to = 0 }, { second = 0.38, to = 1, ease = "smooth" }]
 
 [open]
 about = "Comes: the text opens from its middle to both sides."
 [[open.whole]]
 set = "reveal"
 from = "middle"
-keys = [{ beat = 0, to = 0 }, { beat = 1.5, to = 1, ease = "snap" }]
+keys = [{ second = 0, to = 0 }, { second = 0.4, to = 1, ease = "snap" }]
 [[open.whole]]
 set = "spacing"
-keys = [{ beat = 0, to = -0.25 }, { beat = 1.5, to = 0, ease = "snap" }]
+keys = [{ second = 0, to = -0.25 }, { second = 0.4, to = 0, ease = "snap" }]
 
 [strips]
 about = "Comes: the letters grow out of thin strips, like through a blind."
 [[strips.whole]]
 set = "strips"
-keys = [{ beat = 0, to = 1 }, { beat = 2, to = 0, ease = "smooth" }]
+keys = [{ second = 0, to = 1 }, { second = 0.38, to = 0, ease = "smooth" }]
 
 [wire]
-about = "Comes: the outline of the letters first, then they fill up from left to right."
+about = "Comes: the outline of the letters at once, then they fill up from left to right."
+[[wire.letters]]
+set = "opacity"
+across = { second = 0.2 }
+keys = [{ second = 0, to = 0 }, { second = 0.15, to = 1 }]
 [[wire.letters]]
 set = "outline"
 across = { beat = 1 }
-keys = [{ beat = 0, to = 0 }, { beat = 0.5, to = 1 }, { beat = 2, to = 1 }, { beat = 3, to = 0 }]
+keys = [{ beat = 0, to = 1 }, { beat = 2, to = 1 }, { beat = 3, to = 0 }]
 [[wire.letters]]
 set = "fill"
 across = { beat = 1 }
@@ -261,7 +268,7 @@ keys = [{ beat = 0, to = 0 }, { beat = 3, to = 6, ease = "smooth" }, { beat = 9,
 about = "While it is on: the text comes slowly nearer all the time, so that nothing stands still."
 [[drift.whole]]
 set = "z"
-keys = [{ second = 0, to = 0 }, { second = 30, to = 2.5 }]
+keys = [{ second = 0, to = 0 }, { second = 20, to = 1.2 }]
 
 [twitch]
 about = "While it is on: the letters twitch with the cymbals. Nervous, for hard parts."
@@ -276,11 +283,11 @@ about = "While it is on: every second beat the picture tears and its colours com
 [[glitch.whole]]
 set = "glitch"
 repeat = { beat = 2 }
-keys = [{ beat = 0, to = 0.3 }, { beat = 0.4, to = 0, ease = "hold" }]
+keys = [{ second = 0, to = 0.3 }, { second = 0.18, to = 0, ease = "hold" }]
 [[glitch.whole]]
 set = "split"
 repeat = { beat = 2 }
-keys = [{ beat = 0, to = 0.06 }, { beat = 0.6, to = 0, ease = "out" }]
+keys = [{ second = 0, to = 0.06 }, { second = 0.3, to = 0, ease = "out" }]
 
 [neon]
 about = "While it is on: only the shining outline of the letters, which flickers as it is switched on."
@@ -297,9 +304,9 @@ quiet = 0.5
 loud = 1.1
 [[neon.letters]]
 set = "opacity"
-across = { beat = 1 }
+across = { second = 0.15 }
 order = "random"
-keys = [{ beat = 0, to = 0 }, { beat = 0.1, to = 1, ease = "hold" }, { beat = 0.2, to = 0.1, ease = "hold" }, { beat = 0.4, to = 1, ease = "hold" }]
+keys = [{ second = 0, to = 0 }, { second = 0.04, to = 1, ease = "hold" }, { second = 0.1, to = 0.1, ease = "hold" }, { second = 0.2, to = 1, ease = "hold" }]
 
 [sparkle]
 about = "While it is on: small sparks light up on the edges of the letters."
@@ -314,6 +321,90 @@ set = "accent"
 across = { beat = 1 }
 repeat = { beat = 4 }
 keys = [{ beat = 0, to = 0 }, { beat = 0.3, to = 1, ease = "out" }, { beat = 1, to = 0 }]
+
+# ---------------------------------------------------------------- what the band does with it
+#
+# They hit with the real drums: a strong hit does more than a soft one, and without the band the
+# text stands still. They are short, so that the words can be read between two hits.
+
+[punch]
+about = "With the bass drum: the whole text jumps nearer and settles before the next hit."
+[[punch.whole]]
+set = "scale"
+on = "kick"
+keys = [{ second = 0, to = 1.16 }, { second = 0.28, to = 1, ease = "out" }]
+
+[flash]
+about = "With the bass drum: a flash of light in the second colour, which dies away."
+[[flash.whole]]
+set = "glow"
+on = "kick"
+keys = [{ second = 0, to = 1.8 }, { second = 0.35, to = 0, ease = "out" }]
+[[flash.whole]]
+set = "accent"
+on = "kick"
+keys = [{ second = 0, to = 1 }, { second = 0.2, to = 0, ease = "out" }]
+
+[crack]
+about = "With the snare: the text tears and shakes for a moment, and its colours come apart."
+[[crack.whole]]
+set = "glitch"
+on = "snare"
+every = { second = 0.04 }
+keys = [{ second = 0, to = 0.35 }, { second = 0.12, to = 0.12 }, { second = 0.12, to = 0 }]
+[[crack.whole]]
+set = "split"
+on = "snare"
+keys = [{ second = 0, to = 0.09 }, { second = 0.22, to = 0, ease = "out" }]
+[[crack.letters]]
+set = "shake"
+on = "snare"
+every = { second = 0.035 }
+keys = [{ second = 0, to = 0.12 }, { second = 0.2, to = 0, ease = "out" }]
+
+[ripple]
+about = "With the bass drum: the hit runs from the middle through the letters, which jump and shine."
+[[ripple.letters]]
+set = "y"
+on = "kick"
+across = { second = 0.3 }
+order = "middle"
+keys = [{ second = 0, to = 0 }, { second = 0.07, to = 0.22, ease = "out" }, { second = 0.3, to = 0, ease = "smooth" }]
+[[ripple.letters]]
+set = "scale"
+on = "kick"
+across = { second = 0.3 }
+order = "middle"
+keys = [{ second = 0, to = 1 }, { second = 0.07, to = 1.2, ease = "out" }, { second = 0.3, to = 1, ease = "smooth" }]
+[[ripple.letters]]
+set = "glow"
+on = "kick"
+across = { second = 0.3 }
+order = "middle"
+keys = [{ second = 0, to = 0 }, { second = 0.05, to = 1.5 }, { second = 0.35, to = 0, ease = "out" }]
+
+[wake]
+about = "With the mood: only an outline in a quiet verse, full, larger and shining in a loud chorus."
+[[wake.whole]]
+set = "fill"
+sound = "mood"
+quiet = 0.3
+loud = 1
+[[wake.whole]]
+set = "outline"
+sound = "mood"
+quiet = 1
+loud = 0
+[[wake.whole]]
+set = "glow"
+sound = "mood"
+quiet = 0
+loud = 0.7
+[[wake.whole]]
+set = "scale"
+sound = "mood"
+quiet = 0.94
+loud = 1.04
 
 # ---------------------------------------------------------------- how a text leaves
 

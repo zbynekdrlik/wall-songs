@@ -8,8 +8,12 @@ pub enum Command {
     /// Draw, send and serve the page until it is stopped.
     Serve,
     Version,
-    /// The same as `Serve`, but the notes come from a file instead of the MIDI port.
-    Replay(PathBuf),
+    /// The same as `Serve`, but the notes come from a file instead of the MIDI port, and the
+    /// sound from another one.
+    Replay {
+        notes: PathBuf,
+        sound: Option<PathBuf>,
+    },
     /// The names of the MIDI inputs of this computer.
     Ports,
     /// One picture into a PNG file: of the song that plays by itself, or of a file with notes.
@@ -17,6 +21,7 @@ pub enum Command {
         at: f64,
         out: PathBuf,
         notes: Option<PathBuf>,
+        sound: Option<PathBuf>,
     },
     /// A phrase or a stretch of a song as pictures.
     Clip(Clip),
@@ -29,10 +34,11 @@ pub struct Arguments {
 }
 
 pub const USAGE: &str = "wall-songs [--root DIR]
-wall-songs replay NOTES.txt [--root DIR]
-wall-songs still --at SECONDS --out FILE.png [--notes NOTES.txt] [--root DIR]
+wall-songs replay NOTES.txt [--sound SOUND.wav] [--root DIR]
+wall-songs still --at SECONDS --out FILE.png [--notes NOTES.txt] [--sound SOUND.wav] [--root DIR]
 wall-songs clip (--phrase NUMBER | --second NUMBER | --from SECONDS --to SECONDS)
-                --out (FOLDER | -) [--song FILE] [--fps NUMBER] [--width PIXELS] [--root DIR]
+                --out (FOLDER | -) [--song FILE] [--notes NOTES.txt] [--sound SOUND.wav]
+                [--fps NUMBER] [--width PIXELS] [--root DIR]
 wall-songs ports
 wall-songs --version";
 
@@ -45,7 +51,7 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
     let word = arguments.next_if(|a| words.contains(&a.as_str()));
     let word = word.as_deref();
     let still = word == Some("still");
-    let (mut at, mut out, mut notes, mut root) = (None, None, None, None);
+    let (mut at, mut out, mut notes, mut sound, mut root) = (None, None, None, None, None);
     let mut version = false;
     while let Some(argument) = arguments.next() {
         let mut value = || {
@@ -57,6 +63,7 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
             "--root" => root = Some(PathBuf::from(value()?)),
             "--out" if still => out = Some(PathBuf::from(value()?)),
             "--notes" if still => notes = Some(PathBuf::from(value()?)),
+            "--sound" if still || word == Some("replay") => sound = Some(PathBuf::from(value()?)),
             "--at" if still => {
                 let text = value()?;
                 let seconds = text.parse::<f64>().ok().filter(|s| s.is_finite());
@@ -73,8 +80,12 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
             at: at.ok_or("still needs --at SECONDS")?,
             out: out.ok_or("still needs --out FILE.png")?,
             notes,
+            sound,
         },
-        Some("replay") => Command::Replay(notes.ok_or("replay needs a file with notes")?),
+        Some("replay") => Command::Replay {
+            notes: notes.ok_or("replay needs a file with notes")?,
+            sound,
+        },
         Some(_) => Command::Ports,
         None if version => Command::Version,
         None => Command::Serve,
@@ -107,14 +118,16 @@ mod tests {
             at: 2.5,
             out: "a.png".into(),
             notes: None,
+            sound: None,
         };
         assert_eq!(read("still --at 2.5 --out a.png").unwrap().command, still);
         let of_notes = Command::Still {
             at: 1.0,
             out: "a.png".into(),
             notes: Some("n.txt".into()),
+            sound: Some("s.wav".into()),
         };
-        let line = "still --notes n.txt --at 1 --out a.png";
+        let line = "still --notes n.txt --at 1 --sound s.wav --out a.png";
         assert_eq!(read(line).unwrap().command, of_notes);
         for (line, reason) in [
             ("still --out a.png", "--at"),
@@ -127,6 +140,8 @@ mod tests {
             ("still --version", "unknown argument --version"),
             ("serve", "unknown argument serve"),
             ("--notes n.txt", "unknown argument --notes"),
+            ("--sound s.wav", "unknown argument --sound"),
+            ("ports --sound s.wav", "unknown argument --sound"),
         ] {
             let error = read(line).unwrap_err();
             assert!(error.contains(reason), "{line}: {error}");
@@ -135,8 +150,17 @@ mod tests {
 
     #[test]
     fn a_replay_needs_its_file() {
-        let replay = Command::Replay("n.txt".into());
+        let replay = Command::Replay {
+            notes: "n.txt".into(),
+            sound: None,
+        };
         assert_eq!(read("replay n.txt").unwrap().command, replay);
+        let with_sound = Command::Replay {
+            notes: "n.txt".into(),
+            sound: Some("s.wav".into()),
+        };
+        let line = "replay n.txt --sound s.wav";
+        assert_eq!(read(line).unwrap().command, with_sound);
         let elsewhere = read("replay --root /x n.txt").unwrap();
         assert_eq!(elsewhere.command, replay);
         assert_eq!(elsewhere.root, Some("/x".into()));
@@ -144,6 +168,7 @@ mod tests {
             ("replay", "needs a file"),
             ("replay n.txt m.txt", "unknown argument m.txt"),
             ("replay --loop", "unknown argument --loop"),
+            ("replay n.txt --sound", "needs a value"),
             ("replay --version", "unknown argument --version"),
             ("n.txt", "unknown argument n.txt"),
         ] {

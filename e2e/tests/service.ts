@@ -1,5 +1,8 @@
 import { spawn, ChildProcess } from "child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { createSocket } from "dgram";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { createServer } from "http";
+import { AddressInfo } from "net";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 
@@ -13,12 +16,17 @@ export class Service {
   readonly url: string;
   private child?: ChildProcess;
 
-  constructor(port: number) {
+  constructor(readonly port: number) {
     this.url = `http://127.0.0.1:${port}`;
     writeFileSync(
       join(this.root, "config.toml"),
       `port = ${port}\nwidth = 640\nheight = 360\nfps = 30\n[ndi]\nruntime = "no-ndi-here"\n[midi]\nport = "no-port-here"\n`,
     );
+  }
+
+  /** Adds to the configuration, before the start. */
+  configure(text: string) {
+    appendFileSync(join(this.root, "config.toml"), text);
   }
 
   /** Writes a file of the root directory. */
@@ -38,6 +46,19 @@ export class Service {
     this.start("replay", join(this.root, "notes.txt"));
   }
 
+  /** Speaks for the program that listens to the band, until the returned function is called. */
+  ears(message: () => object) {
+    const socket = createSocket("udp4");
+    const timer = setInterval(
+      () => socket.send(JSON.stringify(message()), this.port, "127.0.0.1"),
+      20,
+    );
+    return () => {
+      clearInterval(timer);
+      socket.close();
+    };
+  }
+
   async stop() {
     const child = this.child;
     this.child = undefined;
@@ -55,5 +76,51 @@ export class Service {
   async status() {
     const answer = await fetch(`${this.url}/api/status`);
     return await answer.json();
+  }
+}
+
+/** A server that answers like the AbleSet and the Presenter of a site. What it says can be changed
+ * while it runs. */
+export class Site {
+  /** The names of the setlist; those that begin with `-` are switched off. */
+  setlist: string[] = [];
+  /** The slides of the presentations in the library of the band, by name. */
+  library: Record<string, string[]> = {};
+  private readonly server = createServer((question, answer) => {
+    const found = this.answer(question.url!);
+    answer.writeHead(found ? 200 : 404, { "content-type": "application/json" });
+    answer.end(JSON.stringify(found ?? null));
+  });
+
+  /** Returns the address. */
+  async start(): Promise<string> {
+    await new Promise<void>((done) => this.server.listen(0, "127.0.0.1", done));
+    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  async stop() {
+    this.server.closeAllConnections();
+    await new Promise((done) => this.server.close(done));
+  }
+
+  private answer(path: string) {
+    const names = Object.keys(this.library);
+    if (path === "/api/setlist") {
+      const entry = (name: string) => {
+        const raw = name.replace(/^-/, "");
+        const meta = { raw, name: raw.split("{")[0].trim() };
+        return { meta, internalMeta: { skipped: name.startsWith("-") } };
+      };
+      return { songs: this.setlist.map(entry) };
+    }
+    if (path === "/libraries/summary") {
+      const presentations = names.map((name, i) => ({ id: `p${i}`, name }));
+      return [{ id: "band", name: "TEST", presentations }];
+    }
+    const name = names[Number(/^\/presentations\/p(\d+)$/.exec(path)?.[1] ?? -1)];
+    if (name === undefined) return undefined;
+    const slide = (value: string, i: number) => ({ id: `s${i}`, content: { main: { value } } });
+    const slides = this.library[name].map(slide);
+    return { libraryName: "TEST", presentation: { id: path.split("/")[2], name, slides } };
   }
 }

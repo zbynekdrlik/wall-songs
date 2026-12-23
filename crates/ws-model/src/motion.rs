@@ -161,6 +161,9 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::look::Look;
+    use crate::moves::{Frame, Moment, Moves};
+    use crate::sound::Sound;
 
     #[derive(Deserialize)]
     struct File {
@@ -251,6 +254,128 @@ mod tests {
             error.contains("\"slma\"") && error.contains("rise, "),
             "{error}"
         );
+    }
+
+    /// Why a letter cannot be read, from what moves the phrase, its word and itself.
+    fn unreadable(looks: [Look; 3]) -> Option<String> {
+        let [whole, word, letter] = looks;
+        let paint = whole.paint.with(word.paint).with(letter.paint);
+        let sum = |of: fn(&Look) -> f32| looks.iter().map(of).sum::<f32>();
+        // The parts of a text move against each other; a whole one may be somewhere else.
+        let apart = |axis: usize| word.place.shift[axis] + letter.place.shift[axis];
+        let near = sum(|look| look.place.shift[2]);
+        // A long text fills the wall but for a sixth, and its words stand close together.
+        let wide = whole.place.scale / (1.0 - 0.128 * near);
+        let own = word.place.scale * letter.place.scale;
+        let scale: f32 = looks.iter().map(|look| look.place.scale).product();
+        let covered = looks.iter().flat_map(|look| look.covered);
+        let limits = [
+            (
+                "dark",
+                paint.opacity * paint.fill.max(paint.outline),
+                0.75,
+                9.0,
+            ),
+            ("covered", covered.fold(0.0, f32::max), 0.0, 0.02),
+            ("blurred", paint.blur, 0.0, 0.06),
+            ("in strips", paint.strips, 0.0, 0.1),
+            ("in two colours", paint.split, -0.1, 0.1),
+            ("torn", paint.glitch.far, 0.0, 0.1),
+            ("beside its place", apart(0), -0.35, 0.35),
+            ("above its place", apart(1), -0.35, 0.35),
+            ("beside the wall", whole.place.shift[0], -1.0, 1.0),
+            ("above the wall", whole.place.shift[1], -1.0, 1.0),
+            ("far or near", near, -1.5, 1.5),
+            ("small", scale, 0.8, 9.0),
+            ("wider than the wall", wide, 0.0, 1.19),
+            ("into its neighbour", own, 0.0, 1.1),
+            ("tilted", sum(|look| look.place.tilt), -35.0, 35.0),
+            ("turned", sum(|look| look.place.turn), -35.0, 35.0),
+            ("rolled", sum(|look| look.place.roll), -35.0, 35.0),
+            (
+                "too close or wide",
+                sum(|look| look.place.spacing),
+                -0.1,
+                0.05,
+            ),
+        ];
+        limits
+            .into_iter()
+            .find(|(_, value, least, most)| !(*least..=*most).contains(value))
+            .map(|(what, value, ..)| format!("{what} ({value})"))
+    }
+
+    /// What is wrong with a text that moves like this: it can be read 0.4 seconds after it came,
+    /// and from then on.
+    fn unreadable_for(uses: &Uses) -> Vec<String> {
+        /// Seconds from the note of a phrase until all of it can be read.
+        const SOON: f64 = 0.4;
+        /// Pictures at 60 a second that may be torn on purpose while it is on.
+        const TORN: u32 = 12;
+        let loud = Sound {
+            low: 1.0,
+            mid: 1.0,
+            high: 1.0,
+            level: 1.0,
+            mood: 1.0,
+            ..Sound::SILENCE
+        };
+        let mut problems = Vec::new();
+        for (bpm, sound) in [60.0, 90.0, 140.0]
+            .into_iter()
+            .flat_map(|bpm| [(bpm, Sound::SILENCE), (bpm, loud)])
+        {
+            let frame = Frame {
+                words: 8,
+                letters: 40,
+                bpm,
+                seconds: Some(8.0),
+            };
+            let moves = Moves::new(uses, &Library::shipped(), &Lanes::default(), &frame).unwrap();
+            let problem = |picture: u32| {
+                let moment = Moment {
+                    seconds: SOON + f64::from(picture) / 60.0,
+                    sound,
+                    leaving: None,
+                };
+                let whole = moves.whole(&moment);
+                (0..frame.letters).find_map(|letter| {
+                    let word = moves.word(letter * frame.words / frame.letters, &moment);
+                    unreadable([whole, word, moves.letter(letter, &moment)])
+                })
+            };
+            if let Some(problem) = problem(0) {
+                problems.push(format!("at {bpm}: {problem} after {SOON} s"));
+                continue;
+            }
+            let mut torn = 0;
+            for picture in 1..300 {
+                let problem = problem(picture);
+                torn = if problem.is_some() { torn + 1 } else { 0 };
+                if let Some(problem) = problem.filter(|_| torn > TORN) {
+                    problems.push(format!("at {bpm}: {problem} for too long"));
+                    break;
+                }
+            }
+        }
+        problems
+    }
+
+    #[test]
+    fn every_shipped_motion_can_be_read_soon_and_stays_so() {
+        for name in Library::shipped().0.keys() {
+            let problems = unreadable_for(&Uses(vec![Use::of(name)]));
+            assert!(problems.is_empty(), "{name}: {problems:#?}");
+        }
+    }
+
+    #[test]
+    fn every_shipped_type_can_be_read_soon_and_stays_so() {
+        let theme = include_str!("../../../assets/sample/theme.toml");
+        for one in crate::Theme::from_toml(theme).unwrap().types {
+            let problems = unreadable_for(&one.motion);
+            assert!(problems.is_empty(), "{}: {problems:#?}", one.name);
+        }
     }
 
     #[test]

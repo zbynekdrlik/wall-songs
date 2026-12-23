@@ -4,6 +4,12 @@
 //! cargo run --release -p ws-ndi --example watch -- TXT 60 picture.png
 //! ```
 //!
+//! `TXT@10.0.0.5` looks for the stream on that PC too, when it is not in the same network.
+//!
+//! A pause is told twice: by the time when a picture came here, and by the time that the sender
+//! wrote on it. A pause in the second one means pictures that were sent and never came, or that
+//! the sender did not send: its own count tells which.
+//!
 //! It needs the NDI runtime. CI has none (its licence does not allow to publish it), so this is
 //! for a machine that has one.
 
@@ -21,7 +27,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let seconds: f64 = seconds.parse()?;
 
     let ndi = Ndi::new()?;
-    let finder = Finder::new(&ndi, &FinderOptions::new())?;
+    let (name, address) = match name.split_once('@') {
+        Some((name, address)) => (name, Some(address)),
+        None => (name.as_str(), None),
+    };
+    let options = match address {
+        Some(address) => FinderOptions::new().extra_ips([address]),
+        None => FinderOptions::new(),
+    };
+    let finder = Finder::new(&ndi, &options)?;
     let mut watch = finder.watch();
     let patience = Instant::now() + Duration::from_secs(20);
     let ending = format!("({name})");
@@ -39,6 +53,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let receiver = Receiver::new(&ndi, &options)?;
 
     let mut gaps_ms: Vec<f64> = Vec::new();
+    // The times that the sender wrote on the pictures, in units of 100 ns.
+    let mut stamps: Vec<i64> = Vec::new();
     let mut last: Option<Instant> = None;
     let mut start = Instant::now();
     let (mut lowest, mut highest) = (u8::MAX, u8::MIN);
@@ -64,6 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
         }
+        stamps.extend(picture.timestamp().map(|stamp| stamp.ticks()));
         // Looking at every pixel of every picture would be slower than the stream.
         let data = picture.data().ok_or("a picture without data")?;
         let rows = || data.chunks_exact(picture.line_stride_bytes());
@@ -90,20 +107,36 @@ fn main() -> Result<(), Box<dyn Error>> {
     if gaps_ms.is_empty() {
         return Err("no picture came".into());
     }
-    let long = gaps_ms.iter().filter(|gap| **gap > LONG_GAP_MS).count();
-    gaps_ms.sort_by(f64::total_cmp);
-    let part = |share: f64| gaps_ms[((gaps_ms.len() - 1) as f64 * share) as usize];
     println!(
         "{} pictures, {} dropped on the way",
         stats.video_frames_received(),
         stats.video_frames_dropped()
     );
+    tell("between two pictures here", gaps_ms);
+    let sent = |pair: &[i64]| (pair[1] - pair[0]) as f64 / 10_000.0;
+    let sent_ms: Vec<f64> = stamps.windows(2).map(sent).collect();
+    for (pair, gap) in stamps.windows(2).zip(&sent_ms) {
+        if *gap > LONG_GAP_MS {
+            let at = (pair[1] - stamps[0]) as f64 / 10_000_000.0;
+            println!("  {gap:.1} ms without a picture until {at:.2} s");
+        }
+    }
+    tell("between two pictures at the sender", sent_ms);
+    println!("alpha {lowest} to {highest}");
+    Ok(())
+}
+
+fn tell(what: &str, mut gaps_ms: Vec<f64>) {
+    if gaps_ms.is_empty() {
+        return println!("{what}: nothing is known");
+    }
+    let long = gaps_ms.iter().filter(|gap| **gap > LONG_GAP_MS).count();
+    gaps_ms.sort_by(f64::total_cmp);
+    let part = |share: f64| gaps_ms[((gaps_ms.len() - 1) as f64 * share) as usize];
     println!(
-        "between two pictures: p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms, over {LONG_GAP_MS} ms: {long}",
+        "{what}: p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms, over {LONG_GAP_MS} ms: {long}",
         part(0.5),
         part(0.99),
         part(1.0)
     );
-    println!("alpha {lowest} to {highest}");
-    Ok(())
 }

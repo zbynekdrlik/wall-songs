@@ -1,0 +1,91 @@
+# The sound of the band
+
+The motions of the texts follow the band. A program of its own, `wall-songs-ears`, is a Dante
+device on the songs PC: it receives two channels, makes values out of them (how strong the low,
+middle and high tones are, the hits of the kick and the snare, the mood) and tells the service
+about 375 times a second. The sound itself never leaves it.
+
+It is a program of its own because the Dante network lets programs in by their whole path. It stays
+at `<root>\ears\wall-songs-ears.exe` in every version, while the service has a folder per version.
+Only administrators can write beside it. An update replaces the file, so the ears start again
+together with the picture.
+
+## Configuration
+
+`config.toml`, taken over without a restart of the ears:
+
+```toml
+[sound]
+device = "wall-songs"
+interface = "Dante"
+channels = ["L", "R"]
+rate = 96000
+```
+
+| Key | Meaning |
+|---|---|
+| `device` | the name of the device in the Dante network |
+| `interface` | the network card of the Dante network, by its name in the system or by its address |
+| `channels` | the names of the receiving channels; what they receive is patched in Dante Controller |
+| `rate` | the samples a second of the Dante network |
+| `slot` | the set of ports, when it is agreed with the other Dante devices of the computer; without it the first free one |
+
+Without `[sound]` there is no sound and the page says so. The patch and everything else that Dante
+Controller tells the device is kept in `<root>\ears\state` and survives an update.
+
+The port of the loopback on which the service takes the values is the `port` of the page, which both
+programs read. The service reads it only at its start, so after a change of `port` start it again.
+
+When `config.toml` cannot be read, a device that runs goes on with what it was told before; the log
+of the ears says what is wrong.
+
+## What the page says
+
+| `sound.state` in `GET /api/status` | Meaning |
+|---|---|
+| `unset` | no `[sound]` in the configuration |
+| `missing` | the ears do not run; the watchdog starts them within a minute |
+| `foreign` | the ears are of another version than the service: install again |
+| `waiting` | the network card is not there, or the device is just starting |
+| `refused` | the Dante network does not let the program in: its path is not on the list (error 10013). It is tried again every 5 seconds, so it goes on by itself once the path is there |
+| `failed` | the device does not start, or something else has the port of the loopback; with the reason. It is tried again |
+| `unconnected` | the device runs, but no channel is patched |
+| `hearing` | the band is heard; `level` says how strong it is now |
+| `file`, `madeup` | a replay with and without a file of sound (`docs/notes.md`) |
+
+When phrases have been coming for 10 s without any sound, the page says that the band is not heard.
+
+Only one of them runs at a time: a second one would be another device with the same name, so it
+ends at once and says why in the log.
+
+## The moment of a value
+
+Every value carries the moment when its sound was played, so that a hit begins in the picture where
+it is by then. The device counts back the way through the Dante network, about 15 ms with the latency
+it has by itself, and more when Dante Controller or the sender of the sound asks for more.
+
+## What the mood does when the band stops
+
+`mood` goes with the last second or two, so a stop of the band takes it down. When there is nothing
+at all in the stop (under -54 dB), the mood waits for up to 2 seconds. When something rings on, it
+does not wait: in the first real song it went from 0.74 to 0.53 in a stop of 0.7 s before a chorus,
+and was back 2 seconds later.
+
+## What the drums are told by
+
+`crates/ws-sound/src/drums.rs` has the rules. What they cannot do: a drum machine's snare half
+as high as the bass drum that hits with it, or less, is not told. A snare right after a loud crash
+cymbal can be missed. The first sound of strings or of a voice after silence can be taken for a hit,
+a crash together with a bass drum for a snare. How well they do shows
+
+```sh
+cargo run --release -p ws-sound --example measure                      # made-up music
+cargo run --release -p ws-sound --example measure -- song.wav song.txt # a recording
+```
+
+`song.txt` is the list of what is really in the recording, made without this program: a line
+`kick 27.45` or `snare 62.87` for every hit, in seconds, and a line `part 31 56 verse 1` for every
+part whose values are wanted. Without the list the hits that were heard are printed. Recordings of the
+band and their lists never go into the repository.
+
+The log of the ears is `logs/ears.<date>.log`.
