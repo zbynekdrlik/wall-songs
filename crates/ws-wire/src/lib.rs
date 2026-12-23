@@ -4,9 +4,13 @@
 //!
 //! Every message is one datagram to the loopback address, at the number of the service's page.
 //! Nobody waits: a message that nobody reads is gone, and the next one says everything again.
+//!
+//! The other way there are only files: `[sound]` of `config.toml` and whether wall-songs is on
+//! ([`power`]).
 
 pub mod clock;
 mod message;
+pub mod power;
 mod settings;
 
 pub use message::{EVERY, Message, State, VERSION};

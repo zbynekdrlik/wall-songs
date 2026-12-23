@@ -16,6 +16,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
+use ws_wire::power::{self, PowerState};
 use ws_wire::{EVERY, Message, State, default_root};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -90,6 +91,7 @@ fn listen(root: &Path) -> Result<(), String> {
         device: None,
         state: State::Unset,
         trouble: None,
+        switch: Ok(PowerState::On),
     };
     let (mut look, mut tell) = (Instant::now(), Instant::now());
     loop {
@@ -144,6 +146,8 @@ struct Ears {
     state: State,
     /// Why the configuration cannot be taken over, or why there is no device for it.
     trouble: Option<String>,
+    /// Whether wall-songs is on, as far as it can be read.
+    switch: Result<PowerState, String>,
 }
 
 impl Ears {
@@ -169,7 +173,26 @@ impl Ears {
         }
     }
 
+    /// Whether nobody wants to hear the band. A file that cannot be read does not say so.
+    fn off(&mut self) -> bool {
+        let switch = power::read(&self.root);
+        if switch != self.switch {
+            match &switch {
+                Ok(state) => info!(state = state.name(), "wall-songs is switched"),
+                Err(e) => warn!(error = e, "it stays on"),
+            }
+            self.switch = switch;
+        }
+        self.switch == Ok(PowerState::Off)
+    }
+
     fn follow(&mut self) -> Result<(), String> {
+        if self.off() {
+            // The device leaves the Dante network. Its settings are read again when it is on.
+            self.device = None;
+            self.file.sound = None;
+            return Ok(());
+        }
         let file = File::read(&self.root)?;
         if file.sound != self.file.sound {
             // The old one has to be gone first: both would want the same name and ports.

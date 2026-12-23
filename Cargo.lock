@@ -5555,6 +5555,7 @@ dependencies = [
 name = "ws-wire"
 version = "0.1.6"
 dependencies = [
+ "rig-service",
  "rustix",
  "serde",
  "serde_json",
