@@ -196,12 +196,14 @@ async fn it_ends_with_whoever_wanted_it() {
     let keeper = bench.keeper(&bench.state());
     let (here, gone) = oneshot::channel();
     let thread = std::thread::spawn(move || keeper.run(gone));
-    let first = async {
-        while bench.kept().is_none() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+    // The file is empty for a moment while it is tried whether it can be written.
+    let is_kept = || {
+        let kept = bench.site.store.certificate(NAME);
+        kept.is_ok_and(|kept| kept.is_some())
     };
-    first.await;
+    while !is_kept() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert!(!thread.is_finished(), "it waits for the next one");
     drop(here);
     let ended = tokio::task::spawn_blocking(move || thread.join());
