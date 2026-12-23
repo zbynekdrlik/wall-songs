@@ -14,6 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use time::OffsetDateTime;
 use tracing::info;
+use ws_api::PowerState;
 use ws_engine::{GpuError, Renderer, Still};
 use ws_model::{Song, Track};
 
@@ -40,8 +41,26 @@ pub struct Bench {
 }
 
 /// The graphics card, opened for pictures of a size. It stays open: every opening holds up the
-/// card for about 40 ms, and with it the picture for the wall.
-type Cards = BTreeMap<[u32; 2], Renderer>;
+/// card for about 40 ms, and with it the picture for the wall. Only while wall-songs is off it is
+/// not even opened.
+#[derive(Default)]
+struct Cards {
+    off: bool,
+    open: BTreeMap<[u32; 2], Renderer>,
+}
+
+impl Cards {
+    fn remove(&mut self, size: &[u32; 2]) -> Result<Option<Renderer>, String> {
+        if self.off {
+            return Err("wall-songs is off: until somebody turns it on, nothing is drawn".into());
+        }
+        Ok(self.open.remove(size))
+    }
+
+    fn insert(&mut self, size: [u32; 2], renderer: Renderer) {
+        self.open.insert(size, renderer);
+    }
+}
 
 /// What became of a song that was written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +99,15 @@ impl Bench {
 
     fn alone(&self) -> MutexGuard<'_, Cards> {
         self.busy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Off gives the graphics card back, after the drawing that may be running.
+    pub fn switch(&self, state: PowerState) {
+        let mut cards = self.alone();
+        cards.off = state == PowerState::Off;
+        if cards.off {
+            cards.open.clear();
+        }
     }
 
     fn open(&self) -> Result<(Config, Library), String> {
@@ -323,7 +351,7 @@ fn pictures(
     seconds: &[f64],
 ) -> Result<Vec<Still>, String> {
     let told = |e: GpuError| e.to_string();
-    let mut renderer = match cards.remove(&size) {
+    let mut renderer = match cards.remove(&size)? {
         Some(mut open) => {
             let letters = open.loader().load(&song.content).map_err(told)?;
             open.change(letters);

@@ -24,6 +24,7 @@ pub fn view(status: Option<&Status>) -> View {
     };
     View {
         colour: match status.health() {
+            _ if status.is_off() => GREY,
             Health::Ok => GREEN,
             Health::Warn => AMBER,
             Health::Bad => RED,
@@ -51,7 +52,7 @@ pub fn icon(colour: [u8; 3]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, EngineState, Output, OutputState};
+    use ws_api::{Engine, EngineState, Output, OutputState, PowerState};
 
     fn status(engine: EngineState, output: OutputState) -> Status {
         Status {
@@ -84,6 +85,11 @@ mod tests {
             RED
         );
         assert_eq!(of(EngineState::Failed, OutputState::Starting).colour, RED);
+        let mut off = status(EngineState::Starting, OutputState::Starting);
+        off.state = PowerState::Off;
+        let off = view(Some(&off));
+        assert_eq!(off.colour, GREY);
+        assert_eq!(off.line, "wall-songs v1.2.3: Vypnuté");
         let none = view(None);
         assert_eq!(none.colour, GREY);
         assert_eq!(none.line, "wall-songs: služba neodpovedá");

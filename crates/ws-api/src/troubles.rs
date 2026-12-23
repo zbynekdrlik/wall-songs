@@ -45,8 +45,12 @@ const ENOUGH: f32 = 0.95;
 const PATIENCE_S: u64 = 10;
 
 impl Status {
-    /// Everything that is wrong, the worst first.
+    /// Everything that is wrong, the worst first. Nothing is while it is off: that was somebody's
+    /// wish.
     pub fn troubles(&self) -> Vec<Trouble> {
+        if self.is_off() {
+            return Vec::new();
+        }
         let all = [
             self.of_the_picture(),
             self.of_the_port(),
@@ -68,6 +72,9 @@ impl Status {
 
     /// The state in one short line.
     pub fn headline(&self) -> &'static str {
+        if self.is_off() {
+            return "Vypnuté";
+        }
         let worst = self.troubles().first().map(|trouble| trouble.what);
         worst.unwrap_or("Obraz sa vysiela")
     }

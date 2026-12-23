@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Engine, Event, Link, Midi, Output, Presenter, Sound};
+use crate::{Engine, Event, Link, Midi, Output, PowerState, Presenter, Sound};
 
 /// Everything as it should be.
 fn fine() -> Status {
@@ -293,4 +293,15 @@ fn the_worst_is_told_first_and_nothing_is_left_out() {
 fn the_weights_have_the_names_of_the_contract() {
     let names = [Health::Ok, Health::Warn, Health::Bad].map(|h| serde_json::json!(h));
     assert_eq!(names, ["ok", "warn", "bad"]);
+}
+
+#[test]
+fn off_is_no_trouble() {
+    let mut status = Status::default();
+    assert_eq!(status.headline(), "Spúšťa sa");
+    assert!(!status.is_off());
+    status.state = PowerState::Off;
+    assert!(status.is_off());
+    assert_eq!((status.health(), status.troubles()), (Health::Ok, vec![]));
+    assert_eq!(status.headline(), "Vypnuté");
 }

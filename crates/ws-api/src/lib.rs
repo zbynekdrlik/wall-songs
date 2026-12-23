@@ -6,6 +6,7 @@ mod live;
 mod troubles;
 
 pub use live::{ChosenBy, Line, Live, Place, Source, Tap};
+pub use rig_service::PowerState;
 use serde::{Deserialize, Serialize};
 pub use troubles::{Health, Trouble};
 
@@ -16,6 +17,9 @@ pub const DEFAULT_PORT: u16 = 8940;
 pub struct Status {
     pub version: String,
     pub uptime_s: u64,
+    /// Off: nothing is drawn, sent or listened to, and the rest says nothing.
+    #[serde(default)]
+    pub state: PowerState,
     pub engine: Engine,
     pub output: Output,
     pub midi: Midi,
@@ -26,6 +30,12 @@ pub struct Status {
     pub songs: Songs,
     #[serde(default)]
     pub event: Event,
+}
+
+impl Status {
+    pub fn is_off(&self) -> bool {
+        self.state == PowerState::Off
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -397,6 +407,7 @@ mod tests {
         Status {
             version: "1.2.3".into(),
             uptime_s: 5,
+            state: PowerState::On,
             engine: Engine {
                 state: engine,
                 ..Default::default()
@@ -464,6 +475,7 @@ mod tests {
         };
         let json: serde_json::Value = serde_json::to_value(&status).unwrap();
         assert_eq!(json["version"], "1.2.3");
+        assert_eq!(json["state"], "on");
         assert_eq!(json["engine"]["state"], "drawing");
         assert_eq!(json["output"]["state"], "sending");
         assert_eq!(json["engine"]["draw"]["p99"], 0.0);
@@ -481,10 +493,11 @@ mod tests {
 
         // A page or an icon that is newer than the service: it says nothing about these yet.
         let mut older = serde_json::to_value(&status).unwrap();
-        for part in ["sound", "presenter", "event"] {
+        for part in ["state", "sound", "presenter", "event"] {
             older.as_object_mut().unwrap().remove(part);
         }
         let older: Status = serde_json::from_value(older).unwrap();
+        assert_eq!(older.state, PowerState::On);
         assert_eq!(older.sound, Sound::default());
         assert_eq!(older.event, Event::default());
         assert_eq!(older.songs, status.songs);

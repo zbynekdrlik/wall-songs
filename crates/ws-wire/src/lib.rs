@@ -9,12 +9,13 @@
 //! ([`power`]).
 
 pub mod clock;
+pub mod file;
 mod message;
 pub mod power;
 mod settings;
 
 pub use message::{EVERY, Message, State, VERSION};
-pub use settings::Settings;
+pub use settings::{SLOTS, Settings};
 
 /// Where the configuration, the logs and everything else is unless `--root` says otherwise.
 pub fn default_root() -> std::path::PathBuf {

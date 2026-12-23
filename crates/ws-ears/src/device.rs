@@ -16,6 +16,9 @@ use ws_model::Sound;
 use ws_sound::Ear;
 use ws_wire::{Settings, State, clock};
 
+/// The settings are checked by the service too, which does not know dlink.
+const _: () = assert!(slots::SLOTS == ws_wire::SLOTS);
+
 /// A sound with its moment.
 pub type Heard = (i64, Sound);
 

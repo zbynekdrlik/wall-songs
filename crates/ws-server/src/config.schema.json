@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "wall-songs",
+  "description": "Texty skladieb na LED stene.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "title": "Verzia nastavení",
+      "type": "integer",
+      "const": 1,
+      "readOnly": true
+    },
+    "port": {
+      "title": "Port stránky",
+      "description": "Mení sa len v súbore config.toml, stránka by inak zmizla pod rukami.",
+      "type": "integer",
+      "readOnly": true,
+      "default": 8940
+    },
+    "width": {
+      "title": "Šírka obrazu",
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 8192,
+      "unit": "px",
+      "default": 1920
+    },
+    "height": {
+      "title": "Výška obrazu",
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 8192,
+      "unit": "px",
+      "default": 1080
+    },
+    "fps": {
+      "title": "Obrázkov za sekundu",
+      "description": "Rovnako ako LED stena, inak sa pohyb trhá.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 240,
+      "unit": "fps",
+      "default": 60
+    },
+    "ndi": {
+      "title": "Výstup NDI",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Meno zdroja",
+          "description": "Pod týmto menom ho nájde počítač, ktorý posiela obraz na stenu.",
+          "type": "string",
+          "minLength": 1,
+          "default": "TXT"
+        },
+        "runtime": {
+          "title": "Knižnica NDI",
+          "description": "Mení sa len v súbore config.toml, lebo je to program, ktorý sa spúšťa.",
+          "type": ["string", "null"],
+          "readOnly": true,
+          "default": null
+        }
+      }
+    },
+    "midi": {
+      "title": "Noty z Abletonu",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "title": "MIDI port",
+          "description": "Stačí, ako sa meno portu začína.",
+          "type": "string",
+          "minLength": 1,
+          "x-options": "midi_ports",
+          "default": "Ableton-FOH"
+        },
+        "from": {
+          "title": "Počítač s Abletonom",
+          "description": "Meno alebo adresa a port jeho spojenia s týmto počítačom, napríklad foh:37000. Bez toho nikto nestráži, či je pripojený.",
+          "type": ["string", "null"],
+          "pattern": "^[^/: ]+:[0-9]+$",
+          "default": null
+        }
+      }
+    },
+    "sound": {
+      "title": "Zvuk kapely",
+      "description": "Vlastné zariadenie v sieti Dante. Bez neho sa texty nehýbu podľa kapely.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["device", "interface"],
+      "default": null,
+      "properties": {
+        "device": {
+          "title": "Meno zariadenia",
+          "description": "Meno v sieti Dante. Dáva ho dcontroller, na jednu sieť len raz.",
+          "type": "string",
+          "minLength": 1
+        },
+        "interface": {
+          "title": "Sieťová karta",
+          "description": "Karta siete Dante: jej meno v systéme alebo jej adresa.",
+          "type": "string",
+          "minLength": 1
+        },
+        "channels": {
+          "title": "Kanály",
+          "description": "Mená kanálov, ktoré zariadenie prijíma. Čo v nich je, sa zapája v sieti Dante.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "default": ["L", "R"]
+        },
+        "rate": {
+          "title": "Vzorkovacia frekvencia",
+          "description": "Rovnaká ako v celej sieti Dante.",
+          "type": "integer",
+          "enum": [44100, 48000, 88200, 96000, 176400, 192000],
+          "unit": "Hz",
+          "default": 96000
+        },
+        "slot": {
+          "title": "Sada portov",
+          "description": "Len keď je dohodnutá s ostatnými zariadeniami Dante na tomto počítači. Inak prvá voľná.",
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 14,
+          "default": null
+        }
+      }
+    },
+    "ableset": {
+      "title": "AbleSet",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Adresa",
+          "description": "http://meno. Odtiaľ sú skladby najbližšej akcie; bez adresy ich nikto nepozná.",
+          "type": ["string", "null"],
+          "pattern": "^http://",
+          "default": null
+        }
+      }
+    },
+    "presenter": {
+      "title": "Presenter",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Adresa",
+          "description": "http://meno alebo http://meno:port. Bez adresy sa slajdy Presentera neukazujú.",
+          "type": ["string", "null"],
+          "pattern": "^http://",
+          "default": null
+        },
+        "library": {
+          "title": "Knižnica kapely",
+          "description": "Len v nej je číslo skladby to isté ako všade inde.",
+          "type": "string",
+          "default": "NEW LEVEL"
+        }
+      }
+    },
+    "machine": {
+      "title": "Tento počítač",
+      "description": "Pre kontrolu celej techniky v dcontrolleri.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name", "addresses"],
+      "default": null,
+      "properties": {
+        "name": {
+          "title": "Meno",
+          "description": "Meno, pod ktorým ho pozná celá technika, nie meno v systéme.",
+          "type": "string",
+          "minLength": 1
+        },
+        "addresses": {
+          "title": "Adresy",
+          "description": "Všetky jeho adresy IPv4 v sieťach techniky, napríklad 10.0.0.7.",
+          "type": "array",
+          "items": { "type": "string", "format": "ipv4" }
+        }
+      }
+    },
+    "song": {
+      "title": "Skladba na začiatok",
+      "description": "Súbor skladby, ktorá hrá sama do prvej noty, napríklad songs/900.toml. Bez neho je obraz dovtedy prázdny.",
+      "type": ["string", "null"],
+      "default": null
+    },
+    "theme": {
+      "title": "Štýl akcie",
+      "description": "Súbor z priečinka themes. Bez neho platí vstavaný štýl.",
+      "type": ["string", "null"],
+      "x-options": "themes",
+      "default": null
+    }
+  }
+}

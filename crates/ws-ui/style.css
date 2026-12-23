@@ -33,6 +33,8 @@ h1 { margin: 0; font-size: 20px; }
 .good { --shade: var(--good); }
 .attention { --shade: var(--attention); }
 .bad { --shade: var(--bad); }
+.state.off { --shade: var(--quiet); }
+.state button { min-height: 52px; margin: 14px 0 0; padding: 8px 28px; font-size: 18px; }
 .event { margin: 28px 0 0; }
 h2 { margin: 0 0 10px; font-size: 17px; }
 .kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; padding: 0; list-style: none; }

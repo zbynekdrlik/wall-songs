@@ -23,6 +23,9 @@ use ws_api::{
 use ws_model::Sound;
 use ws_wire::{State, clock};
 
+#[path = "service/contract.rs"]
+mod contract;
+
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs");
 /// A software graphics card on a busy machine needs a while for the first picture.
 const PATIENCE: Duration = Duration::from_secs(60);

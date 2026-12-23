@@ -10,6 +10,7 @@ use rmcp::service::RunningService;
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::Value;
+use std::path::PathBuf;
 use ws_rig::ableset;
 
 const SONG: &str = "number = 900\ntitle = \"Koleda\"\nbpm = 60\n\
@@ -29,9 +30,9 @@ impl Site {
         let board = Arc::new(Board::default());
         let router = web::router(
             board.clone(),
-            Service::new(None),
+            Arc::new(Service::new(None)),
             Arc::new(|_| {}),
-            root.clone(),
+            Arc::new(Bench::new(root.clone())),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();

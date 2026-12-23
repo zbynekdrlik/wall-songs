@@ -3,7 +3,7 @@
 
 pub use rig_service::PowerState;
 use rig_service::{state_from_json, state_json};
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::Path;
 
 const FILE: &str = "state.json";
@@ -18,19 +18,7 @@ pub fn read(root: &Path) -> Result<PowerState, String> {
 }
 
 pub fn write(root: &Path, state: PowerState) -> Result<(), String> {
-    replace(&root.join(FILE), &state_json(state)).map_err(|e| format!("{FILE}: {e}"))
-}
-
-/// Replaces a file in one step, as far as the disk: whoever reads it sees the old one or the new
-/// one, never a half of it, not even after the computer was switched off.
-pub fn replace(file: &Path, text: &str) -> std::io::Result<()> {
-    let mut new = file.as_os_str().to_owned();
-    new.push(".new");
-    let mut written = std::fs::File::create(&new)?;
-    written.write_all(text.as_bytes())?;
-    written.sync_all()?;
-    drop(written);
-    std::fs::rename(&new, file)
+    crate::file::replace(&root.join(FILE), &state_json(state)).map_err(|e| format!("{FILE}: {e}"))
 }
 
 #[cfg(test)]

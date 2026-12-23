@@ -14,8 +14,21 @@ use ws_api::{Health, Status, Trouble};
 
 pub const LOST: &str = "Služba neodpovedá";
 
+/// What became of the wish to turn it on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Asked {
+    #[default]
+    Nothing,
+    Waiting,
+    /// With the reason that the service gave.
+    Refused(String),
+}
+
 /// The colour of the state; `None` while the service does not answer.
 pub(crate) fn state_class(status: Option<&Status>) -> &'static str {
+    if status.is_some_and(Status::is_off) {
+        return "state off";
+    }
     match status.map(Status::health) {
         Some(Health::Ok) => "state good",
         Some(Health::Warn) => "state attention",
@@ -31,9 +44,14 @@ fn beside_the_headline(status: &Status) -> Vec<String> {
     why.chain(others.iter().map(Trouble::sentence)).collect()
 }
 
-/// The whole page. `status` is `None` while the service does not answer.
+/// The whole page. `status` is `None` while the service does not answer. `on` turns wall-songs on
+/// and tells about it in `asked`.
 #[component]
-pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
+pub fn Page(
+    #[prop(into)] status: Signal<Option<Status>>,
+    asked: RwSignal<Asked>,
+    on: Callback<()>,
+) -> impl IntoView {
     let version = move || {
         status.with(|status| match status {
             Some(status) => format!("v{}", status.version),
@@ -42,6 +60,10 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
     };
     let class = move || status.with(|status| state_class(status.as_ref()));
     let headline = move || status.with(|s| s.as_ref().map_or(LOST, Status::headline));
+    // While it is off, everything else would only say that nothing is there.
+    let off = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(Status::is_off)));
+    let working = move || status.with(|s| s.as_ref().filter(|s| !s.is_off()).cloned());
+    let turn_on = move || off.get().then(|| view! { <TurnOn asked=asked on=on/> });
     let errors = move || {
         status.with(|status| {
             let lines = status.iter().flat_map(beside_the_headline);
@@ -49,14 +71,12 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
         })
     };
     // The state comes every second, the list is made again only when it changes.
-    let event = Memo::new(move |_| status.with(|status| status.as_ref().map(|s| s.event.clone())));
+    let event = Memo::new(move |_| working().map(|status| status.event));
     let event = move || event.get().map(|event| view! { <EventPart event=event/> });
     let table = move || {
-        status.with(|status| {
-            let rows = status.iter().flat_map(rows::rows);
-            rows.map(|(name, value)| view! { <div><dt>{name}</dt><dd>{value}</dd></div> })
-                .collect_view()
-        })
+        let rows = working().iter().flat_map(rows::rows).collect::<Vec<_>>();
+        let row = |(name, value)| view! { <div><dt>{name}</dt><dd>{value}</dd></div> };
+        rows.into_iter().map(row).collect_view()
     };
     view! {
         <header>
@@ -67,6 +87,7 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
         <section class=class data-testid="state" aria-live="polite">
             <strong>{headline}</strong>
             {errors}
+            {turn_on}
         </section>
         {event}
         <dl data-testid="rows">{table}</dl>
@@ -78,10 +99,32 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
     }
 }
 
+/// The way back for whoever stands at the wall. Off is only for dcontroller: a wrong tap here
+/// would cost the picture in the middle of an event.
+#[component]
+fn TurnOn(asked: RwSignal<Asked>, on: Callback<()>) -> impl IntoView {
+    // What was refused the last time it was off is over.
+    asked.set(Asked::Nothing);
+    let refused = move || match asked.get() {
+        Asked::Refused(why) => Some(view! { <p>{format!("Nedá sa zapnúť: {why}")}</p> }),
+        Asked::Nothing | Asked::Waiting => None,
+    };
+    view! {
+        {refused}
+        <button
+            data-testid="on"
+            disabled=move || asked.get() == Asked::Waiting
+            on:click=move |_| on.run(())
+        >
+            "Zapnúť"
+        </button>
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, EngineState, Midi, MidiState, Output, OutputState};
+    use ws_api::{Engine, EngineState, Midi, MidiState, Output, OutputState, PowerState};
 
     #[test]
     fn the_colour_says_how_the_service_is() {
@@ -108,6 +151,11 @@ mod tests {
         assert_eq!(class(drawing, OutputState::Unavailable), "state bad");
         let failed = class(EngineState::Failed, OutputState::Sending);
         assert_eq!(failed, "state bad");
+        let off = Status {
+            state: PowerState::Off,
+            ..Status::default()
+        };
+        assert_eq!(state_class(Some(&off)), "state off");
     }
 
     #[test]

@@ -2,23 +2,19 @@
 //! has (dcontroller, `docs/rig-service-contract.md`, version 2). dcontroller reads it before an
 //! event and judges nothing itself.
 
-use rig_service::{CONTRACT, Machine, PowerState};
+use rig_service::{CONTRACT, Machine};
 use serde::Serialize;
 use std::hash::{BuildHasher, RandomState};
+use std::sync::{Mutex, PoisonError};
 use ws_api::{Health, Status};
 
-/// What stays the same as long as the service runs.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// What is not on the board.
+#[derive(Debug)]
 pub struct Service {
-    app: &'static str,
     /// Another one after every start.
     run_id: String,
-    contract: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    machine: Option<Machine>,
-    state: PowerState,
-    /// It draws as long as it runs. Whoever does not want its picture takes another source.
-    switchable: bool,
+    /// As `config.toml` names it.
+    machine: Mutex<Option<Machine>>,
 }
 
 impl Service {
@@ -26,19 +22,25 @@ impl Service {
         // Every one of these begins with random numbers.
         let run = RandomState::new().hash_one(());
         Service {
-            app: "wall-songs",
             run_id: format!("{run:016x}"),
-            contract: CONTRACT,
-            machine,
-            state: PowerState::On,
-            switchable: false,
+            machine: Mutex::new(machine),
         }
+    }
+
+    /// The configuration names it differently now.
+    pub fn name(&self, machine: Option<Machine>) {
+        *self.machine.lock().unwrap_or_else(PoisonError::into_inner) = machine;
     }
 
     pub fn report(&self, status: Status) -> Report<'_> {
         let troubles = status.troubles();
+        let machine = self.machine.lock().unwrap_or_else(PoisonError::into_inner);
         Report {
-            service: self,
+            app: "wall-songs",
+            run_id: &self.run_id,
+            contract: CONTRACT,
+            machine: machine.clone(),
+            switchable: true,
             health: status.health(),
             problems: troubles.iter().map(|t| t.sentence()).collect(),
             status,
@@ -46,11 +48,17 @@ impl Service {
     }
 }
 
-/// The parts lie beside each other. `version`, which the contract asks for, is that of `status`.
+/// The parts lie beside each other. `version` and `state`, which the contract asks for, are those
+/// of `status`.
 #[derive(Debug, Serialize)]
 pub struct Report<'a> {
-    #[serde(flatten)]
-    service: &'a Service,
+    app: &'static str,
+    run_id: &'a str,
+    contract: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    machine: Option<Machine>,
+    /// It can be turned off and on ([`crate::switch`]).
+    switchable: bool,
     health: Health,
     problems: Vec<String>,
     #[serde(flatten)]
@@ -61,7 +69,7 @@ pub struct Report<'a> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
-    use ws_api::{Engine, EngineState, Midi, MidiState, Output, OutputState};
+    use ws_api::{Engine, EngineState, Midi, MidiState, Output, OutputState, PowerState};
 
     fn told(service: &Service, midi: MidiState) -> Value {
         let status = Status {
@@ -107,7 +115,7 @@ mod tests {
                 json!({"name": "songs", "addresses": ["10.0.0.7"]}),
             ),
             ("state", json!("on")),
-            ("switchable", json!(false)),
+            ("switchable", json!(true)),
         ] {
             assert_eq!(fine[key], value, "{key}");
         }
@@ -121,5 +129,18 @@ mod tests {
         let next = told(&Service::new(None), MidiState::Open);
         assert_ne!(next["run_id"], fine["run_id"]);
         assert_eq!(next.get("machine"), None, "nobody told its name");
+        // Its name can change while it runs.
+        service.name(None);
+        assert_eq!(told(&service, MidiState::Open).get("machine"), None);
+
+        let off = service.report(Status {
+            state: PowerState::Off,
+            ..Status::default()
+        });
+        let off = serde_json::to_value(off).unwrap();
+        assert_eq!(
+            (&off["state"], &off["health"]),
+            (&json!("off"), &json!("ok"))
+        );
     }
 }
