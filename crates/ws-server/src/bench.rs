@@ -1,4 +1,5 @@
-//! Where songs are written from outside: an AI reads them, writes them and looks at their phrases.
+//! Where songs are written from outside: an AI and the page for preparation read them, write them
+//! and look at their phrases.
 //!
 //! A song is named by its number and nothing else, so no name from outside can lead out of the
 //! folder `songs`. Every step opens the library again: it sees the files, the theme and the fonts
@@ -7,9 +8,11 @@
 use crate::config::Config;
 use crate::library::{Library, Listed, Prepared};
 use crate::show;
+use jpeg_encoder::ColorType;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use time::OffsetDateTime;
@@ -24,6 +27,12 @@ const COLUMNS: usize = 4;
 /// Between two pictures of a row: the wall is black, so their edges would not be seen.
 const GAP: usize = 4;
 const MOST: u32 = 12;
+/// A film: pictures a second, how long it is at most, how many stand next to each other on its
+/// sheet, and how good the JPEG is. 250 pictures are 7680 x 4320 points then.
+const RATE: u32 = 25;
+const FILM_SECONDS: u32 = 10;
+const FILM_COLUMNS: usize = 16;
+const QUALITY: u8 = 82;
 /// No phrase is on for so long.
 const LONGEST: f64 = 3600.0;
 /// Bytes of a song file and letters of one phrase: far more than a song has (30 kB and 100). The
@@ -34,9 +43,12 @@ const LETTERS: usize = 500;
 
 pub struct Bench {
     root: PathBuf,
-    /// One at a time: two writers would lose a version, and two drawings the graphics card needs
-    /// for the wall.
-    busy: Mutex<Cards>,
+    /// One drawing at a time: the graphics card is needed for the wall.
+    cards: Mutex<Cards>,
+    /// One writer at a time: two would lose a version.
+    writing: Mutex<()>,
+    /// The turn of the newest film that somebody asked for.
+    newest: AtomicU64,
 }
 
 /// The graphics card, opened for pictures of a size. It stays open: every opening holds up the
@@ -64,6 +76,19 @@ pub struct Phrase {
     pub number: u16,
 }
 
+/// All pictures of a phrase on one sheet, in reading order without gaps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Film {
+    pub jpeg: Vec<u8>,
+    pub count: u32,
+    /// How many stand next to each other; the last line may have fewer.
+    pub columns: u32,
+    /// Width and height of one picture.
+    pub size: [u32; 2],
+    /// How many are shown in a second.
+    pub rate: u32,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawn {
     pub png: Vec<u8>,
@@ -74,15 +99,20 @@ pub struct Drawn {
 
 impl Bench {
     pub fn new(root: PathBuf) -> Bench {
-        let busy = Mutex::default();
-        Bench { root, busy }
+        Bench {
+            root,
+            cards: Mutex::default(),
+            writing: Mutex::default(),
+            newest: AtomicU64::default(),
+        }
     }
 
     fn alone(&self) -> MutexGuard<'_, Cards> {
-        self.busy.lock().unwrap_or_else(PoisonError::into_inner)
+        self.cards.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn open(&self) -> Result<(Config, Library), String> {
+    /// What is there now; nothing of it is kept.
+    pub fn open(&self) -> Result<(Config, Library), String> {
         let config = Config::load(&self.root)?;
         let library = Library::open(&self.root, &config)?;
         Ok((config, library))
@@ -94,8 +124,12 @@ impl Bench {
 
     /// The text of a song file, or of the version that many steps before it.
     pub fn read(&self, song: u16, back: u32) -> Result<String, String> {
-        let path = self.open()?.1.path_of(song);
-        let path = path.ok_or_else(|| no_file(song))?;
+        self.read_of(&self.open()?.1, song, back)
+    }
+
+    /// The same when the library is open already.
+    pub fn read_of(&self, library: &Library, song: u16, back: u32) -> Result<String, String> {
+        let path = library.path_of(song).ok_or_else(|| no_file(song))?;
         let path = match back.checked_sub(1) {
             None => path,
             Some(older) => {
@@ -112,10 +146,25 @@ impl Bench {
     /// Saves a song that can be drawn, over its file when it has one; the version before is kept
     /// beside it. The number is the one in the text.
     pub fn write(&self, text: &str) -> Result<Written, String> {
-        let _alone = self.alone();
+        let _alone = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.save(&self.open()?.1, text)
+    }
+
+    /// Changes the text of a saved song. Nobody else writes from the moment `change` sees the
+    /// library until the new text is saved.
+    pub fn rewrite<E: From<String>>(
+        &self,
+        change: impl FnOnce(&Library) -> Result<String, E>,
+    ) -> Result<Written, E> {
+        let _alone = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = self.open()?.1;
+        let text = change(&library)?;
+        Ok(self.save(&library, &text)?)
+    }
+
+    fn save(&self, library: &Library, text: &str) -> Result<Written, String> {
         let song = parse(text)?;
         let number = song.number;
-        let library = self.open()?.1;
         let notes = library.check(song)?.notes;
         let folder = self.root.join("songs");
         let new = folder.join(format!("{number:03}.toml"));
@@ -167,6 +216,68 @@ impl Bench {
         })
     }
 
+    /// Takes a turn for a film. From now on those that were asked for before are given up.
+    pub fn turn(&self) -> u64 {
+        self.newest.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn is_newest(&self, turn: u64) -> bool {
+        self.newest.load(Ordering::Relaxed) == turn
+    }
+
+    /// A phrase from its start, as many pictures as a film can have. The card gets one of them at
+    /// a time, so the wall waits at most for one small picture. `None` when a newer film was
+    /// asked for meanwhile.
+    pub fn film(&self, phrase: &Phrase, turn: u64) -> Result<Option<Film>, String> {
+        let mut cards = self.alone();
+        if !self.is_newest(turn) {
+            return Ok(None);
+        }
+        let start = Instant::now();
+        let (config, library) = self.open()?;
+        let song = self.song(&library, phrase)?;
+        let index = show::place(&song, phrase.track, phrase.number)?;
+        let song = alone(song, phrase.track, index);
+        let length = song.track(phrase.track)[0].seconds_alone(song.bpm);
+        let prepared = library.check(song)?;
+        let count = pictures_in(length);
+        let size = [WIDTH[1], height(&config, WIDTH[1])];
+        let mut sheet = Sheet::new(count as usize, FILM_COLUMNS, size, 0);
+        let whole = with_card(&mut cards, size, &prepared, |card| {
+            for i in 0..count {
+                if !self.is_newest(turn) {
+                    return Ok(false);
+                }
+                let seconds = f64::from(i) / f64::from(RATE);
+                let scene = show::phrase(&prepared, (phrase.track, 0), seconds, None);
+                sheet.put(i as usize, &card.still(&scene)?.on_black());
+            }
+            Ok(true)
+        })?;
+        // The card is free for the next one, the rest is work for the processor.
+        drop(cards);
+        let drawn_ms = start.elapsed().as_millis();
+        if !whole {
+            info!(
+                song = phrase.song,
+                turn, "a film was given up for a newer one"
+            );
+            return Ok(None);
+        }
+        let columns = sheet.columns as u32;
+        let jpeg = jpeg(&sheet.still)?;
+        let took_ms = start.elapsed().as_millis();
+        let song = prepared.title();
+        info!(song, ?phrase.track, phrase.number, count, drawn_ms, took_ms, "a film was drawn");
+        Ok(Some(Film {
+            jpeg,
+            count,
+            columns,
+            size,
+            rate: RATE,
+        }))
+    }
+
     /// `times` gets the length of the phrase in seconds.
     fn draw(
         &self,
@@ -183,9 +294,16 @@ impl Bench {
         let seconds = times(song.track(phrase.track)[index].seconds_alone(song.bpm))?;
         let height = height(&config, width);
         let size = [width, height];
-        let pictures = pictures(&mut cards, size, &prepared, (phrase.track, index), &seconds)?;
+        let mut sheet = Sheet::new(seconds.len(), COLUMNS, size, GAP);
+        with_card(&mut cards, size, &prepared, |card| {
+            for (i, at) in seconds.iter().enumerate() {
+                let scene = show::phrase(&prepared, (phrase.track, index), *at, None);
+                sheet.put(i, &card.still(&scene)?.on_black());
+            }
+            Ok(())
+        })?;
         let mut png = Vec::new();
-        let written = sheet(&pictures, COLUMNS).write_png(&mut png);
+        let written = sheet.still.write_png(&mut png);
         written.map_err(|e| e.to_string())?;
         let took_ms = start.elapsed().as_millis();
         info!(song = prepared.title(), ?phrase.track, phrase.number, took_ms, "a phrase was drawn");
@@ -222,8 +340,27 @@ impl Bench {
     }
 }
 
+/// The song with only one of its phrases. A phrase is measured and placed for itself, so its
+/// pictures are the same and nobody waits for the letters of the others.
+pub fn alone(mut song: Song, track: Track, index: usize) -> Song {
+    let (its, other) = match track {
+        Track::Main => (&mut song.main, &mut song.second),
+        Track::Second => (&mut song.second, &mut song.main),
+    };
+    other.clear();
+    its.truncate(index + 1);
+    its.drain(..index);
+    song
+}
+
+/// How many pictures a phrase has in a film, by its length in seconds.
+fn pictures_in(length: f64) -> u32 {
+    let count = (length * f64::from(RATE)).ceil();
+    (count as u32).clamp(1, FILM_SECONDS * RATE)
+}
+
 /// A song from outside.
-fn parse(text: &str) -> Result<Song, String> {
+pub fn parse(text: &str) -> Result<Song, String> {
     if text.len() > LARGEST {
         return Err(format!("the song has more than {LARGEST} bytes"));
     }
@@ -314,14 +451,14 @@ fn height(config: &Config, width: u32) -> u32 {
     (height.round() as u32).clamp(16, 4096)
 }
 
-/// A card that fails is not put back, so the next drawing opens a new one.
-fn pictures(
+/// Draws a song on the card for pictures of a size. A card that fails is not put back, so the
+/// next drawing opens a new one.
+fn with_card<T>(
     cards: &mut Cards,
     size: [u32; 2],
     song: &Prepared,
-    phrase: (Track, usize),
-    seconds: &[f64],
-) -> Result<Vec<Still>, String> {
+    draw: impl FnOnce(&mut Renderer) -> Result<T, GpuError>,
+) -> Result<T, String> {
     let told = |e: GpuError| e.to_string();
     let mut renderer = match cards.remove(&size) {
         Some(mut open) => {
@@ -331,37 +468,60 @@ fn pictures(
         }
         None => Renderer::new(&song.content, size[0], size[1]).map_err(told)?,
     };
-    let mut pictures = Vec::new();
-    for at in seconds {
-        let picture = renderer.still(&show::phrase(song, phrase, *at, None));
-        pictures.push(picture.map_err(told)?.on_black());
-    }
+    let drawn = draw(&mut renderer).map_err(told)?;
     cards.insert(size, renderer);
-    Ok(pictures)
+    Ok(drawn)
 }
 
-/// Pictures of one size in reading order on one sheet.
-fn sheet(pictures: &[Still], columns: usize) -> Still {
-    let [width, height] = pictures.first().map_or([0; 2], |picture| {
-        [picture.width, picture.height].map(|size| size as usize)
-    });
-    let columns = columns.min(pictures.len());
-    let rows = pictures.len().div_ceil(columns.max(1));
-    let size = |count: usize, one: usize| count * one + count.saturating_sub(1) * GAP;
-    let [all_width, all_height] = [size(columns, width), size(rows, height)];
-    let mut rgba = [96, 96, 96, 255].repeat(all_width * all_height);
-    for (i, picture) in pictures.iter().enumerate() {
-        let (left, top) = (i % columns * (width + GAP), i / columns * (height + GAP));
-        for (y, row) in picture.rgba.chunks_exact(width * 4).enumerate() {
-            let at = ((top + y) * all_width + left) * 4;
-            rgba[at..at + row.len()].copy_from_slice(row);
+/// Pictures of one size in reading order on one large one.
+struct Sheet {
+    still: Still,
+    /// How many stand next to each other.
+    columns: usize,
+    size: [usize; 2],
+    gap: usize,
+}
+
+impl Sheet {
+    fn new(count: usize, columns: usize, size: [u32; 2], gap: usize) -> Sheet {
+        let columns = columns.min(count);
+        let rows = count.div_ceil(columns.max(1));
+        let size = size.map(|size| size as usize);
+        let all = |count: usize, one: usize| count * one + count.saturating_sub(1) * gap;
+        let [width, height] = [all(columns, size[0]), all(rows, size[1])];
+        let still = Still {
+            width: width as u32,
+            height: height as u32,
+            rgba: [96, 96, 96, 255].repeat(width * height),
+        };
+        Sheet {
+            still,
+            columns,
+            size,
+            gap,
         }
     }
-    Still {
-        width: all_width as u32,
-        height: all_height as u32,
-        rgba,
+
+    fn put(&mut self, place: usize, picture: &Still) {
+        let [width, height] = self.size.map(|size| size + self.gap);
+        let (left, top) = (place % self.columns * width, place / self.columns * height);
+        let line = self.still.width as usize;
+        for (y, row) in picture.rgba.chunks_exact(self.size[0] * 4).enumerate() {
+            let at = ((top + y) * line + left) * 4;
+            self.still.rgba[at..at + row.len()].copy_from_slice(row);
+        }
     }
+}
+
+fn jpeg(picture: &Still) -> Result<Vec<u8>, String> {
+    let too_large = |_| format!("{} x {} is too large", picture.width, picture.height);
+    let width = u16::try_from(picture.width).map_err(too_large)?;
+    let height = u16::try_from(picture.height).map_err(too_large)?;
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, QUALITY)
+        .encode(&picture.rgba, width, height, ColorType::Rgba)
+        .map_err(|e| e.to_string())?;
+    Ok(jpeg)
 }
 
 #[cfg(test)]

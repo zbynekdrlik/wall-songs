@@ -46,6 +46,7 @@ hound = { workspace = true }
 png = "0.18"
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 tokio-tungstenite = { workspace = true }
+zune-jpeg = "0.5"
 
 [lints]
 workspace = true

@@ -44,6 +44,10 @@ opt-level = 3
 [profile.dev.package.ws-sound]
 opt-level = 3
 
+# And for the film of a phrase, a picture as large as 250 small ones.
+[profile.dev.package.jpeg-encoder]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = "thin"

@@ -1,11 +1,14 @@
-//! The two pages, the state for them, and the taps of the operator. A tap goes into the same
-//! queue as the notes; nothing else here can change what is drawn. Beside them are the tools for
-//! an AI ([`mcp`](crate::mcp)).
+//! The pages, the state for them, and the taps of the operator. A tap goes into the same queue as
+//! the notes; nothing else here can change what is drawn. Beside them are the tools for an AI
+//! ([`mcp`](crate::mcp)) and what the pages for preparation ask ([`prepare`](crate::prepare));
+//! both write the song files.
 
+use crate::bench::Bench;
 use crate::board::Board;
 use crate::input::{Arrived, Inlet, Input};
 use crate::live::{Shown, meaning};
 use crate::mcp;
+use crate::prepare;
 use crate::report::Service;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -43,14 +46,19 @@ pub fn router(
     root: std::path::PathBuf,
 ) -> Router {
     let page = || async { file("index.html") };
+    // One for both: a change by hand and one by an AI must not lose each other.
+    let bench = Arc::new(Bench::new(root));
+    let prepare = prepare::router(board.clone(), bench.clone());
     Router::new()
-        .route_service("/mcp", mcp::service(board.clone(), root))
+        .route_service("/mcp", mcp::service(board.clone(), bench.clone()))
         .route("/api/status", get(status))
         .route("/api/ws", get(follow))
         .route("/api/live/ws", get(follow_live))
         .route("/api/live/tap", post(tap))
         .route("/", get(page))
         .route("/live", get(page))
+        .route("/prepare", get(page))
+        .route("/prepare/{number}", get(page))
         .route(
             "/{*path}",
             get(|Path(path): Path<String>| async move { file(&path) }),
@@ -60,6 +68,7 @@ pub fn router(
             service: Arc::new(service),
             inlet,
         })
+        .merge(prepare)
 }
 
 async fn status(State(shared): State<Shared>) -> Response {

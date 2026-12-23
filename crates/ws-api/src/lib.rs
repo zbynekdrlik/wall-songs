@@ -1,8 +1,10 @@
 //! What wall-songs says about itself: `GET /api/status` and every message of `GET /api/ws`.
 //! The service fills it; the page and the tray read it. What the page `/live` shows and what is
-//! tapped there is in [`live`], what is wrong in [`troubles`].
+//! tapped there is in [`live`], what is wrong in [`troubles`], and what the pages for preparation
+//! say and hear in [`prepare`].
 
 mod live;
+pub mod prepare;
 mod troubles;
 
 pub use live::{ChosenBy, Line, Live, Place, Source, Tap};

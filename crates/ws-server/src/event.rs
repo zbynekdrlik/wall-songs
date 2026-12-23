@@ -167,6 +167,14 @@ impl Desk {
         }
     }
 
+    /// The same for a song that need not be in the event.
+    pub fn readiness(&self, number: u16) -> Readiness {
+        let files = self.files.as_ref();
+        files.map_or(Readiness::Unknown, |(files, decks)| {
+            readiness(number, files, decks, &self.slides)
+        })
+    }
+
     /// The numbers of the songs, each once.
     pub fn numbers(&self) -> BTreeSet<u16> {
         self.told.songs.iter().map(|song| song.number).collect()

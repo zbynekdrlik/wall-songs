@@ -10,6 +10,7 @@ use rmcp::service::RunningService;
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{RoleClient, ServiceExt};
 use serde_json::Value;
+use std::path::PathBuf;
 use ws_rig::ableset;
 
 const SONG: &str = "number = 900\ntitle = \"Koleda\"\nbpm = 60\n\

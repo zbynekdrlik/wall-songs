@@ -66,8 +66,14 @@ impl Moves {
     /// Everything here as one block.
     fn block(&self, length: f64) -> Option<Block> {
         let blocks = self.all().filter_map(|one| one.block(length));
-        blocks.reduce(|a, b| Block {
-            from: a.from.min(b.from),
+        let block = blocks.reduce(|a, b| Block {
+            // What moves with the delay counts: a glow that follows the band all the time would
+            // hide when the rest begins.
+            from: match (a.shifts, b.shifts) {
+                (true, false) => a.from,
+                (false, true) => b.from,
+                _ => a.from.min(b.from),
+            },
             to: a.to.max(b.to),
             kind: if a.kind == b.kind {
                 a.kind
@@ -75,6 +81,13 @@ impl Moves {
                 Kind::Lasts
             },
             shifts: a.shifts || b.shifts,
+        })?;
+        Some(match block.kind {
+            Kind::Lasts => Block {
+                to: length,
+                ..block
+            },
+            _ => block,
         })
     }
 }
@@ -235,10 +248,16 @@ mod tests {
             block(&format!("{leaves}\n{sound}"), used()),
             is(0.0, 4.0, Kind::Lasts, false)
         );
-        assert_eq!(
-            block(&format!("{sound}\n{COMES}"), used()),
-            is(0.0, 4.0, Kind::Lasts, true)
-        );
+        // The band is heard from the start, but the delay moves only the rest.
+        let expected = is(0.5, 4.0, Kind::Lasts, true);
+        assert_eq!(block(&format!("{sound}\n{COMES}"), used()), expected);
+        assert_eq!(block(&format!("{COMES}\n{sound}"), used()), expected);
+        let slow = Use {
+            speed: 0.25,
+            ..used()
+        };
+        let expected = is(2.0, 4.0, Kind::Lasts, true);
+        assert_eq!(block(&format!("{sound}\n{COMES}"), slow), expected);
     }
 
     #[test]
