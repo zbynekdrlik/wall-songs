@@ -48,7 +48,7 @@ A motion is made once and used by name. Most phrases need nothing more: one moti
 
 All of a text can be read 0.4 seconds after its note, with every one of them and in every tempo, because the hall sings from the wall. A phrase that should grow as it is sung says so: `motion = { use = "wipe", speed = 0.2 }`.
 
-Five of them hit with the band: `punch`, `flash` and `ripple` with the bass drum, `crack` with the snare, and `wake` grows with the mood of the song. For example `motion = ["land", "punch", "crack", "leave"]`. Together with them `breathe` is hardly seen.
+Five of them hit with the band: `punch`, `flash` and `ripple` with the bass drum, `crack` with the snare, and `wake` grows with the mood of the song. For example `motion = ["land", "punch", "crack", "leave"]`. Together with them `breathe` is hardly seen, but give it to such a phrase all the same (or `drift`, `float`): songs have long parts without drums, and there the five do nothing and the text would stand still.
 
 A song or the theme of an event can define its own ones. The nearest one counts: song, then event, then wall-songs. So a changed `slam` in the theme changes every song of the event that uses it.
 
