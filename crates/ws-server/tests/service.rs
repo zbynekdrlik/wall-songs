@@ -904,6 +904,11 @@ fn ctrl_c_ends_it_in_order() {
     let root = Root::new("stop");
     let mut service = root.start();
     service.until(|s| s.engine.pictures > 0);
+    // A page is open, as nearly always. Its connection holds on to everything the page can reach.
+    let mut page = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
+    page.set_read_timeout(Some(PATIENCE)).unwrap();
+    write!(page, "GET /api/status HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    page.read_exact(&mut [0; 15]).unwrap();
     service.interrupt().unwrap();
     assert_eq!(service.child.wait().unwrap().code(), Some(0));
     let log = log_of(&root.path);
