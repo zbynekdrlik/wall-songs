@@ -53,7 +53,9 @@ async fn what_cannot_be_kept_is_not_done() {
     assert_eq!(switch.board.state(), PowerState::On);
 
     std::fs::create_dir(root.0.join("config.toml.new")).unwrap();
-    let body: Value = serde_json::from_str(&settings::told(&Config::default()).unwrap()).unwrap();
+    let told = settings::told(&Config::default()).unwrap();
+    let mut body: Value = serde_json::from_str(&told).unwrap();
+    body["fps"] = json!(50);
     let refused = switch.configure(body, Some("*".into()), FROM).await;
     let Err(Refused::Failed(why)) = &refused else {
         panic!("{refused:?}");

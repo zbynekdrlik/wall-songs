@@ -52,7 +52,7 @@ pub fn asked(root: &Path, now: &Config, body: Value) -> Result<Config, String> {
     let config: Config = serde_path_to_error::deserialize(Value::Object(body))
         .map_err(|e| format!("{}: {}", e.path(), e.inner()))?;
     config.check()?;
-    sensible(&config)?;
+    sensible(now, &config)?;
     allowed(root, now, &config)?;
     Ok(config)
 }
@@ -68,13 +68,13 @@ fn missing(now: &Value, new: &Map<String, Value>) -> Option<String> {
 }
 
 /// What would only be a slip in a form. The file may say it: the wall is worth more than the
-/// sound, so nothing of this keeps the picture away.
-fn sensible(config: &Config) -> Result<(), String> {
+/// sound, so nothing of this keeps the picture away, nor another change.
+fn sensible(now: &Config, new: &Config) -> Result<(), String> {
     let blank = |text: &str| text.trim().is_empty();
-    if blank(&config.ndi.name) {
+    if new.ndi.name != now.ndi.name && blank(&new.ndi.name) {
         return Err("ndi.name: the stream has no name".into());
     }
-    let Some(sound) = &config.sound else {
+    let Some(sound) = new.sound.as_ref().filter(|_| new.sound != now.sound) else {
         return Ok(());
     };
     if blank(&sound.device) {

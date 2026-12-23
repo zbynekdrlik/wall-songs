@@ -2,8 +2,9 @@
 //! `docs/rig-service-contract.md`, version 2): its settings with their schema and what can be
 //! chosen, and to be off or on. An error is `{"error": "<key> ..."}`.
 //!
-//! Only a `PUT` changes something, and no other web site can send that from the browser of
-//! somebody here.
+//! There is no login, like everywhere in the network of the site. But any page of the internet
+//! could be led here in the browser of somebody there, so a page can do no more than turn it on.
+//! Browsers say where a page comes from (`Origin`), programs do not.
 
 use crate::config::Config;
 use crate::settings;
@@ -14,7 +15,7 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, put};
-use rig_service::{etag, state_from_json};
+use rig_service::{PowerState, etag, state_from_json};
 use serde_json::json;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -38,6 +39,10 @@ impl IntoResponse for Refused {
             }
             Refused::Wrong(why) => (StatusCode::BAD_REQUEST, why),
             Refused::Failed(why) => (StatusCode::INTERNAL_SERVER_ERROR, why),
+            Refused::Page => {
+                let why = "a page can only turn it on, the rest is for programs";
+                (StatusCode::FORBIDDEN, why.into())
+            }
         };
         (status, Json(json!({ "error": why }))).into_response()
     }
@@ -52,14 +57,20 @@ pub fn router(switch: Arc<Switch>) -> Router {
         .with_state(switch)
 }
 
+fn is_page(headers: &HeaderMap) -> bool {
+    headers.contains_key(header::ORIGIN)
+}
+
 /// The status after the change.
 async fn turn(
     State(switch): State<Arc<Switch>>,
     ConnectInfo(from): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, Refused> {
     let to = state_from_json(&String::from_utf8_lossy(&body));
     let done = match to {
+        Ok(PowerState::Off) if is_page(&headers) => Err(Refused::Page),
         Ok(to) => switch.turn(to, from).await,
         Err(why) => Err(Refused::Wrong(why)),
     };
@@ -85,6 +96,7 @@ async fn configure(
     let is_for = headers.get(header::IF_MATCH);
     let is_for = is_for.map(|tag| String::from_utf8_lossy(tag.as_bytes()).into_owned());
     let done = match serde_json::from_slice(&body) {
+        _ if is_page(&headers) => Err(Refused::Page),
         Ok(body) => switch.configure(body, is_for, from).await,
         Err(e) => Err(Refused::Wrong(format!("the configuration is no JSON: {e}"))),
     };
@@ -116,6 +128,7 @@ mod tests {
             (Refused::Stale, 412, "has changed"),
             (Refused::Wrong("fps: x".into()), 400, "fps: x"),
             (Refused::Failed("disk".into()), 500, "disk"),
+            (Refused::Page, 403, "only turn it on"),
         ] {
             let answer = refused.into_response();
             assert_eq!(answer.status().as_u16(), number);

@@ -11,14 +11,19 @@ use crate::settings;
 use crate::work::{Files, Work};
 use rig_service::{etag, if_match_allows};
 use serde_json::Value;
+use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use tokio::sync::{Mutex as Turn, OwnedMutexGuard};
+use std::time::Duration;
+use tokio::sync::{Mutex as Turn, Notify, OwnedMutexGuard};
 use tokio::task::spawn_blocking;
 use tracing::{info, warn};
 use ws_wire::file::replace;
 use ws_wire::power::{self, PowerState};
+
+/// After a start that failed.
+const AGAIN: Duration = Duration::from_secs(5);
 
 /// Why something is not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +37,8 @@ pub enum Refused {
     Wrong(String),
     /// It should have worked.
     Failed(String),
+    /// A page in a browser asked for more than it may.
+    Page,
 }
 
 pub struct Switch {
@@ -45,6 +52,8 @@ pub struct Switch {
     work: Arc<Turn<Option<Work>>>,
     /// The way into the work that runs now.
     way: Arc<Mutex<Option<Inlet>>>,
+    /// It did not start.
+    failed: Notify,
 }
 
 type Held = OwnedMutexGuard<Option<Work>>;
@@ -65,6 +74,7 @@ impl Switch {
             service,
             work: Arc::default(),
             way: Arc::default(),
+            failed: Notify::new(),
         })
     }
 
@@ -87,11 +97,16 @@ impl Switch {
         self.service.report(self.board.status())
     }
 
-    /// The program starts: on or off as it was left.
+    /// The program starts: on or off as it was left. What is played from files is always on:
+    /// somebody wants to see it now.
     pub async fn begin(&self, config: Config) -> Result<(), String> {
         let mut work = self.work.lock().await;
+        let left = match self.files {
+            Some(_) => Ok(PowerState::On),
+            None => power::read(&self.root),
+        };
         // The wall is worth more than the switch.
-        let state = power::read(&self.root).unwrap_or_else(|e| {
+        let state = left.unwrap_or_else(|e| {
             warn!(error = e, "it is on");
             PowerState::On
         });
@@ -103,6 +118,36 @@ impl Switch {
                 Ok(())
             }
         }
+    }
+
+    /// Never returns. After a change that did not start, nothing is on the wall, and nobody may
+    /// be there to see it: it is tried again until it works or somebody turns it off.
+    pub async fn mend(&self) -> Infallible {
+        loop {
+            self.failed.notified().await;
+            tokio::time::sleep(AGAIN).await;
+            let mut work = self.work.lock().await;
+            if !self.is_missing(&work) {
+                continue;
+            }
+            let root = self.root.clone();
+            let config = aside(move || Config::load(&root).map_err(Refused::Failed)).await;
+            match config {
+                Ok(config) => match self.start(&mut work, config).await {
+                    Ok(()) => info!("it works again"),
+                    Err(e) => warn!(error = e, "it still does not start"),
+                },
+                Err(why) => {
+                    warn!(?why, "it still does not start");
+                    self.failed.notify_one();
+                }
+            }
+        }
+    }
+
+    /// Whether it is on and does not work.
+    fn is_missing(&self, work: &Option<Work>) -> bool {
+        work.is_none() && self.board.state() == PowerState::On
     }
 
     /// The program ends; the state stays as it is.
@@ -117,24 +162,26 @@ impl Switch {
     pub async fn turn(self: &Arc<Self>, to: PowerState, from: SocketAddr) -> Result<(), Refused> {
         let switch = self.clone();
         self.alone(|mut work| async move {
-            match to {
-                PowerState::On if work.is_none() => {
-                    // With a file that cannot be read there would be no picture.
-                    let config = Config::load(&switch.root).map_err(Refused::Wrong)?;
-                    power::write(&switch.root, to).map_err(Refused::Failed)?;
-                    switch.service.name(config.machine.clone());
-                    switch
-                        .start(&mut work, config)
-                        .await
-                        .map_err(Refused::Failed)?;
-                }
-                PowerState::On => power::write(&switch.root, to).map_err(Refused::Failed)?,
-                PowerState::Off => {
-                    power::write(&switch.root, to).map_err(Refused::Failed)?;
-                    switch.stop(&mut work).await;
-                }
-            }
+            let root = switch.root.clone();
+            let starts = to == PowerState::On && work.is_none();
+            let config = aside(move || {
+                // With a file that cannot be read there would be no picture.
+                let config = starts.then(|| Config::load(&root)).transpose();
+                let config = config.map_err(Refused::Wrong)?;
+                power::write(&root, to).map_err(Refused::Failed)?;
+                Ok(config)
+            });
+            let config = config.await?;
             info!(state = to.name(), %from, "wall-songs is switched");
+            if let Some(config) = config {
+                switch.service.name(config.machine.clone());
+                switch.bench(to).await;
+                let started = switch.start(&mut work, config).await;
+                started.map_err(Refused::Failed)?;
+            }
+            if to == PowerState::Off {
+                switch.stop(&mut work).await;
+            }
             Ok(())
         })
         .await
@@ -151,30 +198,14 @@ impl Switch {
         let is_for = is_for.ok_or(Refused::Blind)?;
         let switch = self.clone();
         self.alone(|mut work| async move {
-            let (text, before) = Config::written(&switch.root).map_err(Refused::Failed)?;
-            let told = settings::told(&before).map_err(Refused::Failed)?;
-            if !if_match_allows(&is_for, &etag(&told)) {
-                return Err(Refused::Stale);
-            }
-            let config = settings::asked(&switch.root, &before, body).map_err(Refused::Wrong)?;
-            let text = edit::apply(&text, &config).map_err(Refused::Failed)?;
-            let file = switch.root.join(Config::FILE);
-            replace(&file, &text)
-                .map_err(|e| Refused::Failed(format!("{}: {e}", file.display())))?;
-            let now = settings::told(&config).map_err(Refused::Failed)?;
-            info!(before = told, now, %from, "the configuration is changed");
-
-            let config = Config::load(&switch.root).map_err(Refused::Failed)?;
+            let root = switch.root.clone();
+            let (now, config) = aside(move || change(&root, body, &is_for, from)).await?;
             switch.service.name(config.machine.clone());
-            if work
-                .as_ref()
-                .is_some_and(|work| differs(work.config(), &config))
-            {
+            let other = work.as_ref().is_some_and(|w| differs(w.config(), &config));
+            if other || switch.is_missing(&work) {
                 switch.halt(&mut work).await;
-                switch
-                    .start(&mut work, config)
-                    .await
-                    .map_err(Refused::Failed)?;
+                let started = switch.start(&mut work, config).await;
+                started.map_err(Refused::Failed)?;
             }
             Ok(now)
         })
@@ -197,13 +228,12 @@ impl Switch {
     async fn start(&self, work: &mut Option<Work>, config: Config) -> Result<(), String> {
         self.board.clear(PowerState::On);
         let (root, files, board) = (self.root.clone(), self.files.clone(), self.board.clone());
-        let bench = self.bench.clone();
-        let started = spawn_blocking(move || {
-            bench.switch(PowerState::On);
-            Work::start(&root, config, files.as_ref(), &board)
-        });
+        let started = spawn_blocking(move || Work::start(&root, config, files.as_ref(), &board));
         let started = started.await.map_err(|e| e.to_string()).flatten();
-        let started = started.inspect_err(|e| self.board.failed(e.clone()))?;
+        let started = started.inspect_err(|e| {
+            self.board.failed(e.clone());
+            self.failed.notify_one();
+        })?;
         *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(started.inlet());
         *work = Some(started);
         Ok(())
@@ -212,11 +242,17 @@ impl Switch {
     /// Everything is given back, the graphics card of the pictures for the AI too.
     async fn stop(&self, work: &mut Option<Work>) {
         self.halt(work).await;
-        let bench = self.bench.clone();
-        if let Err(e) = spawn_blocking(move || bench.switch(PowerState::Off)).await {
-            warn!(error = %e, "the graphics card may still be open");
-        }
+        self.bench(PowerState::Off).await;
         self.board.clear(PowerState::Off);
+    }
+
+    /// It waits for a drawing that is being made. A change of the settings does not: the wall
+    /// would be dark for as long.
+    async fn bench(&self, state: PowerState) {
+        let bench = self.bench.clone();
+        if let Err(e) = spawn_blocking(move || bench.switch(state)).await {
+            warn!(error = %e, "the drawings for the AI are not switched");
+        }
     }
 
     async fn halt(&self, work: &mut Option<Work>) {
@@ -225,6 +261,39 @@ impl Switch {
             work.stop().await;
         }
     }
+}
+
+/// Files take their time: not on the threads of the page.
+async fn aside<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Refused> + Send + 'static,
+) -> Result<T, Refused> {
+    let done = spawn_blocking(work).await;
+    done.map_err(|e| Refused::Failed(e.to_string()))?
+}
+
+/// Writes the configuration that `body` says into the file. Returns it as the rig sees it and as
+/// it is used here.
+fn change(
+    root: &Path,
+    body: Value,
+    is_for: &str,
+    from: SocketAddr,
+) -> Result<(String, Config), Refused> {
+    let (text, before) = Config::written(root).map_err(Refused::Failed)?;
+    let told = settings::told(&before).map_err(Refused::Failed)?;
+    if !if_match_allows(is_for, &etag(&told)) {
+        return Err(Refused::Stale);
+    }
+    let config = settings::asked(root, &before, body).map_err(Refused::Wrong)?;
+    let now = settings::told(&config).map_err(Refused::Failed)?;
+    if config != before {
+        let text = edit::apply(&text, &config).map_err(Refused::Failed)?;
+        let file = root.join(Config::FILE);
+        let written = replace(&file, &text);
+        written.map_err(|e| Refused::Failed(format!("{}: {e}", file.display())))?;
+        info!(before = told, now, %from, "the configuration is changed");
+    }
+    Ok((now, Config::load(root).map_err(Refused::Failed)?))
 }
 
 /// Whether the work has to start again. The program that listens reads its part itself, and how

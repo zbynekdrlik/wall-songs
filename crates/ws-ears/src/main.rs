@@ -91,7 +91,8 @@ fn listen(root: &Path) -> Result<(), String> {
         device: None,
         state: State::Unset,
         trouble: None,
-        switch: Ok(PowerState::On),
+        switch: PowerState::On,
+        unread: None,
     };
     let (mut look, mut tell) = (Instant::now(), Instant::now());
     loop {
@@ -146,8 +147,10 @@ struct Ears {
     state: State,
     /// Why the configuration cannot be taken over, or why there is no device for it.
     trouble: Option<String>,
-    /// Whether wall-songs is on, as far as it can be read.
-    switch: Result<PowerState, String>,
+    /// Whether wall-songs is on, as it could be read the last time.
+    switch: PowerState,
+    /// Why it cannot be read now.
+    unread: Option<String>,
 }
 
 impl Ears {
@@ -173,17 +176,23 @@ impl Ears {
         }
     }
 
-    /// Whether nobody wants to hear the band. A file that cannot be read does not say so.
+    /// Whether nobody wants to hear the band. A file that cannot be read changes nothing.
     fn off(&mut self) -> bool {
-        let switch = power::read(&self.root);
-        if switch != self.switch {
-            match &switch {
-                Ok(state) => info!(state = state.name(), "wall-songs is switched"),
-                Err(e) => warn!(error = e, "it stays on"),
+        let read = power::read(&self.root);
+        let unread = read.as_ref().err().cloned();
+        if unread != self.unread {
+            if let Some(error) = &unread {
+                warn!(error, state = self.switch.name(), "it stays as it is");
             }
-            self.switch = switch;
+            self.unread = unread;
         }
-        self.switch == Ok(PowerState::Off)
+        if let Ok(state) = read
+            && state != self.switch
+        {
+            info!(state = state.name(), "wall-songs is switched");
+            self.switch = state;
+        }
+        self.switch == PowerState::Off
     }
 
     fn follow(&mut self) -> Result<(), String> {

@@ -278,3 +278,18 @@ fn only_files_of_its_folder_can_be_named_from_outside() {
     let same = ask(&far, "song", "/songs/900.toml").unwrap();
     assert_eq!(same, far);
 }
+
+#[test]
+fn a_slip_in_the_file_keeps_no_other_change_away() {
+    let mut now = full();
+    now.ndi.name = " ".into();
+    now.sound.as_mut().unwrap().rate = 32_000;
+    let mut body = json_of(&now);
+    body["fps"] = json!(25);
+    let ask = |body: &Value| asked(Path::new("/root"), &now, body.clone());
+    assert_eq!(ask(&body).unwrap().fps, 25);
+    // Whoever changes that part can put it right.
+    body["sound"]["device"] = json!("another");
+    let refused = ask(&body).unwrap_err();
+    assert!(refused.starts_with("sound.rate = 32000 "), "{refused}");
+}

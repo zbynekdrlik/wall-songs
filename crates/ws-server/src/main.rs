@@ -137,6 +137,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
             served.map_err(|e| e.to_string())?;
         }
         () = stopped => {}
+        never = switch.mend() => match never {},
         () = readable(root), if ends => {
             info!("config.toml can be read now, the next start takes it");
         }

@@ -8,7 +8,6 @@ use crate::config::Config;
 use crate::library::{Library, Listed, Prepared};
 use crate::show;
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -17,6 +16,7 @@ use tracing::info;
 use ws_api::PowerState;
 use ws_engine::{GpuError, Renderer, Still};
 use ws_model::{Song, Track};
+use ws_wire::file;
 
 /// The width of one picture alone, and of one in a row.
 const WIDTH: [u32; 2] = [1280, 480];
@@ -32,6 +32,10 @@ const LONGEST: f64 = 3600.0;
 /// keep the PC of the wall busy for minutes.
 const LARGEST: usize = 256 * 1024;
 const LETTERS: usize = 500;
+
+/// What a tool answers that needs more than files.
+pub const OFF: &str = "wall-songs is off: until somebody turns it on, nothing is drawn, and nobody \
+    knows the event or which files are broken";
 
 pub struct Bench {
     root: PathBuf,
@@ -52,7 +56,7 @@ struct Cards {
 impl Cards {
     fn remove(&mut self, size: &[u32; 2]) -> Result<Option<Renderer>, String> {
         if self.off {
-            return Err("wall-songs is off: until somebody turns it on, nothing is drawn".into());
+            return Err(OFF.into());
         }
         Ok(self.open.remove(size))
     }
@@ -303,29 +307,18 @@ fn replace(path: &Path, before: Option<&[u8]>, text: &str) -> std::io::Result<Op
         name.push(end);
         PathBuf::from(name)
     };
-    let new = beside(".new");
     let kept = before.map(|_| beside(&format!(".{}", stamp(OffsetDateTime::now_utc()))));
-    let replaced = write(&new, text.as_bytes())
-        .and_then(|()| match (&kept, before) {
-            (Some(kept), Some(before)) => write(kept, before),
-            _ => Ok(()),
-        })
-        .and_then(|()| std::fs::rename(&new, path));
-    if replaced.is_err() {
+    let written = match (&kept, before) {
+        (Some(kept), Some(before)) => file::write(kept, before),
+        _ => Ok(()),
+    };
+    let replaced = written.and_then(|()| file::replace(path, text));
+    if let (Err(_), Some(kept)) = (&replaced, &kept) {
         // What a failed attempt leaves would look like an older version. The file may not be
         // there, and the reason to tell is the first one.
-        for left in [&Some(new), &kept].into_iter().flatten() {
-            let _ = std::fs::remove_file(left);
-        }
+        let _ = std::fs::remove_file(kept);
     }
     replaced.map(|()| kept)
-}
-
-/// Writes a file as far as the disk.
-fn write(path: &Path, text: &[u8]) -> std::io::Result<()> {
-    let mut file = std::fs::File::create(path)?;
-    file.write_all(text)?;
-    file.sync_all()
 }
 
 /// A time that can stand in the name of a file on every system; a later one is sorted after it.

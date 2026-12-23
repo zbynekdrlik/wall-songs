@@ -92,6 +92,7 @@ fn turn_on(asked: RwSignal<Asked>) {
     leptos::task::spawn_local(async move {
         let refused = match ask("PUT", "/api/state", r#"{"state":"on"}"#).await {
             Ok(answer) if answer.ok() => None,
+            Ok(answer) if answer.status() == 409 => Some("práve sa robí iná zmena".into()),
             Ok(answer) => Some(reason(&answer).await),
             Err(_) => Some(LOST.into()),
         };

@@ -64,7 +64,8 @@ try {
     Assert $true 'the watchdog started the engine again'
     Wait-Until { (Get-SoundState) -eq 'waiting' } 'and the ears'
 
-    # The engine runs without administrator rights and replaces a file that the installer made.
+    # The engine replaces the file that the installer made. Whether it may do so without
+    # administrator rights is only told by the Pester tests: the user here can have them.
     $read = Invoke-WebRequest (Get-Api 'config') -UseBasicParsing -TimeoutSec 3
     $changed = $read.Content -replace '"fps":60', '"fps":50'
     Assert ($changed -ne $read.Content) 'the settings can be read'

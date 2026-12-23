@@ -174,8 +174,70 @@ fn a_state_that_cannot_be_read_is_on() {
 }
 
 #[test]
+fn a_change_that_does_not_start_is_tried_again() {
+    let root = Root::new("again-and-again");
+    let written = with_remarks(&root);
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    assert_eq!(switch(&service, "off").code, 202);
+    // The notes of the band cannot be recorded where a folder is.
+    let logs = std::fs::read_dir(root.path.join("logs")).unwrap();
+    let notes = logs.map(|file| file.unwrap().path()).find(|path| {
+        let name = path.file_name().unwrap().to_string_lossy();
+        name.starts_with("notes.")
+    });
+    let notes = notes.unwrap();
+    std::fs::remove_file(&notes).unwrap();
+    std::fs::create_dir(&notes).unwrap();
+    let failed = switch(&service, "on");
+    assert!(failed.error(500).contains("logs"), "{}", failed.body);
+    let status = service.status().unwrap();
+    assert_eq!(status.state, PowerState::On);
+    assert_eq!(status.engine.state, EngineState::Failed);
+    assert_eq!(status.health(), Health::Bad);
+    // It is on, so a change of the settings has to start it, and says that it does not.
+    let now = read(&service, "/api/config");
+    let mut new = now.body.clone();
+    new["fps"] = json!(25);
+    let failed = configure(&service, now.tag(), &new);
+    assert!(failed.error(500).contains("logs"), "{}", failed.body);
+    assert_eq!(file(&root), written.replace("fps = 30", "fps = 25"));
+
+    logged(&root.path, "it still does not start");
+    std::fs::remove_dir(&notes).unwrap();
+    let status = service.until(|s| s.engine.pictures > 0);
+    assert_eq!(status.engine.fps, 25);
+    logged(&root.path, "it works again");
+}
+
+#[test]
+fn a_page_can_do_no_more_than_turn_it_on() {
+    let root = Root::new("page");
+    let written = with_remarks(&root);
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let page = "Origin: http://songs:8940\r\n";
+    let off = r#"{"state":"off"}"#;
+    let refused = ask(&service, "PUT", "/api/state", page, off);
+    assert!(refused.error(403).contains("only turn it on"));
+    let now = read(&service, "/api/config");
+    let mut new = now.body.clone();
+    new["fps"] = json!(25);
+    let page_for = format!("If-Match: *\r\n{page}");
+    let refused = ask(&service, "PUT", "/api/config", &page_for, &new.to_string());
+    assert!(refused.error(403).contains("only turn it on"));
+    assert_eq!(service.status().unwrap().state, PowerState::On);
+    assert_eq!(file(&root), written);
+    assert_eq!(switch(&service, "off").code, 202);
+    let on = ask(&service, "PUT", "/api/state", page, r#"{"state":"on"}"#);
+    assert_eq!((on.code, &on.body["state"]), (202, &json!("on")));
+}
+
+#[test]
 fn notes_of_a_file_are_played_again_from_the_beginning() {
     let root = Root::with_songs("again");
+    // Whoever plays them wants to see them now.
+    root.write("state.json", r#"{"state":"off"}"#);
     let mut service = root.replay("0 deck 6\n0 main 1\n1 main 3\n");
     for _ in 0..2 {
         service.until(|s| s.midi.state == MidiState::Ended);
@@ -258,6 +320,20 @@ fn the_settings_are_changed_in_the_file_and_the_picture_follows() {
     );
     assert!(text.starts_with(&expected), "{text}");
     counted(&root, "the configuration is changed before=", 2);
+
+    // The same again is no change, but it takes over what somebody wrote into the file.
+    let same = configure(&service, small.tag(), &new);
+    assert_eq!((same.code, same.tag()), (200, small.tag()));
+    let by_hand = text.replace("fps = 30", "fps = 20 # by hand");
+    root.write("config.toml", &by_hand);
+    let read_again = read(&service, "/api/config");
+    let same = configure(&service, read_again.tag(), &read_again.body);
+    assert_eq!((same.code, same.tag()), (200, read_again.tag()));
+    assert_eq!(service.until(|s| s.engine.pictures > 0).engine.fps, 20);
+    assert_eq!(file(&root), by_hand);
+    counted(&root, "the configuration is changed before=", 2);
+    new = same.body.clone();
+    let small = same;
 
     // While it is off, the new values wait.
     assert_eq!(switch(&service, "off").code, 202);

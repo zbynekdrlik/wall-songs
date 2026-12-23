@@ -6,7 +6,7 @@
 //! where they come from (`Origin`), programs do not.
 
 use crate::VERSION;
-use crate::bench::{Bench, Drawn, Phrase};
+use crate::bench::{Bench, Drawn, OFF, Phrase};
 use crate::board::Board;
 use crate::library::SAMPLE_SONG;
 use base64::Engine;
@@ -19,6 +19,7 @@ use rmcp::{ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
+use ws_api::Status;
 use ws_model::Track;
 
 const GUIDE: &str = include_str!("../../../docs/songs.md");
@@ -136,14 +137,14 @@ impl Tools {
     /// `ready`.
     #[tool(annotations(read_only_hint = true))]
     async fn event(&self) -> Result<String, String> {
-        pretty(&self.board.status().event)
+        pretty(&self.status()?.event)
     }
 
     /// The song files, and everything that the service cannot use, with the reason.
     #[tool(annotations(read_only_hint = true))]
     async fn songs(&self) -> Result<String, String> {
+        let broken = self.status()?.songs.broken;
         let files = self.work(Bench::list).await?;
-        let broken = self.board.status().songs.broken;
         pretty(&json!({ "files": files, "broken": broken }))
     }
 
@@ -210,6 +211,15 @@ impl Tools {
         let phrase = which.into();
         let drawn = self.work(move |bench| bench.row(&phrase, from, to, count));
         Ok(shown(drawn.await?))
+    }
+
+    /// Not while it is off: then it would say that there is no event and nothing is broken.
+    fn status(&self) -> Result<Status, String> {
+        let status = self.board.status();
+        if status.is_off() {
+            return Err(OFF.into());
+        }
+        Ok(status)
     }
 
     /// Files and the graphics card take their time: not on the threads of the page.

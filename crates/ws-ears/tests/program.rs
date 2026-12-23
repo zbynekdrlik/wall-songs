@@ -190,10 +190,21 @@ fn while_it_is_off_there_is_no_device() {
     ears.until(listens);
     // A file that cannot be read switches nothing off.
     std::fs::write(ears.root.join("state.json"), "off").unwrap();
-    ears.log_with("it stays on error=\"state.json: ");
+    ears.log_with("it stays as it is error=\"state.json: state: ");
     let now = clock::now();
     let after = ears.until(|message| message.sound.is_some_and(|(at, _)| at > now));
     assert_eq!(after.state, State::Unconnected);
+    // Nor on.
+    power::write(&ears.root, PowerState::Off).unwrap();
+    ears.until(nothing);
+    let odd = r#"{"state":"never"}"#;
+    std::fs::write(ears.root.join("state.json"), odd).unwrap();
+    ears.log_with("unknown variant `never`");
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end {
+        let message = ears.hear();
+        assert!(nothing(&message), "{message:?}");
+    }
 }
 
 #[test]

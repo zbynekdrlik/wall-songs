@@ -170,6 +170,14 @@ async fn the_event_and_the_songs_are_told() {
     let file = std::path::Path::new("songs").join("900.toml");
     let listed = json!({ "number": 900, "title": "Koleda", "phrases": 2, "file": file });
     assert_eq!(songs, json!({ "files": [listed], "broken": broken }));
+
+    // An empty event would be the wrong answer.
+    site.board.clear(ws_api::PowerState::Off);
+    for tool in ["event", "songs"] {
+        assert_eq!(site.call(tool, json!({})).await, Err(OFF.into()));
+    }
+    let song = site.told("read_song", json!({ "number": 900 })).await;
+    assert_eq!(song, SONG, "a file is there all the same");
 }
 
 #[tokio::test]
