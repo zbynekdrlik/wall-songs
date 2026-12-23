@@ -70,6 +70,9 @@ function Get-DefaultConfig {
 # How the name of the MIDI port begins on which the notes of Ableton come.
 # [midi]
 # port = "Ableton-FOH"
+# The computer that sends them, and the port of its connection with this one (Bome Network has
+# 37000). With it the page and the check of the rig say when that computer is not connected.
+# from = "foh:37000"
 
 # The Dante device that receives the band for the motions: its name in the Dante network and the
 # network card, by its name in Windows or by its address. Without this part there is no sound.
@@ -89,6 +92,11 @@ function Get-DefaultConfig {
 # [presenter]
 # url = "http://presenter"
 # library = "NEW LEVEL"
+
+# The name of this PC in the rig and its addresses there, for the check of the rig.
+# [machine]
+# name = "songs"
+# addresses = ["10.0.0.7"]
 '@
 }
 

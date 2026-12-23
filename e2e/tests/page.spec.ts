@@ -68,9 +68,9 @@ test("the page shows the version and what the engine does", async ({ page, servi
   await expect(page.getByTestId("version")).toHaveText(`v${version}`);
   expect((await service.status()).version).toBe(version);
   // It draws, but NDI is not there: said in the headline, with the reason and the way out.
-  await expect(page.getByTestId("state")).toContainText("Kreslí, ale nevysiela");
+  await expect(page.getByTestId("state")).toContainText("Obraz sa kreslí, ale nevysiela");
   await expect(page.getByTestId("state")).toContainText("Install NDI 6 Runtime");
-  await expect(page.getByTestId("state")).toHaveClass("state attention");
+  await expect(page.getByTestId("state")).toHaveClass("state bad");
   await expect(page.getByTestId("rows")).toContainText("900 Narodil sa Kristus Pán (ukážka)");
   await expect(page.getByTestId("rows")).toContainText("640 × 360, 30 za sekundu");
   // The missing port is told in the same place, and who leads without notes.
@@ -90,7 +90,7 @@ test("the page shows the version and what the engine does", async ({ page, servi
 test("the engine draws on when the page is closed", async ({ page, service }) => {
   const heard = complaints(page);
   await page.goto(service.url);
-  await expect(page.getByTestId("state")).toContainText("Kreslí");
+  await expect(page.getByTestId("state")).toContainText("Obraz sa kreslí");
   const open = await service.status();
   expect(heard).toEqual([]);
   await page.close();
@@ -106,13 +106,13 @@ test("the engine draws on when the page is closed", async ({ page, service }) =>
 test("the page says when the service is gone and comes back with it", async ({ page, service }) => {
   const heard = complaints(page);
   await page.goto(service.url);
-  await expect(page.getByTestId("state")).toContainText("Kreslí");
+  await expect(page.getByTestId("state")).toContainText("Obraz sa kreslí");
 
   await service.stop();
   await expect(page.getByTestId("state")).toHaveText("Služba neodpovedá");
   await expect(page.getByTestId("state")).toHaveClass("state bad");
   service.start();
-  await expect(page.getByTestId("state")).toContainText("Kreslí, ale nevysiela");
+  await expect(page.getByTestId("state")).toContainText("Obraz sa kreslí, ale nevysiela");
 
   // Chrome itself writes a line for every attempt while nobody listens; nothing else may appear.
   const refused = /^error: WebSocket connection to .* failed: .*ERR_CONNECTION_REFUSED/;

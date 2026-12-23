@@ -2,6 +2,8 @@
 
 Ableton sends the notes it has always sent to Arena. wall-songs listens to the same MIDI port, `Ableton-FOH`, and never sends anything there. Another port: `port` under `[midi]` in `config.toml`; the beginning of its name is enough. `wall-songs ports` lists the ports of the computer.
 
+Whether the computer that sends them is connected at all is watched with `from` ([`status.md`](status.md)).
+
 ## What a note means
 
 | Channel | Note n |

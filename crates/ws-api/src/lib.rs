@@ -1,22 +1,25 @@
 //! What wall-songs says about itself: `GET /api/status` and every message of `GET /api/ws`.
 //! The service fills it; the page and the tray read it. What the page `/live` shows and what is
-//! tapped there is in [`live`].
+//! tapped there is in [`live`], what is wrong in [`troubles`].
 
 mod live;
+mod troubles;
 
 pub use live::{ChosenBy, Line, Live, Place, Source, Tap};
 use serde::{Deserialize, Serialize};
+pub use troubles::{Health, Trouble};
 
 /// The port of the service unless its configuration says otherwise.
 pub const DEFAULT_PORT: u16 = 8940;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Status {
     pub version: String,
     pub uptime_s: u64,
     pub engine: Engine,
     pub output: Output,
     pub midi: Midi,
+    #[serde(default)]
     pub sound: Sound,
     #[serde(default)]
     pub presenter: Presenter,
@@ -126,6 +129,9 @@ pub struct Output {
     /// How many programs receive the stream now.
     pub receivers: u32,
     pub sent: u64,
+    /// How many a second went out in the last while. `None` until that while is over.
+    #[serde(default)]
+    pub rate: Option<f32>,
     /// From the moment a picture is due until it is handed to NDI.
     pub ready: Spread,
     /// The time NDI takes for one picture.
@@ -162,6 +168,31 @@ pub struct Midi {
     pub notes: u64,
     /// The last one that asked for a song or a phrase.
     pub last: Option<LastNote>,
+    /// The computer that sends the notes. `None` when the configuration does not name it.
+    #[serde(default)]
+    pub link: Option<Link>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkState {
+    /// Nobody looked yet.
+    #[default]
+    Starting,
+    Up,
+    Down,
+    /// Nobody can say it now.
+    Unknown,
+}
+
+/// Whether another computer is connected to this one.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Link {
+    /// Its name and the port of the connection.
+    pub with: String,
+    pub state: LinkState,
+    /// Why nobody can say it.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +243,25 @@ pub enum SoundState {
     MadeUp,
 }
 
+impl SoundState {
+    /// Why the band is not heard, in the words of the operator.
+    pub fn fault(self) -> Option<&'static str> {
+        Some(match self {
+            SoundState::Missing => "program, ktorý počúva kapelu, nebeží",
+            SoundState::Foreign => "program, ktorý počúva kapelu, je z inej verzie",
+            SoundState::Waiting => "čaká na sieťovú kartu siete Dante",
+            SoundState::Refused => "sieť Dante nepúšťa wall-songs dnu",
+            SoundState::Failed => "nedá sa spustiť, skúša sa znova",
+            SoundState::Unconnected => "v Dante Controlleri mu nikto neposiela zvuk",
+            SoundState::Starting
+            | SoundState::Unset
+            | SoundState::Hearing
+            | SoundState::File
+            | SoundState::MadeUp => return None,
+        })
+    }
+}
+
 /// The sound that the motions follow.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Sound {
@@ -224,27 +274,6 @@ pub struct Sound {
     pub level: f32,
     /// For how long phrases have been coming since there was a sound the last time.
     pub unheard_s: u64,
-}
-
-impl Sound {
-    /// So long phrases may come without a sound; a song can begin softly.
-    const PATIENCE_S: u64 = 10;
-
-    /// The motions should follow the band, but they cannot.
-    fn lost(&self) -> bool {
-        match self.state {
-            SoundState::Starting | SoundState::Unset | SoundState::File | SoundState::MadeUp => {
-                false
-            }
-            SoundState::Hearing => self.unheard_s >= Sound::PATIENCE_S,
-            SoundState::Missing
-            | SoundState::Foreign
-            | SoundState::Waiting
-            | SoundState::Refused
-            | SoundState::Failed
-            | SoundState::Unconnected => true,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -360,86 +389,6 @@ pub struct Spread {
     pub max: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Health {
-    /// The picture is drawn and sent.
-    Good,
-    /// It is drawn, but it does not get out, or it is just starting, or something has to be done
-    /// before the band plays.
-    Attention,
-    /// Nothing is drawn.
-    Bad,
-}
-
-impl Status {
-    pub fn health(&self) -> Health {
-        match (self.engine.state, self.output.state) {
-            (EngineState::Failed, _) => Health::Bad,
-            (EngineState::Drawing, OutputState::Sending)
-                if !self.deaf() && !self.blind() && !self.unprepared() && !self.sound.lost() =>
-            {
-                Health::Good
-            }
-            _ => Health::Attention,
-        }
-    }
-
-    /// No note can come in.
-    fn deaf(&self) -> bool {
-        self.midi.state == MidiState::Missing
-    }
-
-    /// No slide can come in, although it should.
-    fn blind(&self) -> bool {
-        self.presenter.state == PresenterState::Lost
-    }
-
-    /// The nearest event has a song that would have no text, or nobody can say whether it has one.
-    fn unprepared(&self) -> bool {
-        let untold = |song: &EventSong| {
-            song.readiness == Readiness::Unknown && self.event.slides_error.is_some()
-        };
-        let mut songs = self.event.songs.iter();
-        songs.any(|song| song.readiness.is_alarm() || untold(song))
-    }
-
-    /// The state in one short line for the operator (Slovak, like the whole page).
-    pub fn headline(&self) -> &'static str {
-        match (self.engine.state, self.output.state) {
-            (EngineState::Failed, _) => "Nekreslí sa",
-            (EngineState::Starting, _) => "Spúšťa sa",
-            (EngineState::Drawing, OutputState::Sending) if self.deaf() => {
-                "Obraz sa vysiela, ale chýba MIDI port"
-            }
-            (EngineState::Drawing, OutputState::Sending) if self.blind() => {
-                "Obraz sa vysiela, ale Presenter neodpovedá"
-            }
-            (EngineState::Drawing, OutputState::Sending) if self.unprepared() => {
-                "Obraz sa vysiela, ale skladba akcie nie je pripravená"
-            }
-            // A text that is missing is worse than one that moves without the band.
-            (EngineState::Drawing, OutputState::Sending) if self.sound.lost() => {
-                "Obraz sa vysiela, ale nepočuť kapelu"
-            }
-            (EngineState::Drawing, OutputState::Sending) => "Obraz sa vysiela",
-            (EngineState::Drawing, OutputState::Starting) => "Kreslí, vysielanie sa spúšťa",
-            (EngineState::Drawing, OutputState::Unavailable) => "Kreslí, ale nevysiela",
-        }
-    }
-
-    /// The reasons behind a state that is not good.
-    pub fn errors(&self) -> impl Iterator<Item = &str> {
-        let errors = [
-            &self.engine.error,
-            &self.output.error,
-            &self.midi.error,
-            &self.sound.error,
-            &self.presenter.error,
-        ];
-        errors.into_iter().filter_map(|error| error.as_deref())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -477,144 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn it_is_good_only_when_the_picture_gets_out() {
-        use {EngineState as E, OutputState as O};
-        let cases = [
-            (E::Drawing, O::Sending, Health::Good, "Obraz sa vysiela"),
-            (
-                E::Drawing,
-                O::Unavailable,
-                Health::Attention,
-                "Kreslí, ale nevysiela",
-            ),
-            (
-                E::Drawing,
-                O::Starting,
-                Health::Attention,
-                "Kreslí, vysielanie sa spúšťa",
-            ),
-            (E::Starting, O::Starting, Health::Attention, "Spúšťa sa"),
-            (E::Failed, O::Sending, Health::Bad, "Nekreslí sa"),
-        ];
-        for (engine, output, health, headline) in cases {
-            let status = status(engine, output);
-            assert_eq!(status.health(), health, "{engine:?} {output:?}");
-            assert_eq!(status.headline(), headline);
-        }
-    }
-
-    #[test]
-    fn without_the_midi_port_it_is_not_good() {
-        let mut deaf = status(EngineState::Drawing, OutputState::Sending);
-        deaf.midi.state = MidiState::Missing;
-        assert_eq!(deaf.health(), Health::Attention);
-        assert_eq!(deaf.headline(), "Obraz sa vysiela, ale chýba MIDI port");
-        // A picture that does not get out is the worse trouble.
-        deaf.output.state = OutputState::Unavailable;
-        assert_eq!(deaf.headline(), "Kreslí, ale nevysiela");
-        for state in [MidiState::Starting, MidiState::Replay, MidiState::Ended] {
-            let mut status = status(EngineState::Drawing, OutputState::Sending);
-            status.midi.state = state;
-            assert_eq!(status.health(), Health::Good, "{state:?}");
-        }
-    }
-
-    #[test]
-    fn without_the_band_it_is_not_good() {
-        use SoundState as S;
-        for (state, unheard_s, lost) in [
-            (S::Starting, 99, false),
-            (S::Unset, 99, false),
-            (S::File, 99, false),
-            (S::MadeUp, 99, false),
-            (S::Hearing, 9, false),
-            (S::Hearing, 10, true),
-            (S::Missing, 0, true),
-            (S::Foreign, 0, true),
-            (S::Waiting, 0, true),
-            (S::Refused, 0, true),
-            (S::Failed, 0, true),
-            (S::Unconnected, 0, true),
-        ] {
-            let mut status = status(EngineState::Drawing, OutputState::Sending);
-            (status.sound.state, status.sound.unheard_s) = (state, unheard_s);
-            let (health, headline) = if lost {
-                (Health::Attention, "Obraz sa vysiela, ale nepočuť kapelu")
-            } else {
-                (Health::Good, "Obraz sa vysiela")
-            };
-            assert_eq!(status.health(), health, "{state:?} {unheard_s}");
-            assert_eq!(status.headline(), headline);
-            // Texts that do not come are the worse trouble.
-            status.event.songs = vec![song(1, Readiness::Textless)];
-            let unprepared = "Obraz sa vysiela, ale skladba akcie nie je pripravená";
-            assert_eq!(status.headline(), unprepared);
-            status.presenter.state = PresenterState::Lost;
-            let blind = "Obraz sa vysiela, ale Presenter neodpovedá";
-            assert_eq!(status.headline(), blind);
-            status.midi.state = MidiState::Missing;
-            assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
-        }
-    }
-
-    #[test]
-    fn a_lost_presenter_needs_attention_and_one_that_is_off_does_not() {
-        for (state, health) in [
-            (PresenterState::Off, Health::Good),
-            (PresenterState::Connecting, Health::Good),
-            (PresenterState::Connected, Health::Good),
-            (PresenterState::Lost, Health::Attention),
-        ] {
-            let mut status = status(EngineState::Drawing, OutputState::Sending);
-            status.presenter.state = state;
-            assert_eq!(status.health(), health, "{state:?}");
-            let told = status.headline() == "Obraz sa vysiela, ale Presenter neodpovedá";
-            assert_eq!(told, state == PresenterState::Lost);
-            // Without notes nothing goes on at all.
-            status.midi.state = MidiState::Missing;
-            assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
-        }
-    }
-
-    #[test]
-    fn a_song_of_the_event_without_a_text_is_not_good() {
-        let mut status = status(EngineState::Drawing, OutputState::Sending);
-        let ready = song(1, Readiness::Ready { compared: true });
-        let why = "x".to_string();
-        let differs = Readiness::Differs {
-            added: vec![],
-            missing: vec!["x".into()],
-        };
-        for (readiness, health) in [
-            (Readiness::Broken { why }, Health::Attention),
-            (Readiness::Textless, Health::Attention),
-            (Readiness::Deckless, Health::Attention),
-            (Readiness::Unknown, Health::Good),
-            (Readiness::Slides, Health::Good),
-            (differs, Health::Good),
-            (Readiness::Ready { compared: false }, Health::Good),
-        ] {
-            status.event.songs = vec![ready.clone(), song(2, readiness.clone()), ready.clone()];
-            assert_eq!(status.health(), health, "{readiness:?}");
-            let told = status.headline() == "Obraz sa vysiela, ale skladba akcie nie je pripravená";
-            assert_eq!(told, health == Health::Attention, "{readiness:?}");
-        }
-        // As long as nobody can say whether a song has slides, it may have no text.
-        status.event.slides_error = Some("no answer".into());
-        for (readiness, health) in [
-            (Readiness::Unknown, Health::Attention),
-            (Readiness::Slides, Health::Good),
-        ] {
-            status.event.songs = vec![ready.clone(), song(2, readiness)];
-            assert_eq!(status.health(), health);
-        }
-        // No note at all is the worse trouble.
-        status.event.songs = vec![song(1, Readiness::Textless)];
-        status.midi.state = MidiState::Missing;
-        assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
-    }
-
-    #[test]
     fn a_tempo_more_than_three_percent_off_differs() {
         let differs = |tapped| {
             let file = Some(100.0);
@@ -629,20 +440,6 @@ mod tests {
         for other in [96.9, 103.1, 48.0, 51.6, 75.0, 150.0, 194.0, 206.1] {
             assert!(differs(Some(other)), "{other}");
         }
-    }
-
-    #[test]
-    fn all_errors_are_told() {
-        let mut all = status(EngineState::Failed, OutputState::Unavailable);
-        assert_eq!(all.errors().count(), 0);
-        all.engine.error = Some("no card".into());
-        all.output.error = Some("no NDI".into());
-        all.midi.error = Some("no port".into());
-        all.sound.error = Some("no sound".into());
-        all.presenter.error = Some("no answer".into());
-        let told: Vec<_> = all.errors().collect();
-        let all = ["no card", "no NDI", "no port", "no sound", "no answer"];
-        assert_eq!(told, all);
     }
 
     #[test]
@@ -684,10 +481,11 @@ mod tests {
 
         // A page or an icon that is newer than the service: it says nothing about these yet.
         let mut older = serde_json::to_value(&status).unwrap();
-        for part in ["presenter", "event"] {
+        for part in ["sound", "presenter", "event"] {
             older.as_object_mut().unwrap().remove(part);
         }
         let older: Status = serde_json::from_value(older).unwrap();
+        assert_eq!(older.sound, Sound::default());
         assert_eq!(older.event, Event::default());
         assert_eq!(older.songs, status.songs);
     }

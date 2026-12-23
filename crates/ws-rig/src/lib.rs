@@ -7,4 +7,5 @@
 
 pub mod ableset;
 mod http;
+pub mod link;
 pub mod presenter;

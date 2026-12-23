@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use ws_api::{
-    Asks, ChosenBy, EngineState, Health, Lead, Live, MidiState, OutputState, Place, PresenterState,
-    SoundState, Source, Status, Tap,
+    Asks, ChosenBy, EngineState, Health, Lead, LinkState, Live, MidiState, OutputState, Place,
+    PresenterState, SoundState, Source, Status, Tap,
 };
 use ws_model::Sound;
 use ws_wire::{State, clock};
@@ -718,9 +718,54 @@ fn without_the_port_it_draws_and_says_what_is_missing() {
     let status = service.until(|s| s.engine.pictures > 0 && s.midi.state == MidiState::Missing);
     assert!(status.midi.error.is_some());
     assert_eq!(status.midi.port.as_deref(), Some("no-port-here"));
-    assert_eq!(status.health(), Health::Attention);
+    assert_eq!(status.health(), Health::Bad);
     service.until(|s| s.engine.pictures > status.engine.pictures);
     assert!(log_of(&root.path).contains("no notes can come"));
+}
+
+#[test]
+fn the_check_of_the_rig_reads_whether_the_computer_with_ableton_is_there() {
+    let computer = TcpListener::bind("127.0.0.1:0").unwrap();
+    let from = computer.local_addr().unwrap();
+    let root = Root::new("link");
+    let config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    let machine = "[machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]";
+    root.write(
+        "config.toml",
+        &format!("{config}\nfrom = \"{from}\"\n{machine}"),
+    );
+    let mut service = root.start();
+    let state = |s: &Status| s.midi.link.as_ref().map(|link| link.state);
+    service.until(|s| s.engine.pictures > 0 && state(s) == Some(LinkState::Down));
+
+    let answer = |service: &Service| -> Value {
+        let (head, body) = service.get("/api/status").unwrap();
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        serde_json::from_str(&body).unwrap()
+    };
+    let told = |answer: &Value| {
+        let problems = answer["problems"].as_array().unwrap().clone();
+        let about = |text: &&Value| text.as_str().unwrap().contains("Počítač s Abletonom");
+        problems.iter().filter(about).count()
+    };
+    let down = answer(&service);
+    assert_eq!(
+        (&down["app"], &down["contract"]),
+        (&json!("wall-songs"), &json!(2))
+    );
+    assert_eq!(down["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(down["machine"]["name"], "songs");
+    assert_eq!((&down["health"], told(&down)), (&json!("bad"), 1));
+
+    let caller = TcpStream::connect(from).unwrap();
+    service.until(|s| state(s) == Some(LinkState::Up));
+    let up = answer(&service);
+    // There is no NDI here, so it stays bad; but nobody complains about the computer any more.
+    assert_eq!((&up["health"], told(&up)), (&json!("bad"), 0));
+    assert_eq!(up["run_id"], down["run_id"]);
+    drop((caller, computer));
+    service.until(|s| state(s) == Some(LinkState::Down));
+    assert!(log_of(&root.path).contains("is not connected"));
 }
 
 #[test]
@@ -905,8 +950,15 @@ async fn a_page_gets_the_state_every_second() {
     let start = Instant::now();
     for _ in 0..4 {
         let message = socket.next().await.unwrap().unwrap();
-        let status: Status = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        let text = message.to_text().unwrap();
+        let status: Status = serde_json::from_str(text).unwrap();
         pictures.push(status.engine.pictures);
+        // It is the same as the answer to one question.
+        let report: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            (&report["app"], &report["health"]),
+            (&"wall-songs".into(), &"bad".into())
+        );
     }
     // The first one comes at once, the others one second apart.
     let took = start.elapsed().as_secs_f32();

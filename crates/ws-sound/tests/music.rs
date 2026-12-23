@@ -46,8 +46,10 @@ fn every_drum_is_heard_and_the_rest_of_the_band_is_not_taken_for_one() {
         let sounds = hear(&piece.sound);
         // A crash cymbal together with a bass drum has everything a snare has; strings that begin
         // and the first "s" of a voice after silence are the loudest there is at that moment.
+        // Strings go up and down by themselves; under a hi-hat that can look like a ring.
         let (kicks, snares) = match piece.name {
             "the whole band" => (0, 2),
+            "the band without a snare, with strings" => (0, 1),
             "slow strings" => (1, 0),
             "strings and a voice" => (1, 1),
             _ => (0, 0),

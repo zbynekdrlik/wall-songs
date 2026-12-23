@@ -269,6 +269,30 @@ mod tests {
         Content::prepare(song, &theme("Anton"), &Fonts::built_in()).unwrap()
     }
 
+    #[test]
+    fn the_second_text_has_its_room_under_the_main_one() {
+        // A wall 1000 high, whose middle is 40 under that of the canvas and 60 to its right.
+        let (top, bottom, left, right) = (80.0, 1080.0, 420.0, 1620.0);
+        let area = ws_model::Area {
+            top,
+            bottom,
+            left,
+            right,
+        };
+        let same = |room: &Area, centre: [f32; 2], size: [f32; 2], capital: f32| {
+            let got = [room.centre, room.size, [room.capital, 0.0]].concat();
+            let expected = [centre, size, [capital, 0.0]].concat();
+            let near = got.iter().zip(&expected).all(|(a, b)| (a - b).abs() < 0.01);
+            assert!(near, "{got:?} is not {expected:?}");
+        };
+        let [main, second] = rooms(&area, SecondPlace::Below);
+        same(&main, [60.0, 70.0], [1200.0, 780.0], 230.0);
+        same(&second, [60.0, -455.0], [1200.0, 170.0], 119.0);
+        for room in rooms(&area, SecondPlace::Centre) {
+            same(&room, [60.0, -40.0], [1200.0, 1000.0], 230.0);
+        }
+    }
+
     fn main_at(phrase: usize, seconds: f64) -> Stage {
         [Some(Playing::new(phrase, seconds)), None]
     }

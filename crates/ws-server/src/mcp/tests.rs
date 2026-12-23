@@ -3,6 +3,7 @@
 use super::*;
 use crate::decks::Decks;
 use crate::event::{File, Files};
+use crate::report::Service;
 use crate::web;
 use rmcp::model::CallToolRequestParams;
 use rmcp::service::RunningService;
@@ -26,7 +27,12 @@ impl Site {
         let root = std::env::temp_dir().join(format!("ws-mcp-{name}-{}", std::process::id()));
         std::fs::create_dir_all(root.join("songs")).unwrap();
         let board = Arc::new(Board::default());
-        let router = web::router(board.clone(), Arc::new(|_| {}), root.clone());
+        let router = web::router(
+            board.clone(),
+            Service::new(None),
+            Arc::new(|_| {}),
+            root.clone(),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, router).await });

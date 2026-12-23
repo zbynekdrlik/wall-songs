@@ -368,6 +368,15 @@ pub fn pieces() -> Vec<Piece> {
     mix.each(&eighths, 0.12, &hat(0.03));
     piece("a drum kit", mix, &odd, &even);
 
+    // Every second snare is played half as high.
+    let mut mix = silence();
+    mix.each(&odd, 0.5, &kick());
+    for (at, gain) in even.iter().zip([0.4, 0.2].into_iter().cycle()) {
+        mix.add(*at, gain, &snare());
+    }
+    mix.each(&eighths, 0.12, &hat(0.03));
+    piece("a drum kit with loud and soft snares", mix, &odd, &even);
+
     let mut mix = silence();
     let (fourths, before) = (times(2.0, 2.0, 7), times(1.875, 2.0, 7));
     let snares: Vec<f32> = before.into_iter().chain(fourths).collect();
@@ -394,6 +403,21 @@ pub fn pieces() -> Vec<Piece> {
     mix.each(&times(0.8, 1.3, 11), 0.25, &voice(330.0, 1.0));
     mix.add(0.0, 0.15, &pad(&[220.0, 277.2, 329.6], 16.0));
     piece("the whole band", mix, &odd, &even);
+
+    // A verse before the snare comes in: the hi-hats hiss, and the bass guitar has a body.
+    let mut mix = silence();
+    mix.each(&odd, 0.45, &kick());
+    mix.each(&eighths, 0.1, &hat(0.03));
+    walk(&mut mix, 0.2);
+    mix.each(&odd, 0.2, &guitar(&chord, 0.95));
+    piece("the band without a snare", mix, &odd, &[]);
+    let mut mix = silence();
+    mix.each(&beats, 0.45, &kick());
+    mix.each(&eighths, 0.12, &hat(0.12));
+    walk(&mut mix, 0.2);
+    mix.each(&odd, 0.2, &guitar(&chord, 0.95));
+    mix.add(0.0, 0.15, &pad(&[220.0, 277.2, 329.6], 16.0));
+    piece("the band without a snare, with strings", mix, &beats, &[]);
 
     let mut mix = silence();
     mix.add(0.0, 0.5, &pad(&[110.0, 220.0, 277.2, 329.6], 8.0));

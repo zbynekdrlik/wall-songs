@@ -6,6 +6,7 @@ use crate::board::Board;
 use crate::input::{Arrived, Inlet, Input};
 use crate::live::{Shown, meaning};
 use crate::mcp;
+use crate::report::Service;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
@@ -18,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tracing::{debug, info};
-use ws_api::{Status, Tap};
+use ws_api::Tap;
 
 /// How often a page gets the state, or at least a sign that the service is there.
 const EVERY: Duration = Duration::from_secs(1);
@@ -31,10 +32,16 @@ struct Page;
 #[derive(Clone)]
 struct Shared {
     board: Arc<Board>,
+    service: Arc<Service>,
     inlet: Inlet,
 }
 
-pub fn router(board: Arc<Board>, inlet: Inlet, root: std::path::PathBuf) -> Router {
+pub fn router(
+    board: Arc<Board>,
+    service: Service,
+    inlet: Inlet,
+    root: std::path::PathBuf,
+) -> Router {
     let page = || async { file("index.html") };
     Router::new()
         .route_service("/mcp", mcp::service(board.clone(), root))
@@ -48,15 +55,20 @@ pub fn router(board: Arc<Board>, inlet: Inlet, root: std::path::PathBuf) -> Rout
             "/{*path}",
             get(|Path(path): Path<String>| async move { file(&path) }),
         )
-        .with_state(Shared { board, inlet })
+        .with_state(Shared {
+            board,
+            service: Arc::new(service),
+            inlet,
+        })
 }
 
-async fn status(State(shared): State<Shared>) -> Json<Status> {
-    Json(shared.board.status())
+async fn status(State(shared): State<Shared>) -> Response {
+    let report = shared.service.report(shared.board.status());
+    Json(report).into_response()
 }
 
 async fn follow(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
-    upgrade.on_upgrade(|socket| push(socket, shared.board))
+    upgrade.on_upgrade(|socket| push(socket, shared))
 }
 
 async fn follow_live(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
@@ -82,13 +94,14 @@ async fn tap(State(shared): State<Shared>, Json(tap): Json<Tap>) -> Response {
     }
 }
 
-async fn push(mut socket: WebSocket, board: Arc<Board>) {
+/// The same as `GET /api/status`, every second.
+async fn push(mut socket: WebSocket, shared: Shared) {
     let mut tick = tokio::time::interval(EVERY);
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                let status = board.status();
-                if !say(&mut socket, Some(&status)).await {
+                let report = shared.service.report(shared.board.status());
+                if !say(&mut socket, Some(&report)).await {
                     return;
                 }
             }

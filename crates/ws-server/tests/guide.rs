@@ -119,6 +119,7 @@ fn the_configuration_of_the_installer_shows_the_defaults() {
     // These have no default; the lines show how they are written.
     assert!(shown.song.take().is_some() && shown.theme.take().is_some());
     assert!(shown.ableset.url.take().is_some() && shown.presenter.url.take().is_some());
+    assert!(shown.midi.from.take().is_some() && shown.machine.take().is_some());
     assert_eq!(shown, Config::default());
     let written: Config = toml::from_str(text).unwrap();
     assert_eq!(written, Config::default(), "all of it is a remark");
