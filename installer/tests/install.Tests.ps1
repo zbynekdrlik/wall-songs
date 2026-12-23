@@ -67,6 +67,12 @@ Describe 'Versions side by side' {
         Install-AppFiles -Source $source -Root $root -Version '0.2.0' | Out-Null
         Get-CurrentVersion $root | Should -Be '0.1.0'
     }
+    It 'lets the engine replace the configuration, which has no administrator rights' {
+        Add-Version '0.1.0'
+        $rules = (Get-Acl (Join-Path $root 'config.toml')).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])
+        $users = $rules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' }
+        "$($users.FileSystemRights)" | Should -Match 'Modify'
+    }
     It 'never writes over the configuration' {
         Add-Version '0.1.0'
         Get-Content (Join-Path $root 'config.toml') -Raw | Should -Match '# name = "TXT"'
@@ -223,12 +229,25 @@ Describe 'Wait-WallSongs' {
             if ($Sound) { $status.sound = @{ state = $Sound; error = $null } }
             $global:answers.Enqueue(($status | ConvertTo-Json | ConvertFrom-Json))
         }
+        function Add-Switched([string]$Version, [string]$State) {
+            $nothing = @{ state = 'starting'; error = $null }
+            $status = @{ version = $Version; state = $State; engine = $nothing; sound = $nothing }
+            $global:answers.Enqueue(($status | ConvertTo-Json | ConvertFrom-Json))
+        }
     }
     AfterAll { Remove-Variable -Name answers -Scope Global }
     It 'waits until it is known whether the ears run' {
         Add-Answer 'starting'
         Add-Answer 'missing'
         (Wait-WallSongs -Root $root -Version '1.2.3').sound.state | Should -Be 'missing'
+    }
+    It 'does not wait for a picture while somebody has turned it off' {
+        Add-Switched '1.2.3' 'on'
+        Add-Switched '1.2.2' 'off'
+        Add-Switched '1.2.3' 'off'
+        $status = Wait-WallSongs -Root $root -Version '1.2.3'
+        "$($status.version) $($status.state)" | Should -Be '1.2.3 off'
+        $global:answers.Count | Should -Be 0
     }
     It 'does not ask a version from before the ears about them' {
         Add-Answer ''

@@ -22,8 +22,15 @@ function Wait-Until([scriptblock]$Holds, [string]$What, [int]$WaitS = 30) {
     Write-Host "ok: $What"
 }
 
-function Get-SoundState {
-    (Invoke-RestMethod "http://127.0.0.1:$(Get-ServicePort $root)/api/status" -TimeoutSec 3).sound.state
+function Get-Api([string]$Name) { "http://127.0.0.1:$(Get-ServicePort $root)/api/$Name" }
+
+function Get-Status { Invoke-RestMethod (Get-Api 'status') -TimeoutSec 3 }
+
+function Get-SoundState { (Get-Status).sound.state }
+
+function Set-State([string]$State) {
+    $body = @{ state = $State } | ConvertTo-Json
+    Invoke-RestMethod (Get-Api 'state') -Method Put -ContentType 'application/json' -Body $body -TimeoutSec 10
 }
 
 function Assert([bool]$Holds, [string]$What) {
@@ -56,6 +63,25 @@ try {
     Wait-WallSongs -Root $root -Version $version -WaitS 150 | Out-Null
     Assert $true 'the watchdog started the engine again'
     Wait-Until { (Get-SoundState) -eq 'waiting' } 'and the ears'
+
+    # The engine runs without administrator rights and replaces a file that the installer made.
+    $read = Invoke-WebRequest (Get-Api 'config') -UseBasicParsing -TimeoutSec 3
+    $changed = $read.Content -replace '"fps":60', '"fps":50'
+    Assert ($changed -ne $read.Content) 'the settings can be read'
+    $tag = @{ 'If-Match' = "$($read.Headers['ETag'])" }
+    $now = Invoke-RestMethod (Get-Api 'config') -Method Put -ContentType 'application/json' -Headers $tag -Body $changed -TimeoutSec 10
+    Assert ($now.fps -eq 50) 'and changed'
+    $file = Get-Content (Join-Path $root 'config.toml') -Raw
+    Assert ($file -match '(?m)^fps = 50' -and $file -match '# wall-songs. Every key is optional') 'the remarks in config.toml stay'
+    Wait-Until { (Get-Status).engine.fps -eq 50 } 'the picture follows the settings' 60
+
+    Assert ((Set-State 'off').state -eq 'off') 'it can be turned off'
+    $status = & (Join-Path $Bundle 'install.ps1') -Root $root -User $user | Out-String | ConvertFrom-Json
+    Assert ($status.version -eq $version -and $status.state -eq 'off') 'an update leaves it off'
+    Assert ((Get-Status).engine.pictures -eq 0) 'and nothing is drawn'
+    Assert ((Set-State 'on').state -eq 'on') 'it can be turned on'
+    Wait-Until { (Get-Status).engine.state -eq 'drawing' } 'it draws again' 60
+    Wait-Until { (Get-SoundState) -eq 'waiting' } 'the ears listen again'
 
     & (Join-Path $Bundle 'install.ps1') -Root $root -User $user | Out-Null
     Assert (@(Get-Process -Name 'wall-songs').Count -eq 1) 'installed over a running engine, one engine runs'

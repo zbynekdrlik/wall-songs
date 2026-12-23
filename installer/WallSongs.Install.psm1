@@ -120,6 +120,8 @@ function Install-AppFiles([string]$Source, [string]$Root, [string]$Version) {
     }
     $config = Join-Path $Root 'config.toml'
     if (-not (Test-Path $config)) { Set-Content -Path $config -Value (Get-DefaultConfig) }
+    # The settings can be changed over the network, and then the engine replaces the file.
+    Set-Access $config '/grant', '*S-1-5-32-545:M'
     $dir
 }
 
@@ -153,10 +155,11 @@ function Complete-Install([string]$Root, [string]$Version) {
     }
 }
 
-function Set-Access([string]$Folder, [string[]]$Change) {
-    New-Item -ItemType Directory -Force $Folder | Out-Null
-    & icacls.exe $Folder $Change /Q | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "icacls ended with $LASTEXITCODE for $Folder" }
+# Of a file, or of a folder, which is made when it is not there.
+function Set-Access([string]$Path, [string[]]$Change) {
+    if (-not (Test-Path $Path)) { New-Item -ItemType Directory $Path | Out-Null }
+    & icacls.exe $Path $Change /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls ended with $LASTEXITCODE for $Path" }
 }
 
 # The programs run as the desktop user without administrator rights, but the installer makes the
@@ -268,8 +271,13 @@ function Get-SoundText($Status) {
     "$($Status.sound.state) $($Status.sound.error)".Trim()
 }
 
+# Whether somebody has turned it off, which lasts over an update. Older versions are always on.
+function Test-IsOff($Status) {
+    [bool]$Status.PSObject.Properties['state'] -and $Status.state -eq 'off'
+}
+
 # Waits until the service answers with this version, draws and knows whether the ears run, which
-# it does after two seconds. Returns its state.
+# it does after two seconds; while it is off, the answer is enough. Returns its state.
 function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
     $uri = "http://127.0.0.1:$(Get-ServicePort $Root)/api/status"
     $end = (Get-Date).AddSeconds($WaitS)
@@ -278,7 +286,8 @@ function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
         try {
             $status = Invoke-RestMethod -Uri $uri -TimeoutSec 3
             $sound = Get-SoundText $status
-            if ($status.version -eq $Version -and $status.engine.state -eq 'drawing' -and $sound -ne 'starting') { return $status }
+            $works = $status.engine.state -eq 'drawing' -and $sound -ne 'starting'
+            if ($status.version -eq $Version -and ($works -or (Test-IsOff $status))) { return $status }
             $last = "version $($status.version), engine $($status.engine.state) $($status.engine.error), sound $sound"
         } catch {
             $last = $_.Exception.Message
@@ -319,7 +328,11 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
         throw
     }
     Complete-Install -Root $Root -Version $version
-    Write-InstallLog $Root "$version draws on $($status.engine.adapter); NDI $($status.output.name): $($status.output.state) $($status.output.error); sound: $(Get-SoundText $status)"
+    if (Test-IsOff $status) {
+        Write-InstallLog $Root "$version is off, as it was before"
+    } else {
+        Write-InstallLog $Root "$version draws on $($status.engine.adapter); NDI $($status.output.name): $($status.output.state) $($status.output.error); sound: $(Get-SoundText $status)"
+    }
     $status
 }
 
