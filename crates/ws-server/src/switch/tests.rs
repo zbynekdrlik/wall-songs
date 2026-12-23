@@ -3,6 +3,8 @@
 use super::*;
 use crate::testing::Folder;
 use serde_json::json;
+use std::future::poll_fn;
+use std::task::Poll;
 use ws_wire::Settings;
 
 const FROM: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 1);
@@ -32,9 +34,13 @@ async fn nobody_waits_for_another_change() {
 async fn a_change_comes_to_its_end_without_who_asked_for_it() {
     let root = Folder::new("gone");
     let switch = switch(&root);
-    let asked = switch.turn(PowerState::Off, FROM);
-    let gone = tokio::time::timeout(std::time::Duration::ZERO, asked).await;
-    assert!(gone.is_err(), "it goes away while the change is made");
+    let mut asked = Box::pin(switch.turn(PowerState::Off, FROM));
+    let begun = poll_fn(|context| Poll::Ready(asked.as_mut().poll(context))).await;
+    assert!(
+        begun.is_pending(),
+        "the change is made by a task of its own"
+    );
+    drop(asked);
     drop(switch.work.lock().await);
     assert_eq!(switch.board.state(), PowerState::Off);
 }

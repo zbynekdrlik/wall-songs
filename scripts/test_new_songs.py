@@ -33,8 +33,13 @@ class NewSongs(unittest.TestCase):
         self.assertEqual(new_songs(event, [title(song(20, "slides"))]), [])
 
     def test_an_event_that_is_not_known_is_not_an_empty_one(self):
-        with self.assertRaisesRegex(ValueError, "lost"):
-            new_songs(status(state="lost"), [])
+        with self.assertRaisesRegex(ValueError, "off"):
+            new_songs(status(state="off"), [])
+
+    def test_while_ableset_is_off_there_is_nothing_to_do_and_nothing_wrong(self):
+        for state in ["asking", "lost"]:
+            # The songs are those that AbleSet said last; maybe the event is over.
+            self.assertEqual(new_songs(status(song(20, "slides"), state=state), []), [])
 
     def test_the_ticket_says_what_is_missing_and_ends_with_the_owner(self):
         for state, lack in LACKS.items():

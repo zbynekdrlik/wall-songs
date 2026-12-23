@@ -101,7 +101,7 @@ fn an_animated_text_that_no_note_can_start_is_not_ready() {
 }
 
 #[test]
-fn a_text_that_the_slides_start_needs_them_but_no_deck() {
+fn a_text_that_the_slides_start_needs_them() {
     let tuned = |texts: &[&str]| File::Slides(texts.iter().map(|text| text.to_string()).collect());
     let ours = || Some(tuned(&[BORN]));
     assert_eq!(of(ours(), Some(presentation(900, &[BORN]))), COMPARED);
@@ -109,11 +109,39 @@ fn a_text_that_the_slides_start_needs_them_but_no_deck() {
     for nothing in [None, presentation(900, &[""])] {
         assert_eq!(of(ours(), Some(nothing)), Readiness::Textless);
     }
-    let other = of(ours(), Some(presentation(900, &[BORN, "Haj"])));
-    assert_eq!(other, differs(&[], &["haj"]));
+    // Without its deck the note of the song says nothing: the last slide of the song before stays.
     let files = Files::from([(899, tuned(&[BORN]))]);
     let slides = Slides::from([(899, presentation(899, &[BORN]))]);
-    assert_eq!(readiness(899, &files, &decks(), &slides), COMPARED);
+    let without_deck = readiness(899, &files, &decks(), &slides);
+    assert_eq!(without_deck, Readiness::Deckless);
+}
+
+#[test]
+fn a_slide_is_ready_only_with_a_phrase_that_has_all_of_its_words() {
+    let of = |texts: &[&str], slides: &[&str]| {
+        let texts = texts.iter().map(|text| text.to_string());
+        of(
+            Some(File::Slides(texts.collect())),
+            Some(presentation(900, slides)),
+        )
+    };
+    assert_eq!(
+        of(
+            &[BORN, JOY],
+            &[JOY, "", "NARODIL SA\nKristus Pán - veseľme sa"]
+        ),
+        COMPARED
+    );
+    assert_eq!(of(&[BORN], &[BORN, "Haj"]), differs(&[], &["haj"]));
+    assert_eq!(of(&[BORN, "Haj"], &[BORN]), differs(&["haj"], &[]));
+    // Somebody has cut a slide in two: neither half moves as the phrase any more.
+    let words = ["narodil", "sa", "kristus", "pán", "veseľme"];
+    let cut = ["Narodil sa Kristus Pán", "veseľme sa"];
+    assert_eq!(of(&[BORN], &cut), differs(&words, &words));
+    assert_eq!(
+        of(&[JOY], &["Sa radujme"]),
+        differs(&["radujme", "sa"], &["sa", "radujme"])
+    );
 }
 
 #[test]

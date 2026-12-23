@@ -118,8 +118,8 @@ pub fn song_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_model::Track;
     use ws_model::motion::Use;
+    use ws_model::{Theme, Track};
     use ws_rig::presenter::Page;
 
     fn presentation(id: &str, number: Option<u16>, texts: &[&str]) -> Presentation {
@@ -212,6 +212,48 @@ mod tests {
         );
         assert_eq!(own.motion, Some(Uses(vec![Use::of("slam")])));
         assert_eq!(own.lock.size, Some(0.7));
+    }
+
+    #[test]
+    fn a_lane_for_one_word_never_moves_another_one() {
+        let lane = |parts: &str, only: u16| {
+            format!(
+                "[[main.{parts}]]\nset = \"glow\"\nonly = {only}\nkeys = [{{ beat = 0, to = 1 }}]\n"
+            )
+        };
+        let file = Song::from_toml(&format!(
+            "number = 20\ntitle = \"x\"\nbpm = 90\nled_by = \"presenter\"\n\
+             [[main]]\nnumber = 1\ntext = \"Haj - haj haj\"\nmotion = \"slam\"\n{}{}\
+             [[main.words]]\nset = \"y\"\nkeys = [{{ beat = 0, to = 1 }}]\n\
+             [[main.whole]]\nset = \"glow\"\nkeys = [{{ beat = 0, to = 1 }}]",
+            lane("words", 4),
+            lane("letters", 10)
+        ))
+        .unwrap();
+        // How many lanes of the words, of the letters and of the whole are left.
+        let lanes = |slide: &str| {
+            let presentation = presentation("p", Some(20), &[slide]);
+            let song = song_of(&presentation, Some(&file), &Uses::default(), &file.main);
+            assert_eq!(song.main[0].motion, file.main[0].motion, "{slide}");
+            assert!(
+                song.moves(&Theme::from_toml("").unwrap()).is_ok(),
+                "{slide}"
+            );
+            let own = &song.main[0];
+            // One lane is for all words, whichever they are.
+            assert!(
+                own.words.iter().any(|lane| lane.parts.only.is_none()),
+                "{slide}"
+            );
+            [own.words.len() - 1, own.letters.len(), own.whole.len()]
+        };
+        assert_eq!(lanes("HAJ -\nhaj haj"), [1, 1, 1]);
+        // The dash is gone: the fourth word is not there any more.
+        assert_eq!(lanes("Haj, haj haj"), [0, 0, 1]);
+        // As many as before, but the fourth is another one.
+        assert_eq!(lanes("Haj haj haj -"), [0, 0, 1]);
+        // The words are the same, their letters are not.
+        assert_eq!(lanes("Haj! - haj haj"), [1, 0, 1]);
     }
 
     #[test]

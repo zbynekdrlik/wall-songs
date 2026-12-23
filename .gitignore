@@ -4,6 +4,7 @@
 /e2e/test-results/
 /e2e/playwright-report/
 /mutants.out*/
+__pycache__/
 .env
 *.env.local
 TARGETS.md

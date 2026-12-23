@@ -436,6 +436,52 @@ test("a song that somebody else has changed is not overwritten", async ({ page, 
   expect(heard).toHaveLength(2);
 });
 
+test("a song whose file is broken meanwhile is not asked for again and again", async ({ page, idle }) => {
+  const heard = complaints(page);
+  await start(idle);
+  await page.goto(`${idle.url}/prepare/900`);
+  await filmed(page);
+  let looks = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/look")) looks += 1;
+  });
+
+  idle.write("songs/900.toml", "number = ");
+  await phrase(page, "Radujme sa!").click();
+  const trouble = page.getByTestId("trouble");
+  await expect(trouble).toContainText("songs/900.toml");
+  await page.waitForTimeout(2000);
+  expect(looks).toBe(1);
+  await expect(trouble).toContainText("songs/900.toml");
+  // The film of the phrase before says nothing about this one.
+  await expect(page.getByTestId("film-state")).not.toHaveText("Bubon v ukážke je vymyslený.");
+
+  idle.write("songs/900.toml", SONG);
+  await phrase(page, "Narodil sa Kristus Pán").click();
+  await expect(trouble).toHaveCount(0);
+  await filmed(page);
+  // Also the one that was refused.
+  await phrase(page, "Radujme sa!").click();
+  await expect(page.getByTestId("text")).toHaveValue("Radujme sa!");
+  await filmed(page);
+  const refusal = /^(4\d\d .*\/api\/prepare\/songs\/900|error: Failed to load resource: .* 4\d\d )/;
+  expect(heard.filter((line) => !refusal.test(line))).toEqual([]);
+});
+
+test("a save that did not arrive says so until it is tried again", async ({ page, idle }) => {
+  await start(idle);
+  await page.goto(`${idle.url}/prepare/900`);
+  await filmed(page);
+  await page.getByTestId("text").fill("Narodil sa nám");
+  await filmed(page);
+  await idle.stop();
+  await page.getByTestId("save").click();
+  const trouble = page.getByTestId("trouble");
+  await expect(trouble).toContainText("skús to ešte raz");
+  await page.waitForTimeout(1000);
+  await expect(trouble).toContainText("skús to ešte raz");
+});
+
 test("while wall-songs is off, the film waits until somebody turns it on", async ({ page, idle }) => {
   const heard = complaints(page);
   await start(idle);
