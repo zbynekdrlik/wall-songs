@@ -9,6 +9,9 @@ use crate::motion::{Lanes, Library, Use, Uses};
 use crate::random::noise;
 use crate::sound::{Band, Drum, Hit, Sound};
 
+mod blocks;
+pub use blocks::{Block, Blocks, Kind};
+
 /// How long a text takes to leave when something else takes its place.
 pub const LEAVE_SECONDS: f64 = 0.15;
 
@@ -114,32 +117,45 @@ impl Moves {
         own: &Lanes,
         frame: &Frame,
     ) -> Result<Moves, String> {
-        let mut moves = Moves {
+        let mut moves = Moves::none();
+        for used in &uses.0 {
+            moves.add_named(used, library, frame)?;
+        }
+        moves.add_own(own, frame)?;
+        let ways = moves.all().map(Move::way_out);
+        moves.way_out = ways.fold(0.0, f64::max);
+        Ok(moves)
+    }
+
+    fn none() -> Moves {
+        Moves {
             whole: Vec::new(),
             words: Vec::new(),
             letters: Vec::new(),
             way_out: 0.0,
-        };
-        for used in &uses.0 {
-            let motion = library.find(&used.name)?;
-            let told = |problem: &str| format!("motion {:?}: {problem}", used.name);
-            if let Some(problem) = used.problem() {
-                return Err(told(problem));
-            }
-            let groups = [&motion.whole, &motion.words, &motion.letters];
-            moves
-                .extend(groups, &Origin::Motion(used), frame)
-                .map_err(|problem| told(&problem))?;
         }
-        moves.extend(
-            [&own.whole, &own.words, &own.letters],
-            &Origin::Phrase,
-            frame,
-        )?;
-        let all = [&moves.whole, &moves.words, &moves.letters];
-        let ways = all.into_iter().flatten().map(Move::way_out);
-        moves.way_out = ways.fold(0.0, f64::max);
-        Ok(moves)
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Move> {
+        [&self.whole, &self.words, &self.letters]
+            .into_iter()
+            .flatten()
+    }
+
+    fn add_named(&mut self, used: &Use, library: &Library, frame: &Frame) -> Result<(), String> {
+        let motion = library.find(&used.name)?;
+        let told = |problem: &str| format!("motion {:?}: {problem}", used.name);
+        if let Some(problem) = used.problem() {
+            return Err(told(problem));
+        }
+        let groups = [&motion.whole, &motion.words, &motion.letters];
+        self.extend(groups, &Origin::Motion(used), frame)
+            .map_err(|problem| told(&problem))
+    }
+
+    fn add_own(&mut self, own: &Lanes, frame: &Frame) -> Result<(), String> {
+        let groups = [&own.whole, &own.words, &own.letters];
+        self.extend(groups, &Origin::Phrase, frame)
     }
 
     fn extend(

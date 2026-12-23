@@ -147,6 +147,12 @@ impl Library {
         self
     }
 
+    /// The name of every motion and what it looks like, by the alphabet.
+    pub fn all(&self) -> impl Iterator<Item = (&str, &str)> {
+        let motions = self.0.iter();
+        motions.map(|(name, motion)| (name.as_str(), motion.about.as_str()))
+    }
+
     pub(crate) fn find(&self, name: &str) -> Result<&Motion, String> {
         self.0.get(name).ok_or_else(|| {
             let names: Vec<&str> = self.0.keys().map(String::as_str).collect();
@@ -249,6 +255,9 @@ mod tests {
         let about = |name: &str| library.find(name).unwrap().about.as_str();
         assert_eq!([about("fade"), about("mine")], ["event", "song"]);
         assert_ne!(about("slam"), "event");
+        let all: Vec<_> = library.all().collect();
+        assert!(all.is_sorted(), "{all:?}");
+        assert!(all.contains(&("fade", "event")) && all.contains(&("mine", "song")));
         let error = library.find("slma").unwrap_err();
         assert!(
             error.contains("\"slma\"") && error.contains("rise, "),
