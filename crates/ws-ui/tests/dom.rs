@@ -68,10 +68,13 @@ async fn the_page_follows_the_state() {
     }));
     leptos::task::tick().await;
     assert_eq!(text("version"), "v9.8.7");
-    assert_eq!(
-        text("state"),
-        "Obraz sa kreslí, ale nevysiela".to_owned() + "no NDI <b>here</b>"
-    );
+    // The headline, its reason, and then everything else that is wrong.
+    let state = [
+        "Obraz sa kreslí, ale nevysiela",
+        "no NDI <b>here</b>",
+        "Skladba akcie nie je pripravená: 054 Nová <i>",
+    ];
+    assert_eq!(text("state"), state.concat());
     assert_eq!(part("state").class_name(), "state bad");
     assert!(text("rows").contains("Radujme sa!"));
     // The worst first above, the order of the event below.
