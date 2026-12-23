@@ -27,8 +27,8 @@ mod tests {
     #[test]
     fn a_table_that_is_not_there_is_empty_and_one_that_cannot_be_read_is_told() {
         assert_eq!(if_there(Ok(vec![1, 2])).unwrap(), [1, 2]);
-        let none: Vec<u8> = Vec::new();
-        assert_eq!(if_there(Err(ProcError::NotFound(None))).unwrap(), none);
+        let none = if_there::<u8>(Err(ProcError::NotFound(None)));
+        assert!(none.unwrap().is_empty());
         let closed = if_there::<u8>(Err(ProcError::PermissionDenied(None)));
         assert!(matches!(closed, Err(ProcError::PermissionDenied(_))));
     }
