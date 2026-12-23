@@ -1,8 +1,10 @@
 use super::*;
 use crate::acme::tests::Site;
 use crate::testing::{DAY, good_for, now, token};
-use rustls::server::ResolvesServerCert;
 use std::sync::Mutex;
+
+const HALF_A_DAY: Duration = Duration::from_secs(43_200);
+const FIVE_MINUTES: Duration = Duration::from_secs(300);
 
 /// Whoever keeps the certificate, and what comes of it.
 struct Bench {
@@ -44,10 +46,16 @@ impl Bench {
         self.told.lock().unwrap().error.clone()
     }
 
-    /// For how many days what is shown is good.
+    /// For how many days the certificate is good that whoever connects gets. The status says the
+    /// same.
     fn days(&self) -> Option<u64> {
-        let until = self.told.lock().unwrap().until?;
-        Some((until - now()).div_ceil(DAY))
+        let shown = self.shown.now();
+        let until = shown.map(|shown| {
+            let (_, read) = x509_parser::parse_x509_certificate(&shown.cert[0]).unwrap();
+            u64::try_from(read.validity().not_after.timestamp()).unwrap()
+        });
+        assert_eq!(self.told.lock().unwrap().until, until);
+        Some((until? - now()).div_ceil(DAY))
     }
 
     /// For how many days the certificate in the file is good.
@@ -68,16 +76,16 @@ async fn the_first_certificate_is_asked_for_shown_and_kept() {
     let mut keeper = bench.keeper(&state);
     keeper.begin().await;
     assert_eq!((bench.days(), bench.error()), (None, None));
-    assert_eq!(keeper.look().await, LOOK);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
     assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
     assert_eq!(bench.error(), None);
     // It is good for long: nobody is asked again, not even after a restart.
-    assert_eq!(keeper.look().await, LOOK);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
     let state = bench.state();
     let mut keeper = bench.keeper(&state);
     keeper.begin().await;
     assert_eq!(bench.days(), Some(90));
-    assert_eq!(keeper.look().await, LOOK);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
     assert_eq!(bench.orders(), 1);
 }
 
@@ -96,7 +104,7 @@ async fn an_old_certificate_is_shown_until_a_new_one_is_there() {
         assert_eq!((bench.days(), bench.kept()), (Some(10), Some(10)));
     }
     bench.site.authority.get().strict = false;
-    assert_eq!(keeper.look().await, LOOK);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
     assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
     assert_eq!(bench.error(), None);
     // The next failure is a first one again.
@@ -113,18 +121,18 @@ async fn without_a_token_nobody_is_asked_until_there_is_one() {
     let state = bench.state();
     let mut keeper = bench.keeper(&state);
     for _ in 0..2 {
-        assert_eq!(keeper.look().await, TOKEN_AGAIN);
+        assert_eq!(keeper.look().await, FIVE_MINUTES);
         assert_eq!(bench.error().as_deref(), Some(NO_TOKEN));
     }
     // One that cannot be read is no reason to wait longer.
     std::fs::create_dir(&token_file).unwrap();
-    assert_eq!(keeper.look().await, TOKEN_AGAIN);
+    assert_eq!(keeper.look().await, FIVE_MINUTES);
     let error = bench.error().unwrap();
     assert!(error.contains("cloudflare-token.sealed: "), "{error}");
     assert_eq!(bench.site.zone.asked(""), 0);
     std::fs::remove_dir(&token_file).unwrap();
     bench.site.store.keep_token(&token()).unwrap();
-    assert_eq!(keeper.look().await, LOOK);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
     assert_eq!((bench.days(), bench.error()), (Some(90), None));
 }
 
@@ -143,7 +151,7 @@ async fn a_certificate_that_cannot_be_written_is_shown_and_not_asked_for_again()
         assert_eq!(bench.days(), Some(90));
     }
     std::fs::remove_dir(&file).unwrap();
-    assert_eq!(keeper.look().await, LOOK);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
     assert_eq!((bench.kept(), bench.error()), (Some(90), None));
     assert_eq!(bench.orders(), 1);
 }
@@ -169,24 +177,22 @@ async fn an_authority_that_never_answers_is_not_waited_for_without_an_end() {
     };
     assert_eq!(rest, FIRST);
     assert_eq!(bench.error().as_deref(), Some("the attempt took too long"));
-    assert!(begun.elapsed() >= ATTEMPT);
+    let minutes = begun.elapsed().as_secs() / 60;
+    assert_eq!(minutes, 30);
 }
 
 #[tokio::test]
-async fn what_is_shown_is_what_the_status_says() {
-    let bench = Bench::new("shown").await;
+async fn one_that_is_good_for_long_is_left_alone() {
+    let bench = Bench::new("long").await;
     let kept = good_for(40);
     bench.site.store.keep_certificate(&kept).unwrap();
     let state = bench.state();
     let mut keeper = bench.keeper(&state);
     keeper.begin().await;
     assert_eq!(bench.told.lock().unwrap().until, Some(kept.until));
-    let shown = keeper.now.as_ref().unwrap();
-    assert_eq!(shown.shown.cert, kept.shown.cert);
-    // It has more than 30 days, so nobody is asked.
-    assert_eq!(keeper.look().await, LOOK);
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(40), Some(40)));
     assert_eq!(bench.orders(), 0);
-    let _: &dyn ResolvesServerCert = &*bench.shown;
 }
 
 #[test]

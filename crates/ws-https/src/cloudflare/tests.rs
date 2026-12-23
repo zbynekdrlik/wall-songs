@@ -84,7 +84,7 @@ async fn an_error_says_what_was_asked_and_never_the_token() {
 #[tokio::test]
 async fn only_a_whole_and_good_answer_counts() {
     let yes = json!({ "success": true, "result": { "id": 7 } });
-    let created = yes.clone();
+    let (created, far) = (yes.clone(), " ".repeat(1_000_000) + &yes.to_string());
     let address = on_loopback(
         Router::new()
             .route(
@@ -94,12 +94,15 @@ async fn only_a_whole_and_good_answer_counts() {
             .route("/moved", get(async || (StatusCode::FOUND, Json(yes))))
             .route("/no", get(async || Json(json!({ "success": false }))))
             .route("/text", get(async || "a page"))
-            .route("/long", get(async || " ".repeat(LONGEST) + "1")),
+            .route("/far", get(async || far))
+            .route("/long", get(async || " ".repeat(1_048_576) + "1")),
     );
     let (address, token) = (address.await, token());
     let cloudflare = Cloudflare::new(&address, &token).unwrap();
     let ask = |path: &'static str| cloudflare.ask(Method::GET, path, None);
-    assert_eq!(ask("/created").await.unwrap(), json!({ "id": 7 }));
+    for path in ["/created", "/far"] {
+        assert_eq!(ask(path).await.unwrap(), json!({ "id": 7 }), "{path}");
+    }
     for (path, why) in [
         ("/moved", "302 Found "),
         ("/no", "200 OK "),

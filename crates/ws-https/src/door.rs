@@ -31,14 +31,17 @@ impl Shown {
         let mut shown = self.0.write().unwrap_or_else(PoisonError::into_inner);
         *shown = Some(certificate.shown.clone());
     }
+
+    /// What whoever connects now gets.
+    pub fn now(&self) -> Option<Arc<CertifiedKey>> {
+        let shown = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        shown.clone()
+    }
 }
 
 impl ResolvesServerCert for Shown {
     fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
-        self.0
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.now()
     }
 }
 
