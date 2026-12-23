@@ -310,7 +310,7 @@ async fn a_phrase_can_be_looked_at() {
     let part = "[[part]]\nfrom = 8\nto = 16\nmotion = { use = \"float\", strength = 3 }\n[[main]]";
     let parts = SONG.replacen("[[main]]", part, 1);
     let mut at = Vec::new();
-    for beat in [json!(null), json!(7.9), json!(8), json!(16)] {
+    for beat in [json!(null), json!(7.4), json!(8), json!(16)] {
         let draft =
             json!({ "song": 900, "phrase": 1, "second": 1.5, "draft": parts, "beat": beat });
         at.push(site.drawn("draw_phrase", draft).await.0);
