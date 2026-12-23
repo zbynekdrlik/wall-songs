@@ -158,26 +158,24 @@ impl Playing<'_> {
         let asked = Instant::now();
         let answer = self.place().await;
         let now = Instant::now();
-        let place = match answer {
+        let (place, trouble) = match answer {
             // It was there in the middle between the question and the answer.
             Ok(place) => {
                 self.answered = now;
-                place.map(|place| place.after((now - asked).as_secs_f64() / 2.0))
+                let since = (now - asked).as_secs_f64() / 2.0;
+                (place.map(|place| place.after(since)), None)
             }
-            Err(_) if now - self.answered < self.patience => return None,
-            Err(why) => {
-                // Once, and again when it was known in between.
-                if !matches!(self.told, Some(None)) {
-                    warn!(why, "nobody knows where in the song AbleSet is");
-                }
-                None
-            }
+            Err(_) if (..self.patience).contains(&(now - self.answered)) => return None,
+            Err(why) => (None, Some(why)),
         };
         let told = self
             .told
             .map(|told| told.map(|(told, at)| (told, (now - at).as_secs_f64())));
         if told.is_some_and(|told| !is_news(told, place)) {
             return None;
+        }
+        if let Some(why) = trouble {
+            warn!(why, "nobody knows where in the song AbleSet is");
         }
         self.told = Some(place.map(|place| (place, now)));
         Some(place)
