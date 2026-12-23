@@ -235,7 +235,7 @@ impl Writer {
         };
         let channels = u64::from(self.tape.spec.channels);
         let missing = piece.number.saturating_sub(open.next);
-        if missing > 0 {
+        if missing != 0 {
             open.lost += missing;
             warn!(
                 samples = missing,
@@ -285,10 +285,9 @@ impl Writer {
         let Some(open) = self.open.take() else {
             return;
         };
-        let seconds = f64::from(open.file.duration()) / f64::from(self.tape.spec.sample_rate);
-        let (file, lost) = (open.name, open.lost);
+        let (file, samples, lost) = (open.name, open.file.duration(), open.lost);
         match open.file.finalize() {
-            Ok(()) => info!(file, seconds, lost, "the recording is over"),
+            Ok(()) => info!(file, samples, lost, "the recording is over"),
             Err(e) => error!(file, error = %e, "the recording is not whole"),
         }
     }
@@ -423,6 +422,28 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_that_finds_no_empty_one_is_lost_and_the_next_says_so() {
+        let ((give, empty), (full, pieces)) = (sync_channel(1), sync_channel(1));
+        give.try_send(Piece::default()).unwrap();
+        let mut feed = Feed {
+            wanted: Arc::new(AtomicU64::new(1)),
+            empty,
+            full,
+            number: 0,
+        };
+        play(&mut feed, 0..3);
+        let piece = pieces.try_recv().unwrap();
+        assert_eq!((piece.number, piece.samples.len()), (0, 2 * FRAMES));
+        give.try_send(piece).unwrap();
+        play(&mut feed, 3..4);
+        let piece = pieces.try_recv().unwrap();
+        assert_eq!(
+            (piece.number, piece.samples),
+            (3 * FRAMES as u64, samples(3..4))
+        );
+    }
+
+    #[test]
     fn lost_sound_is_silence_and_a_long_recording_has_more_files() {
         // So few samples in a second that an hour of them is a small file.
         const RATE: u32 = 100;
@@ -444,6 +465,7 @@ mod tests {
         take(begin, 1);
         take(begin + 1, 2);
         take(begin + 5, 3);
+        take(begin + 7, 3);
         let names = folder.names();
         let end = begin + 3_600 * u64::from(RATE);
         // What came before the end belongs to the first file, and nothing is missing between them.
@@ -451,12 +473,14 @@ mod tests {
         std::thread::sleep(Duration::from_millis(2));
         take(end, 5);
         take(end + 1, 6);
+        assert_eq!(writer.open.as_ref().unwrap().lost, 0, "none of this file");
         writer.close();
         let both = folder.names();
         assert_eq!((names.len(), both.len()), (1, 2), "{both:?}");
         let first = folder.read(&both[0]);
         assert_eq!(first.len(), 2 * 3_600 * RATE as usize);
-        assert_eq!(first[..14], [1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0]);
+        let lost = [1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 3, 3, 0, 0];
+        assert_eq!(first[..18], lost);
         assert_eq!(first[first.len() - 4..], [0, 0, 4, 4]);
         assert_eq!(folder.read(&both[1]), [5, 5, 6, 6]);
     }

@@ -220,7 +220,7 @@ impl Ears {
         }
         if let Some(device) = &self.device {
             let until = recording::read(&self.root)?;
-            device.record(until.filter(|until| *until > SystemTime::now()));
+            device.record(until.filter(|until| until.duration_since(SystemTime::now()).is_ok()));
         }
         Ok(())
     }
