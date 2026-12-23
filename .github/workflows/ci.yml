@@ -194,8 +194,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-nextest }
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: ./scripts/crashed.ps1 watch
+        shell: pwsh
       - name: Tests, drawing on the software card of Windows (WARP)
         run: cargo nextest run --workspace
+      - name: Where a program crashed
+        if: failure()
+        run: ./scripts/crashed.ps1 tell
+        shell: pwsh
       - run: cargo build --release -p ws-server -p ws-ears -p ws-tray
       - name: Bundle
         shell: powershell
