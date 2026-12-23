@@ -155,6 +155,17 @@ mod tests {
     }
 
     #[test]
+    fn every_group_and_kind_of_motions_has_a_word() {
+        let feelings = [Feel::Calm, Feel::Joyful, Feel::Strong, Feel::Hard].map(Some);
+        let said = feelings.map(feel);
+        assert_eq!(said, ["Pokojné", "Radostné", "Silné", "Tvrdé"]);
+        assert_eq!(feel(None), "Ostatné");
+        let said = [Kind::Comes, Kind::Lasts, Kind::Leaves].map(|one| kind(Some(one)));
+        assert_eq!(said, ["príchod", "trvá", "odchod"]);
+        assert_eq!(kind(None), "");
+    }
+
+    #[test]
     fn the_page_says_what_is_not_saved() {
         let song = Song {
             phrases: vec![Phrase {

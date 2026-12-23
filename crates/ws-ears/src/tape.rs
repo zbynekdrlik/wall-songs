@@ -535,6 +535,18 @@ mod tests {
         take(end, 5);
         take(end + 1, 6);
         assert_eq!(writer.open.as_ref().unwrap().lost, 0, "none of this file");
+        let mut again = |number| {
+            writer.take(&Piece {
+                number,
+                at: clock::now(),
+                samples: vec![6; 3],
+            });
+            writer.open.as_ref().unwrap().lost
+        };
+        assert_eq!(
+            [end + 2, end + 5, end + 6, end + 8].map(&mut again),
+            [0, 2, 2, 3]
+        );
         writer.close();
         let both = folder.names();
         assert_eq!((names.len(), both.len()), (1, 2), "{both:?}");
@@ -543,7 +555,8 @@ mod tests {
         let lost = [1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 3, 3, 0, 0];
         assert_eq!(first[..18], lost);
         assert_eq!(first[first.len() - 4..], [0, 0, 4, 4]);
-        assert_eq!(folder.read(&both[1]), [5, 5, 6, 6]);
+        let second = [5, 5, 6, 6, 6, 6, 0, 0, 0, 0, 6, 6, 6, 6, 0, 0, 6, 6];
+        assert_eq!(folder.read(&both[1]), second);
     }
 
     #[test]
@@ -577,9 +590,11 @@ mod tests {
         let told = writer.tape.told();
         assert_eq!((told.0.as_ref(), told.1), (folder.names().first(), None));
 
+        let every = CHECK * u64::from(RATE);
+        writer.take(&piece(2 + every - 1));
         // It gets full while something is recorded: what is there can be read.
         writer.tape.free = |_| Ok(0);
-        let look = 2 + CHECK * u64::from(RATE);
+        let look = 2 + 2 * every;
         writer.take(&piece(look - 2));
         assert!(
             writer.tape.told().0.is_some(),
@@ -588,10 +603,7 @@ mod tests {
         writer.take(&piece(look - 1));
         assert!(writer.tape.told().1.unwrap().starts_with("only 0 GB"));
         let names = folder.names();
-        assert_eq!(
-            folder.read(&names[0]).len(),
-            2 * CHECK as usize * RATE as usize
-        );
+        assert_eq!(folder.read(&names[0]).len(), 2 * 2 * every as usize);
     }
 
     #[test]
