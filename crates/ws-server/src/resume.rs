@@ -27,7 +27,10 @@ pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
     let (recorded, mut texts) = recorded(root, date);
     // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
-    if recorded.last().is_none_or(|(at, _)| age(*at) > OVER) {
+    // Where AbleSet is does not say that anything is on.
+    let mut told = recorded.iter().rev();
+    let last = told.find(|(_, input)| !matches!(input, Input::Place(_)));
+    if last.is_none_or(|(at, _)| age(*at) > OVER) {
         return Before::default();
     }
     let on = recorded.iter().rev().find_map(|(_, input)| match input {
@@ -206,7 +209,7 @@ mod tests {
         let (id, number) = (Some("163".to_string()), Some(163));
         assert_eq!(want, Want::Text { id, number });
         // Presenter tells after the restart what is on there, which is no news.
-        let song = crate::texts::song_of(&live, None, &Uses::default(), &[]);
+        let song = crate::texts::song_of(&live, None, &Uses::default(), &[], &[]);
         let on =
             |cues: &Cues, want: &Want, at| -> Option<Playing> { cues.stage(want, &song, at)[0] };
         let tapped = on(&cues, &want, now).unwrap();
@@ -232,5 +235,25 @@ mod tests {
         assert!((seconds - 3.0).abs() < 1e-6, "{seconds}");
         // The next one is news, also the same one again.
         assert_eq!(tell(2, "s1", "Haj"), ("Haj".into(), 0.0));
+    }
+
+    #[test]
+    fn where_ableset_was_is_known_but_does_not_make_a_song_last_longer() {
+        let song = "2026-12-22T19:00:00Z 12 4 100\n2026-12-22T19:00:01Z at 900 8 120\n\
+                    2026-12-22T19:00:02Z 14 0 100\n";
+        let (cues, now) = at("19:00:03", &[("22", song)]);
+        let part = ws_model::Part {
+            from: 10.0,
+            to: 11.0,
+            motion: Uses::default(),
+        };
+        let song_with_part = Song {
+            part: vec![part],
+            ..Song::from_toml(SONG).unwrap()
+        };
+        let [on, _] = cues.stage(&Want::Phrases(900), &song_with_part, now);
+        assert_eq!(on.unwrap().part, Some(0), "it began at beat 10");
+        let later = format!("{song}2026-12-22T19:09:00Z at -\n");
+        assert_eq!(want("19:11:00", &[("22", &later)]), Want::Alone);
     }
 }

@@ -185,6 +185,7 @@ fn event(numbers: &[u16]) -> Told {
         number: *number,
         title: "Koleda".into(),
         bpm: Some(127.0),
+        passages: vec![],
     };
     Told::Event(ableset::Event {
         songs: numbers.iter().map(song).collect(),
@@ -298,18 +299,26 @@ struct Site {
     /// The places of the presentations in the library that cannot be read.
     broken: Vec<usize>,
     reads: u32,
+    /// Where it plays: an entry of the setlist has 1000 beats.
+    song_time: f64,
 }
 
 type Shared = Arc<Mutex<Site>>;
 
+async fn transport(State(site): State<Shared>) -> Json<Value> {
+    let time = site.lock().unwrap().song_time;
+    Json(json!({ "songTime": time, "tempo": 0.001, "isPlaying": true }))
+}
+
 async fn setlist(State(site): State<Shared>) -> Json<Value> {
     let site = site.lock().unwrap();
-    let entry = |name: &&str| {
-        json!({ "meta": { "raw": name, "name": name },
-                                      "internalMeta": { "skipped": false } })
+    let entry = |(i, name): (usize, &&str)| {
+        json!({ "meta": { "raw": name, "name": name }, "time": 1000 * i,
+                "internalMeta": { "skipped": false } })
     };
     let begin = ["MODE GO LIVE 1 !!!"];
-    let songs: Vec<Value> = begin.iter().chain(&site.setlist).map(entry).collect();
+    let names = begin.iter().chain(&site.setlist);
+    let songs: Vec<Value> = names.enumerate().map(entry).collect();
     Json(json!({ "songs": songs }))
 }
 
@@ -350,6 +359,7 @@ struct Followed {
     site: Shared,
     board: Arc<Board>,
     ahead: UnboundedReceiver<Vec<Arc<Presentation>>>,
+    place: UnboundedReceiver<Option<Place>>,
 }
 
 impl Followed {
@@ -360,12 +370,14 @@ impl Followed {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let router = axum::Router::new()
             .route("/api/setlist", get(setlist))
+            .route("/api/global/status", get(transport))
             .route("/libraries/summary", get(summary))
             .route("/presentations/{id}", get(whole))
             .with_state(site.clone());
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let board = Arc::new(Board::default());
         let (tell, ahead) = unbounded_channel();
+        let (tell_place, place) = unbounded_channel();
         let told = board.clone();
         tokio::spawn(async move {
             let settings = PresenterConfig {
@@ -374,9 +386,15 @@ impl Followed {
             };
             let every = Duration::from_millis(20);
             let tell = |texts| tell.send(texts).unwrap();
-            follow_both(&url, &settings, every, &told, tell).await
+            let place = |place| tell_place.send(place).unwrap();
+            follow_both(&url, &settings, every, &told, tell, place).await
         });
-        Followed { site, board, ahead }
+        Followed {
+            site,
+            board,
+            ahead,
+            place,
+        }
     }
 
     fn set(&self, change: impl FnOnce(&mut Site)) {
@@ -539,4 +557,19 @@ async fn a_new_event_is_read_at_once() {
     changed.send_replace(());
     let texts = tokio::time::timeout(Duration::from_secs(20), ahead.recv());
     assert_eq!(texts.await.unwrap().unwrap()[0].name, "900 Koleda");
+}
+
+#[tokio::test]
+async fn the_place_in_a_song_goes_to_the_drawing_and_not_to_the_event() {
+    let site = Site {
+        setlist: vec!["900 a", "901 b"],
+        ..Site::default()
+    };
+    let mut followed = Followed::start(site, false).await;
+    let known = followed.until(|event| event.songs.len() == 2).await;
+    followed.set(|site| site.song_time = 2040.0);
+    let place = tokio::time::timeout(Duration::from_secs(20), followed.place.recv()).await;
+    let place = place.unwrap().unwrap().unwrap();
+    assert_eq!((place.song, place.beat.round()), (901, 40.0));
+    assert_eq!(followed.board.status().event, known);
 }

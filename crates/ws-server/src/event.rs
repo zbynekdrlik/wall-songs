@@ -17,7 +17,7 @@ use tokio::sync::watch;
 use tokio::time::sleep;
 use tracing::{info, warn};
 use ws_api::{Event, EventSong, EventState, Readiness};
-use ws_rig::ableset::{self, Told};
+use ws_rig::ableset::{self, Passage, Place, Told};
 use ws_rig::presenter::{Presentation, Reader};
 
 /// How often the slides are looked at: one of them may have been corrected. Each time Presenter
@@ -124,6 +124,8 @@ pub struct Desk {
     /// `None` until they are read. With the songs that a note can ask for.
     files: Option<(Files, Decks)>,
     slides: Slides,
+    /// By the number of the song.
+    passages: BTreeMap<u16, Vec<Passage>>,
 }
 
 impl Desk {
@@ -142,6 +144,11 @@ impl Desk {
             Told::Event(event) => {
                 (self.told.state, self.told.error) = (EventState::Known, None);
                 self.told.unknown = event.unknown;
+                let passages = event
+                    .songs
+                    .iter()
+                    .map(|song| (song.number, song.passages.clone()));
+                self.passages = passages.collect();
                 let songs = event.songs.into_iter();
                 self.told.songs = songs
                     .map(|song| EventSong {
@@ -156,6 +163,8 @@ impl Desk {
             Told::Lost(why) => {
                 (self.told.state, self.told.error) = (EventState::Lost, Some(why));
             }
+            // It is for the drawing.
+            Told::Place(_) => {}
         }
     }
 
@@ -196,6 +205,11 @@ impl Desk {
         self.slides.get(&number)?.as_deref()
     }
 
+    /// The passages of a song of the event.
+    pub fn passages(&self, number: u16) -> Option<&[Passage]> {
+        self.passages.get(&number).map(Vec::as_slice)
+    }
+
     /// The numbers of the songs, each once.
     pub fn numbers(&self) -> BTreeSet<u16> {
         self.told.songs.iter().map(|song| song.number).collect()
@@ -219,14 +233,15 @@ impl Desk {
 }
 
 /// Follows the event and the slides of its songs until it is dropped. `ahead` gets the
-/// presentations to keep ready each time they change.
+/// presentations to keep ready each time they change, `place` where AbleSet is.
 pub async fn follow(
     config: &Config,
     board: &Board,
     ahead: impl FnMut(Vec<Arc<Presentation>>),
+    place: impl FnMut(Option<Place>),
 ) -> Infallible {
     if let Some(ableset) = &config.ableset.url {
-        follow_both(ableset, &config.presenter, LOOK, board, ahead).await
+        follow_both(ableset, &config.presenter, LOOK, board, ahead, place).await
     } else {
         info!("config.toml has no address of AbleSet, nobody looks at the next event");
         std::future::pending().await
@@ -239,6 +254,7 @@ async fn follow_both(
     every: Duration,
     board: &Board,
     ahead: impl FnMut(Vec<Arc<Presentation>>),
+    mut place: impl FnMut(Option<Place>),
 ) -> Infallible {
     board.event(Desk::asking);
     let (changed, event) = watch::channel(());
@@ -249,6 +265,7 @@ async fn follow_both(
                 info!(?songs, unknown = ?event.unknown, "the songs of the next event");
             }
             Told::Lost(why) => warn!(why, "the next event is not known now"),
+            Told::Place(now) => return place(*now),
         }
         board.event(|event| event.setlist(news));
         changed.send_replace(());

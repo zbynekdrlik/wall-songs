@@ -13,7 +13,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ws_engine::{Renderer, Still};
-use ws_model::Track;
+use ws_model::{Playing, Track};
 
 /// As many as the five digits of a file name can count.
 const MOST: f64 = 99_999.0;
@@ -219,7 +219,10 @@ impl Clip {
             }
             let scene = match one {
                 None => run.scene(&song),
-                Some(alone) => phrase(&song, alone, seconds, run.sounds()),
+                Some((track, place)) => {
+                    let playing = Playing::new(place, seconds);
+                    phrase(&song, track, playing, run.sounds())
+                }
             };
             let picture = renderer.still(&scene).map_err(|e| e.to_string())?;
             each(i + 1, picture.on_black())?;
@@ -263,7 +266,7 @@ mod tests {
     use crate::command::{Command, parse};
     use crate::show::pulse;
     use crate::testing::{Folder, tone};
-    use ws_model::{Playing, Sound, Stage};
+    use ws_model::{Sound, Stage};
 
     fn read(line: &str) -> Result<Clip, String> {
         match parse(line.split_whitespace().map(String::from))?.command {

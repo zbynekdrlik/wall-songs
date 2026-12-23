@@ -158,6 +158,7 @@ async fn film(
             draft: Some(text),
             track: track(question.track),
             number: question.number,
+            beat: None,
         };
         Ok(bench.film(&phrase, turn)?)
     });
@@ -297,7 +298,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
 }
 
 fn motion(song: &Song, theme: &Theme, phrase: &ws_model::Phrase) -> Vec<Used> {
-    let uses = song.uses(theme, phrase).0.iter().enumerate();
+    let uses = song.uses(theme, phrase, None).0.iter().enumerate();
     let used = uses.map(|(was, used)| Used {
         was: Some(was),
         name: used.name.clone(),

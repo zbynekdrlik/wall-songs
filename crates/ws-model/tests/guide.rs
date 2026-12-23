@@ -8,8 +8,12 @@ const THEME: &str = include_str!("../../../assets/sample/theme.toml");
 /// A song that can be shown: it is read, and all of its motions are known.
 fn check(song: &str) -> Result<(), String> {
     let song = Song::from_toml(song).map_err(|e| e.to_string())?;
-    let moves = song.moves(&Theme::from_toml(THEME).unwrap());
-    moves.map(drop).map_err(|e| e.to_string())
+    let theme = Theme::from_toml(THEME).unwrap();
+    let parts = (0..song.part.len()).map(Some);
+    for part in [None].into_iter().chain(parts) {
+        song.moves(&theme, part).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -21,7 +25,7 @@ fn every_example_can_be_read() {
         .collect();
     let (themes, songs): (Vec<&str>, Vec<&str>) =
         examples.iter().partition(|text| text.starts_with("[area]"));
-    assert_eq!((songs.len(), themes.len()), (4, 1));
+    assert_eq!((songs.len(), themes.len()), (5, 1));
     for example in songs {
         assert_eq!(check(example), Ok(()), "{example}");
     }

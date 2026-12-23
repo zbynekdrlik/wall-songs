@@ -47,13 +47,14 @@ fn rooms(area: &ws_model::Area, second: SecondPlace) -> [Area; 2] {
 pub struct Content {
     song: Song,
     tracks: [Vec<Prepared>; 2],
+    /// By track: how its phrases move, first in the whole song, then in each passage.
+    moves: Vec<[Vec<Moves>; 2]>,
     atlas: Atlas,
     notes: Vec<String>,
 }
 
 struct Prepared {
     laid: Laid,
-    moves: Moves,
     colours: Colours,
 }
 
@@ -96,7 +97,10 @@ impl Faces<'_> {
 impl Content {
     /// Resolves styles and motions, measures the letters and places every phrase.
     pub fn prepare(song: Song, theme: &Theme, fonts: &Fonts) -> Result<Content, PrepareError> {
-        let moves = song.moves(theme)?;
+        let parts = (0..song.part.len()).map(Some);
+        let moves = [None].into_iter().chain(parts);
+        let moves = moves.map(|part| song.moves(theme, part));
+        let moves = moves.collect::<Result<Vec<_>, SongError>>()?;
         let mut faces = Faces {
             fonts,
             names: Vec::new(),
@@ -143,15 +147,18 @@ impl Content {
             source,
         })?;
         let areas = rooms(&theme.area, song.second_place);
-        let mut track = 0;
-        let tracks = moves.map(|moves| {
-            let area = &areas[track];
-            let phrases = shaped[track].iter().zip(moves);
-            track += 1;
-            phrases
-                .map(|((style, face, lines), moves)| Prepared {
-                    laid: lay(lines, &faces[*face], *face, &atlas, area, style.size),
-                    moves,
+        let tracks = [0, 1].map(|track: usize| {
+            shaped[track]
+                .iter()
+                .map(|(style, face, lines)| Prepared {
+                    laid: lay(
+                        lines,
+                        &faces[*face],
+                        *face,
+                        &atlas,
+                        &areas[track],
+                        style.size,
+                    ),
                     colours: Colours {
                         letters: linear(style.colour),
                         accent: linear(style.accent),
@@ -166,6 +173,7 @@ impl Content {
         Ok(Content {
             song,
             tracks,
+            moves,
             atlas,
             notes,
         })
@@ -199,9 +207,11 @@ impl Content {
     /// follows the loudness is blurred along its way.
     pub fn scene_after(&self, stage: &Stage, sound: &Sound, before: &Sound) -> Scene {
         let mut scene = Scene::default();
-        for (track, playing) in self.tracks.iter().zip(stage) {
+        for (track, playing) in stage.iter().enumerate() {
             let Some(playing) = playing else { continue };
-            if let Some(phrase) = track.get(playing.phrase) {
+            let moves = &self.moves[playing.part.map_or(0, |part| part + 1)][track];
+            let phrase = self.tracks[track].get(playing.phrase);
+            if let Some((phrase, moves)) = phrase.zip(moves.get(playing.phrase)) {
                 let moment = Moment {
                     seconds: playing.seconds,
                     sound: *sound,
@@ -209,7 +219,7 @@ impl Content {
                 };
                 scene.add(
                     &phrase.laid,
-                    &phrase.moves,
+                    moves,
                     &phrase.colours,
                     &moment,
                     before,

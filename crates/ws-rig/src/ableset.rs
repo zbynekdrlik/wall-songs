@@ -1,4 +1,5 @@
-//! AbleSet: which songs the nearest event has, in their order.
+//! AbleSet: which songs the nearest event has, in their order, and where in a song it is while it
+//! plays.
 //!
 //! Its setlist has no date and no list of an event. The event is what the operator left in the
 //! block at the top: from [`BEGIN`] to [`END`], without the entries he switched off. Those stay
@@ -7,13 +8,19 @@
 //! The setlist is one answer of more than a megabyte. It is asked for with the mark of the last
 //! one, so it comes only when something changed.
 
+mod place;
+
+pub use place::Place;
+
 use crate::http::{client, reason};
+use place::{Starts, Transport, is_news};
 use reqwest::header::{ETAG, HeaderValue, IF_NONE_MATCH};
 use reqwest::{Client, Response, StatusCode};
 use serde::Deserialize;
 use std::convert::Infallible;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::time::sleep;
+use tracing::warn;
 
 /// The entry before the first song of the event.
 const BEGIN: &str = "MODE GO LIVE 1 !!!";
@@ -36,6 +43,16 @@ pub struct Song {
     pub title: String,
     /// The tempo, as it stands in the name.
     pub bpm: Option<f64>,
+    /// In their order.
+    pub passages: Vec<Passage>,
+}
+
+/// A part of a song: a verse, a chorus. It goes up to the next one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Passage {
+    pub name: String,
+    /// Where it begins, in beats since the start of the song.
+    pub beat: f64,
 }
 
 /// What is new.
@@ -44,19 +61,29 @@ pub enum Told {
     Event(Event),
     /// Nobody knows what the event is now, and why. It is asked for again.
     Lost(String),
+    /// It is here now and goes on with this tempo until the next news. `None` when nothing plays,
+    /// or when nobody knows.
+    Place(Option<Place>),
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Patience {
     /// For a whole answer: on a bad network the setlist takes 2.5 seconds.
     answer: Duration,
-    /// Between two questions.
+    /// Between two questions for the setlist.
     pause: Duration,
+    /// For the place, which is a short answer and is worth nothing later.
+    place: Duration,
+    /// Between two questions for the place: a passage lasts many seconds, so after a jump it is
+    /// known before the first phrase of the next one.
+    look: Duration,
 }
 
 const PATIENCE: Patience = Patience {
     answer: Duration::from_secs(15),
     pause: Duration::from_secs(5),
+    place: Duration::from_secs(1),
+    look: Duration::from_millis(250),
 };
 
 /// Follows AbleSet at `address` (`http://name` or `http://name:port`) until it is dropped.
@@ -65,13 +92,22 @@ pub async fn follow(address: &str, told: impl FnMut(Told)) -> Infallible {
 }
 
 async fn follow_with(address: &str, patience: Patience, mut told: impl FnMut(Told)) -> Infallible {
+    let address = address.trim_end_matches('/');
     let mut setlist = Source {
-        url: format!("{}/api/setlist", address.trim_end_matches('/')),
+        url: format!("{address}/api/setlist"),
         client: client(patience.answer),
         last: None,
+        starts: Starts::default(),
+    };
+    let mut playing = Playing {
+        url: format!("{address}/api/global/status"),
+        client: client(patience.place),
+        told: None,
+        trouble: false,
     };
     let mut before = None;
     loop {
+        let asked = Instant::now();
         let news = match setlist.event().await {
             Ok(event) => Told::Event(event),
             Err(why) => Told::Lost(why),
@@ -80,7 +116,51 @@ async fn follow_with(address: &str, patience: Patience, mut told: impl FnMut(Tol
             told(news.clone());
             before = Some(news);
         }
-        sleep(patience.pause).await;
+        while asked.elapsed() < patience.pause {
+            if let Some(news) = playing.news(&setlist.starts).await {
+                told(Told::Place(news));
+            }
+            sleep(patience.look).await;
+        }
+    }
+}
+
+/// The place, as it was told last.
+struct Playing {
+    url: String,
+    client: Result<Client, String>,
+    told: Option<(Place, Instant)>,
+    /// The last answer was none.
+    trouble: bool,
+}
+
+impl Playing {
+    /// The place when it is not where it has to be by now.
+    async fn news(&mut self, starts: &Starts) -> Option<Option<Place>> {
+        let asked = Instant::now();
+        let answer = self.transport().await;
+        if let Err(why) = &answer
+            && !self.trouble
+        {
+            warn!(why, "AbleSet does not say where in the song it is");
+        }
+        self.trouble = answer.is_err();
+        let place = answer.ok().and_then(|transport| starts.place(&transport));
+        // It was there in the middle between the question and the answer.
+        let place = place.map(|place| place.after(asked.elapsed().as_secs_f64() / 2.0));
+        let now = Instant::now();
+        let told = self.told.map(|(told, at)| (told, (now - at).as_secs_f64()));
+        is_news(told, place).then(|| {
+            self.told = place.map(|place| (place, now));
+            place
+        })
+    }
+
+    async fn transport(&self) -> Result<Transport, String> {
+        let answer = self.client.clone()?.get(&self.url).send().await;
+        let answer = answer.and_then(Response::error_for_status);
+        let answer = answer.map_err(|e| reason(&e))?;
+        answer.json().await.map_err(|e| reason(&e))
     }
 }
 
@@ -89,6 +169,7 @@ struct Source {
     client: Result<Client, String>,
     /// The mark of the last setlist, and what it said.
     last: Option<(HeaderValue, Result<Event, String>)>,
+    starts: Starts,
 }
 
 impl Source {
@@ -106,6 +187,7 @@ impl Source {
         }
         let mark = answer.headers().get(ETAG).cloned();
         let setlist: Setlist = answer.json().await.map_err(|e| reason(&e))?;
+        self.starts = setlist.starts();
         let event = setlist.event();
         self.last = mark.map(|mark| (mark, event.clone()));
         event
@@ -124,6 +206,21 @@ struct Setlist {
 struct Entry {
     meta: Name,
     internal_meta: Flags,
+    /// Where it begins, in beats from the start of everything. The event is known without it.
+    time: Option<f64>,
+    #[serde(default)]
+    children: Vec<Child>,
+}
+
+#[derive(Deserialize)]
+struct Child {
+    meta: ChildName,
+    time: f64,
+}
+
+#[derive(Deserialize)]
+struct ChildName {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -139,7 +236,25 @@ struct Flags {
     skipped: bool,
 }
 
+impl Entry {
+    fn passages(&self) -> Vec<Passage> {
+        let start = self.time.into_iter();
+        let passages = start.flat_map(|start| {
+            self.children.iter().map(move |child| Passage {
+                name: child.meta.name.trim().into(),
+                beat: child.time - start,
+            })
+        });
+        passages.collect()
+    }
+}
+
 impl Setlist {
+    fn starts(&self) -> Starts {
+        let entries = self.songs.iter();
+        Starts::new(entries.filter_map(|entry| Some((entry.meta.name.trim(), entry.time?))))
+    }
+
     fn event(&self) -> Result<Event, String> {
         let is = |name: &'static str| move |entry: &Entry| entry.meta.name.trim() == name;
         let begin = self.songs.iter().position(is(BEGIN));
@@ -163,6 +278,7 @@ impl Setlist {
                     number,
                     title: title.into(),
                     bpm: tempo(&entry.meta.raw),
+                    passages: entry.passages(),
                 }),
                 None => event.unknown.push(name.into()),
             }
@@ -223,8 +339,12 @@ mod tests {
     }
 
     fn song(number: u16, title: &str, bpm: Option<f64>) -> Song {
-        let title = title.into();
-        Song { number, title, bpm }
+        Song {
+            number,
+            title: title.into(),
+            bpm,
+            passages: vec![],
+        }
     }
 
     const ON: bool = false;
@@ -251,6 +371,22 @@ mod tests {
             unknown: vec![],
         };
         assert_eq!(event, Ok(expected));
+    }
+
+    #[test]
+    fn the_passages_of_a_song_count_from_its_start() {
+        let mut list: serde_json::Value =
+            serde_json::from_str(&setlist(&[("MODE GO LIVE 1 !!!", ON), ("900 a", ON)])).unwrap();
+        let child = |name: &str, time: f64| json!({ "type": "cue", "meta": { "name": name, "isChild": true }, "time": time });
+        list["songs"][1]["time"] = json!(80864.5);
+        list["songs"][1]["children"] = json!([child("Verse 1", 80866.5), child("Chorus", 80882.5)]);
+        let list: Setlist = serde_json::from_value(list).unwrap();
+        let passage = |name: &str, beat| Passage {
+            name: name.into(),
+            beat,
+        };
+        let expected = [passage("Verse 1", 2.0), passage("Chorus", 18.0)];
+        assert_eq!(list.event().unwrap().songs[0].passages, expected);
     }
 
     #[test]
@@ -332,6 +468,8 @@ mod tests {
         /// The answers so far: how many whole ones, how many "nothing new".
         whole: u32,
         same: u32,
+        /// `songTime`, `tempo` and `isPlaying`; without it there is no such answer.
+        transport: Option<(f64, f64, bool)>,
     }
 
     impl AbleSet {
@@ -351,6 +489,7 @@ mod tests {
             let address = listener.local_addr().unwrap().to_string();
             let router = axum::Router::new()
                 .route("/api/setlist", get(answer))
+                .route("/api/global/status", get(transport))
                 .with_state(self.clone());
             let running = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
             (address, running)
@@ -394,12 +533,27 @@ mod tests {
         answer
     }
 
+    async fn transport(State(ableset): State<AbleSet>) -> impl IntoResponse {
+        let Some((time, tempo, playing)) = ableset.0.lock().unwrap().transport else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let more = json!({ "sessionLength": 94202.6, "globalQuantization": "q_no_q" });
+        let mut answer = json!({ "songTime": time, "tempo": tempo, "isPlaying": playing });
+        answer
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        axum::Json(answer).into_response()
+    }
+
     fn follow_quickly(address: &str) -> UnboundedReceiver<Told> {
         let (tell, told) = unbounded_channel();
         let address = format!("http://{address}/");
         let patience = Patience {
             answer: Duration::from_millis(400),
             pause: Duration::from_millis(10),
+            place: Duration::from_millis(400),
+            look: Duration::from_millis(2),
         };
         tokio::spawn(async move {
             follow_with(&address, patience, move |news| tell.send(news).unwrap()).await
@@ -415,15 +569,61 @@ mod tests {
     async fn numbers(told: &mut UnboundedReceiver<Told>) -> Vec<u16> {
         match next(told).await {
             Told::Event(event) => event.songs.iter().map(|song| song.number).collect(),
-            Told::Lost(why) => panic!("{why}"),
+            other => panic!("{other:?}"),
         }
     }
 
     async fn lost(told: &mut UnboundedReceiver<Told>) -> String {
         match next(told).await {
             Told::Lost(why) => why,
-            Told::Event(event) => panic!("{event:?}"),
+            other => panic!("{other:?}"),
         }
+    }
+
+    async fn place(told: &mut UnboundedReceiver<Told>) -> Option<Place> {
+        match next(told).await {
+            Told::Place(place) => place,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_place_is_told_when_it_is_another_one_than_expected() {
+        let ableset = AbleSet::with(&[("MODE GO LIVE 1 !!!", ON), ("900 a {C 60 4/4}", ON)]);
+        let list = ableset.0.lock().unwrap().setlist.clone();
+        let mut list: serde_json::Value = serde_json::from_str(&list).unwrap();
+        list["songs"][0]["time"] = json!(1272);
+        list["songs"][1]["time"] = json!(80864.5);
+        // So slow that it stands still for this test.
+        let slow = 0.001;
+        ableset.set(|desk| {
+            desk.setlist = list.to_string();
+            desk.transport = Some((80900.5, slow, false));
+        });
+        let (address, _running) = ableset.start("127.0.0.1:0").await;
+        let mut told = follow_quickly(&address);
+        assert_eq!(numbers(&mut told).await, [900]);
+        ableset.until(|desk| desk.same >= 2).await;
+        assert!(told.try_recv().is_err(), "nothing plays");
+
+        ableset.set(|desk| desk.transport = Some((80900.5, slow, true)));
+        let begun = place(&mut told).await.unwrap();
+        assert_eq!((begun.song, begun.bpm), (900, slow));
+        assert!((begun.beat - 36.0).abs() < 0.01, "{begun:?}");
+        let same = ableset.0.lock().unwrap().same;
+        ableset.until(|desk| desk.same >= same + 2).await;
+        assert!(told.try_recv().is_err(), "it goes on as expected");
+
+        ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
+        let jumped = place(&mut told).await.unwrap();
+        assert!((jumped.beat - 100.0).abs() < 0.01, "{jumped:?}");
+        // No answer at all: nobody knows.
+        ableset.set(|desk| desk.transport = None);
+        assert_eq!(place(&mut told).await, None);
+        ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
+        assert!(place(&mut told).await.is_some());
+        ableset.set(|desk| desk.transport = Some((1300.0, slow, true)));
+        assert_eq!(place(&mut told).await, None, "no song");
     }
 
     #[tokio::test]

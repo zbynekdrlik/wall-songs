@@ -42,6 +42,28 @@ motion = ["slam", "punch", "leave"]
 
 A slide of Presenter with the words of a phrase then moves and looks as that phrase does; case, punctuation and line breaks do not matter. What the phrase says of single words and letters (`only`) counts only while they stand in the same places on the slide, so that no other word does it. The text itself and its lines are those of the slide, and it stays as long as the slide; `beats` is only for pictures of the phrase alone. A slide that no phrase has gets the type of animation. Of two phrases with the same words the first one counts, and there is no `[[second]]`.
 
+### The same phrase in a loud and in a quiet part
+
+Ableton starts the same phrase in the last chorus with the whole band and again when only a guitar is left. What hits right the first time is wrong the second time. A passage says how its phrases move instead:
+
+```toml
+number = 900
+title = "Narodil sa Kristus Pán"
+bpm = 120
+
+[[main]]
+number = 1
+text = "Radujme sa!"
+motion = ["slam", "breathe", "punch", "leave"]
+
+[[part]]                                # the quiet chorus
+from = 450                              # beats of the song in AbleSet
+to = 500
+motion = ["settle", "breathe", "leave"]
+```
+
+It counts for every phrase that starts there, before the motion of the phrase and that of the song; what the phrase says of its own words and letters stays. The tool `passages` gives the beats of the verses and choruses as AbleSet has them. A phrase often starts a beat or two before its chorus, so begin the passage that much earlier. The beats are those of the line in AbleSet, so they stay right when the band jumps or repeats. When AbleSet does not play, there are no passages.
+
 ## Motions with a name
 
 A motion is made once and used by name. Most phrases need nothing more: one motion for how the text comes, one for while it is on, one for how it leaves. The motions that come with wall-songs, each with a sentence on what it looks like, are in [`assets/motions.toml`](../assets/motions.toml).

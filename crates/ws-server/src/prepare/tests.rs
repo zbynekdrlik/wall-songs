@@ -148,6 +148,7 @@ fn a_film_while_it_is_off_is_told_apart_from_a_mistake() {
         draft: None,
         track: Track::Main,
         number,
+        beat: None,
     };
     let refused = |number| Refused::from(bench.film(&of(number), bench.turn(false)).unwrap_err());
     assert_eq!(refused(1), Refused::Off);

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use ws_model::lane::Lane;
 use ws_model::motion::Uses;
 use ws_model::song::letter_count;
-use ws_model::{LedBy, Phrase, SecondPlace, Song, StylePatch};
+use ws_model::{LedBy, Part, Phrase, SecondPlace, Song, StylePatch};
 use ws_rig::presenter::Presentation;
 
 /// The tempo of a song that has no file: Presenter does not know any.
@@ -49,7 +49,7 @@ impl Texts {
             Input::Live(live) => self.live = Some(live.clone()),
             Input::Ahead(ahead) => self.ahead.clone_from(ahead),
             Input::Tap(Tap::Type(choose)) => self.choices.set(choose),
-            Input::Note(_) | Input::Slide(_) | Input::Tap(_) => return false,
+            Input::Note(_) | Input::Slide(_) | Input::Place(_) | Input::Tap(_) => return false,
         }
         true
     }
@@ -68,7 +68,8 @@ impl Texts {
 /// A song with every different text of the presentation as one phrase, in the order in which they
 /// come first. `motion` is the type of animation. `file` is the song file with the same number:
 /// its style and its tempo count here too. A slide with the words of one of the `tuned` phrases
-/// moves and looks as that phrase does, but its text stays the one of Presenter.
+/// moves and looks as that phrase does, but its text stays the one of Presenter. `parts` are the
+/// passages of the song.
 ///
 /// Both tracks have the same phrases in the same place, so that a slide can leave on one while
 /// the next one comes on the other.
@@ -77,6 +78,7 @@ pub fn song_of(
     file: Option<&Song>,
     motion: &Uses,
     tuned: &[Phrase],
+    parts: &[Part],
 ) -> Song {
     let tuned: Vec<_> = tuned.iter().map(|p| (words::of(&p.text), p)).collect();
     let mut phrases: Vec<Phrase> = Vec::new();
@@ -111,6 +113,7 @@ pub fn song_of(
         kind: None,
         motions: file.map(|file| file.motions.clone()).unwrap_or_default(),
         second_place: SecondPlace::Centre,
+        part: parts.to_vec(),
         // Both are the same text, of which one leaves.
         main: phrases.clone(),
         second: phrases,
@@ -169,6 +172,7 @@ mod tests {
             None,
             &Uses::default(),
             &[],
+            &[],
         );
         for track in Track::ALL {
             let phrases = song.track(track).iter();
@@ -195,7 +199,7 @@ mod tests {
         .unwrap();
         let motion = Uses(vec![Use::of("slam")]);
         let presentation = presentation("p", Some(20), &["Radujme sa!"]);
-        let song = song_of(&presentation, Some(&file), &motion, &[]);
+        let song = song_of(&presentation, Some(&file), &motion, &[], &[]);
         assert_eq!((song.bpm, song.style.size), (90.0, Some(0.5)));
         assert_eq!((song.motion, song.motions), (Some(motion), file.motions));
         assert_eq!(song.main.len(), 1);
@@ -215,7 +219,7 @@ mod tests {
         .unwrap();
         let presentation = presentation("p", Some(20), &["Haj", "Radujme\nsa!"]);
         let usual = Uses(vec![Use::of("rise")]);
-        let song = song_of(&presentation, Some(&file), &usual, &file.main);
+        let song = song_of(&presentation, Some(&file), &usual, &file.main, &[]);
         assert_eq!(song.motion, Some(usual));
         assert_eq!(song.main, song.second);
         let [other, own] = &song.main[..] else {
@@ -251,10 +255,17 @@ mod tests {
         // How many lanes of the words, of the letters and of the whole are left.
         let lanes = |slide: &str| {
             let presentation = presentation("p", Some(20), &[slide]);
-            let song = song_of(&presentation, Some(&file), &Uses::default(), &file.main);
+            let song = song_of(
+                &presentation,
+                Some(&file),
+                &Uses::default(),
+                &file.main,
+                &[],
+            );
             assert_eq!(song.main[0].motion, file.main[0].motion, "{slide}");
             assert!(
-                song.moves(&Theme::from_toml(SAMPLE_THEME).unwrap()).is_ok(),
+                song.moves(&Theme::from_toml(SAMPLE_THEME).unwrap(), None)
+                    .is_ok(),
                 "{slide}"
             );
             let own = &song.main[0];
@@ -276,7 +287,13 @@ mod tests {
 
     #[test]
     fn without_a_number_the_whole_name_is_the_title() {
-        let song = song_of(&presentation("p", None, &[]), None, &Uses::default(), &[]);
+        let song = song_of(
+            &presentation("p", None, &[]),
+            None,
+            &Uses::default(),
+            &[],
+            &[],
+        );
         assert_eq!((song.number, &*song.title), (0, "020 Koleda"));
         assert!(song.main.is_empty());
     }

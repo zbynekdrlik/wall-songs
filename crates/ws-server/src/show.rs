@@ -23,16 +23,10 @@ pub fn alone(song: &Prepared, seconds: f64, sounds: Option<Sounds>) -> Scene {
     song.content.scene_after(&stage, &sound, &before)
 }
 
-/// The picture of one phrase alone, by its place in its track, `seconds` after its start. Without a
-/// sound it follows a made-up drum.
-pub fn phrase(
-    song: &Prepared,
-    (track, place): (Track, usize),
-    seconds: f64,
-    sounds: Option<Sounds>,
-) -> Scene {
-    let [sound, before] = sounds.unwrap_or_else(|| made_up(seconds, song.song().bpm));
-    let stage = Track::ALL.map(|other| (other == track).then(|| Playing::new(place, seconds)));
+/// The picture of one phrase alone. Without a sound it follows a made-up drum.
+pub fn phrase(song: &Prepared, track: Track, playing: Playing, sounds: Option<Sounds>) -> Scene {
+    let [sound, before] = sounds.unwrap_or_else(|| made_up(playing.seconds, song.song().bpm));
+    let stage = Track::ALL.map(|other| (other == track).then_some(playing));
     song.content.scene_after(&stage, &sound, &before)
 }
 

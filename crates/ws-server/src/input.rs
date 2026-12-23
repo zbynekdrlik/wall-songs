@@ -7,6 +7,7 @@ use std::time::Instant;
 use ws_api::Source;
 use ws_midi::Note;
 use ws_model::Track;
+use ws_rig::ableset::Place;
 use ws_rig::presenter::{Presentation, Slide};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -20,6 +21,9 @@ pub enum Input {
     Live(Arc<Presentation>),
     /// The presentations of the songs to come: all of them, every time. They are kept ready.
     Ahead(Vec<Arc<Presentation>>),
+    /// Where in a song AbleSet is; it goes on from there until the next one of these. `None` when
+    /// nothing plays or nobody knows.
+    Place(Option<Place>),
     /// The operator did something on the page `/live`.
     Tap(Tap),
 }

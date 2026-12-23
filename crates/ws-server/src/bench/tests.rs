@@ -281,6 +281,7 @@ fn phrase(track: Track, number: u16) -> Phrase {
         draft: None,
         track,
         number,
+        beat: None,
     }
 }
 
