@@ -23,6 +23,7 @@ ws-wire = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 base64 = "0.23"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
 # The types of the contract that every service of the rig follows.
 rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v1.9.35" }
 rmcp = { workspace = true, features = ["base64", "macros", "server", "transport-streamable-http-server"] }
@@ -33,6 +34,10 @@ thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 toml = { workspace = true }
+# Says where in the text of a song file something stands, so that nothing else there is touched.
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+# The part of toml_edit that finds the remarks, so that none of them is lost.
+toml_parser = { version = "1", default-features = false }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
 unicode-normalization = { workspace = true }
@@ -43,6 +48,7 @@ hound = { workspace = true }
 png = "0.18"
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
 tokio-tungstenite = { workspace = true }
+zune-jpeg = "0.5"
 
 [lints]
 workspace = true

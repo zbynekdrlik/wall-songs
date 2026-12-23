@@ -6,6 +6,7 @@
 
 pub mod bench;
 pub mod board;
+pub mod change;
 pub mod choices;
 pub mod clip;
 pub mod command;
@@ -24,6 +25,7 @@ pub mod live;
 pub mod mcp;
 pub mod notes;
 pub mod pace;
+pub mod prepare;
 pub mod presenter;
 pub mod rate;
 pub mod recording;

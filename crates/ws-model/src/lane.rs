@@ -4,7 +4,7 @@
 
 use crate::ease::Ease;
 use crate::sound::{Band, Drum};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A length of time.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -24,6 +24,14 @@ impl At {
         match self {
             At::Beat(beats) => beats * 60.0 / bpm,
             At::Second(seconds) => seconds,
+        }
+    }
+
+    /// Beats of such a song.
+    pub fn beats(self, bpm: f64) -> f64 {
+        match self {
+            At::Beat(beats) => beats,
+            At::Second(seconds) => seconds * bpm / 60.0,
         }
     }
 }
@@ -67,7 +75,7 @@ impl TryFrom<KeyFile> for Key {
 
 /// What a lane moves. Lengths are in heights of a capital letter of the phrase, angles in
 /// degrees.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Property {
     /// To the right.
@@ -314,6 +322,9 @@ mod tests {
         assert_eq!(At::Beat(3.0).seconds(120.0), 1.5);
         assert_eq!(At::Beat(3.0).seconds(60.0), 3.0);
         assert_eq!(At::Second(0.2).seconds(60.0), 0.2);
+        assert_eq!(At::Second(1.5).beats(120.0), 3.0);
+        assert_eq!(At::Second(1.5).beats(90.0), 2.25);
+        assert_eq!(At::Beat(3.0).beats(120.0), 3.0);
     }
 
     #[test]

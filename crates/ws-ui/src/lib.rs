@@ -1,10 +1,12 @@
-//! The two pages of wall-songs: `/` shows the state, `/live` is for the operator during a song.
+//! The pages of wall-songs: `/` shows the state, `/live` is for the operator during a song, and
+//! `/prepare` for whoever works on the songs before.
 //! The picture is drawn and sent whether a page is open or not.
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
 pub mod event;
 pub mod live;
+pub mod prepare;
 pub mod preview;
 pub mod rows;
 
@@ -62,7 +64,10 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
         <header>
             <h1>"wall-songs"</h1>
             <span class="version" data-testid="version">{version}</span>
-            <a href="/live">"živé ovládanie"</a>
+            <nav>
+                <a href="/prepare">"príprava skladieb"</a>
+                <a href="/live">"živé ovládanie"</a>
+            </nav>
         </header>
         <section class=class data-testid="state" aria-live="polite">
             <strong>{headline}</strong>

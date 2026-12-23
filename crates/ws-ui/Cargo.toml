@@ -21,8 +21,11 @@ console_error_panic_hook = "0.1"
 # The wasm-bindgen tool must have exactly this version: CI installs it, locally Trunk fetches it.
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
 web-sys = { version = "0.3", features = [
-    "Headers", "Location", "MediaQueryList", "MessageEvent", "RequestInit", "Response", "WebSocket", "Window",
+    "AbortController", "AbortSignal", "BeforeUnloadEvent", "Blob", "CanvasRenderingContext2d", "DomRect",
+    "Element", "Headers", "HtmlCanvasElement", "ImageBitmap", "Location", "MediaQueryList", "MessageEvent", "Performance",
+    "RequestInit", "Response", "WebSocket", "Window",
 ] }
 
 [dev-dependencies]

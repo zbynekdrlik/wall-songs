@@ -697,6 +697,10 @@ impl Library {
             .collect()
     }
 
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
     /// Which song is in which deck.
     pub fn decks(&self) -> &Decks {
         &self.decks

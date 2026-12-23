@@ -1,0 +1,262 @@
+//! With a root folder of its own and without a graphics card. The texts are public-domain carols.
+
+use super::*;
+use crate::testing::Folder;
+use ws_api::prepare::{Block, Change};
+
+const SONG: &str = r#"
+number = 900
+title = "Koleda"
+bpm = 120
+motion = ["rise", { use = "pulse", strength = 0.5, delay = { second = 0.5 } }]
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+[[main]]
+number = 3
+text = "Radujme sa!"
+beats = 8
+motion = [{ use = "land", speed = 2 }, "leave"]
+[[main.whole]]
+set = "glow"
+keys = [{ beat = 1, to = 0 }, { beat = 3, to = 1 }]
+[[second]]
+number = 1
+text = "Veseľme sa!"
+beats = 4
+motion = []
+"#;
+
+fn root(name: &str) -> (Folder, Bench) {
+    let root = Folder::new(&format!("prepare-{name}"));
+    root.write("songs/900.toml", SONG);
+    let bench = Bench::new(root.0.clone());
+    (root, bench)
+}
+
+fn beats(number: u16, beats: f64) -> Vec<Change> {
+    vec![Change {
+        number,
+        beats: Some(beats),
+        ..Change::default()
+    }]
+}
+
+fn draft(version: &str, changes: Vec<Change>) -> Draft {
+    Draft {
+        version: version.into(),
+        before: false,
+        changes,
+    }
+}
+
+#[test]
+fn a_song_is_told_in_beats_with_all_that_can_be_changed() {
+    let (_root, bench) = root("told");
+    let song = told(&bench, 900, false).unwrap();
+    assert_eq!(
+        (song.number, &*song.title, song.bpm),
+        (900, "Koleda", 120.0)
+    );
+    assert_eq!((song.version, song.has_before), (version(SONG), false));
+    let all = song.phrases.iter();
+    let all: Vec<_> = all
+        .map(|one| (one.track, one.number, &*one.text, one.beats, one.usual))
+        .collect();
+    let expected = [
+        (api::Track::Main, 1, "Narodil sa Kristus Pán", None, true),
+        (api::Track::Main, 3, "Radujme sa!", Some(8.0), false),
+        (api::Track::Second, 1, "Veseľme sa!", Some(4.0), false),
+    ];
+    assert_eq!(all, expected);
+
+    let used = |was, name: &str, strength, speed, delay| Used {
+        was: Some(was),
+        name: name.into(),
+        strength,
+        speed,
+        delay,
+    };
+    // Half a second is one beat.
+    let usual = [
+        used(0, "rise", 1.0, 1.0, 0.0),
+        used(1, "pulse", 0.5, 1.0, 1.0),
+    ];
+    assert_eq!(song.phrases[0].motion, usual);
+    let own = [
+        used(0, "land", 1.0, 2.0, 0.0),
+        used(1, "leave", 1.0, 1.0, 0.0),
+    ];
+    assert_eq!(song.phrases[1].motion, own);
+    assert_eq!(song.phrases[2].motion, []);
+
+    let shape = &song.phrases[1].shape;
+    assert_eq!((shape.length, shape.blocks.len()), (8.0, 2));
+    let [Some(land), Some(leave)] = &shape.blocks[..] else {
+        panic!("{shape:?}");
+    };
+    assert_eq!(
+        (land.kind, land.shifts, land.from),
+        (Kind::Comes, true, 0.0)
+    );
+    assert!(land.to > 0.0 && land.to < 4.0, "{land:?}");
+    assert_eq!((leave.kind, leave.shifts), (Kind::Leaves, false));
+    assert!(leave.from > 6.0 && leave.to == 8.0, "{leave:?}");
+    let own = Block {
+        from: 1.0,
+        to: 3.0,
+        kind: Kind::Comes,
+        shifts: true,
+    };
+    assert_eq!(shape.own, Some(own));
+    let first = &song.phrases[0].shape;
+    assert_eq!(first.own, None);
+    // Without a length of its own it has the one that a phrase alone has.
+    let alone = parse(SONG).unwrap().main[0].seconds_alone(120.0);
+    assert_eq!(first.length, alone * 2.0);
+    assert_eq!(first.blocks[1].unwrap().kind, Kind::Lasts);
+
+    let about = |name: &str| song.motions.iter().find(|motion| motion.name == name);
+    assert!(!about("land").unwrap().about.is_empty());
+    assert!(song.motions.is_sorted_by(|a, b| a.name < b.name));
+}
+
+#[test]
+fn a_song_that_is_not_there_or_broken_is_told() {
+    let (root, bench) = root("missing");
+    let refused = told(&bench, 901, false).unwrap_err();
+    assert_eq!(
+        refused,
+        Refused::Missing("there is no file of song 901".into())
+    );
+    let before = told(&bench, 900, true).unwrap_err();
+    assert!(matches!(before, Refused::Change(_)), "{before:?}");
+    let wrong = SONG.replace("motion = []", "motion = \"nowhere\"");
+    root.write("songs/900.toml", &wrong);
+    let Err(Refused::Change(why)) = told(&bench, 900, false) else {
+        panic!("it is not told");
+    };
+    assert!(why.to_string().contains("nowhere"), "{why}");
+}
+
+#[test]
+fn a_change_is_made_only_on_the_version_that_is_on_the_page() {
+    let (root, bench) = root("changed");
+    let library = bench.open().unwrap().1;
+    let changed = |draft: &Draft| changed(&bench, &library, 900, draft);
+    let now = version(SONG);
+    assert_eq!(changed(&draft(&now, vec![])).unwrap(), SONG);
+    let longer = changed(&draft(&now, beats(3, 6.0))).unwrap();
+    assert_eq!(longer, SONG.replace("beats = 8", "beats = 6"));
+    assert_eq!(changed(&draft("other", vec![])), Err(Refused::Stale));
+    let nowhere = changed(&draft(&now, beats(2, 6.0))).unwrap_err();
+    assert_eq!(
+        nowhere,
+        String::from("song 900 has no main phrase 2").into()
+    );
+
+    // The version before is changed the same way, but it still depends on what is there now.
+    let newer = SONG.replace("Koleda", "Nová");
+    bench.write(&newer).unwrap();
+    assert_eq!(changed(&draft(&now, vec![])), Err(Refused::Stale));
+    let before = Draft {
+        before: true,
+        ..draft(&version(&newer), beats(3, 6.0))
+    };
+    assert_eq!(changed(&before).unwrap(), longer);
+    let song = told(&bench, 900, true).unwrap();
+    assert_eq!((&*song.title, song.version), ("Koleda", version(&newer)));
+    assert!(song.has_before);
+
+    // A file that says another number meanwhile is another song.
+    let other = newer.replace("number = 900", "number = 901");
+    root.write("songs/900.toml", &other);
+    let refused = changed(&draft(&version(&other), vec![])).unwrap_err();
+    assert_eq!(refused, String::from("this is not song 900").into());
+}
+
+#[test]
+fn a_phrase_is_looked_at_with_a_change() {
+    let (_root, bench) = root("looked");
+    let question = |number, changes| Question {
+        draft: draft(&version(SONG), changes),
+        track: api::Track::Main,
+        number,
+    };
+    let looked = |question: &Question| looked(&bench, 900, question);
+    let now = looked(&question(3, vec![])).unwrap();
+    assert_eq!(
+        now.shape,
+        told(&bench, 900, false).unwrap().phrases[1].shape
+    );
+    let longer = looked(&question(3, beats(3, 12.0))).unwrap();
+    assert_eq!(longer.shape.length, 12.0);
+    assert_eq!(longer.shape.blocks[0], now.shape.blocks[0]);
+    assert_eq!(longer.shape.blocks[1].unwrap().to, 12.0);
+    let missing = looked(&question(2, vec![])).unwrap_err();
+    assert_eq!(
+        missing,
+        String::from("song 900 has no main phrase 2").into()
+    );
+    // What the wall does differently is told, for this phrase only.
+    assert_eq!(now.notes, Vec::<String>::new());
+    let text = Change {
+        number: 3,
+        text: Some("Radujme sa \u{1F514}".into()),
+        ..Change::default()
+    };
+    let bell = looked(&question(3, vec![text.clone()])).unwrap();
+    assert!(!bell.notes.is_empty(), "no font of the wall has a bell");
+    assert_eq!(looked(&question(1, vec![text])).unwrap().notes, now.notes);
+}
+
+#[test]
+fn a_file_is_listed_once_by_the_number_of_its_song() {
+    let listed = |number, title: Option<&str>| Listed {
+        number,
+        title: title.map(String::from),
+        phrases: 1,
+        file: String::new(),
+    };
+    let readiness = |number| match number {
+        12 => Readiness::Ready { compared: true },
+        _ => Readiness::Unknown,
+    };
+    let listed = vec![
+        listed(Some(900), None),
+        listed(None, None),
+        listed(Some(12), Some("Prvá")),
+        listed(Some(900), Some("Koleda")),
+        listed(Some(12), Some("Druhá")),
+    ];
+    let file = |number, title: &str, readiness| File {
+        number,
+        title: Some(title.into()),
+        readiness,
+    };
+    let expected = [
+        file(12, "Prvá", Readiness::Ready { compared: true }),
+        file(900, "Koleda", Readiness::Unknown),
+    ];
+    assert_eq!(files(listed, readiness), expected);
+}
+
+#[test]
+fn another_text_is_another_version() {
+    assert_eq!(version(SONG), version(SONG));
+    assert_eq!(version(SONG).len(), 16);
+    assert_ne!(version(SONG), version(&SONG.replace("Koleda", "Koledy")));
+}
+
+#[test]
+fn a_film_that_made_room_for_a_newer_one_has_no_content() {
+    assert_eq!(sheet(None).status(), StatusCode::NO_CONTENT);
+    let film = Film {
+        jpeg: vec![1, 2],
+        count: 1,
+        columns: 1,
+        size: [480, 270],
+        rate: 25,
+    };
+    assert_eq!(sheet(Some(film)).status(), StatusCode::OK);
+}

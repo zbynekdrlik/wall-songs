@@ -1,0 +1,303 @@
+//! The addresses of the pages for preparation, asked as a page asks them.
+
+use super::*;
+use ws_api::Readiness;
+use ws_api::prepare::{Change, Draft, ELSEWHERE, Kind, Looked, Question, Song, Songs, Track, film};
+
+const JSON: &str = "application/json";
+
+/// As an AI leaves it: with remarks that a change by hand must not touch.
+const WORKED: &str = r#"# The song of the shepherds.
+number = 902
+title = "Pastierska"
+bpm = 120
+
+[[main]]
+number = 1
+text = "Radujme sa!"   # loud
+beats = 2
+motion = ["land"]   # with the drum
+
+# Here the light goes out.
+[[main]]
+number = 2
+text = "Veseľme sa!"
+beats = 4
+"#;
+
+struct Answer {
+    head: String,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    fn is(&self, code: u16) -> bool {
+        self.head.starts_with(&format!("http/1.1 {code} "))
+    }
+
+    fn text(&self) -> &str {
+        std::str::from_utf8(&self.body).unwrap()
+    }
+
+    fn read<T: serde::de::DeserializeOwned>(&self) -> T {
+        assert!(self.is(200), "{} {}", self.head, self.text());
+        serde_json::from_slice(&self.body).unwrap()
+    }
+
+    fn fact(&self, name: &str) -> u32 {
+        let start = format!("{name}: ");
+        let line = self.head.lines().find_map(|line| line.strip_prefix(&start));
+        line.unwrap_or_else(|| panic!("no {name}: {}", self.head))
+            .parse()
+            .unwrap()
+    }
+}
+
+/// One question. The body is sent as it is, also when it is no JSON.
+fn ask(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
+    let mut connection = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
+    connection.set_read_timeout(Some(PATIENCE)).unwrap();
+    let length = body.len();
+    write!(
+        connection,
+        "{method} /api/prepare/songs{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+         Content-Type: {kind}\r\nContent-Length: {length}\r\n\r\n{body}"
+    )
+    .unwrap();
+    let mut answer = Vec::new();
+    connection.read_to_end(&mut answer).unwrap();
+    let end = answer.windows(4).position(|four| four == b"\r\n\r\n");
+    let end = end.expect("an HTTP answer");
+    Answer {
+        head: String::from_utf8(answer[..end].to_vec())
+            .unwrap()
+            .to_lowercase(),
+        body: answer.split_off(end + 4),
+    }
+}
+
+fn get(service: &Service, path: &str) -> Answer {
+    ask(service, "GET", path, JSON, "")
+}
+
+fn json(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).unwrap()
+}
+
+fn root(name: &str) -> Root {
+    let root = Root::with_songs(name);
+    root.write("songs/902.toml", WORKED);
+    root
+}
+
+fn beats(version: &str, beats: f64) -> Draft {
+    let change = Change {
+        number: 1,
+        beats: Some(beats),
+        ..Change::default()
+    };
+    Draft {
+        version: version.into(),
+        before: false,
+        changes: vec![change],
+    }
+}
+
+/// About the first phrase.
+fn question(draft: Draft) -> Question {
+    Question {
+        draft,
+        track: Track::Main,
+        number: 1,
+    }
+}
+
+#[test]
+fn a_song_is_changed_by_hand_and_everything_else_stays() {
+    let root = root("prepare");
+    let mut service = root.start();
+    // The files are read beside the drawing.
+    service.until(|s| s.songs.ready.len() == 3 && !s.songs.preparing);
+    let songs: Songs = get(&service, "").read();
+    let files = songs.files.iter();
+    let files: Vec<_> = files
+        .map(|file| (file.number, file.title.as_deref().unwrap(), &file.readiness))
+        .collect();
+    let ready = Readiness::Ready { compared: false };
+    let expected = [
+        (900, "Koleda", &ready),
+        (901, "Druhá", &ready),
+        (902, "Pastierska", &Readiness::Deckless),
+    ];
+    assert_eq!(files, expected);
+
+    let song: Song = get(&service, "/902").read();
+    assert_eq!((song.number, song.has_before), (902, false));
+    assert_eq!(song.phrases.len(), 2);
+    let land = song.phrases[0].shape.blocks[0].unwrap();
+    assert_eq!((land.kind, land.from), (Kind::Comes, 0.0));
+
+    let look = |draft: &Draft| {
+        let question = json(&question(draft.clone()));
+        ask(&service, "POST", "/902/look", JSON, &question)
+    };
+    let longer = beats(&song.version, 6.5);
+    let looked: Looked = look(&longer).read();
+    assert_eq!((looked.shape.length, looked.notes), (6.5, vec![]));
+    let file = || std::fs::read_to_string(root.path.join("songs/902.toml")).unwrap();
+    assert_eq!(file(), WORKED, "nobody has saved it");
+
+    let save = |draft: &Draft| ask(&service, "PUT", "/902", JSON, &json(draft));
+    let saved: Song = save(&longer).read();
+    let expected = WORKED.replace("beats = 2\n", "beats = 6.5\n");
+    assert_eq!(file(), expected);
+    assert_eq!(saved.phrases[0].beats, Some(6.5));
+    assert!(saved.has_before && saved.version != song.version);
+    assert_eq!(get(&service, "/902").read::<Song>(), saved);
+
+    // The page that still has the old song changes nothing any more.
+    for answer in [save(&longer), look(&longer)] {
+        assert!(answer.is(409), "{}", answer.head);
+    }
+    assert_eq!(file(), expected);
+
+    // The version before is shown, and saved as the newest one.
+    let before: Song = get(&service, "/902?before=true").read();
+    assert_eq!(before.phrases[0].beats, Some(2.0));
+    assert_eq!(before.version, saved.version);
+    let back = Draft {
+        version: before.version,
+        before: true,
+        changes: vec![],
+    };
+    let again: Song = save(&back).read();
+    assert_eq!(file(), WORKED);
+    assert_eq!(again.version, song.version);
+}
+
+#[test]
+fn a_film_is_one_picture_with_the_whole_phrase() {
+    let root = root("film");
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let song: Song = get(&service, "/902").read();
+    let asked = |path: &str, draft: Draft| {
+        let question = json(&question(draft));
+        let answer = ask(&service, "POST", path, JSON, &question);
+        assert!(answer.is(200), "{} {}", answer.head, answer.text());
+        assert!(answer.head.contains("content-type: image/jpeg"));
+        assert!(answer.body.starts_with(&[0xFF, 0xD8]) && answer.body.ends_with(&[0xFF, 0xD9]));
+        answer
+    };
+    let film = |draft| asked("/902/film", draft);
+    // One beat is half a second.
+    let first = film(beats(&song.version, 1.0));
+    let facts = [
+        film::COUNT,
+        film::COLUMNS,
+        film::WIDTH,
+        film::HEIGHT,
+        film::RATE,
+    ];
+    assert_eq!(facts.map(|name| first.fact(name)), [13, 13, 480, 270, 25]);
+    let longer = film(beats(&song.version, 1.5));
+    let facts = [film::COUNT, film::COLUMNS];
+    assert_eq!(facts.map(|name| longer.fact(name)), [19, 16]);
+    // The same phrase is the same film, and another text another one.
+    let again = asked("/902/film?wait=true", beats(&song.version, 1.0));
+    assert!(again.body == first.body);
+    let mut other = beats(&song.version, 1.0);
+    other.changes[0].text = Some("Nám, nám!".into());
+    assert!(film(other).body != first.body);
+}
+
+#[test]
+fn the_wall_goes_on_while_a_film_is_drawn() {
+    let root = root("beside");
+    let mut service = root.start();
+    let first = service.until(|s| s.engine.pictures > 0).engine;
+    let song: Song = get(&service, "/902").read();
+    // Four seconds are 100 pictures.
+    let question = json(&question(beats(&song.version, 8.0)));
+    let film = ask(&service, "POST", "/902/film", JSON, &question);
+    assert_eq!(film.fact(film::COUNT), 100);
+    // The counters are told once a second.
+    let told = service.status().unwrap().engine.pictures;
+    let last = service.until(|s| s.engine.pictures > told).engine;
+    // The log says how long the card had work for the film. If it had none for the wall
+    // meanwhile, all pictures of that time would have come too late.
+    let log = logged(&root.path, "a film was drawn");
+    let (_, drawn) = log.split_once("drawn_ms=").unwrap();
+    let drawn: u64 = drawn.split(' ').next().unwrap().parse().unwrap();
+    let [late, all] = [last.late - first.late, drawn * u64::from(last.fps) / 1000];
+    assert!(3 * late < 2 * all, "{late} of {all} pictures were late");
+}
+
+#[test]
+fn what_is_no_change_of_a_song_is_refused() {
+    let root = root("refuse");
+    let mut service = root.start();
+    service.until(|_| true);
+    let song: Song = get(&service, "/902").read();
+    let good = json(&beats(&song.version, 6.0));
+    let asked = json(&question(beats(&song.version, 6.0)));
+    // A page of a stranger can send a text, but not say that it is JSON.
+    for (method, path, body) in [
+        ("PUT", "/902", &good),
+        ("POST", "/902/look", &asked),
+        ("POST", "/902/film", &asked),
+    ] {
+        let stranger = ask(&service, method, path, "text/plain", body);
+        assert!(stranger.is(415), "{path}: {}", stranger.head);
+        let missing = ask(&service, method, &path.replace("902", "903"), JSON, body);
+        assert!(missing.is(404), "{path}: {}", missing.head);
+        assert_eq!(missing.text(), "there is no file of song 903");
+        let empty = ask(&service, method, path, JSON, "{}");
+        assert!(empty.is(422), "{path}: {}", empty.head);
+    }
+    assert!(get(&service, "/903").is(404));
+    // Songs have numbers, not paths.
+    for path in ["/..%2Fconfig", "/902.toml", "/-1", "/70000"] {
+        assert!(get(&service, path).is(400), "{path}");
+    }
+    let wrong = beats(&song.version, -1.0);
+    let wrong = ask(&service, "PUT", "/902", JSON, &json(&wrong));
+    assert!(
+        wrong.is(422) && wrong.text().contains("`beats`"),
+        "{}",
+        wrong.text()
+    );
+    let nowhere = Question {
+        number: 7,
+        ..question(beats(&song.version, 6.0))
+    };
+    let nowhere = ask(&service, "POST", "/902/film", JSON, &json(&nowhere));
+    assert!(nowhere.is(422), "{}", nowhere.head);
+    assert_eq!(nowhere.text(), "song 902 has no main phrase 7");
+    assert!(!nowhere.head.contains(ELSEWHERE), "{}", nowhere.head);
+    // The page has words of its own for what can be changed only in the file.
+    let table = WORKED.replace("motion = [\"land\"]", "motion.use = \"land\"");
+    root.write("songs/903.toml", &table.replace("902", "903"));
+    let song: Song = get(&service, "/903").read();
+    let mut away = beats(&song.version, 2.0);
+    away.changes[0].motion = Some(vec![]);
+    let away = ask(&service, "PUT", "/903", JSON, &json(&away));
+    assert!(away.is(422), "{}", away.head);
+    let phrase = format!("{ELSEWHERE}: [\"main\",1]");
+    assert!(away.head.contains(&phrase), "{}", away.head);
+    assert!(away.text().contains("only be changed there"));
+    let file = std::fs::read_to_string(root.path.join("songs/902.toml")).unwrap();
+    assert_eq!(file, WORKED);
+}
+
+#[test]
+fn the_pages_for_preparation_are_there() {
+    let root = root("pages");
+    let mut service = root.start();
+    service.until(|_| true);
+    for path in ["/prepare", "/prepare/902"] {
+        let (head, body) = service.get(path).unwrap();
+        assert!(head.starts_with("http/1.1 200"), "{path}: {head}");
+        assert!(body.contains("<!doctype html>"), "{path}");
+    }
+}

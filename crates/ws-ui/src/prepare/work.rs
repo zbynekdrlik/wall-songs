@@ -1,0 +1,484 @@
+//! A song while somebody works on it: what the service told, what is different by now, and what
+//! has to be sent to look at it or to save it.
+
+use ws_api::prepare::{Block, Change, Draft, Kind, Phrase, Question, Shape, Song, Track, Used};
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Work {
+    /// The song as the service told it.
+    base: Song,
+    /// `base` is the version before the one that is saved.
+    before: bool,
+    /// The phrases as they are on the page.
+    phrases: Vec<Phrase>,
+}
+
+impl Work {
+    /// The song as it is saved.
+    pub fn new(base: Song) -> Work {
+        let phrases = base.phrases.clone();
+        Work {
+            base,
+            before: false,
+            phrases,
+        }
+    }
+
+    /// The version before the one that is saved. It counts only when it is saved again.
+    pub fn before(base: Song) -> Work {
+        Work {
+            before: true,
+            ..Work::new(base)
+        }
+    }
+
+    pub fn song(&self) -> &Song {
+        &self.base
+    }
+
+    pub fn is_before(&self) -> bool {
+        self.before
+    }
+
+    pub fn phrases(&self) -> &[Phrase] {
+        &self.phrases
+    }
+
+    /// Somebody would lose something.
+    pub fn unsaved(&self) -> bool {
+        self.before || !self.changes().is_empty()
+    }
+
+    /// The phrases that are different, and what of them is.
+    fn changes(&self) -> Vec<Change> {
+        let pairs = self.base.phrases.iter().zip(&self.phrases);
+        let changes = pairs.filter_map(|(was, now)| {
+            let change = Change {
+                track: now.track,
+                number: now.number,
+                text: (now.text != was.text).then(|| now.text.clone()),
+                beats: now.beats.filter(|_| now.beats != was.beats),
+                motion: (now.motion != was.motion).then(|| now.motion.clone()),
+            };
+            let nothing = Change {
+                track: now.track,
+                number: now.number,
+                ..Change::default()
+            };
+            (change != nothing).then_some(change)
+        });
+        changes.collect()
+    }
+
+    /// What is saved.
+    pub fn draft(&self) -> Draft {
+        Draft {
+            version: self.base.version.clone(),
+            before: self.before,
+            changes: self.changes(),
+        }
+    }
+
+    /// How a phrase would be. The changes of the others do not matter for it, so its film is not
+    /// drawn again because of them. There is nothing to ask about a phrase without a text.
+    pub fn question(&self, place: usize) -> Option<Question> {
+        let phrase = self.phrases.get(place).filter(|phrase| has_text(phrase))?;
+        let mut draft = self.draft();
+        let this = |change: &Change| (change.track, change.number) == (phrase.track, phrase.number);
+        draft.changes.retain(this);
+        Some(Question {
+            draft,
+            track: phrase.track,
+            number: phrase.number,
+        })
+    }
+
+    /// Why it cannot be saved like this.
+    pub fn mistake(&self) -> Option<String> {
+        let mut phrases = self.phrases.iter();
+        let empty = phrases.find(|phrase| !has_text(phrase))?;
+        Some(format!("Fráza {} nemá text.", empty.number))
+    }
+
+    /// Puts the motions of one phrase back as they were, or all of it when they are. Its other
+    /// changes and those of the other phrases stay.
+    pub fn restore(&mut self, track: Track, number: u16) {
+        let pairs = self.phrases.iter_mut().zip(&self.base.phrases);
+        for (now, was) in pairs.filter(|(_, was)| (was.track, was.number) == (track, number)) {
+            if now.motion == was.motion {
+                now.clone_from(was);
+            } else {
+                now.motion.clone_from(&was.motion);
+                now.shape.blocks.clone_from(&was.shape.blocks);
+            }
+        }
+    }
+
+    pub fn write(&mut self, place: usize, text: String) {
+        if let Some(phrase) = self.phrases.get_mut(place) {
+            phrase.text = text;
+        }
+    }
+
+    /// Makes a phrase longer or shorter. What goes on to its end or counts from it moves along.
+    pub fn stretch(&mut self, place: usize, beats: f64) {
+        let Some(phrase) = self.phrases.get_mut(place) else {
+            return;
+        };
+        let by = beats - phrase.shape.length;
+        phrase.beats = Some(beats);
+        phrase.shape.length = beats;
+        let blocks = phrase.shape.blocks.iter_mut();
+        for block in blocks.chain([&mut phrase.shape.own]).flatten() {
+            match block.kind {
+                Kind::Comes => {}
+                Kind::Lasts => block.to += by,
+                Kind::Leaves => (block.from, block.to) = (block.from + by, block.to + by),
+            }
+        }
+    }
+
+    /// Changes a motion of a phrase. The block is where the page believes it to be until the
+    /// service has told it.
+    pub fn change(&mut self, place: usize, motion: usize, used: Used, block: Option<Block>) {
+        let Some(phrase) = self.phrases.get_mut(place) else {
+            return;
+        };
+        if let Some(now) = phrase.motion.get_mut(motion) {
+            *now = used;
+        }
+        if let Some(now) = phrase.shape.blocks.get_mut(motion) {
+            *now = block;
+        }
+    }
+
+    /// Another motion at the same place. It begins when the one before did, and has nothing else
+    /// of it.
+    pub fn replace(&mut self, place: usize, motion: usize, name: &str) {
+        let used = |phrase: &Phrase| phrase.motion.get(motion).cloned();
+        let Some(before) = self.phrases.get(place).and_then(used) else {
+            return;
+        };
+        if before.name != name {
+            let used = Used {
+                was: before.was,
+                delay: before.delay,
+                ..fresh(name)
+            };
+            self.change(place, motion, used, None);
+        }
+    }
+
+    /// Adds a motion at the end and returns its place.
+    pub fn add(&mut self, place: usize, name: &str) -> Option<usize> {
+        let phrase = self.phrases.get_mut(place)?;
+        phrase.motion.push(fresh(name));
+        phrase.shape.blocks.resize(phrase.motion.len(), None);
+        Some(phrase.motion.len() - 1)
+    }
+
+    pub fn remove(&mut self, place: usize, motion: usize) {
+        let Some(phrase) = self.phrases.get_mut(place) else {
+            return;
+        };
+        if motion < phrase.motion.len() {
+            phrase.motion.remove(motion);
+        }
+        if motion < phrase.shape.blocks.len() {
+            phrase.shape.blocks.remove(motion);
+        }
+    }
+
+    /// The service has looked at a phrase. An answer about something that is not on the page any
+    /// more does not count.
+    pub fn looked(&mut self, question: &Question, shape: Shape) {
+        let place = self.place(question);
+        if place.and_then(|place| self.question(place)).as_ref() != Some(question) {
+            return;
+        }
+        if let Some(phrase) = place.and_then(|place| self.phrases.get_mut(place)) {
+            phrase.shape = shape;
+        }
+    }
+
+    fn place(&self, question: &Question) -> Option<usize> {
+        let this =
+            |phrase: &Phrase| (phrase.track, phrase.number) == (question.track, question.number);
+        self.phrases.iter().position(this)
+    }
+}
+
+fn has_text(phrase: &Phrase) -> bool {
+    !phrase.text.trim().is_empty()
+}
+
+/// A motion as it is without any change.
+fn fresh(name: &str) -> Used {
+    Used {
+        was: None,
+        name: name.into(),
+        strength: 1.0,
+        speed: 1.0,
+        delay: 0.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(to: f64) -> Option<Block> {
+        Some(Block {
+            from: 0.0,
+            to,
+            kind: Kind::Comes,
+            shifts: true,
+        })
+    }
+
+    fn used(was: Option<usize>, name: &str) -> Used {
+        Used { was, ..fresh(name) }
+    }
+
+    fn song() -> Song {
+        let phrase = |track, number, names: &[&str]| {
+            let motion = names.iter().enumerate();
+            let motion: Vec<Used> = motion.map(|(i, name)| used(Some(i), name)).collect();
+            Phrase {
+                track,
+                number,
+                text: "Radujme sa!".into(),
+                beats: None,
+                usual: true,
+                shape: Shape {
+                    length: 4.0,
+                    blocks: vec![block(2.0); motion.len()],
+                    own: None,
+                },
+                motion,
+            }
+        };
+        Song {
+            number: 900,
+            version: "a1".into(),
+            phrases: vec![
+                phrase(Track::Main, 1, &["land", "neon", "leave"]),
+                phrase(Track::Main, 3, &["rise"]),
+                phrase(Track::Second, 1, &[]),
+            ],
+            ..Song::default()
+        }
+    }
+
+    fn only(work: &Work) -> Change {
+        let changes = work.changes();
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        changes.into_iter().next().unwrap()
+    }
+
+    fn names(work: &Work, place: usize) -> Vec<(Option<usize>, &str)> {
+        let motion = work.phrases()[place].motion.iter();
+        motion.map(|used| (used.was, &*used.name)).collect()
+    }
+
+    #[test]
+    fn a_song_that_was_opened_has_nothing_to_save() {
+        let work = Work::new(song());
+        assert!(!work.unsaved() && !work.is_before());
+        assert_eq!(work.song(), &song());
+        let nothing = Draft {
+            version: "a1".into(),
+            before: false,
+            changes: vec![],
+        };
+        assert_eq!(work.draft(), nothing);
+        // The version before has to be saved, though nothing is changed in it.
+        let work = Work::before(song());
+        assert!(work.unsaved() && work.is_before() && work.draft().before);
+        assert_eq!(work.phrases(), song().phrases);
+    }
+
+    #[test]
+    fn only_what_is_different_is_sent() {
+        let mut work = Work::new(song());
+        work.write(1, "Veseľme sa!".into());
+        let text = Change {
+            number: 3,
+            text: Some("Veseľme sa!".into()),
+            ..Change::default()
+        };
+        assert_eq!(only(&work), text);
+        assert!(work.unsaved());
+        work.write(1, "Radujme sa!".into());
+        assert!(!work.unsaved(), "it is as it was");
+
+        work.stretch(2, 6.5);
+        let beats = Change {
+            track: Track::Second,
+            number: 1,
+            beats: Some(6.5),
+            ..Change::default()
+        };
+        assert_eq!(only(&work), beats);
+        assert_eq!(work.phrases()[2].shape.length, 6.5);
+        // Nobody asks for a phrase that is not there.
+        let before = work.clone();
+        work.write(3, "x".into());
+        work.stretch(3, 1.0);
+        work.change(3, 0, fresh("x"), None);
+        work.change(1, 1, fresh("x"), block(1.0));
+        work.replace(3, 0, "x");
+        work.replace(1, 1, "x");
+        work.remove(3, 0);
+        work.remove(1, 1);
+        assert_eq!(work.add(3, "x"), None);
+        assert_eq!(work, before);
+    }
+
+    #[test]
+    fn what_counts_from_the_end_moves_with_it() {
+        let mut song = song();
+        let of = |from, to, kind| {
+            let shifts = true;
+            Some(Block {
+                from,
+                to,
+                kind,
+                shifts,
+            })
+        };
+        let comes = of(0.0, 2.0, Kind::Comes);
+        song.phrases[0].shape.blocks = vec![comes, None, of(1.0, 4.0, Kind::Lasts)];
+        song.phrases[0].shape.own = of(3.0, 4.0, Kind::Leaves);
+        let mut work = Work::new(song);
+        work.stretch(0, 6.0);
+        let shape = Shape {
+            length: 6.0,
+            blocks: vec![comes, None, of(1.0, 6.0, Kind::Lasts)],
+            own: of(5.0, 6.0, Kind::Leaves),
+        };
+        assert_eq!(work.phrases()[0].shape, shape);
+    }
+
+    #[test]
+    fn the_motions_of_a_phrase_are_changed_one_by_one() {
+        let mut work = Work::new(song());
+        let slow = Used {
+            speed: 0.5,
+            ..used(Some(0), "land")
+        };
+        work.change(0, 0, slow.clone(), block(4.0));
+        let motion = vec![slow, used(Some(1), "neon"), used(Some(2), "leave")];
+        assert_eq!(only(&work).motion, Some(motion));
+        let blocks = |work: &Work| work.phrases()[0].shape.blocks.clone();
+        assert_eq!(blocks(&work), [block(4.0), block(2.0), block(2.0)]);
+
+        work.remove(0, 1);
+        assert_eq!(names(&work, 0), [(Some(0), "land"), (Some(2), "leave")]);
+        assert_eq!(blocks(&work), [block(4.0), block(2.0)]);
+        assert_eq!(work.add(0, "pulse"), Some(2));
+        let expected = [(Some(0), "land"), (Some(2), "leave"), (None, "pulse")];
+        assert_eq!(names(&work, 0), expected);
+        assert_eq!(blocks(&work), [block(4.0), block(2.0), None]);
+        assert_eq!(work.add(2, "rise"), Some(0));
+        let new = Used {
+            was: None,
+            name: "rise".into(),
+            strength: 1.0,
+            speed: 1.0,
+            delay: 0.0,
+        };
+        assert_eq!(work.phrases()[2].motion, [new]);
+    }
+
+    #[test]
+    fn another_motion_begins_when_the_one_before_did() {
+        let mut work = Work::new(song());
+        let own = Used {
+            strength: 0.5,
+            speed: 2.0,
+            delay: 1.5,
+            ..used(Some(1), "neon")
+        };
+        work.change(0, 1, own.clone(), block(3.0));
+        work.replace(0, 1, "neon");
+        assert_eq!(work.phrases()[0].motion[1], own, "it is that one already");
+        work.replace(0, 1, "pulse");
+        let other = Used {
+            delay: 1.5,
+            ..used(Some(1), "pulse")
+        };
+        assert_eq!(work.phrases()[0].motion[1], other);
+        assert_eq!(work.phrases()[0].shape.blocks[1], None);
+        assert_eq!(names(&work, 0).len(), 3);
+    }
+
+    #[test]
+    fn one_phrase_is_put_back_and_the_others_keep_their_changes() {
+        let mut work = Work::new(song());
+        for place in 0..3 {
+            work.stretch(place, 6.0);
+        }
+        work.restore(Track::Second, 1);
+        let lengths = |work: &Work| {
+            let phrases = work.phrases().iter();
+            phrases.map(|phrase| phrase.beats).collect::<Vec<_>>()
+        };
+        assert_eq!(lengths(&work), [Some(6.0), Some(6.0), None]);
+        // Its motions go back first: they are what mostly cannot be changed.
+        work.remove(1, 0);
+        work.restore(Track::Main, 3);
+        assert_eq!(names(&work, 1), [(Some(0), "rise")]);
+        assert_eq!(work.phrases()[1].shape.blocks, [block(2.0)]);
+        assert_eq!(lengths(&work), [Some(6.0), Some(6.0), None]);
+        work.restore(Track::Main, 3);
+        assert_eq!(lengths(&work), [Some(6.0), None, None]);
+        assert_eq!(work.phrases()[1..], song().phrases[1..]);
+    }
+
+    #[test]
+    fn a_question_is_about_one_phrase() {
+        let mut work = Work::new(song());
+        let question = |work: &Work, place| work.question(place).unwrap();
+        let first = question(&work, 0);
+        assert_eq!((first.track, first.number), (Track::Main, 1));
+        assert_eq!(first.draft, work.draft());
+        work.stretch(2, 6.0);
+        assert_eq!(question(&work, 0), first, "it is still the same film");
+        let last = question(&work, 2);
+        assert_eq!((last.track, last.number), (Track::Second, 1));
+        assert_eq!(last.draft.changes, work.changes());
+        assert_eq!(work.question(3), None);
+    }
+
+    #[test]
+    fn only_the_answer_to_what_is_on_the_page_counts() {
+        let mut work = Work::new(song());
+        let shape = |length| Shape {
+            length,
+            ..Shape::default()
+        };
+        let old = work.question(2).unwrap();
+        work.stretch(2, 6.0);
+        work.looked(&old, shape(5.0));
+        assert_eq!(work.phrases()[2].shape.length, 6.0);
+        let new = work.question(2).unwrap();
+        work.looked(&new, shape(7.0));
+        assert_eq!(work.phrases()[2].shape, shape(7.0));
+        assert_eq!(work.phrases()[0], song().phrases[0]);
+        let nobody = Question { number: 9, ..new };
+        let before = work.clone();
+        work.looked(&nobody, shape(1.0));
+        assert_eq!(work, before);
+    }
+
+    #[test]
+    fn a_phrase_without_a_text_cannot_be_saved() {
+        let mut work = Work::new(song());
+        assert_eq!(work.mistake(), None);
+        work.write(1, " \n".into());
+        assert_eq!(work.mistake().unwrap(), "Fráza 3 nemá text.");
+        assert_eq!(work.question(1), None);
+        assert!(work.question(0).is_some());
+    }
+}

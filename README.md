@@ -26,6 +26,8 @@ A change of the configuration or the fonts is read when the engine starts; chang
 
 How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.md).
 
+The page `/prepare` shows a phrase as a film and its motions on a timeline, where a person moves them by hand: [`docs/prepare.md`](docs/prepare.md).
+
 ## The next event
 
 With the addresses of AbleSet and Presenter in `config.toml` the page lists the songs that the band plays next, in their order, and says for each of them what would be on the wall. It is an alarm when a song has no text at all, when its file cannot be used, or when nobody can say because Presenter does not give its slides. The others are a hint for whoever prepares the songs: a song that has no animated text yet is shown from its slides, and one whose words differ from the slides may have a mistake on either side.
@@ -74,4 +76,4 @@ wall-songs clip --phrase 5 --width 1280 --fps 60 --out - |
 
 ## Licences
 
-NDI® is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)). The fonts Anton and Big Shoulders are under the SIL Open Font License, see `assets/fonts`.
+NDI® is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)). The fonts Anton and Big Shoulders are under the SIL Open Font License, see `assets/fonts`. The films of the page for preparation are written with [`jpeg-encoder`](https://github.com/vstroebel/jpeg-encoder): this software is based in part on the work of the Independent JPEG Group.

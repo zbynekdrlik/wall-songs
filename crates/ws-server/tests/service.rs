@@ -23,6 +23,9 @@ use ws_api::{
 use ws_model::Sound;
 use ws_wire::{State, clock};
 
+#[path = "service/prepare.rs"]
+mod prepare;
+
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs");
 /// A software graphics card on a busy machine needs a while for the first picture.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -37,12 +40,7 @@ impl Root {
     fn new(name: &str) -> Root {
         let path = std::env::temp_dir().join(format!("wall-songs-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
-        // The system knows a port nobody uses.
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = free_port();
         let root = Root { path, port };
         root.write(
             "config.toml",
@@ -95,6 +93,16 @@ impl Root {
             port: self.port,
         }
     }
+}
+
+/// A port nobody uses. Not one that the system chooses: it would give the same one to the next
+/// connection of any program before the service is there. Every test is a process of its own and
+/// begins to look at another place.
+fn free_port() -> u16 {
+    let first = std::process::id() % 10_000;
+    let ports = (0..10_000).map(|i| 20_000 + ((first + i) % 10_000) as u16);
+    let free = |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok();
+    ports.into_iter().find(free).expect("a free port")
 }
 
 impl Drop for Root {
@@ -298,6 +306,19 @@ fn log_of(root: &Path) -> String {
     files
         .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
         .collect()
+}
+
+/// Waits until a line is in the log: it can come a moment after what the status says.
+fn logged(root: &Path, line: &str) -> String {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let log = log_of(root);
+        if log.contains(line) {
+            return log;
+        }
+        assert!(Instant::now() < end, "no {line:?} in {log}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -615,12 +636,8 @@ fn after_a_restart_the_slide_that_was_on_goes_on() {
     presenter.on.send(Some(0)).unwrap();
     let told = service.until(|s| s.engine.song.as_deref() == Some("163 Koleda"));
     assert_eq!(told.engine.showing, ["Narodil sa Kristus Pán"]);
-    let log = log_of(&root.path);
-    let changes: Vec<_> = log
-        .lines()
-        .filter(|l| l.contains("the song is on"))
-        .collect();
-    assert!(!changes.is_empty(), "{log}");
+    let log = logged(&root.path, "the song is on");
+    let changes = log.lines().filter(|l| l.contains("the song is on"));
     for change in changes {
         assert!(change.contains("empty_pictures=0"), "{change}");
     }

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 publish = false
 repository = "https://github.com/zbynekdrlik/wall-songs"
@@ -42,6 +42,10 @@ opt-level = 3
 
 # The same for the filters: a test hears minutes of sound.
 [profile.dev.package.ws-sound]
+opt-level = 3
+
+# And for the film of a phrase, a picture as large as 250 small ones.
+[profile.dev.package.jpeg-encoder]
 opt-level = 3
 
 [profile.release]

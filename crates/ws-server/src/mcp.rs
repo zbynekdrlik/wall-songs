@@ -18,7 +18,6 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use rmcp::{ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
-use std::path::PathBuf;
 use std::sync::Arc;
 use ws_model::Track;
 
@@ -39,9 +38,8 @@ pub struct Tools {
 
 pub fn service(
     board: Arc<Board>,
-    root: PathBuf,
+    bench: Arc<Bench>,
 ) -> StreamableHttpService<Tools, NeverSessionManager> {
-    let bench = Arc::new(Bench::new(root));
     let tools = Tools { board, bench };
     // Every request stands for itself, so nothing is left behind by a client that goes away.
     let config = StreamableHttpServerConfig::default()
