@@ -63,6 +63,39 @@ async fn what_cannot_be_kept_is_not_done() {
     assert!(why.contains("config.toml: "), "{why}");
 }
 
+/// Where nothing of the band can be recorded, so that it does not start.
+fn without_logs(name: &str) -> Folder {
+    let root = Folder::new(name);
+    root.write("logs", "a file");
+    root
+}
+
+#[tokio::test]
+async fn off_ends_the_wish_to_start_again() {
+    let root = without_logs("mend");
+    let switch = switch(&root);
+    let refused = switch.turn(PowerState::On, FROM).await;
+    assert!(matches!(refused, Err(Refused::Failed(_))), "{refused:?}");
+    assert!(switch.is_missing(&*switch.work.lock().await));
+    let status = switch.board.status();
+    assert_eq!(status.engine.state, ws_api::EngineState::Failed);
+    switch.turn(PowerState::Off, FROM).await.unwrap();
+    assert!(!switch.is_missing(&*switch.work.lock().await));
+    let _ = tokio::time::timeout(AGAIN + Duration::from_secs(1), switch.mend()).await;
+    assert_eq!(switch.board.state(), PowerState::Off);
+}
+
+#[tokio::test]
+async fn the_page_tells_why_it_does_not_start_now() {
+    let root = without_logs("reason");
+    let switch = switch(&root);
+    switch.turn(PowerState::On, FROM).await.unwrap_err();
+    root.write("config.toml", "fps = 0");
+    let _ = tokio::time::timeout(AGAIN + Duration::from_secs(3), switch.mend()).await;
+    let error = switch.board.status().engine.error.unwrap();
+    assert!(error.contains("fps = 0"), "{error}");
+}
+
 #[test]
 fn the_picture_begins_again_only_for_what_it_depends_on() {
     let now = Config::default();

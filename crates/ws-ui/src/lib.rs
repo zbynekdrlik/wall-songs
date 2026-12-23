@@ -24,6 +24,17 @@ pub enum Asked {
     Refused(String),
 }
 
+/// Why the service did not turn it on, from the number and the text of its answer. Another change
+/// is an ordinary case, so a person can read it; the rest is for whoever repairs it.
+pub fn refusal(number: u16, text: &str) -> String {
+    if number == 409 {
+        return "práve sa robí iná zmena, skús to o chvíľu".into();
+    }
+    let said: Option<serde_json::Value> = serde_json::from_str(text).ok();
+    let said = said.and_then(|said| said["error"].as_str().map(String::from));
+    said.unwrap_or_else(|| number.to_string())
+}
+
 /// The colour of the state; `None` while the service does not answer.
 pub(crate) fn state_class(status: Option<&Status>) -> &'static str {
     if status.is_some_and(Status::is_off) {
@@ -125,6 +136,16 @@ fn TurnOn(asked: RwSignal<Asked>, on: Callback<()>) -> impl IntoView {
 mod tests {
     use super::*;
     use ws_api::{Engine, EngineState, Midi, MidiState, Output, OutputState, PowerState};
+
+    #[test]
+    fn a_refusal_says_why() {
+        let busy = refusal(409, r#"{"error":"another change is being made"}"#);
+        assert_eq!(busy, "práve sa robí iná zmena, skús to o chvíľu");
+        assert_eq!(refusal(400, r#"{"error":"fps: x"}"#), "fps: x");
+        for text in ["", "{}", "<html>"] {
+            assert_eq!(refusal(500, text), "500");
+        }
+    }
 
     #[test]
     fn the_colour_says_how_the_service_is() {

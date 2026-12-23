@@ -131,16 +131,14 @@ impl Switch {
                 continue;
             }
             let root = self.root.clone();
-            let config = aside(move || Config::load(&root).map_err(Refused::Failed)).await;
-            match config {
-                Ok(config) => match self.start(&mut work, config).await {
-                    Ok(()) => info!("it works again"),
-                    Err(e) => warn!(error = e, "it still does not start"),
-                },
-                Err(why) => {
-                    warn!(?why, "it still does not start");
-                    self.failed.notify_one();
-                }
+            let loaded = spawn_blocking(move || Config::load(&root)).await;
+            let started = match loaded.map_err(|e| e.to_string()).flatten() {
+                Ok(config) => self.start(&mut work, config).await,
+                Err(e) => Err(self.broken(e)),
+            };
+            match started {
+                Ok(()) => info!("it works again"),
+                Err(e) => warn!(error = e, "it still does not start"),
             }
         }
     }
@@ -230,13 +228,17 @@ impl Switch {
         let (root, files, board) = (self.root.clone(), self.files.clone(), self.board.clone());
         let started = spawn_blocking(move || Work::start(&root, config, files.as_ref(), &board));
         let started = started.await.map_err(|e| e.to_string()).flatten();
-        let started = started.inspect_err(|e| {
-            self.board.failed(e.clone());
-            self.failed.notify_one();
-        })?;
+        let started = started.map_err(|e| self.broken(e))?;
         *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(started.inlet());
         *work = Some(started);
         Ok(())
+    }
+
+    /// The page tells why, and it is tried again.
+    fn broken(&self, why: String) -> String {
+        self.board.failed(why.clone());
+        self.failed.notify_one();
+        why
     }
 
     /// Everything is given back, the graphics card of the pictures for the AI too.

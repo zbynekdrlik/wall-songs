@@ -178,6 +178,20 @@ async fn the_event_and_the_songs_are_told() {
     }
     let song = site.told("read_song", json!({ "number": 900 })).await;
     assert_eq!(song, SONG, "a file is there all the same");
+    site.board.clear(ws_api::PowerState::On);
+    assert!(
+        site.call("event", json!({})).await.is_ok(),
+        "it only starts"
+    );
+    site.board.failed("no notes".into());
+    for tool in ["event", "songs"] {
+        let why = site.call(tool, json!({})).await.unwrap_err();
+        assert_eq!(why, "wall-songs does not work now: no notes");
+    }
+    // The drawing alone fails: the event is known all the same.
+    site.board
+        .event(|desk| desk.setlist(ableset::Told::Lost("x".into())));
+    assert!(site.call("event", json!({})).await.is_ok());
 }
 
 #[tokio::test]

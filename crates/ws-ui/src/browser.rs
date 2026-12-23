@@ -2,7 +2,7 @@
 //! of a tap to it, also of the one that turns it on.
 
 use crate::live::LivePage;
-use crate::{Asked, LOST, Page};
+use crate::{Asked, LOST, Page, refusal};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::{JsCast, JsValue};
 use serde::de::DeserializeOwned;
@@ -92,22 +92,15 @@ fn turn_on(asked: RwSignal<Asked>) {
     leptos::task::spawn_local(async move {
         let refused = match ask("PUT", "/api/state", r#"{"state":"on"}"#).await {
             Ok(answer) if answer.ok() => None,
-            Ok(answer) if answer.status() == 409 => Some("práve sa robí iná zmena".into()),
-            Ok(answer) => Some(reason(&answer).await),
+            Ok(answer) => {
+                let text = async { JsFuture::from(answer.text().ok()?).await.ok()?.as_string() };
+                let text = text.await.unwrap_or_default();
+                Some(refusal(answer.status(), &text))
+            }
             Err(_) => Some(LOST.into()),
         };
         asked.set(refused.map_or(Asked::Nothing, Asked::Refused));
     });
-}
-
-/// The service says it in `error`.
-async fn reason(answer: &Response) -> String {
-    let text = async { JsFuture::from(answer.text().ok()?).await.ok()?.as_string() };
-    let said = text.await.and_then(|text| {
-        let said: serde_json::Value = serde_json::from_str(&text).ok()?;
-        said["error"].as_str().map(String::from)
-    });
-    said.unwrap_or_else(|| answer.status().to_string())
 }
 
 async fn ask(method: &str, path: &str, body: &str) -> Result<Response, JsValue> {

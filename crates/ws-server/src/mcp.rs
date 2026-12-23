@@ -19,7 +19,7 @@ use rmcp::{ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
-use ws_api::Status;
+use ws_api::{EngineState, EventState, Status};
 use ws_model::Track;
 
 const GUIDE: &str = include_str!("../../../docs/songs.md");
@@ -213,11 +213,17 @@ impl Tools {
         Ok(shown(drawn.await?))
     }
 
-    /// Not while it is off: then it would say that there is no event and nothing is broken.
+    /// Not while it is off or did not start: then it would say that there is no event and nothing
+    /// is broken, only because nobody looks.
     fn status(&self) -> Result<Status, String> {
         let status = self.board.status();
         if status.is_off() {
             return Err(OFF.into());
+        }
+        let engine = &status.engine;
+        if engine.state == EngineState::Failed && status.event.state == EventState::Off {
+            let why = engine.error.as_deref().unwrap_or_default();
+            return Err(format!("wall-songs does not work now: {why}"));
         }
         Ok(status)
     }
