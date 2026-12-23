@@ -463,6 +463,8 @@ mod tests {
         setlist: String,
         /// The body stops in the middle.
         hangs: bool,
+        /// How many times it was asked where it is.
+        asked: u32,
         /// It gives no mark with its answers.
         markless: bool,
         /// The answers so far: how many whole ones, how many "nothing new".
@@ -534,7 +536,9 @@ mod tests {
     }
 
     async fn transport(State(ableset): State<AbleSet>) -> impl IntoResponse {
-        let Some((time, tempo, playing)) = ableset.0.lock().unwrap().transport else {
+        let mut desk = ableset.0.lock().unwrap();
+        desk.asked += 1;
+        let Some((time, tempo, playing)) = desk.transport else {
             return StatusCode::NOT_FOUND.into_response();
         };
         let more = json!({ "sessionLength": 94202.6, "globalQuantization": "q_no_q" });
@@ -566,15 +570,31 @@ mod tests {
         news.expect("nothing is told").unwrap()
     }
 
+    /// News of the setlist. Where these small ones have no answer about the place, nothing plays.
+    async fn of_setlist(told: &mut UnboundedReceiver<Told>) -> Told {
+        loop {
+            match next(told).await {
+                Told::Place(None) => {}
+                news => return news,
+            }
+        }
+    }
+
+    /// Nothing is told about the setlist.
+    fn is_quiet(told: &mut UnboundedReceiver<Told>) -> bool {
+        let mut news = std::iter::from_fn(|| told.try_recv().ok());
+        news.all(|news| news == Told::Place(None))
+    }
+
     async fn numbers(told: &mut UnboundedReceiver<Told>) -> Vec<u16> {
-        match next(told).await {
+        match of_setlist(told).await {
             Told::Event(event) => event.songs.iter().map(|song| song.number).collect(),
             other => panic!("{other:?}"),
         }
     }
 
     async fn lost(told: &mut UnboundedReceiver<Told>) -> String {
-        match next(told).await {
+        match of_setlist(told).await {
             Told::Lost(why) => why,
             other => panic!("{other:?}"),
         }
@@ -603,27 +623,67 @@ mod tests {
         let (address, _running) = ableset.start("127.0.0.1:0").await;
         let mut told = follow_quickly(&address);
         assert_eq!(numbers(&mut told).await, [900]);
-        ableset.until(|desk| desk.same >= 2).await;
-        assert!(told.try_recv().is_err(), "nothing plays");
+        // What was on before the start may say otherwise, so this is told as well.
+        assert_eq!(place(&mut told).await, None, "nothing plays");
+        ableset.until(|desk| desk.asked >= 4).await;
+        assert!(told.try_recv().is_err(), "it is told once");
 
         ableset.set(|desk| desk.transport = Some((80900.5, slow, true)));
         let begun = place(&mut told).await.unwrap();
         assert_eq!((begun.song, begun.bpm), (900, slow));
         assert!((begun.beat - 36.0).abs() < 0.01, "{begun:?}");
-        let same = ableset.0.lock().unwrap().same;
-        ableset.until(|desk| desk.same >= same + 2).await;
+        let asked = ableset.0.lock().unwrap().asked;
+        ableset.until(|desk| desk.asked >= asked + 3).await;
         assert!(told.try_recv().is_err(), "it goes on as expected");
 
         ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
         let jumped = place(&mut told).await.unwrap();
         assert!((jumped.beat - 100.0).abs() < 0.01, "{jumped:?}");
-        // No answer at all: nobody knows.
+        // One answer that is lost changes nothing.
+        let asked = ableset.0.lock().unwrap().asked;
+        ableset.set(|desk| desk.transport = None);
+        ableset.until(|desk| desk.asked >= asked + 2).await;
+        ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
+        ableset.until(|desk| desk.asked >= asked + 5).await;
+        assert!(told.try_recv().is_err(), "it goes on over a gap");
+        // No answer for longer: nobody knows.
+        let since = Instant::now();
         ableset.set(|desk| desk.transport = None);
         assert_eq!(place(&mut told).await, None);
+        assert!(since.elapsed() >= Duration::from_millis(140));
         ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
         assert!(place(&mut told).await.is_some());
         ableset.set(|desk| desk.transport = Some((1300.0, slow, true)));
         assert_eq!(place(&mut told).await, None, "no song");
+    }
+
+    /// The setlist is large and can take seconds. A song may jump meanwhile.
+    #[tokio::test]
+    async fn the_place_does_not_wait_for_the_setlist() {
+        let ableset = AbleSet::with(&[("MODE GO LIVE 1 !!!", ON), ("900 a {C 60 4/4}", ON)]);
+        let mut list: serde_json::Value =
+            serde_json::from_str(&ableset.0.lock().unwrap().setlist).unwrap();
+        list["songs"][1]["time"] = json!(100);
+        ableset.set(|desk| {
+            desk.setlist = list.to_string();
+            desk.transport = Some((110.0, 0.001, true));
+        });
+        let (address, _running) = ableset.start("127.0.0.1:0").await;
+        let mut told = follow_quickly(&address);
+        assert_eq!(numbers(&mut told).await, [900]);
+        assert_eq!(place(&mut told).await.map(|place| place.song), Some(900));
+        ableset.set(|desk| {
+            desk.hangs = true;
+            desk.setlist.push(' ');
+        });
+        let whole = ableset.0.lock().unwrap().whole;
+        ableset.until(|desk| desk.whole > whole).await;
+        ableset.set(|desk| desk.transport = Some((150.0, 0.001, true)));
+        let jumped = place(&mut told).await.unwrap();
+        assert!(
+            (jumped.beat - 50.0).abs() < 0.01,
+            "before the setlist is given up"
+        );
     }
 
     #[tokio::test]
@@ -641,7 +701,7 @@ mod tests {
         ableset
             .until(|desk| desk.whole == 2 && desk.same >= 5)
             .await;
-        assert!(told.try_recv().is_err(), "the event did not change");
+        assert!(is_quiet(&mut told), "the event did not change");
         ableset.set(|desk| desk.setlist = setlist(&[&same[..], &[("902 c", ON)]].concat()));
         assert_eq!(numbers(&mut told).await, [900, 902]);
     }
@@ -673,7 +733,7 @@ mod tests {
         let mut told = follow_quickly(&address);
         assert_eq!(numbers(&mut told).await, [900]);
         while *answered.lock().unwrap() < 5 {
-            assert!(told.try_recv().is_err(), "the event is known all the time");
+            assert!(is_quiet(&mut told), "the event is known all the time");
             sleep(Duration::from_millis(5)).await;
         }
     }
@@ -687,7 +747,7 @@ mod tests {
         assert_eq!(numbers(&mut told).await, [900]);
         ableset.until(|desk| desk.whole >= 3).await;
         ableset.set(|desk| assert_eq!(desk.same, 0));
-        assert!(told.try_recv().is_err());
+        assert!(is_quiet(&mut told));
     }
 
     #[tokio::test]
@@ -698,7 +758,7 @@ mod tests {
         // The reason stays the same when nothing new comes.
         assert!(lost(&mut told).await.contains("MODE GO LIVE 1"));
         ableset.until(|desk| desk.same >= 2).await;
-        assert!(told.try_recv().is_err());
+        assert!(is_quiet(&mut told));
         ableset.set(|desk| desk.setlist = setlist(&[("MODE GO LIVE 1 !!!", ON), ("900 a", ON)]));
         assert_eq!(numbers(&mut told).await, [900]);
 

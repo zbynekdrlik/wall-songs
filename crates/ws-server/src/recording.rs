@@ -405,6 +405,25 @@ mod tests {
         );
     }
 
+    /// Notes, slides and places come on threads of their own, so two of them can be written in
+    /// the other order than they came.
+    #[test]
+    fn recorded_lines_that_crossed_are_read() {
+        let line =
+            |micros: u32, note: u8| format!("2026-12-22T18:00:00.{micros:06}Z 14 {note} 100");
+        let text = [line(500, 0), line(480, 1), line(900, 2), line(899, 3)].join("\n");
+        let list = Recording::parse(&text).unwrap().list;
+        let times: Vec<_> = list.iter().map(|(at, _)| at.as_micros()).collect();
+        assert_eq!(times, [0, 0, 400, 400]);
+        let much = [line(0, 0), line(900_000, 1), line(1, 2)].join("\n");
+        let error = Recording::parse(&much).unwrap_err();
+        assert!(error.starts_with("line 3: "), "{error}");
+        assert!(
+            Recording::parse("1 main 1\n0.9999 main 2").is_err(),
+            "written by hand"
+        );
+    }
+
     #[test]
     fn the_sample_file_is_a_whole_run() {
         let sample = cues(include_str!("../../../assets/sample/notes.txt"));

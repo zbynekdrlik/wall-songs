@@ -1204,8 +1204,10 @@ mod tests {
             "nobody said where it is"
         );
         run.place(1_000, 900, 0.0);
+        run.push(5_700, main(3));
+        assert_eq!(run.parts(5_750), [Some(None), None], "beat 9.4");
         run.push(5_900, main(3));
-        assert_eq!(run.parts(5_950), [Some(None), None], "beat 9.8");
+        assert_eq!(run.parts(5_950), [Some(Some(0)), None], "beat 9.8");
         run.push(6_000, main(3));
         assert_eq!(run.parts(6_050), [Some(Some(0)), None], "beat 10");
         assert_eq!(run.parts(12_000), [Some(Some(0)), None], "it stays with it");
@@ -1225,6 +1227,26 @@ mod tests {
         run.push_input(16_500, Input::Place(None));
         run.push(16_600, main(3));
         assert_eq!(run.parts(17_000), [Some(None), None]);
+    }
+
+    #[test]
+    fn a_jump_that_is_told_late_counts_for_the_phrase_that_began_with_it() {
+        let mut run = Run::new(&[(0, Cue::Deck(6)), (0, main(3))]);
+        run.place(500, 900, 12.0);
+        assert_eq!(run.parts(550), [Some(Some(0)), None], "it began at beat 11");
+        // It plays on, and the note comes before AbleSet says that it has jumped.
+        run.push(2_000, main(3));
+        assert_eq!(run.parts(2_050), [Some(Some(0)), None]);
+        run.place(2_400, 900, 20.8);
+        assert_eq!(run.parts(2_450), [Some(Some(1)), None]);
+        // What has been on for longer stays as it is, and a stop says nothing about it.
+        run.place(2_700, 900, 0.0);
+        assert_eq!(run.parts(2_750), [Some(Some(1)), None]);
+        run.push(3_000, main(3));
+        run.push_input(3_100, Input::Place(None));
+        run.place(3_300, 900, 12.0);
+        run.push_input(3_400, Input::Place(None));
+        assert_eq!(run.parts(3_450), [Some(Some(0)), None]);
     }
 
     #[test]
