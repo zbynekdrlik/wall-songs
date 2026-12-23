@@ -22,7 +22,7 @@ impl Site {
     #[allow(deprecated)] // ring, as in the service
     fn new(name: &str) -> Site {
         let root = Root::new(name);
-        let port = free_port_after(root.port);
+        let port = other_free_port(root.port);
         let config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
         root.write(
             "config.toml",
@@ -76,10 +76,10 @@ impl Site {
     }
 }
 
-/// Another one than that of the page.
-fn free_port_after(port: u16) -> u16 {
+/// Another one than that of the page, and where no other test looks for one ([`free_port`]).
+fn other_free_port(port: u16) -> u16 {
     let free = |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok();
-    (port + 1..).find(free).expect("a free port")
+    (port - 10_000..20_000).find(free).expect("a free port")
 }
 
 #[test]
@@ -178,7 +178,8 @@ fn the_token_is_kept_from_the_standard_input_and_never_shown() {
         "{told}"
     );
     assert_eq!(kept(), None);
-    assert_eq!(keep(&format!("{good}\n")), (true, String::new()));
+    let (success, told) = keep(&format!("{good}\n"));
+    assert_eq!((success, told.trim_end()), (true, "the token is kept"));
     let token = ws_https::Token::read(good.as_bytes()).unwrap();
     assert_eq!(kept(), Some(token));
 }

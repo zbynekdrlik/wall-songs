@@ -5,7 +5,10 @@
 use crate::certificate::Certificate;
 use crate::sealed;
 use crate::token::Token;
+use instant_acme::AccountCredentials;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use ws_wire::file::replace_private;
 
 const CERTIFICATE: &str = "certificate.sealed";
 const ACCOUNT: &str = "account.sealed";
@@ -47,12 +50,36 @@ impl Store {
         self.write(CERTIFICATE, &certificate.pem)
     }
 
-    pub(crate) fn account(&self) -> Result<Option<String>, String> {
-        self.text(ACCOUNT)
+    /// Writes once more what is there, or nothing for a moment. A certificate that is given but
+    /// cannot be kept would be asked for again after every start, and Let's Encrypt gives only a
+    /// few a week for one name.
+    pub(crate) fn can_keep_certificate(&self) -> Result<(), String> {
+        let file = self.folder.join(CERTIFICATE);
+        let written = match std::fs::read(&file) {
+            Ok(sealed) => replace_private(&file, &sealed),
+            Err(e) if e.kind() == ErrorKind::NotFound => std::fs::create_dir_all(&self.folder)
+                .and_then(|()| replace_private(&file, b""))
+                .and_then(|()| std::fs::remove_file(&file)),
+            Err(e) => Err(e),
+        };
+        written.map_err(|e| self.told(CERTIFICATE, &e))
     }
 
-    pub(crate) fn keep_account(&self, account: &str) -> Result<(), String> {
-        self.write(ACCOUNT, account)
+    pub(crate) fn account(&self) -> Result<Option<AccountCredentials>, String> {
+        let Some(text) = self.text(ACCOUNT)? else {
+            return Ok(None);
+        };
+        let read = serde_json::from_str(&text).map_err(|e| {
+            // The error itself can have the key of the account in it.
+            let place = format!("no account, line {} column {}", e.line(), e.column());
+            self.told(ACCOUNT, &place)
+        })?;
+        Ok(Some(read))
+    }
+
+    pub(crate) fn keep_account(&self, account: &AccountCredentials) -> Result<(), String> {
+        let text = serde_json::to_string(account).map_err(|e| self.told(ACCOUNT, &e))?;
+        self.write(ACCOUNT, &text)
     }
 
     fn text(&self, name: &str) -> Result<Option<String>, String> {
@@ -78,21 +105,26 @@ mod tests {
     use super::*;
     use crate::testing::{DAY, Folder, NAME, certificate, now, token};
 
+    /// As it is written: the key is only one in its form.
+    const KEPT: &str = r#"{"id":"https://ca/1","key_pkcs8":"AAAA","directory":"https://ca"}"#;
+
     #[test]
     fn everything_comes_back_after_a_restart() {
         let root = Folder::new("store");
         let store = Store::new(&root.0);
         assert_eq!(store.token(), Ok(None));
-        assert_eq!(store.account(), Ok(None));
+        assert!(store.account().unwrap().is_none());
         assert!(store.certificate(NAME).unwrap().is_none());
 
         store.keep_token(&token()).unwrap();
-        store.keep_account("account").unwrap();
+        let account = serde_json::from_str(KEPT).unwrap();
+        store.keep_account(&account).unwrap();
         let certificate = Certificate::read(certificate(&[NAME], now() + DAY), NAME).unwrap();
         store.keep_certificate(&certificate).unwrap();
         let store = Store::new(&root.0);
         assert_eq!(store.token(), Ok(Some(token())));
-        assert_eq!(store.account(), Ok(Some("account".into())));
+        let account = store.account().unwrap().unwrap();
+        assert_eq!(serde_json::to_string(&account).unwrap(), KEPT);
         let kept = store.certificate(NAME).unwrap().unwrap();
         assert_eq!(
             (kept.until, &kept.pem),
@@ -120,13 +152,42 @@ mod tests {
             error.ends_with("cloudflare-token.sealed: it is no text"),
             "{error}"
         );
+        store
+            .write(ACCOUNT, "{\"key_pkcs8\": \"some thing")
+            .unwrap();
+        let error = store.account().err().unwrap();
+        assert!(
+            error.ends_with("account.sealed: no account, line 1 column 25"),
+            "{error}"
+        );
         // A folder where the file should be: neither read nor written.
+        std::fs::remove_file(store.folder.join(ACCOUNT)).unwrap();
         std::fs::create_dir(store.folder.join(ACCOUNT)).unwrap();
+        let account = serde_json::from_str(KEPT).unwrap();
         for error in [
-            store.account().unwrap_err(),
-            store.keep_account("x").unwrap_err(),
+            store.account().err().unwrap(),
+            store.keep_account(&account).unwrap_err(),
         ] {
             assert!(error.contains("account.sealed: "), "{error}");
         }
+    }
+
+    #[test]
+    fn it_is_known_before_whether_a_certificate_can_be_kept() {
+        let root = Folder::new("store-can");
+        let store = Store::new(&root.0);
+        let files = || std::fs::read_dir(&store.folder).unwrap().count();
+        store.can_keep_certificate().unwrap();
+        assert_eq!(files(), 0, "nothing is left of it");
+        let kept = Certificate::read(certificate(&[NAME], now() + DAY), NAME).unwrap();
+        store.keep_certificate(&kept).unwrap();
+        store.can_keep_certificate().unwrap();
+        assert_eq!(files(), 1);
+        let same = store.certificate(NAME).unwrap().unwrap();
+        assert_eq!(same.pem, kept.pem, "what was there stays");
+        std::fs::remove_file(store.folder.join(CERTIFICATE)).unwrap();
+        std::fs::create_dir(store.folder.join(CERTIFICATE)).unwrap();
+        let error = store.can_keep_certificate().unwrap_err();
+        assert!(error.contains("certificate.sealed: "), "{error}");
     }
 }

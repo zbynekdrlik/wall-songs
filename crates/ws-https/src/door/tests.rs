@@ -61,6 +61,25 @@ async fn the_certificate_is_exchanged_while_it_runs() {
 }
 
 #[tokio::test]
+async fn whoever_never_ends_a_request_is_sent_away() {
+    let (handle, shown, _) = opened(([127, 0, 0, 1], 0).into());
+    let address = handle.listening().await.unwrap();
+    let certificate = good_for(90);
+    shown.show(&certificate);
+    let mut slow = connect(address, trust(&certificate)).await.unwrap();
+    slow.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
+    // From here on the clock jumps ahead while everybody waits.
+    tokio::time::pause();
+    let begun = tokio::time::Instant::now();
+    let mut answer = String::new();
+    // How the connection is closed does not matter, and Windows says it in its own way.
+    let ended = slow.read_to_string(&mut answer).await;
+    assert!(!answer.contains("200"), "{ended:?} {answer}");
+    let seconds = begun.elapsed().as_secs();
+    assert!((119..=121).contains(&seconds), "{seconds}");
+}
+
+#[tokio::test]
 async fn a_name_that_nobody_asked_for_gets_the_same_certificate() {
     let (handle, shown, _) = opened(([127, 0, 0, 1], 0).into());
     let address = handle.listening().await.unwrap();

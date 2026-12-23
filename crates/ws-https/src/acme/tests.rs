@@ -7,6 +7,15 @@ use crate::testing::{DAY, Folder, NAME, now, token};
 
 const PLACE: &str = "_acme-challenge.songs.example.org";
 
+/// The proof of an attempt that was cut off.
+fn left() -> Record {
+    Record {
+        name: PLACE.into(),
+        content: "old".into(),
+        comment: cloudflare::REMARK.into(),
+    }
+}
+
 pub struct Site {
     pub zone: Zone,
     pub authority: Authority,
@@ -66,13 +75,12 @@ async fn a_certificate_comes_for_a_proof_that_goes_again() {
 #[tokio::test]
 async fn a_proof_that_was_left_behind_goes_first_and_those_of_others_stay() {
     let site = Site::new("left").await;
-    let record = |comment: &str| Record {
-        name: PLACE.into(),
-        content: "old".into(),
-        comment: comment.into(),
+    let foreign = Record {
+        comment: "certbot".into(),
+        ..left()
     };
-    for (id, comment) in [("ours", cloudflare::REMARK), ("foreign", "certbot")] {
-        site.zone.zone().records.insert(id.into(), record(comment));
+    for (id, record) in [("ours", left()), ("foreign", foreign)] {
+        site.zone.zone().records.insert(id.into(), record);
     }
     site.acme().order(&token()).await.unwrap();
     let left: Vec<String> = site.zone.zone().records.keys().cloned().collect();
@@ -84,21 +92,31 @@ async fn a_proof_that_is_not_believed_goes_too() {
     let site = Site::new("strict").await;
     site.authority.get().strict = true;
     let error = site.acme().order(&token()).await.unwrap_err();
-    assert!(error.starts_with("Let's Encrypt, the proof: "), "{error}");
+    let why = "Let's Encrypt, the proof: API error: no such record ";
+    assert!(error.starts_with(why), "{error}");
     assert_eq!(site.zone.asked("POST /zones/zone-1/dns_records"), 1);
     assert!(site.zone.zone().records.is_empty());
     assert_eq!(site.authority.asked("finish"), 0);
 }
 
 #[tokio::test]
+async fn an_authority_that_does_not_look_in_time_is_told_so() {
+    let site = Site::new("late").await;
+    let mut acme = site.acme();
+    acme.patience = RetryPolicy::new().timeout(Duration::ZERO);
+    let error = acme.order(&token()).await.unwrap_err();
+    assert!(error.starts_with("Let's Encrypt, the proof: "), "{error}");
+    assert!(error.to_lowercase().contains("timed out"), "{error}");
+}
+
+#[tokio::test]
 async fn a_proof_that_cannot_be_removed_costs_no_certificate() {
     let site = Site::new("sticky").await;
+    site.zone.zone().records.insert("ours".into(), left());
     site.zone.zone().sticky = true;
     site.acme().order(&token()).await.unwrap();
-    assert_eq!(site.zone.zone().records.len(), 1);
-    // The next attempt cannot begin with it there: it says why.
-    let error = site.acme().order(&token()).await.unwrap_err();
-    assert!(error.ends_with("Record not found"), "{error}");
+    assert_eq!(site.zone.asked("DELETE"), 2, "the old one and the new one");
+    assert_eq!(site.zone.zone().records.len(), 2);
 }
 
 #[tokio::test]
@@ -113,12 +131,21 @@ async fn nothing_is_asked_of_lets_encrypt_while_cloudflare_refuses() {
 #[tokio::test]
 async fn an_account_that_cannot_be_read_is_made_anew() {
     let site = Site::new("account").await;
-    site.store.keep_account("{no JSON").unwrap();
+    let file = site.root.0.join("tls/account.sealed");
+    std::fs::create_dir(site.root.0.join("tls")).unwrap();
+    // No text at all, as for one that another user has sealed, and a text that is no account.
+    for (made, wrong) in [(1, &[0xff][..]), (2, b"{no JSON")] {
+        crate::sealed::write(&file, wrong).unwrap();
+        for _ in 0..2 {
+            site.acme().order(&token()).await.unwrap();
+            assert_eq!(site.authority.asked("new-account"), made);
+        }
+    }
+    // One that cannot be kept either is enough for one certificate.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
     site.acme().order(&token()).await.unwrap();
-    assert_eq!(site.authority.asked("new-account"), 1);
-    assert!(site.store.account().unwrap().unwrap().contains("key"));
-    site.acme().order(&token()).await.unwrap();
-    assert_eq!(site.authority.asked("new-account"), 1);
+    assert_eq!(site.authority.asked("new-account"), 3);
 }
 
 #[test]

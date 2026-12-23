@@ -29,29 +29,29 @@ const ATTEMPT: Duration = Duration::from_secs(30 * 60);
 
 const NO_TOKEN: &str = "there is no token of Cloudflare: `wall-songs cloudflare-token` takes it";
 
-pub struct Keeper<'a, T> {
+pub struct Keeper<T> {
     acme: Acme,
     store: Store,
-    name: &'a str,
-    shown: &'a Arc<Shown>,
-    state: &'a State<T>,
+    name: String,
+    shown: Arc<Shown>,
+    state: Arc<State<T>>,
     /// What is shown now.
     now: Option<Certificate>,
-    /// It is shown, but could not be written yet. Only a few certificates a week are given for one
-    /// name, so no other one is asked for because of that.
+    /// It is shown, but could not be written yet. No other one is asked for because of that
+    /// ([`Store::can_keep_certificate`]).
     unwritten: bool,
     /// Attempts in a row.
     failed: u32,
 }
 
-impl<'a, T: Fn(Https)> Keeper<'a, T> {
+impl<T: Fn(Https)> Keeper<T> {
     pub fn new(
         acme: Acme,
         store: Store,
-        name: &'a str,
-        shown: &'a Arc<Shown>,
-        state: &'a State<T>,
-    ) -> Keeper<'a, T> {
+        name: String,
+        shown: Arc<Shown>,
+        state: Arc<State<T>>,
+    ) -> Keeper<T> {
         Keeper {
             acme,
             store,
@@ -75,18 +75,18 @@ impl<'a, T: Fn(Https)> Keeper<'a, T> {
     /// Shows the certificate from before the restart, also one that has ended: it is better than
     /// none.
     async fn begin(&mut self) {
-        let (store, name) = (self.store.clone(), self.name.to_string());
+        let (store, name) = (self.store.clone(), self.name.clone());
         match aside(move || store.certificate(&name)).await {
             Ok(Some(kept)) => self.show(kept),
-            Ok(None) => info!(name = self.name, "there is no certificate yet"),
+            Ok(None) => info!(name = %self.name, "there is no certificate yet"),
             Err(why) => self.say(why),
         }
     }
 
     /// Gets a new certificate if it is time. Returns for how long there is nothing to do.
     async fn look(&mut self) -> Duration {
-        if !self.unwritten && self.now.as_ref().is_some_and(|now| !now.is_due(seconds())) {
-            return LOOK;
+        if !self.unwritten && !self.is_due() {
+            return self.is_well();
         }
         let store = self.store.clone();
         let token = match aside(move || store.token()).await {
@@ -96,11 +96,7 @@ impl<'a, T: Fn(Https)> Keeper<'a, T> {
         };
         let done = tokio::time::timeout(ATTEMPT, self.renew(&token)).await;
         match done.unwrap_or_else(|_| Err("the attempt took too long".into())) {
-            Ok(()) => {
-                self.failed = 0;
-                self.state.certificate(None);
-                LOOK
-            }
+            Ok(()) => self.is_well(),
             Err(why) => {
                 self.failed += 1;
                 self.say(why);
@@ -109,9 +105,22 @@ impl<'a, T: Fn(Https)> Keeper<'a, T> {
         }
     }
 
+    fn is_due(&self) -> bool {
+        self.now.as_ref().is_none_or(|now| now.is_due(seconds()))
+    }
+
+    /// Also when nobody had to do anything for it: the clock may have been wrong before.
+    fn is_well(&mut self) -> Duration {
+        self.failed = 0;
+        self.state.certificate(None);
+        LOOK
+    }
+
     async fn renew(&mut self, token: &Token) -> Result<(), String> {
-        if !self.unwritten {
-            info!(name = self.name, "asking for a new certificate");
+        if self.is_due() {
+            let store = self.store.clone();
+            aside(move || store.can_keep_certificate()).await?;
+            info!(name = %self.name, "asking for a new certificate");
             let new = self.acme.order(token).await?;
             self.show(new);
             self.unwritten = true;
@@ -128,7 +137,7 @@ impl<'a, T: Fn(Https)> Keeper<'a, T> {
         self.shown.show(&certificate);
         self.state.until(certificate.until);
         info!(
-            name = self.name,
+            name = %self.name,
             until = certificate.until,
             "the certificate is shown"
         );
@@ -143,7 +152,7 @@ impl<'a, T: Fn(Https)> Keeper<'a, T> {
     /// Why there is no new certificate. The same thing again is not worth another line in the log.
     fn say(&self, why: String) {
         if self.state.certificate(Some(why.clone())) {
-            warn!(name = self.name, why, "there is no new certificate");
+            warn!(name = %self.name, why, "there is no new certificate");
         }
     }
 }

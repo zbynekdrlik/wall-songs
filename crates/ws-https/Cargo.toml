@@ -10,7 +10,7 @@ repository.workspace = true
 ws-api = { workspace = true }
 ws-wire = { workspace = true }
 axum = { workspace = true }
-# rustls works on ring everywhere here: it needs no C toolchain for Windows, and two of these
+# rustls works on ring everywhere here: for Windows it needs neither NASM nor CMake, and two such
 # providers in one program would have to be chosen between at every use.
 axum-server = { version = "0.8", default-features = false, features = ["tls-rustls-no-provider"] }
 bytes = "1"

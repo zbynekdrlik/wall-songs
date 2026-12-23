@@ -12,13 +12,13 @@ Beside its own port, 8940, which stays plain HTTP, wall-songs can serve the page
    # port = 443
    ```
 
-2. A token of Cloudflare that may edit the DNS records of the zone the name is in (`Zone → DNS → Edit`), and nothing else. It goes in over the standard input, never as an argument, which every user of the PC could see. On the PC, in a PowerShell of the user under whom wall-songs runs:
+2. A token of Cloudflare that may write the DNS records of the zone the name is in and read the zone (`DNS Write` and `Zone Read`), and nothing else. It goes in over the standard input, never as an argument, which every user of the PC could see. On the PC, in a PowerShell of the user under whom wall-songs runs:
 
    ```powershell
-   Get-Content token.txt | & C:\ProgramData\wall-songs\app\<version>\wall-songs.exe cloudflare-token
+   Get-Content token.txt | & C:\ProgramData\wall-songs\app\<version>\wall-songs.exe cloudflare-token 2>&1 | Out-Host
    ```
 
-   Then delete `token.txt`. The token is never shown again and is in no log.
+   It answers `the token is kept`, or why not. Then delete `token.txt`. The token is never shown again and is in no log.
 3. Start wall-songs again: `[tls]` is read only at the start.
 
 The first certificate takes about a minute. Let's Encrypt wants a proof that the name is ours: wall-songs writes a TXT record `_acme-challenge.<name>` at Cloudflare and removes it after the check. Nobody has to reach the PC from the internet for that; the PC has to reach `api.cloudflare.com` and `acme-v02.api.letsencrypt.org`.
@@ -45,6 +45,6 @@ It is no trouble in `health`: the wall and the page on its own port do not depen
 
 In `tls\` beside `config.toml`: `certificate.sealed` with its key, `account.sealed` for Let's Encrypt and `cloudflare-token.sealed`. Windows seals them for the user who runs wall-songs (DPAPI), so nobody else can open them, and on another PC or for another user the token has to be given again. On Linux only the rights of the files keep others away.
 
-A file that cannot be opened is named in `error`. When Let's Encrypt no longer knows the account, delete `account.sealed` and the next attempt makes a new one.
+An account that cannot be opened is made anew by itself. When Let's Encrypt says that it does not know the account any more, delete `account.sealed`, and the next attempt makes a new one. Nobody is asked for a certificate while `tls\` cannot be written.
 
 Versions before 0.1.8 do not know `[tls]` and refuse the whole file: put a `#` before its lines before you go back to one.

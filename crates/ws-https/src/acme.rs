@@ -47,9 +47,8 @@ impl Acme {
         let zone = dns.zone(&self.name).await?;
         let place = format!("_acme-challenge.{}", self.name);
         // An attempt that was cut off leaves its record there.
-        for id in dns.proofs(&zone, &place).await? {
-            dns.remove(&zone, &id).await?;
-        }
+        let left = dns.proofs(&zone, &place).await?;
+        remove(&dns, &zone, &left).await;
         let account = self.account().await?;
         let wanted = [Identifier::Dns(self.name.clone())];
         let order = account.new_order(&NewOrder::new(&wanted)).await;
@@ -58,14 +57,7 @@ impl Acme {
         let mut records = Vec::new();
         let proved = self.prove(&mut order, &dns, &zone, &place, &mut records);
         let proved = proved.await;
-        for id in &records {
-            if let Err(why) = dns.remove(&zone, id).await {
-                warn!(
-                    why,
-                    "the proof stays at Cloudflare until the next certificate"
-                );
-            }
-        }
+        remove(&dns, &zone, &records).await;
         proved?;
 
         let key = order.finalize().await;
@@ -99,30 +91,27 @@ impl Acme {
             let ready = challenge.set_ready().await;
             ready.map_err(|e| told("the proof", &e))?;
         }
-        match order.poll_ready(&self.patience).await {
-            Ok(OrderStatus::Ready) => Ok(()),
-            Ok(status) => Err(format!("Let's Encrypt, the proof: the order is {status:?}")),
-            Err(e) => Err(told("the proof", &e)),
-        }
+        let why = match order.poll_ready(&self.patience).await {
+            Ok(OrderStatus::Ready) => return Ok(()),
+            Ok(status) => format!("the order is {status:?}"),
+            Err(e) => reason(&e),
+        };
+        let why = refusal(order).await.unwrap_or(why);
+        Err(format!("Let's Encrypt, the proof: {why}"))
     }
 
-    /// The account of this computer; the first time it is made.
+    /// The account of this computer; the first time it is made. It is worth nothing by itself, so
+    /// one that cannot be read, because another user has sealed it, gets a new one in its place.
     async fn account(&self) -> Result<Account, String> {
         let builder = || Ok::<_, String>(Account::builder_with_http(Box::new(http::client()?)));
         let store = self.store.clone();
-        if let Some(kept) = aside(move || store.account()).await? {
-            match serde_json::from_str(&kept) {
-                Ok(kept) => {
-                    let account = builder()?.from_credentials(kept).await;
-                    return account.map_err(|e| told("the account", &e));
-                }
-                // The error itself can have the key of the account in it.
-                Err(e) => warn!(
-                    line = e.line(),
-                    column = e.column(),
-                    "the account cannot be read, a new one is made"
-                ),
+        match aside(move || store.account()).await {
+            Ok(Some(kept)) => {
+                let account = builder()?.from_credentials(kept).await;
+                return account.map_err(|e| told("the account", &e));
             }
+            Ok(None) => info!("there is no account at Let's Encrypt yet"),
+            Err(why) => warn!(why, "a new account at Let's Encrypt is made"),
         }
         let new = NewAccount {
             contact: &[],
@@ -131,12 +120,35 @@ impl Acme {
         };
         let made = builder()?.create(&new, self.directory.clone(), None).await;
         let (account, secret) = made.map_err(|e| told("a new account", &e))?;
-        let secret = serde_json::to_string(&secret).map_err(|e| e.to_string())?;
         let store = self.store.clone();
-        aside(move || store.keep_account(&secret)).await?;
-        info!("there is an account at Let's Encrypt now");
+        if let Err(why) = aside(move || store.keep_account(&secret)).await {
+            warn!(why, "the account is only for this certificate");
+        }
         Ok(account)
     }
+}
+
+/// A proof that stays harms nobody, so it is no reason to go without a certificate.
+async fn remove(dns: &Cloudflare<'_>, zone: &str, records: &[String]) {
+    for id in records {
+        if let Err(why) = dns.remove(zone, id).await {
+            warn!(why, "a proof stays at Cloudflare until the next attempt");
+        }
+    }
+}
+
+/// What was wrong with the proof. Let's Encrypt looks at it after it was told to, and says so only
+/// here; the order itself says no more than that it failed.
+async fn refusal(order: &mut Order) -> Option<String> {
+    let mut asked = order.authorizations();
+    while let Some(next) = asked.next().await {
+        let mut asked = next.ok()?;
+        let proofs = &asked.refresh().await.ok()?.challenges;
+        if let Some(why) = proofs.iter().find_map(|proof| proof.error.as_ref()) {
+            return Some(why.to_string());
+        }
+    }
+    None
 }
 
 fn told(what: &str, error: &instant_acme::Error) -> String {

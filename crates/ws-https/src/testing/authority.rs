@@ -23,6 +23,8 @@ struct Order {
     /// The text that has to be at Cloudflare.
     proof: String,
     status: &'static str,
+    /// It has looked at the proof, but says how it went only when it is asked for the second time.
+    looked: Option<&'static str>,
     certificate: Option<String>,
 }
 
@@ -36,8 +38,8 @@ pub struct Authority {
     pub asked: Vec<String>,
     /// It does not believe any proof.
     pub strict: bool,
-    /// For how many days its certificates are good.
-    pub days: u64,
+    /// What else happens just before it gives a certificate.
+    pub meanwhile: Option<Box<dyn FnOnce() + Send>>,
     /// The address of an account, its key and the fingerprint of the key.
     accounts: BTreeMap<String, (Vec<u8>, String)>,
     /// An account whose proof was good does not have to prove it again.
@@ -64,7 +66,7 @@ impl Double {
             trust,
             asked: Vec::new(),
             strict: false,
-            days: 90,
+            meanwhile: None,
             accounts: BTreeMap::new(),
             proved: Vec::new(),
             orders: Vec::new(),
@@ -164,6 +166,7 @@ impl Authority {
                 true => "ready",
                 false => "pending",
             },
+            looked: None,
             certificate: None,
         });
         number
@@ -177,10 +180,10 @@ impl Authority {
             (record.name.as_str(), record.content.as_str()) == (&place, &order.proof)
         });
         if is_there && !self.strict {
-            order.status = "ready";
+            order.looked = Some("ready");
             self.proved.push(account);
         } else {
-            order.status = "invalid";
+            order.looked = Some("invalid");
         }
     }
 
@@ -195,7 +198,7 @@ impl Authority {
             "{names:?}"
         );
         request.params.not_before = date(now() - DAY);
-        request.params.not_after = date(now() + self.days * DAY);
+        request.params.not_after = date(now() + 90 * DAY);
         let signed = request.signed_by(&self.issuer).map_err(|e| e.to_string())?;
         order.certificate = Some(format!("{}{}", signed.pem(), self.trust));
         order.status = "valid";
@@ -299,7 +302,12 @@ async fn answer_about(
         Err(why) => return refused(&why),
     };
     let told = match kind.as_str() {
-        "order" => authority.told(number),
+        "order" => {
+            let told = authority.told(number);
+            let order = &mut authority.orders[number];
+            order.status = order.looked.take().unwrap_or(order.status);
+            told
+        }
         "proof" => authority.proof(number).0,
         "look" => {
             authority.look(number, account);
@@ -307,6 +315,9 @@ async fn answer_about(
         }
         "finish" => {
             assert_eq!(authority.orders[number].status, "ready");
+            if let Some(happens) = authority.meanwhile.take() {
+                happens();
+            }
             if let Err(why) = authority.sign(number, body["csr"].as_str().unwrap()) {
                 return refused(&why);
             }

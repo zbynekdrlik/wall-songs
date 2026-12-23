@@ -36,24 +36,28 @@ use state::State;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use tokio::task::JoinSet;
 use ws_api::Https;
 
 /// Serves `web` at `address` under `name` until it is dropped, and tells how that goes whenever it
 /// changes.
 pub async fn serve(
     store: Store,
-    name: &str,
+    name: String,
     address: SocketAddr,
     web: Router,
-    tell: impl Fn(Https),
+    tell: impl Fn(Https) + Send + Sync + 'static,
 ) -> Infallible {
-    let state = State::new(name, tell);
+    let state = Arc::new(State::new(&name, tell));
     let (shown, handle) = (Arc::default(), Handle::new());
-    let keeper = Keeper::new(Acme::new(name, store.clone()), store, name, &shown, &state);
-    tokio::select! {
-        never = door::open(address, &handle, &web, &shown, &state) => never,
-        never = keeper.keep() => never,
-    }
+    let acme = Acme::new(&name, store.clone());
+    let keeper = Keeper::new(acme, store, name, Arc::clone(&shown), Arc::clone(&state));
+    // Windows can take ten seconds to check whom it talks to, and the thread waits with it. In a
+    // task of its own that holds up neither this one nor whatever the caller does beside it. The
+    // set ends the task when this is dropped.
+    let mut keeping = JoinSet::new();
+    keeping.spawn(keeper.keep());
+    door::open(address, &handle, &web, &shown, &state).await
 }
 
 /// The cryptography of every connection here. rustls advises against ring since 0.23.48, because it
@@ -81,4 +85,39 @@ fn reason(error: &dyn std::error::Error) -> String {
         source = error.source();
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{Folder, NAME};
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_keeper_that_hangs_holds_nobody_up() {
+        let root = Folder::new("hangs");
+        let (hangs, mut hung) = tokio::sync::mpsc::unbounded_channel();
+        let (go, wait) = mpsc::channel();
+        let wait = Mutex::new(wait);
+        // The keeper finds no token, and telling that hangs until somebody else has done something.
+        let tell = move |https: Https| {
+            if https.error.is_some() {
+                hangs.send(false).unwrap();
+                let went = wait.lock().unwrap().recv_timeout(Duration::from_secs(10));
+                hangs.send(went.is_ok()).unwrap();
+            }
+        };
+        let beside = async {
+            assert_eq!(hung.recv().await, Some(false));
+            go.send(()).unwrap();
+            hung.recv().await
+        };
+        let address = ([127, 0, 0, 1], 0).into();
+        let went = tokio::select! {
+            never = serve(Store::new(&root.0), NAME.into(), address, Router::new(), tell) => match never {},
+            went = beside => went,
+        };
+        assert_eq!(went, Some(true), "the caller was held up");
+    }
 }

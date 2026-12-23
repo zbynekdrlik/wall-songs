@@ -1,6 +1,6 @@
 use super::*;
 use crate::acme::tests::Site;
-use crate::testing::{DAY, good_for, now, token};
+use crate::testing::{DAY, NAME, good_for, now, token};
 use std::sync::Mutex;
 
 const HALF_A_DAY: Duration = Duration::from_secs(43_200);
@@ -24,22 +24,14 @@ impl Bench {
         }
     }
 
-    fn state(&self) -> State<impl Fn(Https) + use<>> {
+    fn state(&self) -> Arc<State<impl Fn(Https) + use<>>> {
         let told = self.told.clone();
-        State::new(crate::testing::NAME, move |https| {
-            *told.lock().unwrap() = https
-        })
+        Arc::new(State::new(NAME, move |https| *told.lock().unwrap() = https))
     }
 
-    fn keeper<'a, T: Fn(Https)>(&'a self, state: &'a State<T>) -> Keeper<'a, T> {
-        let store = self.site.store.clone();
-        Keeper::new(
-            self.site.acme(),
-            store,
-            crate::testing::NAME,
-            &self.shown,
-            state,
-        )
+    fn keeper<T: Fn(Https)>(&self, state: &Arc<State<T>>) -> Keeper<T> {
+        let (acme, store) = (self.site.acme(), self.site.store.clone());
+        Keeper::new(acme, store, NAME.into(), self.shown.clone(), state.clone())
     }
 
     fn error(&self) -> Option<String> {
@@ -60,7 +52,7 @@ impl Bench {
 
     /// For how many days the certificate in the file is good.
     fn kept(&self) -> Option<u64> {
-        let kept = self.site.store.certificate(crate::testing::NAME).unwrap()?;
+        let kept = self.site.store.certificate(NAME).unwrap()?;
         Some((kept.until - now()).div_ceil(DAY))
     }
 
@@ -137,23 +129,65 @@ async fn without_a_token_nobody_is_asked_until_there_is_one() {
 }
 
 #[tokio::test]
-async fn a_certificate_that_cannot_be_written_is_shown_and_not_asked_for_again() {
-    let bench = Bench::new("unwritten").await;
+async fn nobody_is_asked_for_a_certificate_that_could_not_be_kept() {
+    let bench = Bench::new("no-place").await;
     let file = bench.site.root.0.join("tls/certificate.sealed");
     std::fs::create_dir(&file).unwrap();
     let state = bench.state();
     let mut keeper = bench.keeper(&state);
     keeper.begin().await;
-    assert!(bench.error().unwrap().contains("certificate.sealed: "));
     for wait in [60, 120] {
         assert_eq!(keeper.look().await, Duration::from_secs(wait));
         assert!(bench.error().unwrap().contains("certificate.sealed: "));
-        assert_eq!(bench.days(), Some(90));
+    }
+    assert_eq!((bench.days(), bench.orders()), (None, 0));
+    std::fs::remove_dir(&file).unwrap();
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.kept(), bench.error()), (Some(90), None));
+}
+
+#[tokio::test]
+async fn a_certificate_that_is_not_written_yet_is_shown_and_not_asked_for_again() {
+    let bench = Bench::new("unwritten").await;
+    let file = bench.site.root.0.join("tls/certificate.sealed");
+    // It could still be written before Let's Encrypt was asked.
+    let taken = file.clone();
+    let happens = move || std::fs::create_dir(taken).unwrap();
+    bench.site.authority.get().meanwhile = Some(Box::new(happens));
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    for wait in [60, 120] {
+        assert_eq!(keeper.look().await, Duration::from_secs(wait));
+        assert!(bench.error().unwrap().contains("certificate.sealed: "));
+        assert_eq!((bench.days(), bench.orders()), (Some(90), 1));
     }
     std::fs::remove_dir(&file).unwrap();
     assert_eq!(keeper.look().await, HALF_A_DAY);
     assert_eq!((bench.kept(), bench.error()), (Some(90), None));
     assert_eq!(bench.orders(), 1);
+    // Unless it is too old by then.
+    keeper.show(good_for(10));
+    keeper.unwritten = true;
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!((bench.days(), bench.kept()), (Some(90), Some(90)));
+    assert_eq!(bench.orders(), 2);
+}
+
+#[tokio::test]
+async fn an_error_goes_when_the_certificate_is_good_after_all() {
+    let bench = Bench::new("clock").await;
+    bench.site.zone.zone().broken = Some("Internal error");
+    let state = bench.state();
+    let mut keeper = bench.keeper(&state);
+    keeper.show(good_for(10));
+    assert_eq!(keeper.look().await, FIRST);
+    assert!(bench.error().is_some());
+    // As if the clock had been two months ahead until now.
+    keeper.show(good_for(70));
+    assert_eq!(keeper.look().await, HALF_A_DAY);
+    assert_eq!(bench.error(), None);
+    keeper.show(good_for(10));
+    assert_eq!(keeper.look().await, FIRST, "it is a first failure again");
 }
 
 #[tokio::test]

@@ -7,6 +7,7 @@ use crate::state::State;
 use axum::Router;
 use axum_server::Handle;
 use axum_server::tls_rustls::{RustlsConfig, bind_rustls};
+use hyper_util::rt::TokioTimer;
 use rustls::ServerConfig;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -20,6 +21,11 @@ use ws_api::Https;
 
 /// After a failure, usually because another program has the port.
 const AGAIN: Duration = Duration::from_secs(60);
+
+/// For the head of a request; whoever never ends it would keep the connection for good. It runs
+/// between two requests as well, and the tunnel keeps a connection for 90 seconds that it may
+/// still use.
+const HEAD: Duration = Duration::from_secs(120);
 
 /// The certificate that everybody gets, whatever name they ask for. While there is none, nobody
 /// gets in and is told so at once.
@@ -96,10 +102,11 @@ async fn listen(
     let web = web
         .clone()
         .into_make_service_with_connect_info::<SocketAddr>();
-    bind_rustls(address, RustlsConfig::from_config(Arc::new(config)))
-        .handle(handle.clone())
-        .serve(web)
-        .await
+    let rustls = RustlsConfig::from_config(Arc::new(config));
+    let mut server = bind_rustls(address, rustls).handle(handle.clone());
+    let mut http = server.http_builder().http1();
+    http.timer(TokioTimer::new()).header_read_timeout(HEAD);
+    server.serve(web).await
 }
 
 #[cfg(test)]

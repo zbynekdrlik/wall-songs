@@ -40,7 +40,9 @@ fn main() -> ExitCode {
         Command::Ports => System.names().and_then(|names| print(&names.join("\n"))),
         Command::CloudflareToken => {
             let token = Token::read(std::io::stdin().lock());
-            token.and_then(|token| Store::new(&root).keep_token(&token))
+            token
+                .and_then(|token| Store::new(&root).keep_token(&token))
+                .and_then(|()| print("the token is kept"))
         }
         Command::Still {
             at,
@@ -112,13 +114,13 @@ async fn readable(root: &Path) {
 
 /// The page under its public name, too, when the configuration has one. Nothing that goes wrong
 /// there ends anything else.
-async fn public(root: &Path, tls: Option<TlsConfig>, web: Router, board: &Board) -> Infallible {
+async fn public(root: &Path, tls: Option<TlsConfig>, web: Router, board: Arc<Board>) -> Infallible {
     match tls {
         None => std::future::pending().await,
         Some(TlsConfig { name, port }) => {
             let address = (Ipv4Addr::UNSPECIFIED, port).into();
-            let tell = |https| board.https(https);
-            ws_https::serve(Store::new(root), &name, address, web, tell).await
+            let tell = move |https| board.https(https);
+            ws_https::serve(Store::new(root), name, address, web, tell).await
         }
     }
 }
@@ -144,7 +146,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
     switch.begin(config).await?;
     let web = web::router(board.clone(), service, switch.inlet(), bench);
     let web = web.merge(contract::router(switch.clone()));
-    let public = public(root, tls, web.clone(), &board);
+    let public = public(root, tls, web.clone(), board);
     let web = web.into_make_service_with_connect_info::<SocketAddr>();
     info!(port, "the page is served");
     let stopped = async {
