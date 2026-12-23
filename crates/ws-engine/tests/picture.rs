@@ -1,7 +1,6 @@
 //! What is really in a rendered picture. The tests need a graphics card or a software one
 //! (lavapipe on Linux, WARP on Windows).
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use ws_engine::{Content, Fonts, GpuError, RING, Renderer, Scene, Still};
 use ws_model::{Playing, Song, Sound, Stage, Theme};
@@ -745,29 +744,29 @@ fn a_still_is_written_as_a_png_with_its_alpha() {
     assert_eq!(still.pixel(1, 0), [0; 4]);
 }
 
-/// The page gets a card of its own while the wall is drawn. The Vulkan loader 1.4.341 forgets a
-/// driver without a card while another thread gives a buffer its name, and the program ends.
+/// The page gets a card of its own while the wall is drawn, and a changed setting closes the card
+/// of the wall and opens another one. Neither the Vulkan loader 1.4.341 nor the software card of
+/// Windows bears that at the same moment: the program ends with a memory fault.
 #[test]
-fn a_card_is_opened_while_another_one_draws() {
+fn cards_are_opened_and_closed_while_others_draw() {
     let _turn = turn();
     let content = content(
         &theme("#ffffff", "#000000"),
         "[[main]]\nnumber = 1\ntext = \"Haj\"",
     );
     let scene = content.scene(&on(0, 1.0), &Sound::default());
-    let done = AtomicBool::new(false);
-    std::thread::scope(|scope| {
-        let wall = scope.spawn(|| {
-            let mut wall = Renderer::new(&content, WIDTH / 4, HEIGHT / 4).unwrap();
-            let first = wall.still(&scene).unwrap();
-            while !done.load(Ordering::Relaxed) {
-                assert!(wall.still(&scene).unwrap() == first);
+    let again = |pictures| {
+        for _ in 0..15 {
+            let mut card = Renderer::new(&content, WIDTH / 4, HEIGHT / 4).unwrap();
+            let first = card.still(&scene).unwrap();
+            for _ in 1..pictures {
+                assert!(card.still(&scene).unwrap() == first);
             }
-        });
-        for _ in 0..8 {
-            Renderer::new(&content, WIDTH / 4, HEIGHT / 4).unwrap();
         }
-        done.store(true, Ordering::Relaxed);
-        wall.join().unwrap();
+    };
+    std::thread::scope(|scope| {
+        for pictures in [1, 1, 20] {
+            scope.spawn(move || again(pictures));
+        }
     });
 }
