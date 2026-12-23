@@ -827,6 +827,7 @@ fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
             state: State::Hearing,
             device: Some("wall".into()),
             sound: Some((clock::now(), sound)),
+            tape: None,
         };
         let to = ("127.0.0.1", root.port);
         ears.send_to(&message.write(), to).unwrap();

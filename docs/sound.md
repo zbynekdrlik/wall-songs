@@ -31,6 +31,7 @@ rate = 96000
 | `device` | the name of the device in the Dante network |
 | `interface` | the network card of the Dante network, by its name in the system or by its address |
 | `channels` | the names of the receiving channels; what they receive is patched in Dante Controller |
+| `record` | the names of more receiving channels, for the real sound of the songs ([below](#the-real-sound-of-the-songs)); without them nothing is recorded |
 | `rate` | the samples a second of the Dante network |
 | `slot` | the set of ports, when it is agreed with the other Dante devices of the computer; without it the first free one |
 
@@ -46,6 +47,28 @@ programs read. The service reads it only at its start, so after a change of `por
 
 When `config.toml` cannot be read, a device that runs goes on with what it was told before; the log
 of the ears says what is wrong.
+
+## The real sound of the songs
+
+A film of a song needs what the hall hears, not the drums alone. With `record = ["PA 0DB L", "PA 0DB R"]` in `[sound]` the same
+device has two channels more, for the mix of the hall (`REPRO 0dB`). Nothing moves by them. They are written into a file
+only for as long as somebody asks:
+
+```sh
+curl -s -X PUT -d '{"minutes": 40}' http://songs:8940/api/recording   # from now on, at most 720
+curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
+```
+
+- It ends by itself when the time is over. Asked again meanwhile, only the end moves; the file goes on. It is kept in
+  `recording.json`, so it goes on also after a restart of the ears, in a new file.
+- The files are `<root>\recordings\<moment>.wav`, 24 bit, at the rate of the network. The moment in the name is that of the
+  first sample, in UTC by the clock of the PC, as in `logs/notes.<date>.txt`: a film and its sound are laid together by it. After
+  an hour a new file goes on without a hole.
+- An hour of two channels at 96 kHz has 2 GB. Nobody deletes the files; when less than 20 GB of the disk are free, it stops.
+- `sound.recording` in `GET /api/status`: whether anybody sends the sound (`connected`), until when it is wanted, the
+  `file` that is written, and the `error` when there is none. The page warns when it is wanted and does not go.
+- When the disk cannot follow, the lost part is silence, so that everything after it stays in its place, and the log says so.
+- A page in a browser cannot ask for it, nor get the files: they are for the band only and never go into the repository.
 
 ## What the page says
 

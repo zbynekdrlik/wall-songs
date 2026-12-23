@@ -5,16 +5,17 @@
 //! Every message is one datagram to the loopback address, at the number of the service's page.
 //! Nobody waits: a message that nobody reads is gone, and the next one says everything again.
 //!
-//! The other way there are only files: `[sound]` of `config.toml` and whether wall-songs is on
-//! ([`power`]).
+//! The other way there are only files: `[sound]` of `config.toml`, whether wall-songs is on
+//! ([`power`]) and until when the real sound of the songs is recorded ([`recording`]).
 
 pub mod clock;
 pub mod file;
 mod message;
 pub mod power;
+pub mod recording;
 mod settings;
 
-pub use message::{EVERY, Message, State, VERSION};
+pub use message::{EVERY, Message, State, Tape, VERSION};
 pub use settings::{SLOTS, Settings};
 
 /// Where the configuration, the logs and everything else is unless `--root` says otherwise.

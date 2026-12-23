@@ -171,13 +171,14 @@ fn other_ways_to_write_a_table_are_kept() {
             device: "wall".into(),
             interface: "Dante".into(),
             channels: vec!["L".into()],
+            record: vec![],
             rate: 48_000,
             slot: None,
         });
     });
     let expected = "fps = 50\n\n[machine]\naddresses = [\"10.0.0.7\"]\nname = \"songs\"\n\n\
                     [sound]\nchannels = [\"L\"]\ndevice = \"wall\"\ninterface = \"Dante\"\n\
-                    rate = 48000\n";
+                    rate = 48000\nrecord = []\n";
     assert_eq!(done, expected);
 }
 

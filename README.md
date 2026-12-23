@@ -20,7 +20,7 @@ Everything is in `C:\ProgramData\wall-songs`:
 | The current version and the one before it | `app\<version>\` |
 | The program that listens to the band ([`docs/sound.md`](docs/sound.md)) | `ears\` |
 
-What somebody writes into `config.toml` and new fonts are taken over when wall-songs starts or is turned off and on; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first, one from before 0.1.6 does not know that wall-songs can be off ([`docs/settings.md`](docs/settings.md)), and one from before 0.1.7 cannot read a song file with `led_by`. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
+What somebody writes into `config.toml` and new fonts are taken over when wall-songs starts or is turned off and on; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first, one from before 0.1.6 does not know that wall-songs can be off ([`docs/settings.md`](docs/settings.md)), one from before 0.1.7 cannot read a song file with `led_by`, and one from before 0.1.8 does not know `record` in `[sound]`. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
 
 ## Songs
 

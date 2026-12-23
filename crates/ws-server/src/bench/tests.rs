@@ -201,12 +201,6 @@ fn a_song_goes_into_its_own_file_and_never_out_of_the_folder() {
 }
 
 #[test]
-fn a_time_can_be_the_name_of_a_file() {
-    let at = OffsetDateTime::from_unix_timestamp_nanos(1_000_000_000_000_042_000).unwrap();
-    assert_eq!(stamp(at), "2001-09-09T01-46-40.000042Z");
-}
-
-#[test]
 fn a_picture_has_the_shape_of_the_wall() {
     let config = |width, height| Config {
         width,

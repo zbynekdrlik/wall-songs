@@ -114,6 +114,13 @@
           "minItems": 1,
           "default": ["L", "R"]
         },
+        "record": {
+          "title": "Kanály na nahrávanie",
+          "description": "Mená ďalších kanálov, na ktorých je skutočný zvuk piesní. Nič sa podľa nich nehýbe, len sa nahrávajú, keď o to niekto požiada.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
         "rate": {
           "title": "Vzorkovacia frekvencia",
           "description": "Rovnaká ako v celej sieti Dante.",

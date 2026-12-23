@@ -460,7 +460,7 @@ fn replace(path: &Path, before: Option<&[u8]>, text: &str) -> std::io::Result<Op
         name.push(end);
         PathBuf::from(name)
     };
-    let kept = before.map(|_| beside(&format!(".{}", stamp(OffsetDateTime::now_utc()))));
+    let kept = before.map(|_| beside(&format!(".{}", file::stamp(OffsetDateTime::now_utc()))));
     let written = match (&kept, before) {
         (Some(kept), Some(before)) => file::write(kept, before),
         _ => Ok(()),
@@ -472,13 +472,6 @@ fn replace(path: &Path, before: Option<&[u8]>, text: &str) -> std::io::Result<Op
         let _ = std::fs::remove_file(kept);
     }
     replaced.map(|()| kept)
-}
-
-/// A time that can stand in the name of a file on every system; a later one is sorted after it.
-fn stamp(at: OffsetDateTime) -> String {
-    let (hour, minute, second, micro) = at.time().as_hms_micro();
-    let date = at.date();
-    format!("{date}T{hour:02}-{minute:02}-{second:02}.{micro:06}Z")
 }
 
 /// The height that belongs to a width in the shape of the wall. A graphics card has its limits,

@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
-use ws_api::SoundState;
+use ws_api::{Recording, SoundState};
 use ws_model::Sound;
 use ws_wire::{EVERY, Message, State, clock};
 
@@ -117,6 +117,7 @@ fn take(
             info!(state = ?told.state, source = told.source, error = told.error, "the sound");
             board.sound(|sound| {
                 (sound.state, sound.source, sound.error) = (told.state, told.source, told.error);
+                sound.recording = told.recording;
             });
         }
     }
@@ -128,6 +129,7 @@ struct Told {
     state: SoundState,
     source: Option<String>,
     error: Option<String>,
+    recording: Option<Recording>,
 }
 
 /// Keeps what was said last, so that only what changes is said again.
@@ -145,6 +147,7 @@ impl News {
                 state: SoundState::Starting,
                 source: None,
                 error: None,
+                recording: None,
             },
         }
     }
@@ -167,6 +170,7 @@ impl News {
                 },
                 source: None,
                 error: None,
+                recording: None,
             },
             Some(read) => Told::of(read),
         };
@@ -192,6 +196,7 @@ impl Told {
                     error: Some(format!(
                         "the ears speak {theirs}, the service version {ours}"
                     )),
+                    recording: None,
                 };
             }
         };
@@ -207,6 +212,12 @@ impl Told {
             state,
             source: message.device,
             error,
+            recording: message.tape.map(|tape| Recording {
+                connected: tape.connected,
+                until: tape.until,
+                file: tape.file,
+                error: tape.error,
+            }),
         }
     }
 }
@@ -214,12 +225,14 @@ impl Told {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ws_wire::Tape;
 
     fn message(state: State) -> Message {
         Message {
             state,
             device: Some("wall".into()),
             sound: None,
+            tape: None,
         }
     }
 
@@ -249,6 +262,33 @@ mod tests {
         assert!(foreign.error.unwrap().contains("speak version 7"));
         let nonsense = news.hear(Some(Err(None)), now, never).unwrap();
         assert!(nonsense.error.unwrap().contains("no version"));
+    }
+
+    #[test]
+    fn how_the_recording_goes_is_told_too() {
+        let now = Instant::now();
+        let mut news = News::new(now);
+        let mut message = message(State::Hearing);
+        let mut hear = |tape: Option<Tape>| {
+            message.tape = tape;
+            news.hear(Some(Ok(message.clone())), now, || true)
+        };
+        assert_eq!(hear(None).unwrap().recording, None);
+        let tape = Tape {
+            connected: true,
+            until: Some(7),
+            file: Some("x.wav".into()),
+            error: Some("y".into()),
+        };
+        let expected = Recording {
+            connected: true,
+            until: Some(7),
+            file: Some("x.wav".into()),
+            error: Some("y".into()),
+        };
+        let told = hear(Some(tape.clone())).unwrap();
+        assert_eq!(told.recording, Some(expected));
+        assert_eq!(hear(Some(tape)), None, "it is known already");
     }
 
     #[test]

@@ -29,6 +29,7 @@ While it is off, there is none: somebody wanted that.
 | `warn` | Presenter does not answer |
 | `warn` | a song of the nearest event would have no text |
 | `warn` | the sound that drives the motions cannot come ([`sound.md`](sound.md)) |
+| `warn` | somebody wants the real sound of the songs recorded, and it is not |
 
 What a receiver of the stream loses on its side is not known here; NDI tells it only to the receiver.
 

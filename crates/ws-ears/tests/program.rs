@@ -4,9 +4,9 @@
 use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::process::{Child, Command};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use ws_wire::power::{self, PowerState};
-use ws_wire::{Message, State, clock};
+use ws_wire::{Message, State, Tape, clock, recording};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs-ears");
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -205,6 +205,33 @@ fn while_it_is_off_there_is_no_device() {
         let message = ears.hear();
         assert!(nothing(&message), "{message:?}");
     }
+}
+
+#[test]
+fn the_real_sound_is_recorded_until_its_time_is_over() {
+    let ears = Ears::start("record");
+    let sound = "[sound]\ndevice = \"wall-tape\"\ninterface = \"127.0.0.1\"";
+    ears.configure(sound);
+    let without = ears.until(|message| message.state == State::Unconnected);
+    assert_eq!(without.tape, None);
+    ears.configure(&format!("{sound}\nrecord = [\"PA L\", \"PA R\"]"));
+    let waiting = ears.until(|message| message.tape.is_some());
+    assert_eq!(waiting.tape, Some(Tape::default()));
+    let until = SystemTime::now() + Duration::from_secs(4);
+    recording::write(&ears.root, until).unwrap();
+    let file = |message: &Message| message.tape.clone().and_then(|tape| tape.file);
+    let running = ears.until(|message| file(message).is_some());
+    let name = file(&running).unwrap();
+    let tape = running.tape.unwrap();
+    assert!(tape.until.is_some() && tape.error.is_none(), "{tape:?}");
+    // It ends by itself.
+    ears.until(|message| message.tape == Some(Tape::default()));
+    assert!(SystemTime::now() > until);
+    ears.log_with("the recording is over");
+    let file = hound::WavReader::open(ears.root.join("recordings").join(name)).unwrap();
+    let spec = file.spec();
+    assert_eq!((spec.channels, spec.sample_rate), (2, 96_000));
+    assert!(file.duration() > 96_000, "{}", file.duration());
 }
 
 #[test]

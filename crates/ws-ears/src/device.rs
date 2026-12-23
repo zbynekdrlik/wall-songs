@@ -1,20 +1,23 @@
 //! The Dante device: it is kept running, its sound goes through an ear, and how it is doing is
 //! told in one of the states of the messages.
 
+use crate::tape::{Feed, Tape};
 use dlink::{
     Block, Config, HostError, Kept, KeptState, Link, Map, Phase, Place, Process, SubState,
     SubStatus, slots,
 };
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, UdpSocket};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::SyncSender;
+use std::time::SystemTime;
 use tracing::{info, warn};
 use ws_model::Sound;
 use ws_sound::Ear;
-use ws_wire::{Settings, State, clock};
+use ws_wire::{Settings, State, Tape as Told, clock};
 
 /// The settings are checked by the service too, which does not know dlink.
 const _: () = assert!(slots::SLOTS == ws_wire::SLOTS);
@@ -25,16 +28,26 @@ pub type Heard = (i64, Sound);
 /// The device of the configuration. It stops when this is dropped.
 pub struct Device {
     kept: Kept,
+    heard: Group,
+    /// The channels that are only recorded.
+    recorded: Option<(Group, Tape)>,
+}
+
+/// Some of the channels of the device, beside each other, with the way of their sound.
+#[derive(Clone)]
+struct Group {
+    channels: Range<usize>,
     way: Arc<Way>,
-    channels: usize,
 }
 
 impl Device {
     /// Returns at once; the device comes when its network card is there and is tried again until
-    /// it runs. What it remembers from Dante Controller, its patches too, is kept in `folder`.
+    /// it runs. What it remembers from Dante Controller, its patches too, is kept in `folder`;
+    /// recordings go to `recordings`.
     pub fn start(
         settings: &Settings,
         folder: &Path,
+        recordings: &Path,
         hear: SyncSender<Heard>,
     ) -> Result<Device, String> {
         if settings.channels.is_empty() {
@@ -48,12 +61,25 @@ impl Device {
         let (settings, state_file) = (settings.clone(), folder.join("dante.toml"));
         let place = place(&settings.interface);
         let split = config(&settings, &state_file, (None, None)).split()?;
-        let way = Arc::new(Way {
-            rate: settings.rate,
-            handover: split.rx_path_ns - split.latency_ns,
-            now: AtomicI64::new(split.rx_path_ns as i64),
-        });
-        let (channels, listened) = (settings.channels.len(), way.clone());
+        let group = |channels: Range<usize>| Group {
+            channels,
+            way: Arc::new(Way {
+                rate: settings.rate,
+                handover: split.rx_path_ns - split.latency_ns,
+                now: AtomicI64::new(split.rx_path_ns as i64),
+            }),
+        };
+        let heard = group(0..settings.channels.len());
+        let all = heard.channels.end + settings.record.len();
+        let recorded = match u16::try_from(settings.record.len()) {
+            Ok(0) => None,
+            Ok(count) => {
+                let tape = Tape::new(recordings.into(), count, settings.rate);
+                Some((group(heard.channels.end..all), tape))
+            }
+            Err(e) => return Err(format!("record: {e}")),
+        };
+        let (listened, taped) = (heard.clone(), recorded.clone());
         let start = move |place: &Place| {
             let ports = ports(&settings, place);
             if ports.0.is_none()
@@ -64,9 +90,17 @@ impl Device {
             }
             info!(device = settings.device, ports = ?ports.0, "the Dante device starts");
             let config = config(&settings, &state_file, ports);
-            let listener = Listener::new(listened.clone(), hear.clone());
+            let recorder = match &taped {
+                Some((group, tape)) => {
+                    let feed = tape.feed();
+                    let feed = feed.map_err(|e| HostError::Run(format!("the recorder: {e}")))?;
+                    Some((group.clone(), feed))
+                }
+                None => None,
+            };
+            let listener = Listener::new(listened.clone(), recorder, hear.clone());
             let map = Map {
-                rx: (0..settings.channels.len()).collect(),
+                rx: (0..all).collect(),
                 tx: Vec::new(),
             };
             Link::start(&config, place, map, listener)
@@ -74,24 +108,45 @@ impl Device {
         let kept = Kept::spawn(place, start).map_err(|e| e.to_string())?;
         Ok(Device {
             kept,
-            way,
-            channels,
+            heard,
+            recorded,
         })
     }
 
-    /// How it is doing. It also has to be asked now and then for the moments of the values to be
-    /// right: another latency can come from Dante Controller or from who sends the sound.
-    pub fn state(&self) -> State {
-        let connected = self.kept.with(|link| {
-            let rx = &link.media().rx;
-            if let Some(latency) = rx.playout() {
-                let later = (0..self.channels).map(|channel| rx.delay(channel));
-                self.way.is(latency, later);
+    /// How it is doing, and how the recording is. It also has to be asked now and then for the
+    /// moments of the values to be right: another latency can come from Dante Controller or from
+    /// who sends the sound.
+    pub fn state(&self) -> (State, Option<Told>) {
+        let connected = |group: &Group| {
+            let connected = self.kept.with(|link| {
+                let rx = &link.media().rx;
+                if let Some(latency) = rx.playout() {
+                    let later = group.channels.clone().map(|channel| rx.delay(channel));
+                    group.way.is(latency, later);
+                }
+                let channels = link.rx_channels();
+                let channels = channels.get(group.channels.clone()).unwrap_or_default();
+                connected(channels.iter().filter_map(|channel| channel.status))
+            });
+            connected.unwrap_or(false)
+        };
+        let told = self.recorded.as_ref().map(|(group, tape)| {
+            let (file, error) = tape.told();
+            Told {
+                connected: connected(group),
+                until: tape.until(),
+                file,
+                error,
             }
-            let channels = link.rx_channels();
-            connected(channels.iter().filter_map(|channel| channel.status))
         });
-        state(&self.kept.state(), connected.unwrap_or(false))
+        (state(&self.kept.state(), connected(&self.heard)), told)
+    }
+
+    /// Until when somebody wants the real sound of the songs, if anybody does now.
+    pub fn record(&self, until: Option<SystemTime>) {
+        if let Some((_, tape)) = &self.recorded {
+            tape.want(until);
+        }
     }
 }
 
@@ -174,7 +229,11 @@ fn address(place: &Place) -> Option<Ipv4Addr> {
 
 fn config(settings: &Settings, state_file: &PathBuf, (ports, process): Ports) -> Config {
     let mut config = Config::new(settings.device.as_str(), state_file)
-        .rx(settings.channels.iter().map(String::as_str))
+        .rx(settings
+            .channels
+            .iter()
+            .chain(&settings.record)
+            .map(String::as_str))
         // The ear takes the samples as they are, so nothing has to be converted.
         .sample_rate(settings.rate)
         .product("New Level", "wall-songs");
@@ -211,16 +270,18 @@ struct Listener {
     ear: Ear,
     /// Nanoseconds from one sample to the next.
     sample: f64,
-    way: Arc<Way>,
+    heard: Group,
+    recorder: Option<(Group, Feed)>,
     hear: SyncSender<Heard>,
 }
 
 impl Listener {
-    fn new(way: Arc<Way>, hear: SyncSender<Heard>) -> Listener {
+    fn new(heard: Group, recorder: Option<(Group, Feed)>, hear: SyncSender<Heard>) -> Listener {
         Listener {
-            ear: Ear::new(way.rate),
-            sample: 1e9 / f64::from(way.rate),
-            way,
+            ear: Ear::new(heard.way.rate),
+            sample: 1e9 / f64::from(heard.way.rate),
+            heard,
+            recorder,
             hear,
         }
     }
@@ -229,13 +290,17 @@ impl Listener {
 impl Process for Listener {
     fn process(&mut self, block: &mut Block<'_>) {
         // Without the clock of the network a block has no time; then it is taken as just played.
-        let way = self.way.now.load(Ordering::Relaxed);
-        let start = block.play_at().unwrap_or_else(clock::now) - way;
-        let channels = block.inputs();
+        let used = block.play_at().unwrap_or_else(clock::now);
+        let played = |group: &Group| used - group.way.now.load(Ordering::Relaxed);
+        if let Some((group, feed)) = &mut self.recorder {
+            feed.take(played(group), block, group.channels.clone());
+        }
+        let start = played(&self.heard);
         for i in 0..block.frames() {
-            let sum: f64 = (0..channels).map(|channel| block.input(channel)[i]).sum();
-            let sample = sum / channels as f64;
-            if let Some(sound) = self.ear.hear(sample as f32) {
+            let channels = self.heard.channels.clone();
+            let count = channels.len() as f64;
+            let sum: f64 = channels.map(|channel| block.input(channel)[i]).sum();
+            if let Some(sound) = self.ear.hear((sum / count) as f32) {
                 let at = start + (i as f64 * self.sample) as i64;
                 // When nobody takes them, the values are old by the time somebody does.
                 let _ = self.hear.try_send((at, sound));
@@ -248,6 +313,7 @@ impl Process for Listener {
 mod tests {
     use super::*;
     use std::sync::mpsc::sync_channel;
+    use std::time::{Duration, Instant};
 
     fn settings(more: &str) -> Settings {
         let text = format!("device = \"wall\"\ninterface = \"Dante\"\n{more}");
@@ -331,14 +397,14 @@ mod tests {
 
     #[test]
     fn the_device_only_receives_at_the_rate_of_the_network() {
-        let settings = settings("channels = [\"a\", \"b\"]\nslot = 3");
+        let settings = settings("channels = [\"a\", \"b\"]\nrecord = [\"c\"]\nslot = 3");
         let ports = ports(&settings, &place(&settings.interface));
         assert_eq!(ports.1, Some(3));
         let config = config(&settings, &"x.toml".into(), ports);
         assert_eq!(config.device_rate(), 96_000);
         assert!(!config.converts());
         assert!(config.directions() == dlink::Directions::of(true, false));
-        assert!(config.device().is_ok(), "{:?}", config.device().err());
+        assert_eq!(config.device().unwrap().rx, ["a", "b", "c"]);
         // About 15 ms, so a hit is old already when it is noticed.
         let path = config.split().unwrap().rx_path_ns;
         assert!((5_000_000..20_000_000).contains(&path), "{path}");
@@ -350,9 +416,20 @@ mod tests {
         let (hear, _heard) = sync_channel(1);
         let start = |more: &str| {
             let settings = settings(more);
-            Device::start(&settings, &folder, hear.clone()).map(|device| device.state())
+            let device = Device::start(&settings, &folder, &folder, hear.clone());
+            device.map(|device| {
+                device.record(Some(SystemTime::UNIX_EPOCH + Duration::from_secs(9)));
+                device.state()
+            })
         };
-        assert_eq!(start("slot = 14"), Ok(State::Waiting), "no such card");
+        let waiting = |tape| Ok((State::Waiting, tape));
+        assert_eq!(start("slot = 14"), waiting(None), "no such card");
+        let told = Told {
+            until: Some(9),
+            ..Told::default()
+        };
+        let record = start("slot = 14\nrecord = [\"PA L\", \"PA R\"]");
+        assert_eq!(record, waiting(Some(told)));
         assert_eq!(start("slot = 15"), Err("slot = 15 is not under 15".into()));
         assert!(start("channels = []").unwrap_err().contains("channels"));
     }
@@ -369,12 +446,28 @@ mod tests {
     fn the_values_have_the_moment_when_the_sound_was_played() {
         const FRAMES: usize = 128;
         let (hear, heard) = sync_channel(1_000);
-        let way = Arc::new(Way {
-            rate: 48_000,
-            handover: 1_000_000,
-            now: AtomicI64::new(0),
-        });
-        let mut listener = Listener::new(way.clone(), hear);
+        let way = |now| {
+            Arc::new(Way {
+                rate: 48_000,
+                handover: 1_000_000,
+                now: AtomicI64::new(now),
+            })
+        };
+        let folder = std::env::temp_dir().join(format!("ws-device-{}", std::process::id()));
+        let tape = Tape::new(folder.clone(), 1, 48_000);
+        tape.want(Some(SystemTime::now() + Duration::from_secs(60)));
+        // The recorded channel has a longer way than the others.
+        let recorded = Group {
+            channels: 2..3,
+            way: way(5_000_000_000),
+        };
+        let recorder = Some((recorded, tape.feed().unwrap()));
+        let way = way(0);
+        let both = Group {
+            channels: 0..2,
+            way: way.clone(),
+        };
+        let mut listener = Listener::new(both, recorder, hear);
         // 14 ms; in the end the sender of the second channel asks for one more.
         way.is(48 * 14, [0, 0].into_iter());
         // Half a second of a quiet deep tone, half as strong and upside down on the second channel.
@@ -385,7 +478,8 @@ mod tests {
             if number == 100 {
                 way.is(48 * 14, [0, 48].into_iter());
             }
-            let mut input = [0.0; 2 * FRAMES];
+            // The recorded one is far louder, but the values say nothing about it.
+            let mut input = [0.5; 3 * FRAMES];
             for i in 0..FRAMES {
                 let seconds = (f64::from(number) * FRAMES as f64 + i as f64) / 48_000.0;
                 let sample = 0.032 * (seconds * 60.0 * std::f64::consts::TAU).sin();
@@ -410,10 +504,67 @@ mod tests {
         }
         let sounds: Vec<Sound> = heard.into_iter().map(|(_, sound)| sound).collect();
         assert_eq!(sounds, expected, "the middle of both channels");
+        drop(listener);
         let low = sounds[187].low;
         assert!(
             (0.1..0.9).contains(&low),
             "{low} would be another one if louder"
+        );
+        let end = Instant::now() + Duration::from_secs(30);
+        let samples = loop {
+            let files = std::fs::read_dir(&folder).into_iter().flatten();
+            let files: Vec<PathBuf> = files.map(|file| file.unwrap().path()).collect();
+            if let [file] = &files[..]
+                && let Ok(file) = hound::WavReader::open(file)
+                && file.len() == 188 * FRAMES as u32
+            {
+                break file
+                    .into_samples()
+                    .map(Result::unwrap)
+                    .collect::<Vec<i32>>();
+            }
+            assert!(Instant::now() < end, "{files:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(samples.iter().all(|sample| *sample == 1 << 22));
+    }
+
+    #[test]
+    fn a_recording_has_the_moment_of_its_own_way() {
+        // A block that was taken over now, and a way of an hour.
+        let folder = std::env::temp_dir().join(format!("ws-way-{}", std::process::id()));
+        let tape = Tape::new(folder.clone(), 1, 48_000);
+        tape.want(Some(SystemTime::now() + Duration::from_secs(60)));
+        let group = |channels, now| Group {
+            channels,
+            way: Arc::new(Way {
+                rate: 48_000,
+                handover: 0,
+                now: AtomicI64::new(now),
+            }),
+        };
+        let recorder = Some((group(1..2, 3_600_000_000_000), tape.feed().unwrap()));
+        let (hear, _heard) = sync_channel(1);
+        let mut listener = Listener::new(group(0..1, 0), recorder, hear);
+        let mut out = [];
+        let before = SystemTime::now() - Duration::from_secs(3_600);
+        listener.process(&mut Block::new(8, &[0.0; 16], &mut out));
+        let end = Instant::now() + Duration::from_secs(30);
+        let file = loop {
+            if let Some(file) = tape.told().0 {
+                break file;
+            }
+            assert!(Instant::now() < end, "{:?}", tape.told());
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        drop(listener);
+        std::fs::remove_dir_all(&folder).unwrap();
+        let name = |at: SystemTime| ws_wire::file::stamp(at.into());
+        let soon = before + Duration::from_secs(30);
+        assert!(
+            (name(before - Duration::from_millis(1))..name(soon)).contains(&file),
+            "{file}"
         );
     }
 
@@ -425,7 +576,11 @@ mod tests {
             handover: 0,
             now: AtomicI64::new(1_000),
         };
-        let mut listener = Listener::new(Arc::new(way), hear);
+        let group = Group {
+            channels: 0..1,
+            way: Arc::new(way),
+        };
+        let mut listener = Listener::new(group, None, hear);
         let mut out = [];
         let input = [0.0; 256];
         let before = clock::now();

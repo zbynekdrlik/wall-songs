@@ -111,6 +111,7 @@ fn the_picture_begins_again_only_for_what_it_depends_on() {
         device: "wall".into(),
         interface: "Dante".into(),
         channels: vec![],
+        record: vec![],
         rate: 48_000,
         slot: None,
     });

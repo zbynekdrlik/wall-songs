@@ -284,6 +284,21 @@ pub struct Sound {
     pub error: Option<String>,
     /// How strong it is now, 1 is the strongest of the last while.
     pub level: f32,
+    /// None when there are no channels for the real sound of the songs.
+    pub recording: Option<Recording>,
+}
+
+/// The real sound of the songs goes into files, for as long as somebody wants it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Recording {
+    /// Whether anybody sends it.
+    pub connected: bool,
+    /// Until when it is wanted, in seconds since 1970.
+    pub until: Option<u64>,
+    /// The file in `recordings` that is written now.
+    pub file: Option<String>,
+    /// Why none is written although somebody wants it.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

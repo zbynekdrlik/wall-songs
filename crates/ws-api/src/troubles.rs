@@ -56,6 +56,7 @@ impl Status {
             // A text that is missing is worse than one that moves without the band.
             self.of_the_event(),
             self.of_the_sound(),
+            self.of_the_recording(),
         ];
         let mut all: Vec<Trouble> = all.into_iter().flatten().collect();
         all.sort_by_key(|trouble| Reverse(trouble.health));
@@ -173,6 +174,22 @@ impl Status {
         Some(Trouble {
             health: Health::Warn,
             what: "Nepočuť kapelu",
+            why: Some(why),
+        })
+    }
+
+    /// Somebody wants the real sound of the songs and does not get it.
+    fn of_the_recording(&self) -> Option<Trouble> {
+        let recording = self.sound.recording.as_ref()?;
+        recording.until?;
+        let why = match &recording.error {
+            Some(error) => error.clone(),
+            None if !recording.connected => "v Dante Controlleri ho nikto neposiela".into(),
+            None => return None,
+        };
+        Some(Trouble {
+            health: Health::Warn,
+            what: "Zvuk piesní sa nenahráva",
             why: Some(why),
         })
     }

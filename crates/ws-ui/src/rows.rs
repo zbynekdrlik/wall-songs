@@ -129,8 +129,19 @@ fn sent(output: &Output) -> String {
     }
 }
 
-/// Where the sound comes from, whether it runs and how strong it is now.
+/// How the listening goes, and whether the real sound of the songs is recorded.
 fn sound(sound: &Sound) -> String {
+    let recorded = sound.recording.as_ref().is_some_and(|r| r.file.is_some());
+    let more = if recorded {
+        ", nahráva sa zvuk piesní"
+    } else {
+        ""
+    };
+    listening(sound) + more
+}
+
+/// Where the sound comes from, whether it runs and how strong it is now.
+fn listening(sound: &Sound) -> String {
     let device = |state: &str| match &sound.source {
         Some(name) => format!("{name}, {state}"),
         None => state.into(),
@@ -227,7 +238,7 @@ fn uptime(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, Output};
+    use ws_api::{Engine, Output, Recording};
 
     fn status() -> Status {
         Status {
@@ -451,6 +462,15 @@ mod tests {
             (status.sound.state, status.sound.level) = (state, level);
             assert_eq!(value(&status, "Zvuk"), text);
         }
+        status.sound.recording = Some(Recording::default());
+        let text = "wall, počúva kapelu, sila 65 %";
+        assert_eq!(value(&status, "Zvuk"), text, "nobody wants it");
+        status.sound.recording = Some(Recording {
+            file: Some("x.wav".into()),
+            ..Recording::default()
+        });
+        let text = format!("{text}, nahráva sa zvuk piesní");
+        assert_eq!(value(&status, "Zvuk"), text);
     }
 
     #[test]

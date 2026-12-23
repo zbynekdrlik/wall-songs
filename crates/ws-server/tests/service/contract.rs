@@ -1,6 +1,7 @@
 //! Off and on, and the settings, asked the way dcontroller asks them.
 
 use super::*;
+use std::time::SystemTime;
 use ws_api::PowerState;
 
 struct Answer {
@@ -216,6 +217,42 @@ fn a_page_can_do_no_more_than_turn_it_on() {
     assert_eq!(switch(&service, "off").code, 202);
     let on = ask(&service, "PUT", "/api/state", page, r#"{"state":"on"}"#);
     assert_eq!((on.code, &on.body["state"]), (202, &json!("on")));
+}
+
+#[test]
+fn the_real_sound_is_recorded_for_as_long_as_it_is_asked() {
+    let root = Root::new("record");
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let record = |more: &str, body: &str| ask(&service, "PUT", "/api/recording", more, body);
+    let refused = record("", r#"{"minutes":5}"#);
+    assert!(refused.error(400).contains("`record` in [sound]"));
+    let sound = "[sound]\ndevice = \"wall\"\ninterface = \"nowhere\"";
+    let text = format!("{}\n{sound}\nrecord = [\"PA\"]", file(&root));
+    root.write("config.toml", &text);
+    assert_eq!(ws_wire::recording::read(&root.path), Ok(None));
+    let seconds = |at: SystemTime| at.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
+    for minutes in [720, 5, 0] {
+        let now = seconds(SystemTime::now());
+        let answer = record("", &json!({ "minutes": minutes }).to_string());
+        assert_eq!(answer.code, 202, "{}", answer.body);
+        let until = ws_wire::recording::read(&root.path).unwrap().unwrap();
+        assert_eq!(answer.body["until"], seconds(until));
+        let from = now + 60 * minutes;
+        assert!((from..from + 60).contains(&seconds(until)), "{minutes}");
+    }
+    let before = ws_wire::recording::read(&root.path);
+    assert!(
+        record("", r#"{"minutes":721}"#)
+            .error(400)
+            .contains("at most 720")
+    );
+    for wrong in ["", "{}", r#"{"minutes":-1}"#, r#"{"minutes":1,"x":2}"#] {
+        assert!(record("", wrong).error(400).starts_with("what to record: "));
+    }
+    let page = record("Origin: http://songs:8940\r\n", r#"{"minutes":5}"#);
+    page.error(403);
+    assert_eq!(ws_wire::recording::read(&root.path), before);
 }
 
 #[test]
