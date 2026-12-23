@@ -61,10 +61,13 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
 
 - It ends by itself when the time is over. Asked again meanwhile, only the end moves; the file goes on. It is kept in
   `recording.json`, so it goes on also after a restart of the ears, in a new file.
-- The files are `<root>\recordings\<moment>.wav`, 24 bit, at the rate of the network. The moment in the name is that of the
+- The files are `<root>\recordings\<moment>.wav`, 24 bit, at the rate of the network, and beside each `<moment>.motions.wav`
+  with the channels that drive the motions. Both have the same sound at the same place, to a few milliseconds, so
+  `wall-songs clip` draws the picture of that time again from `logs/notes.<date>.txt` and the second one; how they are laid
+  together is in [`notes.md`](notes.md#a-run-without-ableton-and-presenter). The moment in the name is that of the
   first sample, in UTC by the clock of the PC, as in `logs/notes.<date>.txt`: a film and its sound are laid together by it. After
   an hour a new file goes on without a hole.
-- An hour of two channels at 96 kHz has 2 GB. Nobody deletes the files; when less than 20 GB of the disk are free, it stops.
+- An hour of four channels at 96 kHz has 4 GB. Nobody deletes the files; when less than 20 GB of the disk are free, it stops.
 - `sound.recording` in `GET /api/status`: whether anybody sends the sound (`connected`), until when it is wanted, the
   `file` that is written, and the `error` when there is none. The page warns when it is wanted and does not go.
 - Before `record` is taken away again, or an older version is installed, its channels have to be unpatched in Dante
