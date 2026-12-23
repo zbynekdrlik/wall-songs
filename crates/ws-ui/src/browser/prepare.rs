@@ -3,7 +3,7 @@
 
 use super::TRY_AGAIN;
 use crate::prepare::film::Sheet;
-use crate::prepare::songs::SongsPage;
+use crate::prepare::view::songs::SongsPage;
 use crate::prepare::view::{Act, Desk, SongPage};
 use crate::prepare::words::Trouble;
 use crate::prepare::work::Work;

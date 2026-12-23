@@ -1,25 +1,21 @@
-//! The page `/prepare`: which song to work on. Those of the nearest event come first.
+//! Which songs there are to work on. Those of the nearest event come first.
 
-use super::view::Head;
-use super::words::Trouble;
-use crate::event::{colour, remarks, sentence};
-use leptos::prelude::*;
 use std::collections::BTreeSet;
 use ws_api::Readiness;
 use ws_api::prepare::Songs;
 
 /// One song in a list.
 #[derive(Debug, Clone, PartialEq)]
-struct Row {
-    number: u16,
-    title: String,
-    readiness: Readiness,
+pub struct Row {
+    pub number: u16,
+    pub title: String,
+    pub readiness: Readiness,
     /// Its file can be read, so it can be opened.
-    opens: bool,
+    pub opens: bool,
 }
 
 /// The songs of the event in its order, and the others.
-fn lists(songs: &Songs) -> [Vec<Row>; 2] {
+pub fn lists(songs: &Songs) -> [Vec<Row>; 2] {
     let file = |number: u16| songs.files.iter().find(|file| file.number == number);
     let opens = |number, readiness: &Readiness| {
         let whole = file(number).is_some_and(|file| file.title.is_some());
@@ -43,63 +39,6 @@ fn lists(songs: &Songs) -> [Vec<Row>; 2] {
     });
     let others = others.collect();
     [event, others]
-}
-
-fn list(name: &'static str, rows: Vec<Row>) -> impl IntoView {
-    let rows = rows.into_iter().map(|row| {
-        let class = colour(&row.readiness);
-        let inside = view! {
-            <span class="number">{format!("{:03}", row.number)}</span>
-            <div>
-                <strong>{row.title}</strong>
-                <p>{sentence(&row.readiness)}</p>
-            </div>
-        };
-        match row.opens {
-            true => {
-                let to = format!("/prepare/{}", row.number);
-                view! { <li><a class=format!("song {class}") href=to>{inside}</a></li> }.into_any()
-            }
-            false => {
-                view! { <li><div class=format!("song {class}")>{inside}</div></li> }.into_any()
-            }
-        }
-    });
-    view! { <ol class="songs" data-testid=name>{rows.collect_view()}</ol> }
-}
-
-/// `songs` is `None` until the service has answered.
-#[component]
-pub fn SongsPage(#[prop(into)] songs: Signal<Option<Result<Songs, Trouble>>>) -> impl IntoView {
-    let body = move || {
-        songs.get().map(|songs| match songs {
-            Err(trouble) => view! {
-                <section class="state bad" role="alert" data-testid="trouble">
-                    <p>{trouble.text()}</p>
-                </section>
-            }
-            .into_any(),
-            Ok(songs) => {
-                let [event, others] = lists(&songs);
-                let remarks = remarks(&songs.event).into_iter();
-                let remarks = remarks.map(|text| view! { <p class="remark">{text}</p> });
-                let more = (!others.is_empty()).then(|| {
-                    view! { <h2>"Ostatné skladby"</h2> {list("others", others)} }
-                });
-                view! {
-                    <h2>"Najbližšia akcia"</h2>
-                    {remarks.collect_view()}
-                    {list("event", event)}
-                    {more}
-                }
-                .into_any()
-            }
-        })
-    };
-    view! {
-        <Head title="Príprava skladieb"/>
-        <main class="all-songs">{body}</main>
-    }
 }
 
 #[cfg(test)]

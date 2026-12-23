@@ -104,18 +104,16 @@ pub fn dragged(
             (with(used, used.speed, delay), block)
         }
         Grip::End => {
-            let to = stop(block.to, by).clamp(block.from + STEP, shown.max(block.from + STEP));
+            let to = stop(block.to, by).min(shown).max(block.from + STEP);
             if to == block.to {
                 return same;
             }
             // The keys of a motion count from its delay, and its speed divides them.
             let [first, last] = [block.from, block.to].map(|at| (at - used.delay) * used.speed);
-            let mut speed = (last - first) / (to - block.from);
-            let mut delay = block.from - first / speed;
-            if delay < 0.0 {
-                // It cannot begin so soon and be so long.
-                (delay, speed) = (0.0, last / to);
-            }
+            // Slower than this it could not be done in time even without a delay. Then it begins
+            // a little later.
+            let speed = ((last - first) / (to - block.from)).max(last / to);
+            let delay = (block.from - first / speed).max(0.0);
             let used = with(used, speed, delay);
             let from = used.delay + first / used.speed;
             (used, Block { from, to, ..*block })
@@ -275,8 +273,10 @@ mod tests {
         assert_eq!(to, 7.5);
         assert_eq!(of(9.0).2[0], 6.75, "a quarter of a beat stays");
         assert_eq!(of(-9.0).2[0], 0.0);
-        // Two thirds of a beat before the end is no round number.
-        assert_eq!(of(-4.0).0, 0.4286);
+        assert_eq!(of(-4.0).0, 0.4286, "four digits are enough");
+        // A speed that is there already counts as well.
+        let fast = drag(&used(2.0, 0.0), &leaves, Grip::Start, -3.0);
+        assert_eq!(fast, (1.0, 0.0, [2.0, 6.0]));
     }
 
     #[test]
@@ -312,6 +312,7 @@ mod tests {
             })
         };
         assert_eq!(shape(4.0, &[], None), 5.0);
+        assert_eq!(shape(3.25, &[], None), 5.0, "at least one beat");
         assert_eq!(shape(4.0, &[2.0, 6.5], None), 8.0);
         assert_eq!(shape(4.0, &[2.0], Some(8.0)), 10.0);
         assert_eq!(shape(32.0, &[2.0], None), 37.0);
