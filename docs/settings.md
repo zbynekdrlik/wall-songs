@@ -26,9 +26,9 @@ curl -s  -X PUT -H 'If-Match: "<the ETag>"' -d @config.json http://songs:8940/ap
 - It lands in `config.toml`, where only the changed values are touched; the remarks and the order stay. Only a list that changes is written anew, and the remarks inside it go. The log says who changed what.
 - The picture starts again with the new settings, which takes a second or two of the wall. A change of `sound` or `machine` alone does not touch the picture.
 - When it does not start again, the answer is 500 and the new settings are in the file. It is tried again every 5 seconds until it works or somebody turns it off, and the page says why it does not.
-- `port` and `ndi.runtime` are changed only in the file: the first would take the page away, the second is a program that is run. `song` and `theme` are files in the folder of wall-songs.
+- `port`, `tls` and `ndi.runtime` are changed only in the file: the first two would take the page away, the last is a program that is run. `song` and `theme` are files in the folder of wall-songs.
 
-A change that somebody writes into the file by hand is taken over when wall-songs is turned off and on, or with the next change over the network; `port` when the program starts.
+A change that somebody writes into the file by hand is taken over when wall-songs is turned off and on, or with the next change over the network; `port` and `tls` when the program starts.
 
 The installer gives the users of the PC the right to change `config.toml`, because the service has no administrator rights. When an administrator puts another file in its place, that right can be gone and a change gets 500; the next `install.ps1` gives it again.
 

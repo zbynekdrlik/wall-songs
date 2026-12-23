@@ -1,0 +1,50 @@
+# The page under its public name
+
+Beside its own port, 8940, which stays plain HTTP, wall-songs can serve the page over HTTPS under a name of the internet. So one address works in the hall and, through a tunnel with a login, from outside. The certificate comes from Let's Encrypt and renews itself. The tunnel, the login and the entries that lead the name to this PC are not part of wall-songs.
+
+## Turn it on
+
+1. The name in `config.toml`:
+
+   ```toml
+   [tls]
+   name = "wsongssnv.newlevel.media"
+   # port = 443
+   ```
+
+2. A token of Cloudflare that may edit the DNS records of the zone the name is in (`Zone → DNS → Edit`), and nothing else. It goes in over the standard input, never as an argument, which every user of the PC could see. On the PC, in a PowerShell of the user under whom wall-songs runs:
+
+   ```powershell
+   Get-Content token.txt | & C:\ProgramData\wall-songs\app\<version>\wall-songs.exe cloudflare-token
+   ```
+
+   Then delete `token.txt`. The token is never shown again and is in no log.
+3. Start wall-songs again: `[tls]` is read only at the start.
+
+The first certificate takes about a minute. Let's Encrypt wants a proof that the name is ours: wall-songs writes a TXT record `_acme-challenge.<name>` at Cloudflare and removes it after the check. Nobody has to reach the PC from the internet for that; the PC has to reach `api.cloudflare.com` and `acme-v02.api.letsencrypt.org`.
+
+## How it goes
+
+`https` in `GET /api/status`, and `null` there without `[tls]`:
+
+| Key | Value |
+|---|---|
+| `name` | the name in `config.toml` |
+| `until` | until when the certificate is good, in seconds since 1970; `null` while there is none, and then nobody gets in |
+| `error` | why nobody gets in, or why there is no newer certificate; `null` when all is well |
+
+It is no trouble in `health`: the wall and the page on its own port do not depend on it.
+
+- A new certificate is asked for 30 days before the end of the old one. Until the new one is there, the old one is shown, also one that has ended. The exchange cuts nobody off.
+- After a failure it is tried again after a minute, then after two, and so on up to six hours. While there is no token, every five minutes. A start tries at once.
+- When another program has the port, it is tried again every minute.
+- `/mcp`, the tools for an AI, is not there under the public name, over HTTPS either.
+- `tls` is changed only in the file: `PUT /api/config` refuses it.
+
+## What is kept
+
+In `tls\` beside `config.toml`: `certificate.sealed` with its key, `account.sealed` for Let's Encrypt and `cloudflare-token.sealed`. Windows seals them for the user who runs wall-songs (DPAPI), so nobody else can open them, and on another PC or for another user the token has to be given again. On Linux only the rights of the files keep others away.
+
+A file that cannot be opened is named in `error`. When Let's Encrypt no longer knows the account, delete `account.sealed` and the next attempt makes a new one.
+
+Versions before 0.1.8 do not know `[tls]` and refuse the whole file: put a `#` before its lines before you go back to one.
