@@ -1,0 +1,484 @@
+//! Backgrounds: loops laid over each other, and one background over the one before. The loops are
+//! textures that the graphics card reads by itself, so a picture costs it next to nothing.
+//!
+//! It has a graphics card of its own ([`Card`]): whatever goes wrong here, the texts go on.
+
+use crate::card::Card;
+use crate::glow::{begin_on_black, go_on};
+use crate::ring::{Drawn, GpuError, Ring, target};
+use wgpu::util::DeviceExt;
+use ws_loops::{Facts, Kind, Picture};
+use ws_model::Over;
+
+const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// A loop on the graphics card: the picture of it that was put there last.
+pub struct Sheet {
+    facts: Facts,
+    texture: wgpu::Texture,
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    _card: Card,
+}
+
+/// A loop in a background.
+pub struct Lit<'a> {
+    pub sheet: &'a Sheet,
+    pub over: Over,
+    pub strength: f32,
+}
+
+/// A background, and how much of it is there already.
+pub struct Laid<'a> {
+    pub loops: Vec<Lit<'a>>,
+    pub there: f32,
+}
+
+/// As the shader reads it.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniform {
+    cover: [f32; 2],
+    part: [f32; 2],
+    last: [f32; 2],
+    strength: f32,
+    _room: f32,
+}
+
+/// A loop covers the whole picture; what is too much on two of its sides is cut off.
+fn uniform(facts: Facts, size: [u32; 2], strength: f32) -> Uniform {
+    let [width, height] = facts.size.map(|side| side as f32);
+    let wider = width / height * size[1] as f32 / size[0] as f32;
+    let stored = facts.stored().map(|side| side as f32);
+    Uniform {
+        cover: [1.0 / wider.max(1.0), wider.min(1.0)],
+        part: [width / stored[0], height / stored[1]],
+        last: [(width - 0.5) / stored[0], (height - 0.5) / stored[1]],
+        strength,
+        _room: 0.0,
+    }
+}
+
+pub struct Mixer {
+    size: [u32; 2],
+    add: wgpu::RenderPipeline,
+    screen: wgpu::RenderPipeline,
+    lay: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// One background, before it is laid over the others.
+    one: wgpu::TextureView,
+    one_group: wgpu::BindGroup,
+    ring: Ring,
+    card: Card,
+}
+
+impl Mixer {
+    pub fn new(width: u32, height: u32) -> Result<Mixer, GpuError> {
+        let card = Card::with(wgpu::Features::TEXTURE_COMPRESSION_BC)?;
+        let device = &card.device;
+        let ring = Ring::new(&card, OUT, width, height);
+        let module = device.create_shader_module(wgpu::include_wgsl!("loops.wgsl"));
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("loop"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    1,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    2,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+            ],
+        });
+        let of_loops = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            bind_group_layouts: &[Some(&layout)],
+            ..Default::default()
+        });
+        let pipeline = |fragment, layout, under, over| {
+            // What goes out is never transparent.
+            let kept = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            };
+            let color = wgpu::BlendComponent {
+                src_factor: over,
+                dst_factor: under,
+                operation: wgpu::BlendOperation::Add,
+            };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(fragment),
+                layout,
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("whole"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: OUT,
+                        blend: Some(wgpu::BlendState { color, alpha: kept }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        use wgpu::BlendFactor::{Constant, One, OneMinusConstant, OneMinusSrc};
+        let lay = pipeline("lay", None, OneMinusConstant, Constant);
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING;
+        let one = target(&card, "one background", OUT, [width, height], usage);
+        let one = one.create_view(&Default::default());
+        let one_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("one background"),
+            layout: &lay.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&one),
+            }],
+        });
+        let mixer = Mixer {
+            size: [width, height],
+            add: pipeline("lit", Some(&of_loops), One, One),
+            screen: pipeline("lit", Some(&of_loops), OneMinusSrc, One),
+            lay,
+            layout,
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            one,
+            one_group,
+            ring,
+            card: card.clone(),
+        };
+        mixer.ring.check()?;
+        Ok(mixer)
+    }
+
+    /// The graphics card and the interface it is driven through.
+    pub fn adapter(&self) -> &str {
+        &self.card.name
+    }
+
+    /// Room for a loop on the graphics card. It is black until a picture is put there.
+    pub fn sheet(&self, facts: Facts) -> Sheet {
+        let device = &self.card.device;
+        let [width, height] = facts.stored();
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("loop"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: match facts.kind {
+                Kind::Bc1 => wgpu::TextureFormat::Bc1RgbaUnorm,
+                Kind::Bc3 => wgpu::TextureFormat::Bc3RgbaUnorm,
+                Kind::Plain => wgpu::TextureFormat::Rgba8Unorm,
+            },
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("loop"),
+            contents: bytemuck::bytes_of(&uniform(facts, self.size, 0.0)),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let view = texture.create_view(&Default::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("loop"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        });
+        Sheet {
+            facts,
+            texture,
+            uniform,
+            group,
+            _card: self.card.clone(),
+        }
+    }
+
+    /// The next picture of this loop.
+    pub fn put(&self, sheet: &Sheet, picture: &Picture) {
+        let [width, height] = sheet.facts.stored();
+        // In blocks of 4 x 4 points, or in points.
+        let side = sheet.facts.kind.side();
+        let row = width / side * sheet.facts.kind.words() as u32 * 4;
+        self.card.queue.write_texture(
+            sheet.texture.as_image_copy(),
+            bytemuck::cast_slice(&picture.words),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: Some(height / side),
+            },
+            sheet.texture.size(),
+        );
+    }
+
+    /// Starts drawing these backgrounds, the later ones over those before, and returns at once.
+    /// `None` when every buffer of the ring still carries an earlier picture.
+    pub fn draw(&self, backgrounds: &[Laid]) -> Result<Option<Drawn>, GpuError> {
+        let Some(room) = self.ring.room()? else {
+            return Ok(None);
+        };
+        let mut encoder = self.card.device.create_command_encoder(&Default::default());
+        drop(begin_on_black(&mut encoder, &self.ring.view));
+        for background in backgrounds {
+            {
+                let mut pass = begin_on_black(&mut encoder, &self.one);
+                for Lit {
+                    sheet,
+                    over,
+                    strength,
+                } in &background.loops
+                {
+                    let uniform = uniform(sheet.facts, self.size, *strength);
+                    let bytes = bytemuck::bytes_of(&uniform);
+                    self.card.queue.write_buffer(&sheet.uniform, 0, bytes);
+                    pass.set_pipeline(match over {
+                        Over::Add => &self.add,
+                        Over::Screen => &self.screen,
+                    });
+                    pass.set_bind_group(0, &sheet.group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+            }
+            let there = f64::from(background.there.clamp(0.0, 1.0));
+            let mut pass = go_on(&mut encoder, &self.ring.view);
+            pass.set_pipeline(&self.lay);
+            pass.set_blend_constant(wgpu::Color {
+                r: there,
+                g: there,
+                b: there,
+                a: 1.0,
+            });
+            pass.set_bind_group(0, &self.one_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        self.ring.send(encoder, room).map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::still::Still;
+
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+    fn facts(size: [u32; 2], kind: Kind) -> Facts {
+        Facts {
+            size,
+            kind,
+            count: 1,
+            seconds: 1.0,
+        }
+    }
+
+    /// Red, green and blue of 5, 6 and 5 bits.
+    fn rgb(red: u32, green: u32, blue: u32) -> u32 {
+        red << 11 | green << 5 | blue
+    }
+
+    /// A loop of blocks of these colours, by column and row.
+    fn blocks(mixer: &Mixer, size: [u32; 2], colour: impl Fn(u32, u32) -> u32) -> Sheet {
+        let facts = facts(size, Kind::Bc1);
+        let [width, height] = facts.stored().map(|side| side / 4);
+        let block = |row| (0..width).map(move |column| (column, row));
+        let colours = (0..height).flat_map(block);
+        let words = colours.flat_map(|(column, row)| [colour(column, row) * 0x1_0001, 0]);
+        let sheet = mixer.sheet(facts);
+        let words = words.collect();
+        mixer.put(&sheet, &Picture { words });
+        sheet
+    }
+
+    fn one(mixer: &Mixer, colour: u32) -> Sheet {
+        blocks(mixer, [16, 16], |_, _| colour)
+    }
+
+    fn lit(sheet: &Sheet, over: Over, strength: f32) -> Lit<'_> {
+        Lit {
+            sheet,
+            over,
+            strength,
+        }
+    }
+
+    fn drawn(mixer: &Mixer, backgrounds: &[Laid]) -> Still {
+        mixer
+            .draw(backgrounds)
+            .unwrap()
+            .unwrap()
+            .try_into()
+            .unwrap()
+    }
+
+    fn near(got: [u8; 4], expected: [u8; 4]) {
+        let near = got.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1);
+        assert!(near, "{got:?} is not {expected:?}");
+    }
+
+    #[test]
+    fn loops_are_laid_over_each_other_as_the_song_says() {
+        let mixer = Mixer::new(32, 16).unwrap();
+        assert_eq!(
+            drawn(&mixer, &[]).pixel(3, 3),
+            BLACK,
+            "nothing is asked for"
+        );
+        // 16 of 31 and 32 of 63 are 132 and 130 of 255.
+        let (half, red) = (one(&mixer, rgb(16, 32, 0)), one(&mixer, rgb(31, 0, 0)));
+        let picture = |loops| {
+            let laid = Laid { loops, there: 1.0 };
+            let picture = drawn(&mixer, &[laid]);
+            let same = picture.rgba.as_chunks::<4>().0;
+            assert!(same.iter().all(|point| *point == same[0]), "one colour");
+            same[0]
+        };
+        near(picture(vec![]), BLACK);
+        near(
+            picture(vec![lit(&half, Over::Add, 1.0)]),
+            [132, 130, 0, 255],
+        );
+        near(picture(vec![lit(&half, Over::Add, 0.5)]), [66, 65, 0, 255]);
+        near(
+            picture(vec![lit(&half, Over::Screen, 1.0)]),
+            [132, 130, 0, 255],
+        );
+        let over =
+            |over, strength| picture(vec![lit(&half, Over::Add, 1.0), lit(&red, over, strength)]);
+        near(over(Over::Add, 0.25), [196, 130, 0, 255]);
+        near(over(Over::Add, 1.0), [255, 130, 0, 255]);
+        // Half of what is still dark.
+        near(over(Over::Screen, 0.5), [194, 130, 0, 255]);
+        near(over(Over::Screen, 1.0), [255, 130, 0, 255]);
+    }
+
+    #[test]
+    fn a_background_comes_over_the_one_before() {
+        let mixer = Mixer::new(16, 16).unwrap();
+        let (red, blue) = (one(&mixer, rgb(31, 0, 0)), one(&mixer, rgb(0, 0, 31)));
+        let laid = |sheet, there| Laid {
+            loops: vec![lit(sheet, Over::Add, 1.0)],
+            there,
+        };
+        let point = |backgrounds: &[Laid]| drawn(&mixer, backgrounds).pixel(8, 8);
+        near(point(&[laid(&red, 0.2)]), [51, 0, 0, 255]);
+        let both = |there| point(&[laid(&red, 1.0), laid(&blue, there)]);
+        near(both(0.0), [255, 0, 0, 255]);
+        near(both(0.2), [204, 0, 51, 255]);
+        near(both(1.0), [0, 0, 255, 255]);
+        near(both(1.5), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn a_loop_covers_the_whole_picture_and_nothing_beyond_it_is_seen() {
+        let mixer = Mixer::new(48, 48).unwrap();
+        let [red, green, blue] = [rgb(31, 0, 0), rgb(0, 63, 0), rgb(0, 0, 31)];
+        let picture = |sheet: &Sheet| {
+            let loops = vec![lit(sheet, Over::Add, 1.0)];
+            drawn(&mixer, &[Laid { loops, there: 1.0 }])
+        };
+        // Twice as wide as high: a quarter is cut off on the left and on the right.
+        let wide = blocks(&mixer, [64, 32], |column, _| match column {
+            0..3 | 13.. => blue,
+            3..8 => red,
+            _ => green,
+        });
+        let wide = picture(&wide);
+        near(wide.pixel(0, 24), [255, 0, 0, 255]);
+        near(wide.pixel(21, 0), [255, 0, 0, 255]);
+        near(wide.pixel(26, 47), [0, 255, 0, 255]);
+        near(wide.pixel(47, 24), [0, 255, 0, 255]);
+        // Twice as high as wide, and stored larger than it is: 24 x 48 in 32 x 48.
+        let high = blocks(&mixer, [24, 48], |column, row| match (column, row) {
+            (6.., _) | (_, 0..2 | 10..) => blue,
+            (_, 2..6) => red,
+            _ => green,
+        });
+        let high = picture(&high);
+        near(high.pixel(0, 0), [255, 0, 0, 255]);
+        near(high.pixel(47, 0), [255, 0, 0, 255]);
+        near(high.pixel(0, 47), [0, 255, 0, 255]);
+        near(high.pixel(47, 47), [0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn transparent_points_give_no_light() {
+        let mixer = Mixer::new(16, 16).unwrap();
+        let point = |sheet: &Sheet| {
+            let loops = vec![lit(sheet, Over::Add, 1.0)];
+            drawn(&mixer, &[Laid { loops, there: 1.0 }]).pixel(8, 8)
+        };
+        // Half transparent and white, as points and in blocks.
+        let photo = mixer.sheet(facts([3, 2], Kind::Plain));
+        let words = vec![0x80ff_ffff; 6];
+        mixer.put(&photo, &Picture { words });
+        near(point(&photo), [128, 128, 128, 255]);
+        let sheet = mixer.sheet(facts([16, 16], Kind::Bc3));
+        let words = [0x8080, 0, 0xffff_ffff, 0].repeat(16);
+        mixer.put(&sheet, &Picture { words });
+        near(point(&sheet), [128, 128, 128, 255]);
+    }
+
+    #[test]
+    fn a_picture_is_left_out_when_all_are_on_their_way() {
+        let mixer = Mixer::new(16, 16).unwrap();
+        let mut away: Vec<_> = (0..crate::RING)
+            .map(|_| mixer.draw(&[]).unwrap().unwrap())
+            .collect();
+        assert!(mixer.draw(&[]).unwrap().is_none());
+        away.pop().unwrap().wait().unwrap();
+        assert!(mixer.draw(&[]).unwrap().is_some());
+    }
+}

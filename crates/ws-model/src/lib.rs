@@ -1,6 +1,7 @@
 //! What a picture is made of: a song with its phrases, the motion of each phrase, and the style.
 //! Everything here is a plain value or a pure function; drawing is in `ws-engine`.
 
+pub mod background;
 pub mod ease;
 pub mod lane;
 pub mod look;
@@ -12,6 +13,7 @@ pub mod song;
 pub mod sound;
 pub mod style;
 
+pub use background::{Background, Loop, Over};
 pub use look::{Glitch, Look, Paint, Place};
 pub use motion::Feel;
 pub use moves::{Block, Blocks, Frame, Kind, Moment, Moves};

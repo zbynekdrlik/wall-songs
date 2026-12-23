@@ -11,6 +11,7 @@ repository = "https://github.com/zbynekdrlik/wall-songs"
 [workspace.dependencies]
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
+ws-loops = { path = "crates/ws-loops" }
 ws-logs = { path = "crates/ws-logs" }
 ws-midi = { path = "crates/ws-midi" }
 ws-model = { path = "crates/ws-model" }

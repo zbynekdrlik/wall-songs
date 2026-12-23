@@ -7,6 +7,8 @@
 //! renderer.change(letters)                  when another song is on
 //! renderer.draw(scene) / renderer.still     the same drawing for the stream and for a file
 //! ```
+//!
+//! What is behind the texts is a picture of its own: [`Mixer`] lays loops over each other.
 
 mod atlas;
 mod card;
@@ -17,15 +19,19 @@ mod glow;
 mod gpu;
 mod layout;
 mod letters;
+mod mixer;
 mod pipelines;
+mod ring;
 mod scene;
 mod space;
 mod still;
 
 pub use content::{Content, PrepareError};
 pub use fonts::Fonts;
-pub use gpu::{Drawn, GpuError, Picture, RING, Renderer};
+pub use gpu::Renderer;
 pub use letters::{Letters, Loader};
+pub use mixer::{Laid, Lit, Mixer, Sheet};
+pub use ring::{Drawn, GpuError, Picture, RING};
 pub use scene::{Glyph, SHUTTER, Scene, Spark};
 pub use still::Still;
 

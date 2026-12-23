@@ -18,6 +18,8 @@ pub enum Kind {
     Bc1,
     /// Four words a block, two of them for the transparency.
     Bc3,
+    /// No blocks: a word is a point, with 8 bits for red, green, blue and the transparency.
+    Plain,
 }
 
 impl Kind {
@@ -29,9 +31,18 @@ impl Kind {
         }
     }
 
+    /// Points on a side of a block.
+    pub fn side(self) -> u32 {
+        match self {
+            Kind::Bc1 | Kind::Bc3 => 4,
+            Kind::Plain => 1,
+        }
+    }
+
     /// Words of 32 bits in a block.
     pub fn words(self) -> usize {
         match self {
+            Kind::Plain => 1,
             Kind::Bc1 => 2,
             Kind::Bc3 => 4,
         }
@@ -51,10 +62,13 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// Width and height as they are stored: a whole number of sixteen points. What is beyond the
-    /// picture is not to be shown.
+    /// Width and height as they are stored: in blocks, a whole number of sixteen points. What is
+    /// beyond the picture is not to be shown.
     pub fn stored(&self) -> [u32; 2] {
-        self.size.map(|size| size.next_multiple_of(16))
+        match self.kind {
+            Kind::Plain => self.size,
+            Kind::Bc1 | Kind::Bc3 => self.size.map(|size| size.next_multiple_of(16)),
+        }
     }
 
     /// The picture that is on so long after the start; they go on counting when it begins again.
@@ -71,25 +85,86 @@ pub struct Picture {
 
 /// An open file.
 #[derive(Debug)]
-pub struct Film {
+pub enum Film {
+    Loop(Loop),
+    /// A photo: a loop of one picture that never ends.
+    Photo(Facts, Vec<u32>),
+}
+
+impl Film {
+    pub fn open(path: &Path) -> Result<Film, String> {
+        let film = if is_photo(path) {
+            photo(path)
+        } else {
+            Loop::open(path).map(Film::Loop)
+        };
+        film.map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn facts(&self) -> Facts {
+        match self {
+            Film::Loop(one) => one.facts,
+            Film::Photo(facts, _) => *facts,
+        }
+    }
+
+    /// Reads a picture into the place of an older one. After the last one it begins again.
+    pub fn read(&mut self, number: u64, picture: &mut Picture) -> Result<(), String> {
+        match self {
+            Film::Loop(one) => one.read(number, picture),
+            Film::Photo(_, words) => {
+                picture.words.clone_from(words);
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Whether the name says that a file is a photo.
+fn is_photo(path: &Path) -> bool {
+    let end = path.extension().unwrap_or_default().to_ascii_lowercase();
+    ["jpg", "jpeg", "png"].iter().any(|photo| end == *photo)
+}
+
+fn photo(path: &Path) -> Result<Film, String> {
+    let mut reader = image::ImageReader::open(path).map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(WIDEST);
+    limits.max_image_height = Some(WIDEST);
+    reader.limits(limits);
+    let photo = reader.with_guessed_format().map_err(|e| e.to_string())?;
+    let photo = photo.decode().map_err(|e| e.to_string())?.into_rgba8();
+    let facts = Facts {
+        size: [photo.width(), photo.height()],
+        kind: Kind::Plain,
+        count: 1,
+        seconds: f64::INFINITY,
+    };
+    let words = photo.as_raw().as_chunks().0.iter();
+    let words = words.map(|point| u32::from_le_bytes(*point)).collect();
+    Ok(Film::Photo(facts, words))
+}
+
+/// A file with pictures in the codec DXV3.
+#[derive(Debug)]
+pub struct Loop {
     file: File,
     places: Vec<(u64, usize)>,
     facts: Facts,
     packed: Vec<u8>,
 }
 
-impl Film {
-    pub fn open(path: &Path) -> Result<Film, String> {
-        let named = |e: String| format!("{}: {e}", path.display());
-        let mut file = File::open(path).map_err(|e| named(e.to_string()))?;
+impl Loop {
+    fn open(path: &Path) -> Result<Loop, String> {
+        let mut file = File::open(path).map_err(|e| e.to_string())?;
         let Movie {
             size,
             seconds,
             places,
-        } = movie::read(&mut file).map_err(named)?;
+        } = movie::read(&mut file)?;
         if size.iter().any(|size| *size > WIDEST) {
             let [width, height] = size;
-            return Err(named(format!("{width} x {height} points are too many")));
+            return Err(format!("{width} x {height} points are too many"));
         }
         let facts = Facts {
             size,
@@ -97,24 +172,19 @@ impl Film {
             count: places.len(),
             seconds,
         };
-        let mut film = Film {
+        let mut film = Loop {
             file,
             places,
             facts,
             packed: Vec::new(),
         };
-        film.load(0).map_err(named)?;
-        film.facts.kind = Kind::of(&film.packed)
-            .ok_or_else(|| named("its pictures are packed in a way nobody here knows".into()))?;
+        film.load(0)?;
+        film.facts.kind =
+            Kind::of(&film.packed).ok_or("its pictures are packed in a way nobody here knows")?;
         Ok(film)
     }
 
-    pub fn facts(&self) -> Facts {
-        self.facts
-    }
-
-    /// Reads a picture into the place of an older one. After the last one it begins again.
-    pub fn read(&mut self, number: u64, picture: &mut Picture) -> Result<(), String> {
+    fn read(&mut self, number: u64, picture: &mut Picture) -> Result<(), String> {
         let number = number % self.places.len() as u64;
         self.load(number as usize)?;
         let broken = || format!("picture {number} is damaged");
@@ -137,7 +207,7 @@ impl Film {
         }
         let unpacked = match kind {
             Kind::Bc1 => bc1(packed, &mut picture.words),
-            Kind::Bc3 => bc3(packed, &mut picture.words),
+            _ => bc3(packed, &mut picture.words),
         };
         unpacked.map_err(|_| broken())
     }

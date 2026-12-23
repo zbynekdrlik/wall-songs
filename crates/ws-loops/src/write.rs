@@ -23,7 +23,7 @@ pub fn plain(kind: Kind, words: &[u32]) -> Vec<u8> {
 pub fn with_head(kind: Kind, is_plain: bool, bytes: &[u8]) -> Vec<u8> {
     let name = match kind {
         Kind::Bc1 => b"1TXD",
-        Kind::Bc3 => b"5TXD",
+        _ => b"5TXD",
     };
     let length = (bytes.len() as u32).to_le_bytes();
     [&name[..], &[4, 0, u8::from(is_plain), 0], &length, bytes].concat()

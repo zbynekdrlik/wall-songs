@@ -349,6 +349,28 @@ fn a_damaged_head_never_ends_the_program() {
     }
 }
 
+#[test]
+fn a_photo_is_a_loop_of_one_picture() {
+    let points = [[255, 0, 0, 255], [0, 128, 0, 64], [1, 2, 3, 0]];
+    let folder = std::env::temp_dir();
+    let path = folder.join(format!("ws-loops-{}-photo.PNG", std::process::id()));
+    let photo = image::RgbaImage::from_raw(3, 1, points.concat()).unwrap();
+    photo
+        .save_with_format(&path, image::ImageFormat::Png)
+        .unwrap();
+    let file = Temporary(path);
+    let mut film = Film::open(&file.0).unwrap();
+    let facts = film.facts();
+    assert_eq!((facts.size, facts.stored()), ([3, 1], [3, 1]));
+    assert_eq!((facts.kind, facts.number(1e9)), (Kind::Plain, 0));
+    let mut picture = Picture::default();
+    film.read(7, &mut picture).unwrap();
+    assert_eq!(picture.words, points.map(u32::from_le_bytes));
+    std::fs::write(&file.0, "no photo").unwrap();
+    let why = Film::open(&file.0).unwrap_err();
+    assert!(why.contains("photo.PNG: "), "{why}");
+}
+
 fn until(what: &str, mut reached: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
     while !reached() {

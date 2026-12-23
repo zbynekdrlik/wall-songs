@@ -1,5 +1,6 @@
 //! A song: two text tracks, each a list of phrases. This is the file a person and an AI write.
 
+use crate::background::{self, Background};
 use crate::lane::Lane;
 use crate::motion::{Lanes, Library, Motions, Uses};
 use crate::moves::{Blocks, Frame, Moves};
@@ -76,6 +77,9 @@ pub struct Song {
     /// Where its phrases move in another way.
     #[serde(default)]
     pub part: Vec<Part>,
+    /// What is behind its texts.
+    #[serde(default)]
+    pub background: Vec<Background>,
     #[serde(default)]
     pub main: Vec<Phrase>,
     #[serde(default)]
@@ -231,7 +235,8 @@ impl Song {
                 problem: "Presenter shows one text at a time, so it leads only [[main]]".into(),
             });
         }
-        if let Some(problem) = self.problem_of_parts() {
+        let problem = self.problem_of_parts();
+        if let Some(problem) = problem.or_else(|| background::problem(&self.background)) {
             return Err(SongError::Song {
                 song: self.number,
                 problem,
@@ -353,6 +358,7 @@ pub fn letter_at(word: &str, at: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Over;
 
     fn song(phrases: &str) -> Result<Song, SongError> {
         Song::from_toml(&format!(
@@ -507,6 +513,74 @@ mod tests {
             [5.0, 4.0, 0.0],
             "the song's own b counts, not that of the event"
         );
+    }
+
+    #[test]
+    fn a_background_is_made_of_loops_with_a_number() {
+        let read = |text: &str| song(text).map(|song| song.background);
+        let two = "[[background]]\nnumber = 1\nloops = [{ file = \"Neon.mov\" }]\n\
+                   [[background]]\nnumber = 4\nloops = [\n\
+                   { file = \"Neon.mov\", strength = 0.5 },\n\
+                   { file = \"Rain.mov\", over = \"screen\" }]\n";
+        let of = |file: &str, over, strength| crate::Loop {
+            file: file.into(),
+            over,
+            strength,
+        };
+        let expected = [
+            (1, vec![of("Neon.mov", Over::Add, 1.0)]),
+            (
+                4,
+                vec![
+                    of("Neon.mov", Over::Add, 0.5),
+                    of("Rain.mov", Over::Screen, 1.0),
+                ],
+            ),
+        ];
+        let expected = expected.map(|(number, loops)| Background { number, loops });
+        assert_eq!(read(two).unwrap(), expected);
+        assert_eq!(read("").unwrap(), []);
+        let one = |number: u32, loops: &str| {
+            format!("[[background]]\nnumber = {number}\nloops = [{loops}]\n")
+        };
+        let file = "{ file = \"a.mov\" }";
+        let five = [file; 5].join(", ");
+        for (text, problem) in [
+            (
+                one(1, file) + &one(1, file),
+                "background 1: this number is used twice",
+            ),
+            (one(0, file), "background 0: the numbers begin with 1"),
+            (one(2, ""), "background 2: it needs one to 4 loops"),
+            (one(2, &five), "background 2: it needs one to 4 loops"),
+            (
+                one(3, "{ file = \"../a.mov\" }"),
+                "\"../a.mov\" is not the name of a file",
+            ),
+            (one(3, "{ file = 'C:a' }"), "is not the name of a file"),
+            (one(3, "{ file = 'b\\a' }"), "is not the name of a file"),
+            (one(3, "{ file = \" \" }"), "is not the name of a file"),
+            (
+                one(3, "{ file = \"a\", strength = 1.1 }"),
+                "the strength 1.1 of \"a\"",
+            ),
+            (
+                one(3, "{ file = \"a\", strength = -0.1 }"),
+                "is not from 0 to 1",
+            ),
+            (
+                one(3, "{ file = \"a\", strength = nan }"),
+                "is not from 0 to 1",
+            ),
+        ] {
+            let told = read(&text).unwrap_err().to_string();
+            assert!(told.contains(problem), "{told}");
+        }
+        assert!(read(&one(1, &[file; 4].join(", "))).is_ok());
+        for strength in ["0", "1"] {
+            let one = one(1, &format!("{{ file = \"a\", strength = {strength} }}"));
+            assert!(read(&one).is_ok());
+        }
     }
 
     #[test]

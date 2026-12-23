@@ -113,6 +113,7 @@ pub fn song_of(
         kind: None,
         motions: file.map(|file| file.motions.clone()).unwrap_or_default(),
         second_place: SecondPlace::Centre,
+        background: Vec::new(),
         part: parts.to_vec(),
         // Both are the same text, of which one leaves.
         main: phrases.clone(),
