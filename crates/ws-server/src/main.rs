@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Arc, OnceLock};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use tracing::{error, info, warn};
 use ws_engine::Renderer;
 use ws_midi::{Inputs, System};
@@ -122,9 +122,20 @@ async fn serve(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String
     done
 }
 
+/// With a broken file everything but the engine works by its defaults: nobody would follow
+/// AbleSet, Presenter or the computer with Ableton, and nobody would tell. So the program ends
+/// once the file is repaired, and the task that watches over it starts it again.
+async fn readable(root: &Path) {
+    while Config::load(root).is_err() {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
 async fn run(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> {
     // A broken file is reported by the engine on the page; for that the page needs a port.
-    let config = Config::load(root).unwrap_or_default();
+    let loaded = Config::load(root);
+    let broken = loaded.is_err();
+    let config = loaded.unwrap_or_default();
     let port = config.port;
     // What is played from a file comes from there alone.
     let live = files.is_none();
@@ -188,7 +199,7 @@ async fn run(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> 
         web::router(board.clone(), service, inlet.clone(), root.to_path_buf())
     };
     // The notes of a file come from no other computer.
-    let sender = config.midi.from.as_deref().filter(|_| live);
+    let sender = config.midi.from.as_ref().filter(|_| live);
     tokio::select! {
         served = async { axum::serve(listener, web).await } => {
             served.map_err(|e| e.to_string())?;
@@ -197,9 +208,33 @@ async fn run(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> 
         never = slides => match never {},
         never = link::follow(sender, &board) => match never {},
         () = stopped => {}
+        () = readable(root), if broken && live => {
+            info!("config.toml can be read now, the next start takes it");
+        }
     }
     drop(notes);
     drop(running);
     drop(ears);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::write;
+    use tokio::time::timeout;
+
+    #[tokio::test]
+    async fn a_broken_configuration_is_waited_for_until_it_is_repaired() {
+        let root = std::env::temp_dir().join(format!("wall-songs-repaired-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("config.toml");
+        write(&file, "fps = \"many\"").unwrap();
+        let mut waiting = std::pin::pin!(readable(&root));
+        let early = timeout(Duration::from_millis(200), &mut waiting).await;
+        assert!(early.is_err(), "it is still broken");
+        write(&file, "fps = 50").unwrap();
+        timeout(Duration::from_secs(20), waiting).await.unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

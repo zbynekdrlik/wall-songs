@@ -76,7 +76,6 @@ fn nothing_is_wrong_when_the_picture_goes_out_and_everything_can_come_in() {
         s.midi.link = None;
         s.presenter = Presenter::default();
         s.sound.state = SoundState::Unset;
-        s.output.rate = None;
         s.event = Event::default();
     });
     assert_eq!(nothing, []);
@@ -92,7 +91,12 @@ fn without_a_picture_the_wall_is_dark() {
             Health::Bad,
             "Obraz sa nekreslí: no card",
         ),
-        (E::Starting, O::Sending, Health::Warn, "Spúšťa sa: no card"),
+        (
+            E::Starting,
+            O::Starting,
+            Health::Bad,
+            "Obraz sa nekreslí: no card",
+        ),
         (
             E::Drawing,
             O::Unavailable,
@@ -105,10 +109,18 @@ fn without_a_picture_the_wall_is_dark() {
             Health::Warn,
             "Obraz sa kreslí, vysielanie sa spúšťa",
         ),
+        // Until the pictures are counted nobody knows whether they go out.
+        (
+            E::Drawing,
+            O::Sending,
+            Health::Warn,
+            "Obraz sa kreslí, vysielanie sa spúšťa",
+        ),
     ];
     for (engine, output, health, sentence) in cases {
         let told = after(|s| {
             (s.engine.state, s.output.state) = (engine, output);
+            s.output.rate = None;
             s.engine.error = Some("no card".into());
             s.output.error = Some("no NDI".into());
         });
@@ -116,6 +128,8 @@ fn without_a_picture_the_wall_is_dark() {
     }
     let told = after(|s| s.engine.state = E::Failed);
     assert_eq!(told, one(Health::Bad, "Obraz sa nekreslí"));
+    let first = after(|s| s.engine.state = E::Starting);
+    assert_eq!(first, one(Health::Warn, "Spúšťa sa"));
 }
 
 #[test]
@@ -218,29 +232,35 @@ fn a_song_of_the_event_without_a_text_is_told() {
 #[test]
 fn a_band_that_is_not_heard_is_told() {
     use SoundState as S;
-    let told = |state, unheard_s| {
+    let told = |state, unheard_s, error: Option<&str>| {
         after(|s| {
             (s.sound.state, s.sound.unheard_s) = (state, unheard_s);
-            s.sound.error = Some("no sound".into());
+            s.sound.error = error.map(str::to_string);
         })
     };
     for state in [S::Starting, S::Unset, S::File, S::MadeUp] {
-        assert_eq!(told(state, 99), [], "{state:?}");
+        assert_eq!(told(state, 99, None), [], "{state:?}");
     }
-    for state in [
-        S::Missing,
-        S::Foreign,
-        S::Waiting,
-        S::Refused,
-        S::Failed,
-        S::Unconnected,
+    for (state, fault) in [
+        (S::Missing, "program, ktorý počúva kapelu, nebeží"),
+        (S::Foreign, "program, ktorý počúva kapelu, je z inej verzie"),
+        (S::Waiting, "čaká na sieťovú kartu siete Dante"),
+        (S::Refused, "sieť Dante nepúšťa wall-songs dnu"),
+        (S::Failed, "nedá sa spustiť, skúša sa znova"),
+        (
+            S::Unconnected,
+            "v Dante Controlleri mu nikto neposiela zvuk",
+        ),
     ] {
-        let expected = one(Health::Warn, "Nepočuť kapelu: no sound");
-        assert_eq!(told(state, 0), expected, "{state:?}");
+        let expected = one(Health::Warn, &format!("Nepočuť kapelu: {fault}"));
+        assert_eq!(told(state, 0, None), expected, "{state:?}");
     }
-    assert_eq!(told(S::Hearing, 9), []);
+    let failed = "Nepočuť kapelu: nedá sa spustiť, skúša sa znova: no device";
+    let expected = one(Health::Warn, failed);
+    assert_eq!(told(S::Failed, 0, Some("no device")), expected);
+    assert_eq!(told(S::Hearing, 9, None), []);
     let silent = "Nepočuť kapelu: texty idú už 10 s a zvuk je stále ticho";
-    assert_eq!(told(S::Hearing, 10), one(Health::Warn, silent));
+    assert_eq!(told(S::Hearing, 10, None), one(Health::Warn, silent));
 }
 
 #[test]
@@ -263,7 +283,7 @@ fn the_worst_is_told_first_and_nothing_is_left_out() {
         (Warn, "Obraz sa kreslí, vysielanie sa spúšťa"),
         (Warn, "Presenter neodpovedá"),
         (Warn, "Skladba akcie nie je pripravená: 001 Koleda"),
-        (Warn, "Nepočuť kapelu"),
+        (Warn, "Nepočuť kapelu: program, ktorý počúva kapelu, nebeží"),
     ];
     let expected = expected.map(|(health, text)| (health, text.to_string()));
     assert_eq!(all, expected);

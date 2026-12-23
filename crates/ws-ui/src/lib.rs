@@ -94,6 +94,7 @@ mod tests {
                 },
                 output: Output {
                     state: output,
+                    rate: Some(60.0),
                     ..Output::default()
                 },
                 ..Status::default()
@@ -118,6 +119,7 @@ mod tests {
             },
             output: Output {
                 state: OutputState::Sending,
+                rate: Some(60.0),
                 ..Output::default()
             },
             ..Status::default()

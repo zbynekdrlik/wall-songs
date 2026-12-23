@@ -950,8 +950,15 @@ async fn a_page_gets_the_state_every_second() {
     let start = Instant::now();
     for _ in 0..4 {
         let message = socket.next().await.unwrap().unwrap();
-        let status: Status = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        let text = message.to_text().unwrap();
+        let status: Status = serde_json::from_str(text).unwrap();
         pictures.push(status.engine.pictures);
+        // It is the same as the answer to one question.
+        let report: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            (&report["app"], &report["health"]),
+            (&"wall-songs".into(), &"bad".into())
+        );
     }
     // The first one comes at once, the others one second apart.
     let took = start.elapsed().as_secs_f32();

@@ -144,18 +144,15 @@ fn sound(sound: &Sound) -> String {
         };
         device(&format!("{from}, {level}"))
     };
+    if let Some(fault) = sound.state.fault() {
+        return device(fault);
+    }
     match sound.state {
         SoundState::Starting => "spúšťa sa".into(),
-        SoundState::Unset => "nenastavený, texty sa hýbu bez neho".into(),
-        SoundState::Missing => "program, ktorý počúva kapelu, nebeží".into(),
-        SoundState::Foreign => "program, ktorý počúva kapelu, je z inej verzie".into(),
-        SoundState::Waiting => device("čaká na sieťovú kartu siete Dante"),
-        SoundState::Refused => device("sieť Dante nepúšťa wall-songs dnu"),
-        SoundState::Failed => device("nedá sa spustiť, skúša sa znova"),
-        SoundState::Unconnected => device("beží, ale v Dante Controlleri mu nikto neposiela zvuk"),
-        SoundState::Hearing => heard("počúva kapelu"),
-        SoundState::File => heard("prehráva sa záznam"),
         SoundState::MadeUp => "bez záznamu, namiesto kapely vymyslený bubon".into(),
+        SoundState::File => heard("prehráva sa záznam"),
+        SoundState::Hearing => heard("počúva kapelu"),
+        _ => "nenastavený, texty sa hýbu bez neho".into(),
     }
 }
 
@@ -441,7 +438,7 @@ mod tests {
             (
                 SoundState::Unconnected,
                 0.0,
-                "wall, beží, ale v Dante Controlleri mu nikto neposiela zvuk",
+                "wall, v Dante Controlleri mu nikto neposiela zvuk",
             ),
             (
                 SoundState::Hearing,

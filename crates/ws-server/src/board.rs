@@ -56,16 +56,19 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Board {
     pub fn status(&self) -> Status {
+        // Both are written at every picture and note, so they are not held while the rest is read.
+        let rate = lock(&self.rate).rate(Instant::now());
+        let last = lock(&self.cue).map(last_note);
         Status {
             version: VERSION.into(),
             uptime_s: self.started.elapsed().as_secs(),
             engine: lock(&self.engine).clone(),
             output: Output {
-                rate: lock(&self.rate).rate(Instant::now()),
+                rate,
                 ..lock(&self.output).clone()
             },
             midi: Midi {
-                last: lock(&self.cue).map(last_note),
+                last,
                 ..lock(&self.midi).clone()
             },
             sound: lock(&self.sound).clone(),

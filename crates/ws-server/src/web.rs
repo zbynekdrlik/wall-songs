@@ -68,7 +68,7 @@ async fn status(State(shared): State<Shared>) -> Response {
 }
 
 async fn follow(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
-    upgrade.on_upgrade(|socket| push(socket, shared.board))
+    upgrade.on_upgrade(|socket| push(socket, shared))
 }
 
 async fn follow_live(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
@@ -94,13 +94,14 @@ async fn tap(State(shared): State<Shared>, Json(tap): Json<Tap>) -> Response {
     }
 }
 
-async fn push(mut socket: WebSocket, board: Arc<Board>) {
+/// The same as `GET /api/status`, every second.
+async fn push(mut socket: WebSocket, shared: Shared) {
     let mut tick = tokio::time::interval(EVERY);
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                let status = board.status();
-                if !say(&mut socket, Some(&status)).await {
+                let report = shared.service.report(shared.board.status());
+                if !say(&mut socket, Some(&report)).await {
                     return;
                 }
             }

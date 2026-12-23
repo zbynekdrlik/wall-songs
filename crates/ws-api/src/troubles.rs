@@ -76,23 +76,27 @@ impl Status {
         let (engine, output) = (&self.engine, &self.output);
         let (health, what, why) = match (engine.state, output.state) {
             (EngineState::Failed, _) => (Health::Bad, "Obraz sa nekreslí", engine.error.clone()),
-            (EngineState::Starting, _) => (Health::Warn, "Spúšťa sa", engine.error.clone()),
+            // It failed before, and may do it again and again.
+            (EngineState::Starting, _) if engine.error.is_some() => {
+                (Health::Bad, "Obraz sa nekreslí", engine.error.clone())
+            }
+            (EngineState::Starting, _) => (Health::Warn, "Spúšťa sa", None),
             (EngineState::Drawing, OutputState::Unavailable) => {
                 let what = "Obraz sa kreslí, ale nevysiela";
                 (Health::Bad, what, output.error.clone())
             }
-            (EngineState::Drawing, OutputState::Starting) => {
-                (Health::Warn, "Obraz sa kreslí, vysielanie sa spúšťa", None)
-            }
-            (EngineState::Drawing, OutputState::Sending) => {
-                let rate = output.rate?;
-                if rate >= ENOUGH * engine.fps as f32 {
-                    return None;
+            (EngineState::Drawing, state) => match output.rate {
+                Some(rate) if state == OutputState::Sending => {
+                    if rate >= ENOUGH * engine.fps as f32 {
+                        return None;
+                    }
+                    let rate = format!("{rate:.1}").replace('.', ",");
+                    let why = format!("za sekundu odíde {rate} obrázkov namiesto {}", engine.fps);
+                    (Health::Bad, "Obraz sa vysiela pomaly", Some(why))
                 }
-                let rate = format!("{rate:.1}").replace('.', ",");
-                let why = format!("za sekundu odíde {rate} obrázkov namiesto {}", engine.fps);
-                (Health::Bad, "Obraz sa vysiela pomaly", Some(why))
-            }
+                // Without a rate nobody knows yet whether the pictures really go out.
+                _ => (Health::Warn, "Obraz sa kreslí, vysielanie sa spúšťa", None),
+            },
         };
         Some(Trouble { health, what, why })
     }
@@ -157,26 +161,19 @@ impl Status {
     /// The motions should follow the band, but they cannot.
     fn of_the_sound(&self) -> Option<Trouble> {
         let sound = &self.sound;
-        let why = match sound.state {
-            SoundState::Starting | SoundState::Unset | SoundState::File | SoundState::MadeUp => {
-                return None;
+        let why = match (sound.state.fault(), &sound.error) {
+            (Some(fault), Some(error)) => format!("{fault}: {error}"),
+            (Some(fault), None) => fault.into(),
+            (None, _) => {
+                let silent = sound.state == SoundState::Hearing && sound.unheard_s >= PATIENCE_S;
+                let seconds = silent.then_some(sound.unheard_s)?;
+                format!("texty idú už {seconds} s a zvuk je stále ticho")
             }
-            SoundState::Hearing if sound.unheard_s < PATIENCE_S => return None,
-            SoundState::Hearing => {
-                let seconds = sound.unheard_s;
-                Some(format!("texty idú už {seconds} s a zvuk je stále ticho"))
-            }
-            SoundState::Missing
-            | SoundState::Foreign
-            | SoundState::Waiting
-            | SoundState::Refused
-            | SoundState::Failed
-            | SoundState::Unconnected => sound.error.clone(),
         };
         Some(Trouble {
             health: Health::Warn,
             what: "Nepočuť kapelu",
-            why,
+            why: Some(why),
         })
     }
 }

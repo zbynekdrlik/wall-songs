@@ -7,7 +7,7 @@
 mod table;
 
 use std::convert::Infallible;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 use tokio::time::{MissedTickBehavior, interval};
 
@@ -22,19 +22,19 @@ pub enum Told {
     Unknown(String),
 }
 
-/// Looks for a connection with the computer `with` (`name:port`) until this is dropped, and tells
-/// every change. The port can be on either side, because either of the two can have called.
+/// Looks for a connection with the computer `name` until this is dropped, and tells every change.
+/// The port can be on either side, because either of the two can have called.
 ///
 /// A computer that lost its power has not said goodbye: its connection counts until the system
 /// gives up on it.
-pub async fn follow(with: &str, mut tell: impl FnMut(Told)) -> Infallible {
+pub async fn follow(name: &str, port: u16, mut tell: impl FnMut(Told)) -> Infallible {
     let mut tick = interval(EVERY);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut ends = Vec::new();
+    let mut known = Vec::new();
     let mut before = None;
     loop {
         tick.tick().await;
-        let now = look(with, &mut ends).await;
+        let now = look(name, port, &mut known).await;
         if before.as_ref() != Some(&now) {
             tell(now.clone());
             before = Some(now);
@@ -42,31 +42,41 @@ pub async fn follow(with: &str, mut tell: impl FnMut(Told)) -> Infallible {
     }
 }
 
-/// `ends` are the addresses of the other computer. They stay while its name cannot be looked up.
-async fn look(with: &str, ends: &mut Vec<SocketAddr>) -> Told {
-    let found = tokio::net::lookup_host(with).await;
-    match found {
-        Ok(found) => *ends = found.collect(),
-        Err(e) if ends.is_empty() => return Told::Unknown(format!("{with}: {e}")),
+/// `known` are the addresses of the other computer. Its name is asked for only when somebody is
+/// connected who may be that computer: a computer that is off often has no name either, and the
+/// answer can take long.
+async fn look(name: &str, port: u16, known: &mut Vec<IpAddr>) -> Told {
+    let others = match table::established() {
+        Ok(all) => with_port(&all, port),
+        Err(e) => return Told::Unknown(e.to_string()),
+    };
+    let there = |known: &[IpAddr]| others.iter().any(|other| known.contains(other));
+    if others.is_empty() {
+        return Told::Down;
+    }
+    if there(known) {
+        return Told::Up;
+    }
+    match tokio::net::lookup_host((name, port)).await {
+        Ok(found) => *known = found.map(|end| end.ip().to_canonical()).collect(),
+        Err(e) if known.is_empty() => return Told::Unknown(format!("{name}: {e}")),
         Err(_) => {}
     }
-    match table::established() {
-        Ok(all) if all.iter().any(|pair| joins(*pair, ends)) => Told::Up,
-        Ok(_) => Told::Down,
-        Err(e) => Told::Unknown(e.to_string()),
+    match there(known) {
+        true => Told::Up,
+        false => Told::Down,
     }
 }
 
 /// The two ends of a connection, this computer first.
 type Pair = [SocketAddr; 2];
 
-fn joins([here, there]: Pair, ends: &[SocketAddr]) -> bool {
-    let same = |end: &SocketAddr| {
-        let port = end.port();
-        there.ip().to_canonical() == end.ip().to_canonical()
-            && (there.port() == port || here.port() == port)
-    };
-    ends.iter().any(same)
+/// Who is connected over this port, whichever side it is on.
+fn with_port(all: &[Pair], port: u16) -> Vec<IpAddr> {
+    let over = all
+        .iter()
+        .filter(|pair| pair.iter().any(|end| end.port() == port));
+    over.map(|[_, there]| there.ip().to_canonical()).collect()
 }
 
 #[cfg(test)]

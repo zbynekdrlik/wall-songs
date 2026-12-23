@@ -11,19 +11,19 @@
 | `health` | the weight of the worst trouble, `ok` without one |
 | `problems` | every trouble in one Slovak sentence, the worst first |
 
-All other keys are its own state (`engine`, `output`, `midi`, `sound`, `presenter`, `songs`, `event`). The settings, the schema and the sources of the contract are not there yet.
+The same comes every second over the websocket `/api/ws`. All other keys are its own state (`engine`, `output`, `midi`, `sound`, `presenter`, `songs`, `event`). The settings, the schema and the sources of the contract are not there yet.
 
 ## Troubles
 
 | `health` | What is wrong |
 |---|---|
-| `bad` | nothing is drawn |
+| `bad` | nothing is drawn, also while it starts again after a failure |
 | `bad` | it is drawn, but not sent, for example without the NDI runtime |
 | `bad` | over the last 10 seconds fewer than 95 % of the set pictures went out (`output.rate`) |
 | `bad` | the MIDI port of the notes is not there |
 | `bad` | the computer that sends the notes is not connected |
-| `warn` | it is just starting |
-| `warn` | nobody can say whether that computer is connected, for example because its name is not known |
+| `warn` | it is just starting; that lasts at least the 10 seconds until the rate of the pictures is known |
+| `warn` | nobody can say whether that computer is connected: somebody is, over that port, but the name cannot be looked up |
 | `warn` | Presenter does not answer |
 | `warn` | a song of the nearest event would have no text |
 | `warn` | the band is not heard ([`sound.md`](sound.md)) |
@@ -36,9 +36,15 @@ The MIDI port belongs to Bome Network on this PC and is there also when the comp
 
 ```toml
 [midi]
-from = "foh.example:37000"
+from = "foh.example:37000"   # a name or an address
 ```
 
-wall-songs looks every 2 seconds whether there is an open TCP connection between this PC and that one, with that port on either side; 37000 is the one of Bome Network. That no note comes is no trouble. Without the key nobody looks.
+wall-songs looks every 2 seconds whether there is an open TCP connection between this PC and that one, with that port on either side; 37000 is the one of Bome Network. Without any connection over that port the computer is not connected, whether its name is known or not. That no note comes is no trouble. Without the key nobody looks.
+
+Versions before 0.1.5 do not know this key and `[machine]`, and refuse the whole file: write them after the install, and take them out before an older version is started again.
 
 A computer that lost its power says no goodbye: its connection counts until Windows gives up on it.
+
+## A broken `config.toml`
+
+A file that cannot be read when the program starts is told as a picture that is not drawn. Once it can be read, the program ends by itself and the task `watchdog` starts it again within a minute, because only a start takes over everything that is in it.

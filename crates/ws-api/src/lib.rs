@@ -243,6 +243,25 @@ pub enum SoundState {
     MadeUp,
 }
 
+impl SoundState {
+    /// Why the band is not heard, in the words of the operator.
+    pub fn fault(self) -> Option<&'static str> {
+        Some(match self {
+            SoundState::Missing => "program, ktorý počúva kapelu, nebeží",
+            SoundState::Foreign => "program, ktorý počúva kapelu, je z inej verzie",
+            SoundState::Waiting => "čaká na sieťovú kartu siete Dante",
+            SoundState::Refused => "sieť Dante nepúšťa wall-songs dnu",
+            SoundState::Failed => "nedá sa spustiť, skúša sa znova",
+            SoundState::Unconnected => "v Dante Controlleri mu nikto neposiela zvuk",
+            SoundState::Starting
+            | SoundState::Unset
+            | SoundState::Hearing
+            | SoundState::File
+            | SoundState::MadeUp => return None,
+        })
+    }
+}
+
 /// The sound that the motions follow.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Sound {

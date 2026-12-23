@@ -1,17 +1,19 @@
 //! Watches whether the computer that sends the notes is connected.
 
 use crate::board::Board;
+use crate::config::Sender;
 use std::convert::Infallible;
 use tracing::{info, warn};
 use ws_api::{Link, LinkState};
 use ws_rig::link::{Told, follow as follow_computer};
 
 /// Watches it until this is dropped; without a name there is nothing to watch.
-pub async fn follow(with: Option<&str>, board: &Board) -> Infallible {
-    match with {
-        Some(with) => {
-            hand_on(with, LinkState::Starting, None, board);
-            follow_computer(with, |told| tell(with, told, board)).await
+pub async fn follow(from: Option<&Sender>, board: &Board) -> Infallible {
+    match from {
+        Some(Sender { name, port }) => {
+            let with = format!("{name}:{port}");
+            hand_on(&with, LinkState::Starting, None, board);
+            follow_computer(name, *port, |told| tell(&with, told, board)).await
         }
         None => std::future::pending().await,
     }

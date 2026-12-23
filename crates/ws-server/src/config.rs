@@ -42,9 +42,32 @@ pub struct NdiConfig {
 pub struct MidiConfig {
     /// How the name of the port begins on which Ableton sends its notes.
     pub port: String,
-    /// `name:port`, the computer that sends the notes and the port of its connection with this
-    /// one. Without it nobody watches whether it is there.
-    pub from: Option<String>,
+    /// The computer that sends the notes. Without it nobody watches whether it is there.
+    pub from: Option<Sender>,
+}
+
+/// Written `name:port` or `address:port`; the port is that of its connection with this computer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Sender {
+    pub name: String,
+    pub port: u16,
+}
+
+impl TryFrom<String> for Sender {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Sender, String> {
+        let parts = text.rsplit_once(':');
+        let good = |name: &str| !name.is_empty() && !name.contains(['/', ':', ' ']);
+        match parts.map(|(name, port)| (name, port.parse())) {
+            Some((name, Ok(port))) if good(name) => Ok(Sender {
+                name: name.into(),
+                port,
+            }),
+            _ => Err(format!("{text:?} is not a name and a port, name:37000")),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -134,17 +157,6 @@ impl Config {
         if config.midi.port.trim().is_empty() {
             // Every name begins with nothing: it would listen to any port.
             return Err("midi: the port has no name".into());
-        }
-        if let Some(from) = &config.midi.from {
-            let port = from.rsplit_once(':').filter(|(name, _)| !name.is_empty());
-            if port
-                .and_then(|(_, port)| port.parse::<u16>().ok())
-                .is_none()
-            {
-                return Err(format!(
-                    "midi: {from:?} is not a name and a port, name:37000"
-                ));
-            }
         }
         if let Some(machine) = &config.machine {
             check(machine).map_err(|e| format!("machine: {e}"))?;
@@ -236,6 +248,11 @@ mod tests {
             ("[midi]\nfrom = \"foh\"", "\"foh\" is not"),
             ("[midi]\nfrom = \"foh:x\"", "\"foh:x\" is not"),
             ("[midi]\nfrom = \":37000\"", "\":37000\" is not"),
+            ("[midi]\nfrom = \"foh:99999\"", "\"foh:99999\" is not"),
+            (
+                "[midi]\nfrom = \"http://foh:37000\"",
+                "\"http://foh:37000\" is not",
+            ),
             ("[sound]\ndevice = \"wall\"", "interface"),
             ("[machine]\nname = \"x\"", "addresses"),
             (
@@ -270,7 +287,8 @@ mod tests {
             "[midi]\nfrom = \"foh:37000\"\n[machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]";
         let config = parse(text).unwrap();
         assert_eq!(config.midi.port, "Ableton-FOH");
-        assert_eq!(config.midi.from.as_deref(), Some("foh:37000"));
+        let (name, port) = ("foh".into(), 37000);
+        assert_eq!(config.midi.from, Some(Sender { name, port }));
         let machine = config.machine.unwrap();
         assert_eq!(
             (machine.name.as_str(), machine.addresses.len()),
