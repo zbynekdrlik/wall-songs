@@ -368,6 +368,15 @@ pub fn pieces() -> Vec<Piece> {
     mix.each(&eighths, 0.12, &hat(0.03));
     piece("a drum kit", mix, &odd, &even);
 
+    // Every second snare is played half as high.
+    let mut mix = silence();
+    mix.each(&odd, 0.5, &kick());
+    for (at, gain) in even.iter().zip([0.4, 0.2].into_iter().cycle()) {
+        mix.add(*at, gain, &snare());
+    }
+    mix.each(&eighths, 0.12, &hat(0.03));
+    piece("a drum kit with loud and soft snares", mix, &odd, &even);
+
     let mut mix = silence();
     let (fourths, before) = (times(2.0, 2.0, 7), times(1.875, 2.0, 7));
     let snares: Vec<f32> = before.into_iter().chain(fourths).collect();
