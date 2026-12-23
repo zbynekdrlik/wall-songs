@@ -109,6 +109,11 @@ fn before_the_start_and_after_the_end_it_is_quiet() {
         assert_eq!(recorded.at(seconds), Sound::SILENCE, "{seconds} s");
     }
     assert!(recorded.at(0.99).low > 0.9);
+    // The first values are there at the end of the first step, not one step later.
+    let mut ear = Ear::new(RATE);
+    let first = mix.0.iter().find_map(|sample| ear.hear(*sample)).unwrap();
+    assert!(first.level > 0.0, "{first:?}");
+    assert_eq!(recorded.at(ear.step()), first);
     file.write(&[], 1, RATE, FLOAT);
     let nothing = file.read().unwrap();
     assert_eq!(nothing.seconds(), 0.0);

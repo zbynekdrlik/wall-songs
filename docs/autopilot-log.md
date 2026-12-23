@@ -6,3 +6,4 @@ One line a ticket and pull request, the newest at the end.
 |---|---|---|---|---|
 | 22.12.2026 | #3 foundation | #7 | 0.1.2 | The engine draws on the graphics card and sends the picture over NDI, installed with tasks and a tray icon |
 | 22.12.2026 | #4 animated texts | #9 | 0.1.3 | Phrases tuned in song files, led by Ableton's notes and its tempo; the ticket stays open for the look of the songs |
+| 23.12.2026 | #8 sound of the band | the one after #10 | 0.1.5 | The motions follow the band from Ableton: a program of its own is the Dante device and tells the service loudness, bass drum, snare and mood; the page says whether the band is heard. Real song: `measure` in `docs/sound.md` |

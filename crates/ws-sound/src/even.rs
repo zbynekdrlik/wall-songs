@@ -209,18 +209,19 @@ mod tests {
     #[test]
     fn a_silence_changes_the_mood_only_when_it_is_no_stop() {
         // What is as good as nothing is at -48 dB, a silence begins 6 dB under it.
-        let changes = |decibels: f64| {
+        let changes = |strength: f64| {
             let mut mood = Mood::new(1.0, ratio(-30.0), STEP);
             let before = (0..1_000).map(|_| mood.hear(1.0)).last().unwrap();
-            let after = (1..400).find(|_| mood.hear(ratio(decibels)) != before);
+            let after = (1..400).find(|_| mood.hear(strength) != before);
             // One sound, and the next stop has all of its time again.
             mood.hear(1.0);
             let before = mood.hear(0.0);
             let again = (2..400).find(|_| mood.hear(0.0) != before);
             (after, again)
         };
-        assert_eq!(changes(-53.9), (Some(1), Some(201)));
-        assert_eq!(changes(-54.1), (Some(201), Some(201)));
+        assert_eq!(changes(ratio(-53.9)), (Some(1), Some(201)));
+        let limit = ratio(-30.0) * ratio(-DEPTH) * ratio(SILENCE);
+        assert_eq!(changes(limit), (Some(201), Some(201)));
     }
 
     #[test]
