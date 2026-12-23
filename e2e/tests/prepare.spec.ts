@@ -449,10 +449,10 @@ test("a song whose file is broken meanwhile is not asked for again and again", a
   idle.write("songs/900.toml", "number = ");
   await phrase(page, "Radujme sa!").click();
   const trouble = page.getByTestId("trouble");
-  await expect(trouble).toContainText("songs/900.toml");
+  await expect(trouble).toContainText("the song file cannot be read");
   await page.waitForTimeout(2000);
   expect(looks).toBe(1);
-  await expect(trouble).toContainText("songs/900.toml");
+  await expect(trouble).toContainText("the song file cannot be read");
   // The film of the phrase before says nothing about this one.
   await expect(page.getByTestId("film-state")).not.toHaveText("Bubon v ukážke je vymyslený.");
 

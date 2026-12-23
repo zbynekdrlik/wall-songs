@@ -19,7 +19,7 @@ LABEL = "song"
 # is there, and the page of wall-songs names them.
 LACKS = {
     "slides": "it has only the slides of Presenter, all with one type of animation",
-    "textless": "it has no text at all: neither a song file nor slides in Presenter",
+    "textless": "it has no text: neither phrases for the notes of Ableton nor slides in Presenter",
     "deckless": "it has an animated text, but no deck in `decks.toml`, so no note can start it",
 }
 
@@ -31,6 +31,8 @@ def title(song: dict) -> str:
 def new_songs(status: dict, titles: list[str]) -> list[dict]:
     """The songs of the event without a ticket, each once. `titles` are those of all tickets."""
     event = status["event"]
+    if event["state"] in ("asking", "lost"):
+        return []  # AbleSet is off, as on most days.
     if event["state"] != "known":
         raise ValueError(f"the next event is not known: {event['state']}, {event['error']}")
     have = {name.split()[2] for name in titles if name.startswith("Prepare song ")}

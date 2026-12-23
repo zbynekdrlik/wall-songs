@@ -64,7 +64,9 @@ pub fn summary(event: &Event) -> Vec<(&'static str, String)> {
 pub fn sentence(readiness: &Readiness) -> String {
     match readiness {
         Readiness::Broken { why } => format!("Súbor skladby sa nedá použiť: {why}"),
-        Readiness::Textless => "Nemá žiadny text.".into(),
+        Readiness::Textless => {
+            "Nemá text: ani frázy pre noty z Abletonu, ani slajdy v Presenteri.".into()
+        }
         Readiness::Deckless => {
             "Má animovaný text, ale chýba v decks.toml, takže ju nota z Abletonu nespustí.".into()
         }
@@ -227,7 +229,10 @@ mod tests {
                 Readiness::Broken { why },
                 "Súbor skladby sa nedá použiť: songs/54.toml: x",
             ),
-            (Readiness::Textless, "Nemá žiadny text."),
+            (
+                Readiness::Textless,
+                "Nemá text: ani frázy pre noty z Abletonu, ani slajdy v Presenteri.",
+            ),
             (
                 Readiness::Deckless,
                 "Má animovaný text, ale chýba v decks.toml, takže ju nota z Abletonu nespustí.",

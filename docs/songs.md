@@ -40,7 +40,7 @@ text = "Radujme sa!"
 motion = ["slam", "punch", "leave"]
 ```
 
-A slide of Presenter with the words of a phrase then moves and looks as that phrase does; case, punctuation and line breaks do not matter. The text itself and its lines are those of the slide, and it stays as long as the slide; `beats` is only for pictures of the phrase alone. A slide that no phrase has gets the type of animation. Of two phrases with the same words the first one counts, and there is no `[[second]]`.
+A slide of Presenter with the words of a phrase then moves and looks as that phrase does; case, punctuation and line breaks do not matter. What the phrase says of single words and letters (`only`) counts only while they stand in the same places on the slide, so that no other word does it. The text itself and its lines are those of the slide, and it stays as long as the slide; `beats` is only for pictures of the phrase alone. A slide that no phrase has gets the type of animation. Of two phrases with the same words the first one counts, and there is no `[[second]]`.
 
 ## Motions with a name
 

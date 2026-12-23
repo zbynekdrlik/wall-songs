@@ -7,20 +7,22 @@ wall-songs finds the songs of the next event in AbleSet by itself, and shows a s
 - `event` over MCP says what the song lacks, `slides` gives its slides, `guide` how a song file is written.
 - Does Ableton send notes for its phrases? Look into `logs\notes.<date>.txt` on the songs PC after the song was played: after its note on channel 12 or 10 come phrase notes on channels 14 and 9, or none ([`notes.md`](notes.md)).
 - **With phrase notes:** note n is `number = n + 1`. The texts are those of the clips in Arena's deck, column by column, shorter than the slides. The song needs its line in `decks.toml`.
-- **Without them:** `led_by = "presenter"`, one `[[main]]` for every different slide ([`songs.md`](songs.md)). It needs no line in `decks.toml`.
+- **Without them:** `led_by = "presenter"`, one `[[main]]` for every different slide ([`songs.md`](songs.md)).
+- **Both need the line of the song in `decks.toml`.** The note of the song takes the last slide of the song before away and brings the tempo that Ableton taps.
 
 ## 2. Write it
 
-- The tempo is the first number in the name of the song in AbleSet.
+- The tempo is the first number in the braces of its name in AbleSet; `event` gives it as `bpm`.
 - The style of the event comes from the theme. The song gets only what makes it different: its font, its colour.
 - The motion follows the song, not the list of motions: a quiet verse comes and stays (`rise`, `breathe`), the chorus lands and hits with the drums (`slam`, `punch`, `flash`, `crack`), a long note grows. The same chorus the third time may be stronger, where notes start it.
 - Words carry the picture: a lane on one word (`only`) does what the word says. "Empty" loses its fill and keeps its line, "blood" turns red, "you open" opens.
 - The drums are silent for long parts of many songs. Every phrase needs a motion that lives by itself next to those that hit (`breathe`, `drift`, `float`), or it stands still there.
 - A line as wide as the picture touches its edge at every strong hit: give it `{ use = "punch", strength = 0.6 }`.
-- Look at every phrase of the draft: `draw_phrase` for how it reads, `draw_row` for how it comes and leaves. A line that is too long for the wall is broken by hand.
+- Look at every phrase of the draft: `draw_phrase` for how it reads, `draw_row` for how it comes and leaves. A line that is too long for the wall is broken by hand. With `led_by = "presenter"` the wall has the lines of the slide: copy the text as `slides` gives it, and break a long line in Presenter.
 
 ## 3. Let it run
 
+- Was a type of animation chosen for this song on `/live` while it had only slides? Take it back there: it goes before the tuned phrases.
 - `write_song` saves it, and it is on the stream within seconds. Before the stream is on the wall that disturbs nobody; afterwards only when the song is not being played.
 - Playing a song in Ableton outside an event: the rule is in `CLAUDE.md`.
 - Record both outputs of the songs PC at the same time, `Arena - TXT` and `TXT`, and lay them side by side at the same moments. Ours has to be at least usable against Arena's: the text is there when it is sung, it can be read, it moves with the band, nothing is cut off.

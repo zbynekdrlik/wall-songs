@@ -186,7 +186,7 @@ fn save(desk: Desk, number: u16) {
 
 /// Looks at the chosen phrase again and draws its film after every change of it. While the song is
 /// being saved or opened, and when somebody else has changed it, nothing is asked: the service
-/// would refuse the version that is not the newest any more.
+/// would refuse the version that is not the newest any more. What it has refused is not asked again.
 fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalStorage>) {
     let question = Memo::new(move |_| {
         let place = desk.place.get();
@@ -195,6 +195,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
     // Counts the questions, so that an answer to an old one is not taken for the newest.
     let newest = StoredValue::new(0_u32);
     let running = StoredValue::new_local(None::<AbortController>);
+    let refused = StoredValue::new(None::<Question>);
     Effect::new(move |before: Option<Option<Question>>| {
         let (before, question) = (before.flatten(), question.get());
         let turn = newest.with_value(|turn| turn + 1);
@@ -204,10 +205,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 running.abort();
             }
         });
-        let stale = |trouble: &Option<Trouble>| trouble == &Some(Trouble::Stale);
-        let stale = desk.trouble.with_untracked(stale);
-        if desk.busy.get() || stale {
-            desk.waiting.update(|waiting| *waiting &= !stale);
+        if desk.busy.get() {
             return before;
         }
         let of = |question: &Question| (question.track, question.number);
@@ -217,6 +215,13 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
             desk.sheet.set(None);
             desk.time.set(0.0);
             desk.notes.set(Vec::new());
+        }
+        let stale = |trouble: &Option<Trouble>| trouble == &Some(Trouble::Stale);
+        let known_to_fail =
+            question.is_some() && refused.with_value(|refused| refused == &question);
+        if desk.trouble.with_untracked(stale) || known_to_fail {
+            desk.waiting.set(false);
+            return question;
         }
         desk.waiting.set(question.is_some());
         // What was wrong before this change need not be wrong any more.
@@ -244,7 +249,8 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 }
                 let looked = (asked.clone(), signal.clone());
                 spawn_local(async move {
-                    look(desk, number, &looked.0, &looked.1, is_newest).await;
+                    let taken = look(desk, number, &looked.0, &looked.1, is_newest).await;
+                    refused.set_value((!taken).then_some(looked.0));
                 });
                 spawn_local(async move {
                     if let Some((sheet, picture)) =
@@ -270,13 +276,14 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
     });
 }
 
+/// `false` when the version it was asked about is not the newest any more.
 async fn look(
     desk: Desk,
     number: u16,
     question: &Question,
     signal: &AbortSignal,
     is_newest: impl Fn() -> bool,
-) {
+) -> bool {
     let address = address(number, "/look");
     loop {
         let answer = match ask("POST", &address, Some(question), Some(signal)).await {
@@ -284,7 +291,7 @@ async fn look(
             Err(e) => Err(e),
         };
         if !is_newest() {
-            return;
+            return true;
         }
         match answer {
             Ok(looked) => {
@@ -297,10 +304,15 @@ async fn look(
                         work.looked(question, looked.shape);
                     }
                 });
-                return;
+                return true;
             }
             Err(Trouble::Lost) => {
-                desk.trouble.set(Some(Trouble::Lost));
+                // That something was not saved is more than that.
+                desk.trouble.update(|trouble| {
+                    if !matches!(trouble, Some(Trouble::Refused(_))) {
+                        *trouble = Some(Trouble::Lost);
+                    }
+                });
                 sleep(TRY_AGAIN).await;
             }
             Err(Trouble::Stale) => {
@@ -310,11 +322,11 @@ async fn look(
                     // Nothing is lost here: the song as it is now.
                     false => open(desk, number, false),
                 }
-                return;
+                return false;
             }
             Err(trouble) => {
                 desk.trouble.set(Some(trouble));
-                return;
+                return true;
             }
         }
     }

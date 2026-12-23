@@ -137,10 +137,12 @@ impl From<Which> for Phrase {
 #[tool_router]
 impl Tools {
     /// The songs of the nearest event in the order in which they are played, and for each of them
-    /// what would be on the wall now: `broken` (its file cannot be used), `textless` (no text at
-    /// all), `deckless` (an animated text, but the song is not in decks.toml, so no note of
-    /// Ableton can start it), `unknown` (no animated text, and Presenter does not answer), `slides` (no animated
-    /// text, the slides of Presenter are shown), `differs` (other words than the slides) or
+    /// what would be on the wall now: `broken` (its file cannot be used), `textless` (nothing can
+    /// start a text: neither phrases for the notes of Ableton nor slides in Presenter), `deckless`
+    /// (an animated text, but the song is not in decks.toml, so the note of Ableton does not
+    /// start it), `unknown` (no animated text, and Presenter does not answer), `slides` (no
+    /// animated text, the slides of Presenter are shown), `differs` (other words than the slides;
+    /// where the slides start the phrases, a slide without a phrase that has all of its words) or
     /// `ready`.
     #[tool(annotations(read_only_hint = true))]
     async fn event(&self) -> Result<String, String> {

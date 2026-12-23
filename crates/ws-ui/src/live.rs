@@ -249,9 +249,10 @@ fn Types(live: Signal<Option<Live>>, now: Signal<f64>, tap: Callback<Tap>) -> im
     let said = move || {
         kind.with(|(kind, by)| match (by, kind) {
             (ChosenBy::Song, _) => "Zvolené pre túto skladbu.",
-            (ChosenBy::All, _) => "Zvolené pre všetky skladby.",
+            // A choice for all songs is not for one with tuned slides.
+            (ChosenBy::All | ChosenBy::Nobody, None) => "Skladba má pripravenú vlastnú animáciu.",
+            (ChosenBy::All, Some(_)) => "Zvolené pre všetky skladby.",
             (ChosenBy::Nobody, Some(_)) => "Nič nie je zvolené, platí príprava.",
-            (ChosenBy::Nobody, None) => "Skladba má pripravenú vlastnú animáciu.",
         })
     };
     // There is something to take back for whom the choice is made now.

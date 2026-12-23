@@ -6,7 +6,9 @@ use crate::input::{Input, Tap};
 use crate::recording::Recording;
 use crate::words;
 use std::sync::Arc;
+use ws_model::lane::Lane;
 use ws_model::motion::Uses;
+use ws_model::song::letter_count;
 use ws_model::{LedBy, Phrase, SecondPlace, Song, StylePatch};
 use ws_rig::presenter::Presentation;
 
@@ -89,7 +91,7 @@ pub fn song_of(
                     text: slide.text,
                     // It stays until the next slide.
                     beats: None,
-                    ..(*own).clone()
+                    ..for_places_of(&page.text, own)
                 },
                 None => slide,
             });
@@ -115,9 +117,25 @@ pub fn song_of(
     }
 }
 
+/// The phrase without what it says of single words and letters when they stand in other places on
+/// the slide: another word would do what is meant for this one, or there is no such word. The
+/// rest of the phrase is right for every text with its words.
+fn for_places_of(slide: &str, phrase: &Phrase) -> Phrase {
+    let words = |text: &str| -> Vec<_> { text.split_whitespace().map(words::of).collect() };
+    let letters = |text: &str| -> Vec<_> { text.split_whitespace().map(letter_count).collect() };
+    let same_words = words(slide) == words(&phrase.text);
+    let same_letters = same_words && letters(slide) == letters(&phrase.text);
+    let mut phrase = phrase.clone();
+    let for_all = |lane: &Lane| lane.parts.only.is_none();
+    phrase.words.retain(|lane| same_words || for_all(lane));
+    phrase.letters.retain(|lane| same_letters || for_all(lane));
+    phrase
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::SAMPLE_THEME;
     use ws_model::motion::Use;
     use ws_model::{Theme, Track};
     use ws_rig::presenter::Page;
@@ -236,7 +254,7 @@ mod tests {
             let song = song_of(&presentation, Some(&file), &Uses::default(), &file.main);
             assert_eq!(song.main[0].motion, file.main[0].motion, "{slide}");
             assert!(
-                song.moves(&Theme::from_toml("").unwrap()).is_ok(),
+                song.moves(&Theme::from_toml(SAMPLE_THEME).unwrap()).is_ok(),
                 "{slide}"
             );
             let own = &song.main[0];

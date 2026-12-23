@@ -64,7 +64,7 @@ library = "NEW LEVEL"
 
 A text of Presenter comes as a whole, so its motion is a type: how it comes, what it does while it is on, and how it leaves when the next slide takes its place. The event theme has the list; without one these six are there, the first is the usual one: `Pokojne`, `Zdola`, `Slovo po slove`, `Silno`, `Zľahka`, `Hravo`. They are written in [`assets/types.toml`](../assets/types.toml), and a theme writes its own in the same way.
 
-What counts, from the strongest: the choice on the page `/live` for this song, the choice there for all songs, `type = "Silno"` in the song file, `motion` in the song file, the first type of the theme. The choices are kept in `live.toml` in the folder with `config.toml`; only wall-songs writes that file. The tuned phrases of a song file have motions of their own and no type. When the slides start them (`led_by = "presenter"`), only the choice for this song takes their place.
+What counts, from the strongest: the choice on the page `/live` for this song, the choice there for all songs, `type = "Silno"` in the song file, `motion` in the song file, the first type of the theme. The choices are kept in `live.toml` in the folder with `config.toml`; only wall-songs writes that file. The tuned phrases of a song file have motions of their own and no type. When the slides start them (`led_by = "presenter"`), only the choice for this song takes their place; a phrase for which the file says no motion at all follows the choice for all songs too.
 
 ## The page of the operator
 

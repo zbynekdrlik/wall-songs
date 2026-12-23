@@ -53,7 +53,7 @@ pub struct Answer {
 
 /// What would be on the wall if the band played this song now.
 pub fn readiness(number: u16, files: &Files, decks: &Decks, slides: &Slides) -> Readiness {
-    let (ours, by_notes) = match files.get(&number) {
+    let (texts, by_notes) = match files.get(&number) {
         Some(File::Broken(why)) => return Readiness::Broken { why: why.clone() },
         Some(File::Phrases(texts)) => (&texts[..], true),
         Some(File::Slides(texts)) => (&texts[..], false),
@@ -61,19 +61,26 @@ pub fn readiness(number: u16, files: &Files, decks: &Decks, slides: &Slides) -> 
     };
     let presentation = slides.get(&number);
     let pages = presentation.into_iter().flatten().flat_map(|p| &p.pages);
-    let theirs = different(pages.map(|page| page.text.as_str()));
+    let pages: Vec<&str> = pages.map(|page| page.text.as_str()).collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let theirs = different(pages.iter().copied());
     // Without a slide nothing starts what the slides start.
     let started = by_notes || !theirs.is_empty();
-    let ours = different(ours.iter().filter(|_| started).map(String::as_str));
+    let ours = different(texts.iter().copied().filter(|_| started));
     match (ours.is_empty(), theirs.is_empty()) {
         (true, true) if presentation.is_none() => Readiness::Unknown,
         (true, true) => Readiness::Textless,
         (true, false) => Readiness::Slides,
-        // The slides do not need a note, but whoever made the animated text expects to see it.
-        (false, _) if by_notes && !decks.has(number) => Readiness::Deckless,
+        // The slides do not need a note, but whoever made the animated text expects to see it. One
+        // that the slides start needs the note too: it takes the last slide of the song before away.
+        (false, _) if !decks.has(number) => Readiness::Deckless,
         (false, true) => Readiness::Ready { compared: false },
         (false, false) => {
-            let (added, missing) = (without(&ours, &theirs), without(&theirs, &ours));
+            let (added, missing) = match by_notes {
+                true => (without(&ours, &theirs), without(&theirs, &ours)),
+                // Here a slide needs a phrase with all of its words.
+                false => (alone(&texts, &pages), alone(&pages, &texts)),
+            };
             if added.is_empty() && missing.is_empty() {
                 Readiness::Ready { compared: true }
             } else {
@@ -99,6 +106,15 @@ fn different<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> {
 fn without(words: &[String], others: &[String]) -> Vec<String> {
     let missing = words.iter().filter(|word| !others.contains(word));
     missing.cloned().collect()
+}
+
+/// The different words of those texts that none of the others has just so.
+fn alone(texts: &[&str], others: &[&str]) -> Vec<String> {
+    let others: Vec<_> = others.iter().map(|text| words::of(text)).collect();
+    let alone = texts
+        .iter()
+        .filter(|text| !others.contains(&words::of(text)));
+    different(alone.copied())
 }
 
 /// Everything known about the event. The readiness follows from the rest at every change.
