@@ -144,3 +144,27 @@ fn follow(config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<
     }
     followers
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Folder;
+
+    #[tokio::test]
+    async fn nobody_has_the_board_after_a_stop() {
+        let root = Folder::new("stop");
+        // The engine starts again and again, and no graphics card is needed.
+        root.write("config.toml", "width = 0");
+        let files = Files {
+            notes: root.write("notes.txt", ""),
+            sound: None,
+        };
+        let board = Arc::new(Board::default());
+        let work = Work::start(&root.0, Config::default(), Some(&files), &board).unwrap();
+        // The follower of the event has begun.
+        tokio::task::yield_now().await;
+        assert!(Arc::strong_count(&board) > 1);
+        work.stop().await;
+        assert_eq!(Arc::strong_count(&board), 1);
+    }
+}

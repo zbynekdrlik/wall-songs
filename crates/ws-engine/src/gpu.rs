@@ -73,6 +73,17 @@ pub struct Renderer {
     back: Sender<wgpu::Buffer>,
 }
 
+/// A build with debug assertions asks for the debugging of Vulkan, and wgpu then gives names to
+/// things on the card. The loader 1.4.341 looks for the card of each name without a lock: when
+/// another thread opens a card at that moment, the program ends with a memory fault. Without it
+/// the tests have the same card as the wall.
+fn asked() -> wgpu::InstanceDescriptor {
+    let mut asked = wgpu::InstanceDescriptor::new_without_display_handle();
+    // As in a release build.
+    asked.flags = wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
+    asked
+}
+
 impl Renderer {
     /// Opens the graphics card and loads the letters of `content`.
     pub fn new(content: &Content, width: u32, height: u32) -> Result<Renderer, GpuError> {
@@ -80,14 +91,8 @@ impl Renderer {
     }
 
     async fn open(content: &Content, width: u32, height: u32) -> Result<Renderer, GpuError> {
-        let mut asked = wgpu::InstanceDescriptor::new_without_display_handle();
-        // A build with debug assertions asks for the debugging of Vulkan, and wgpu then gives names
-        // to things on the card. The loader 1.4.341 looks for the card of each name without a
-        // lock: when another thread opens a card at that moment, the program ends with a memory
-        // fault. Without it the tests have the same card as the wall.
-        asked.flags -= wgpu::InstanceFlags::DEBUG | wgpu::InstanceFlags::VALIDATION;
         // For a diagnosis: WGPU_DEBUG, WGPU_VALIDATION, WGPU_BACKEND and the like.
-        let instance = wgpu::Instance::new(asked.with_env());
+        let instance = wgpu::Instance::new(asked().with_env());
         let options = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
@@ -397,4 +402,19 @@ impl Picture {
 /// wgpu copies rows only to multiples of 256 bytes.
 fn stride(width: u32) -> u32 {
     (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wgpu::InstanceFlags;
+
+    #[test]
+    fn nothing_on_the_card_gets_a_name() {
+        let flags = asked().flags;
+        assert!(
+            !flags.intersects(InstanceFlags::DEBUG | InstanceFlags::VALIDATION),
+            "{flags:?}"
+        );
+    }
 }
