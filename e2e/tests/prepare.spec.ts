@@ -190,13 +190,17 @@ test.describe("on a tablet", () => {
     await touch("touchStart", x, y);
     for (let i = 1; i <= 8; i++) await touch("touchMove", x + (i * pixels) / 4, y + i * 4);
     await touch("touchEnd");
+    // The browser must not take that for a throw: it would swallow the next tap.
+    const motion = page.getByTestId("motion");
+    await page.getByTestId("lane-leave").getByRole("button").tap();
+    await expect(motion.getByRole("heading")).toHaveText("leave");
     await expect(saved(page)).toHaveText("Máš neuložené zmeny.");
     await expect
       .poll(async () => (await pulse.boundingBox())!.x - box.x)
       .toBeGreaterThan(1.9 * pixels);
 
-    // The one that was held is chosen: weaker, then another one instead of the first.
-    const motion = page.getByTestId("motion");
+    // Weaker, then another one instead of the first.
+    await pulse.tap();
     await expect(motion.getByRole("heading")).toHaveText("pulse");
     await page.getByTestId("strength").fill("0.3");
     await expect(motion).toContainText("30 %");
@@ -272,6 +276,88 @@ test("nothing that is not saved is lost without a question", async ({ page, idle
   expect(asked.slice(4)).toEqual(["confirm"]);
   expect(idle.read("songs/900.toml")).toBe(SONG);
   expect(heard).toEqual([]);
+});
+
+test("the list in another tab does not take the warning away", async ({ page, idle, context }) => {
+  const heard = complaints(page);
+  await start(idle);
+  await page.goto(`${idle.url}/prepare/900`);
+  const text = page.getByTestId("text");
+  await expect(text).toHaveValue("Narodil sa Kristus Pán");
+  const list = context.waitForEvent("page");
+  const away = page.getByRole("link", { name: "všetky skladby" });
+  await away.click({ modifiers: ["ControlOrMeta"] });
+  await expect((await list).getByTestId("others")).toBeVisible();
+
+  await text.fill("Narodil sa nám");
+  const asked: string[] = [];
+  page.on("dialog", async (dialog) => {
+    asked.push(dialog.type());
+    await dialog.dismiss();
+  });
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toEqual(["beforeunload"]);
+  await expect(text).toHaveValue("Narodil sa nám");
+  expect(heard).toEqual([]);
+});
+
+test("two people look at films at the same time", async ({ page, idle, context }) => {
+  const heard = complaints(page);
+  await start(idle);
+  // Seven seconds, so that the other film is asked for while this one is drawn.
+  idle.write("songs/900.toml", SONG.replace("beats = 8", "beats = 14"));
+  const other = await context.newPage();
+  const heardThere = complaints(other);
+  await other.goto(`${idle.url}/prepare/900`);
+  await filmed(other);
+  await page.goto(`${idle.url}/prepare/900`);
+  await filmed(page);
+  const films: string[] = [];
+  page.on("response", (answer) => {
+    const [, film] = answer.url().split("/api/prepare/songs/900/film");
+    if (film !== undefined) films.push(`${answer.status()}${film}`);
+  });
+
+  const asked = page.waitForRequest(/\/900\/film$/);
+  await phrase(page, "Radujme sa!").click();
+  await asked;
+  await other.getByTestId("text").fill("Narodil sa nám");
+  await filmed(other);
+  await filmed(page);
+  // Their film came first, and this one after it without ending another one.
+  expect(films).toEqual(["204", "200?wait=true"]);
+  expect([...heard, ...heardThere]).toEqual([]);
+});
+
+test("what can be changed only in the file is said in words", async ({ page, idle }) => {
+  const heard = complaints(page);
+  await start(idle);
+  const table = SONG.replace(/motion = \["rise".*/, 'motion.use = "rise"');
+  idle.write("songs/900.toml", table);
+  await page.goto(`${idle.url}/prepare/900`);
+  await phrase(page, "Radujme sa!").click();
+  await page.getByTestId("lane-rise").getByRole("button").click();
+  await expect(page.getByTestId("block")).toHaveText(/^Príde a skončí\./);
+  await filmed(page);
+  await page.getByTestId("away").click();
+  const trouble = page.getByTestId("trouble");
+  await expect(trouble).toHaveText(
+    "Toto sa vo fráze 2 dá zmeniť len priamo v súbore skladby. Zahoď zmeny a popros o to AI.",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByTestId("back").click();
+  await expect(trouble).toHaveCount(0);
+  await expect(page.getByTestId("lane-rise")).toBeVisible();
+  // A sign that the font does not have.
+  await page.getByTestId("text").fill("Radujme sa 中");
+  await expect(page.getByTestId("lack")).toHaveText(/^Na stene to bude vyzerať inak:/);
+  await filmed(page);
+  expect(idle.read("songs/900.toml")).toBe(table);
+
+  // What was refused is all the browser complains about: as an answer and in the console.
+  const refusal =
+    /^(422 .*\/api\/prepare\/songs\/900\/(look|film)$|error: Failed to load resource: .* 422 )/;
+  expect(heard.filter((line) => !refusal.test(line))).toEqual([]);
 });
 
 test("a song that somebody else has changed is not overwritten", async ({ page, idle }) => {

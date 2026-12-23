@@ -2,7 +2,11 @@
 
 use super::work::Work;
 use crate::LOST;
-use ws_api::prepare::{Kind, Phrase};
+use ws_api::prepare::{Block, Kind, Phrase};
+
+/// What the picture may lack: all that an engine notes about a phrase is about its letters.
+pub const LETTERS_LACK: &str = "Na stene to bude vyzerať inak: písmo skladby tu chýba alebo \
+                                nevie napísať niektorý znak.";
 
 /// Why something did not work.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,6 +14,10 @@ pub enum Trouble {
     /// Somebody else has written the song since it was opened.
     Stale,
     Lost,
+    /// There is no file of this song.
+    Missing,
+    /// The phrase with this number can be changed like that only in the song file.
+    Elsewhere(u16),
     /// The service says why.
     Refused(String),
 }
@@ -23,6 +31,11 @@ impl Trouble {
                     .into()
             }
             Trouble::Lost => format!("{LOST}. Skúša sa znova."),
+            Trouble::Missing => "Táto skladba nemá súbor. Pripraví ho AI.".into(),
+            Trouble::Elsewhere(phrase) => format!(
+                "Toto sa vo fráze {phrase} dá zmeniť len priamo v súbore skladby. \
+                 Zahoď zmeny a popros o to AI."
+            ),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
         }
     }
@@ -71,12 +84,13 @@ pub fn length(phrase: &Phrase) -> String {
     }
 }
 
-/// What a block without anything to hold is about.
-pub fn kind(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Comes => "príde a skončí",
-        Kind::Lasts => "trvá do konca frázy",
-        Kind::Leaves => "počíta sa od konca frázy",
+/// What a block is about, and what of it can be dragged.
+pub fn block(block: &Block) -> &'static str {
+    match (block.kind, block.shifts) {
+        (Kind::Comes, _) => "Príde a skončí. Potiahni ho celý alebo len jeho koniec.",
+        (Kind::Lasts, true) => "Trvá do konca frázy. Potiahni ho, keď má začať inokedy.",
+        (Kind::Lasts, false) => "Trvá celú frázu a riadi ho kapela, posunúť sa nedá.",
+        (Kind::Leaves, _) => "Končí sa s frázou. Potiahni jeho začiatok.",
     }
 }
 
@@ -142,18 +156,29 @@ mod tests {
     fn a_trouble_says_what_to_do() {
         assert!(Trouble::Stale.text().contains("Načítaj ju znova"));
         assert_eq!(Trouble::Lost.text(), "Služba neodpovedá. Skúša sa znova.");
+        assert!(Trouble::Missing.text().contains("nemá súbor"));
+        let elsewhere = Trouble::Elsewhere(3).text();
+        assert!(elsewhere.contains("vo fráze 3 "), "{elsewhere}");
+        assert!(elsewhere.contains("Zahoď zmeny"), "{elsewhere}");
         let refused = Trouble::Refused("the text is empty".into());
         assert_eq!(refused.text(), "Takto to nejde: the text is empty");
     }
 
     #[test]
     fn every_kind_of_block_is_explained() {
-        let all = [Kind::Comes, Kind::Lasts, Kind::Leaves].map(kind);
-        let expected = [
-            "príde a skončí",
-            "trvá do konca frázy",
-            "počíta sa od konca frázy",
-        ];
-        assert_eq!(all, expected);
+        let of = |kind, shifts| {
+            let said = block(&Block {
+                from: 0.0,
+                to: 1.0,
+                kind,
+                shifts,
+            });
+            said.split_once('.').unwrap().0
+        };
+        assert_eq!(of(Kind::Comes, true), "Príde a skončí");
+        assert_eq!(of(Kind::Lasts, true), "Trvá do konca frázy");
+        let band = "Trvá celú frázu a riadi ho kapela, posunúť sa nedá";
+        assert_eq!(of(Kind::Lasts, false), band);
+        assert_eq!(of(Kind::Leaves, false), "Končí sa s frázou");
     }
 }

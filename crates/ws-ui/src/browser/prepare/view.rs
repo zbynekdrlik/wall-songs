@@ -11,7 +11,7 @@ use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
 use leptos::prelude::*;
 use timeline::{Timeline, motion_of};
-use ws_api::prepare::{Motion, Phrase, Track, Used};
+use ws_api::prepare::{LETTERS, Motion, Phrase, Track, Used};
 
 /// What a person asks for beside the changes themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +100,10 @@ pub fn Head(
     #[prop(optional)] leave: Option<Callback<(), bool>>,
 ) -> impl IntoView {
     let click = move |event: MouseEvent| {
+        // Then the link opens beside this page, which stays.
+        if event.ctrl_key() || event.meta_key() || event.shift_key() {
+            return;
+        }
         if leave.is_some_and(|leave| !leave.run(())) {
             event.prevent_default();
         }
@@ -241,11 +245,6 @@ fn Film(desk: Desk) -> impl IntoView {
         (false, true) => "Obraz tu zatiaľ nie je.",
         (false, false) => "Bubon v ukážke je vymyslený.",
     };
-    let notes = move || {
-        let notes = desk.notes.get().into_iter();
-        let notes = notes.map(|note| view! { <p class="remark">"Na stene inak: " {note}</p> });
-        notes.collect_view()
-    };
     view! {
         <section class="film">
             <canvas
@@ -275,7 +274,9 @@ fn Film(desk: Desk) -> impl IntoView {
                 <output>{move || words::seconds(desk.time.get())}</output>
             </div>
             <p class="remark" data-testid="film-state">{state}</p>
-            {notes}
+            <Show when=move || desk.notes.with(|notes| !notes.is_empty())>
+                <p class="remark" data-testid="lack">{words::LETTERS_LACK}</p>
+            </Show>
         </section>
     }
 }
@@ -294,6 +295,7 @@ fn Text(desk: Desk) -> impl IntoView {
             <textarea
                 data-testid="text"
                 rows=move || text.with(|text| text.lines().count().max(2))
+                maxlength=LETTERS
                 prop:value=move || text.get()
                 on:input=write
             ></textarea>
@@ -324,6 +326,10 @@ fn Chosen(desk: Desk) -> impl IntoView {
         phrase.with(|phrase| phrase.motion.get(motion).cloned())
     });
     let name = Memo::new(move |_| used.get().map(|used| used.name));
+    let block = move || {
+        let block = phrase.with(|phrase| motion_of(phrase, desk.motion.get()?)?.1);
+        block.map(|block| words::block(&block))
+    };
     let strength = move || used.get().map_or(1.0, |used| used.strength);
     let set = move |event: Event| {
         let value = event_target_value(&event).parse::<f32>();
@@ -378,6 +384,7 @@ fn Chosen(desk: Desk) -> impl IntoView {
                 <section class="motion" data-testid="motion">
                     <h2>{name.clone()}</h2>
                     <p class="remark">{about(&name)}</p>
+                    <p class="remark" data-testid="block">{block}</p>
                     <label class="strength">
                         "Sila"
                         <input

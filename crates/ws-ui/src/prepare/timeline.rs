@@ -137,12 +137,17 @@ pub fn longer(length: f64, by: f64, shown: f64) -> f64 {
     stop(length, by).clamp(STEP, shown)
 }
 
-/// Speed and delay as a person would write them.
+/// Speed and delay as a person would write them. What is still the same keeps all its digits:
+/// the service would take fewer for a change.
 fn with(used: &Used, speed: f64, delay: f64) -> Used {
     let digits = 3 - speed.log10().floor() as i32;
+    let new = |now, was, digits| match rounded(now, 6) == rounded(was, 6) {
+        true => was,
+        false => rounded(now, digits),
+    };
     Used {
-        speed: rounded(speed, digits),
-        delay: rounded(delay, 3),
+        speed: new(speed, used.speed, digits),
+        delay: new(delay, used.delay, 3),
         ..used.clone()
     }
 }
@@ -296,6 +301,23 @@ mod tests {
         assert_eq!(short(200.0 / 3.0, 20.0 / 3.0), (66.67, 6.667));
         assert_eq!(short(1.0 / 30.0, 0.0), (0.033_33, 0.0));
         assert_eq!(short(1.0, 1.25), (1.0, 1.25));
+    }
+
+    #[test]
+    fn what_is_not_dragged_keeps_all_its_digits() {
+        // A tenth of a second in a song of 100 beats a minute.
+        let delay = 0.1 * 100.0 / 60.0;
+        let comes = block(delay, 2.0, Kind::Comes);
+        let slower = drag(&used(1.0, delay), &comes, Grip::End, 1.0);
+        assert_eq!((slower.0, slower.1), (0.6471, delay));
+        // A motion that begins later than its delay needs another one then.
+        let comes = block(delay + 1.0, 3.0, Kind::Comes);
+        assert_eq!(drag(&used(1.0, delay), &comes, Grip::End, 0.5).1, 0.0);
+        let moved = drag(&used(1.234_56, 1.0), &comes, Grip::Whole, 1.0);
+        assert_eq!(moved.0, 1.234_56);
+        let leaves = block(5.0, 7.0, Kind::Leaves);
+        let slower = drag(&used(1.0, delay), &leaves, Grip::Start, -3.0);
+        assert_eq!((slower.0, slower.1), (0.5, delay));
     }
 
     #[test]

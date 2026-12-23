@@ -5,6 +5,14 @@
 use crate::{Event, Readiness};
 use serde::{Deserialize, Serialize};
 
+/// The most letters of one phrase. The time to place them grows much faster than their number,
+/// so a mistake in a text could keep the PC of the wall busy for minutes. A song has 100.
+pub const LETTERS: usize = 500;
+
+/// The header of a refusal when a change is possible only in the song file itself. It carries
+/// the number of the phrase.
+pub const ELSEWHERE: &str = "x-only-in-the-file";
+
 /// `GET /api/prepare/songs`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Songs {
@@ -86,7 +94,8 @@ pub struct Used {
 pub struct Shape {
     /// How long the phrase is on, also when nothing says it.
     pub length: f64,
-    /// One for each motion, in their order. `None` when the motion does nothing in this phrase.
+    /// One for each motion, in their order. `None` when the motion does nothing in this phrase,
+    /// as one that leaves when the phrase has no `beats`.
     pub blocks: Vec<Option<Block>>,
     /// The lanes that only this phrase has, all together.
     pub own: Option<Block>,

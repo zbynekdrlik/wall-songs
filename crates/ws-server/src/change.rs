@@ -1,21 +1,47 @@
 //! A change of single phrases in the text of a song file. The files are written by an AI, with
 //! remarks for whoever comes next, so only the value that changes is replaced: everything else
 //! stays byte for byte. The text is read again at the end, and what it says then has to be the
-//! song before with this change and nothing more.
+//! song before with this change and nothing more, with every remark that was there.
 
 mod list;
 
 use crate::show;
 use std::ops::Range;
+use thiserror::Error;
 use toml_edit::{Document, InlineTable, Item, Table, Value};
+use toml_parser::Source;
+use toml_parser::lexer::TokenKind;
 use ws_api::prepare::{Change, Track as Named, Used};
 use ws_model::lane::At;
 use ws_model::motion::{Use, Uses};
 use ws_model::{Song, Theme, Track};
 
+/// Why a change is not made.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum Refused {
+    /// There are many ways to write the same thing, and some cannot be changed value by value,
+    /// for example a motion that is a table of its own, or a remark inside of what would go.
+    #[error("phrase {0} is written in the file in a way that can only be changed there")]
+    Elsewhere(u16),
+    #[error("{0}")]
+    Wrong(String),
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Refused {
+        Refused::Wrong(why)
+    }
+}
+
 /// The text of a song file after the changes. `theme` gives a phrase its motions when neither it
 /// nor the song names any.
-pub fn apply(text: &str, theme: &Theme, changes: &[Change]) -> Result<String, String> {
+pub fn apply(text: &str, theme: &Theme, changes: &[Change]) -> Result<String, Refused> {
+    let song = read(text)?;
+    let count = changes.len();
+    // Each of them reads the whole text again.
+    if count > song.main.len() + song.second.len() {
+        return Err(format!("{count} changes are more than the song has phrases").into());
+    }
     let mut text = text.to_string();
     for change in changes {
         text = one(&text, theme, change)?;
@@ -30,7 +56,8 @@ pub fn track(track: Named) -> Track {
     }
 }
 
-fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, String> {
+fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, Refused> {
+    let elsewhere = || Refused::Elsewhere(change.number);
     let before = read(text)?;
     let track = track(change.track);
     let place = show::place(&before, track, change.number)?;
@@ -41,7 +68,7 @@ fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, String> {
     let written = written.and_then(|phrases| Written::find(phrases, place));
     // Every phrase has a text.
     let written = written.and_then(|phrase| Some((phrase, phrase.span("text")?.end)));
-    let (written, after) = written.ok_or_else(|| elsewhere(change.number))?;
+    let (written, after) = written.ok_or_else(elsewhere)?;
 
     let mut edits = Edits {
         text,
@@ -65,7 +92,7 @@ fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, String> {
         if new.iter().map(|(_, used)| used).ne(&old.0) {
             let list = match written.span("motion") {
                 Some(span) => list::written(&text[span], &old.0, &new)?,
-                None if written.has("motion") => return Err(elsewhere(change.number)),
+                None if written.has("motion") => return Err(elsewhere()),
                 None => list::inherited(&old.0, &new)?,
             };
             edits.set("motion", list);
@@ -81,20 +108,22 @@ fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, String> {
         Track::Main => expected.main[place] = wanted,
         Track::Second => expected.second[place] = wanted,
     }
-    if after != expected {
-        return Err(elsewhere(change.number));
+    if after != expected || remarks(&changed) != remarks(text) {
+        return Err(elsewhere());
     }
     Ok(changed)
 }
 
-fn read(text: &str) -> Result<Song, String> {
-    Song::from_toml(text).map_err(|e| e.to_string())
+/// Every remark of a text, in its order.
+fn remarks(text: &str) -> Vec<&str> {
+    let all = Source::new(text).lex();
+    let remarks = all.filter(|token| token.kind() == TokenKind::Comment);
+    let spans = remarks.map(|remark| remark.span().start()..remark.span().end());
+    spans.map(|span| &text[span]).collect()
 }
 
-/// There are many ways to write the same thing, and some cannot be changed value by value, for
-/// example a motion that is a table of its own.
-fn elsewhere(number: u16) -> String {
-    format!("phrase {number} is written in the file in a way that can only be changed there")
+fn read(text: &str) -> Result<Song, String> {
+    Song::from_toml(text).map_err(|e| e.to_string())
 }
 
 /// A phrase as it is written.
@@ -128,7 +157,12 @@ impl<'a> Written<'a> {
     fn span(self, key: &str) -> Option<Range<usize>> {
         match self {
             Written::Lines(table) => table.get(key)?.as_value()?.span(),
-            Written::Inline(table) => table.get(key)?.span(),
+            Written::Inline(table) => {
+                let value = table.get(key)?;
+                // `motion.use = "land"` has its parts in more than one place.
+                let parts = value.as_inline_table().is_some_and(InlineTable::is_dotted);
+                (!parts).then(|| value.span())?
+            }
         }
     }
 }

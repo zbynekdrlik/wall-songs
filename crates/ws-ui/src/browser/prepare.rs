@@ -21,7 +21,7 @@ use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
     RequestInit, Response,
 };
-use ws_api::prepare::{Looked, Question, Song};
+use ws_api::prepare::{ELSEWHERE, Looked, Question, Song};
 
 /// So long nobody types or drags before the film is drawn again.
 const PAUSE: Duration = Duration::from_millis(300);
@@ -66,11 +66,13 @@ pub fn song(number: u16) {
     let leave = Callback::new(move |()| {
         let sure = sure();
         // The browser would ask the same again.
-        leaving.set_value(sure);
+        leaving.set_value(sure && unsaved());
         sure
     });
     window_event_listener(beforeunload, move |event| {
-        if unsaved() && !leaving.get_value() {
+        // A yes counts once: the browser can show this page again as it was.
+        let sure = leaving.try_update_value(std::mem::take).unwrap_or(false);
+        if unsaved() && !sure {
             event.prevent_default();
             // Older browsers want this.
             event.set_return_value("?");
@@ -329,11 +331,20 @@ async fn filmed(
             }
             Ok(answer) => {
                 let film = picture(&answer).await;
-                if let Err(e) = &film {
-                    let why = format!("obraz sa nedá ukázať ({e:?})");
-                    desk.trouble.set(Some(Trouble::Refused(why)));
-                }
-                return film.ok().filter(|_| is_newest());
+                return match film {
+                    Ok(film) if is_newest() => Some(film),
+                    Ok((_, old)) => {
+                        old.close();
+                        None
+                    }
+                    Err(e) => {
+                        if is_newest() {
+                            let why = format!("obraz sa nedá ukázať ({e:?})");
+                            desk.trouble.set(Some(Trouble::Refused(why)));
+                        }
+                        None
+                    }
+                };
             }
             Err(Trouble::Lost) => TRY_AGAIN,
             Err(Trouble::Stale) => return None,
@@ -445,8 +456,15 @@ async fn ask<T: Serialize>(
     let answer: Response = answer.dyn_into().map_err(refused)?;
     match answer.status() {
         200..300 => Ok(answer),
+        404 => Err(Trouble::Missing),
         409 => Err(Trouble::Stale),
-        _ => Err(Trouble::Refused(text(&answer).await?)),
+        _ => {
+            let phrase = answer.headers().get(ELSEWHERE).ok().flatten();
+            match phrase.and_then(|phrase| phrase.parse().ok()) {
+                Some(phrase) => Err(Trouble::Elsewhere(phrase)),
+                None => Err(Trouble::Refused(text(&answer).await?)),
+            }
+        }
     }
 }
 

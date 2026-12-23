@@ -25,14 +25,19 @@ pub fn written(text: &str, old: &[Use], now: &Now) -> Result<String, String> {
         one => (Array::from_iter([one]), true),
     };
     let list = changed(list, old, now)?;
-    match list.get(0) {
+    let written = match list.get(0) {
         Some(one) if alone && list.len() == 1 => {
             let mut one = one.clone();
             one.decor_mut().clear();
-            Ok(one.to_string())
+            one.to_string()
         }
-        _ => Ok(list.to_string()),
-    }
+        _ => list.to_string(),
+    };
+    // Lines as Windows ends them do not come back from there.
+    Ok(match text.contains("\r\n") {
+        true => written.replace('\n', "\r\n"),
+        false => written,
+    })
 }
 
 fn changed(mut list: Array, old: &[Use], now: &Now) -> Result<Array, String> {
@@ -73,9 +78,7 @@ fn value(used: &Use) -> Result<Value, String> {
 
 fn change(value: &mut Value, before: &Use, now: &Use) -> Result<(), String> {
     let Some(table) = value.as_inline_table_mut() else {
-        let decor = value.decor().clone();
-        *value = self::value(now)?;
-        *value.decor_mut() = decor;
+        exchange(value, self::value(now)?);
         return Ok(());
     };
     if before.name != now.name {
@@ -107,13 +110,25 @@ fn set_all(table: &mut InlineTable, before: &Use, now: &Use) {
             At::Beat(beats) => ("beat", beats),
             At::Second(seconds) => ("second", seconds),
         };
-        let when = InlineTable::from_iter([(unit, number(delay))]);
-        put(table, "delay", when.into(), delay == 0.0);
+        let there = table.get_mut("delay").and_then(Value::as_inline_table_mut);
+        match there.and_then(|there| there.get_mut(unit)) {
+            Some(old) if delay != 0.0 => exchange(old, number(delay)),
+            _ => {
+                let when = InlineTable::from_iter([(unit, number(delay))]);
+                put(table, "delay", when.into(), delay == 0.0);
+            }
+        }
     }
 }
 
+/// Another value with the space and the remarks of the one before.
+fn exchange(old: &mut Value, mut new: Value) {
+    *new.decor_mut() = old.decor().clone();
+    *old = new;
+}
+
 /// Writes one value. A usual one is taken out, except when a remark stands with it.
-fn put(table: &mut InlineTable, key: &str, mut value: Value, usual: bool) {
+fn put(table: &mut InlineTable, key: &str, value: Value, usual: bool) {
     let name = table.key(key).and_then(|key| key.leaf_decor().prefix());
     let name = name.and_then(|space| space.as_str()).unwrap_or_default();
     let remark = name.contains('#');
@@ -121,18 +136,19 @@ fn put(table: &mut InlineTable, key: &str, mut value: Value, usual: bool) {
         Some(old) => {
             let (before, after) = around(old);
             if !usual || remark || before.contains('#') || after.contains('#') {
-                *value.decor_mut() = old.decor().clone();
-                *old = value;
-                return;
+                return exchange(old, value);
             }
         }
         None if usual => return,
         None => {}
     }
-    // The space before the end of the table stays there.
+    // The space before the end of the table stays there, and a remark with what it is about.
     let last = table.iter_mut().last();
     let space = last.and_then(|(_, last)| {
         let space = last.decor().suffix().cloned()?;
+        if space.as_str().is_some_and(|space| space.contains('#')) {
+            return None;
+        }
         last.decor_mut().set_suffix("");
         Some(space)
     });
@@ -187,7 +203,8 @@ fn push(list: &mut Array, mut value: Value) {
     let trailing = list.trailing().as_str().unwrap_or_default().to_string();
     if trailing.contains('#') {
         // The remark behind the last one stays there.
-        space = trailing.trim_end().to_string() + if space == " " { "\n" } else { &space };
+        let line = if space.contains('\n') { &space } else { "\n" };
+        space = trailing.trim_end().to_string() + line;
         list.set_trailing("\n");
     }
     value.decor_mut().set_prefix(space);

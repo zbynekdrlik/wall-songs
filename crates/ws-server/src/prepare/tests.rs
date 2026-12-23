@@ -130,13 +130,13 @@ fn a_song_that_is_not_there_or_broken_is_told() {
         Refused::Missing("there is no file of song 901".into())
     );
     let before = told(&bench, 900, true).unwrap_err();
-    assert!(matches!(before, Refused::Wrong(_)), "{before:?}");
+    assert!(matches!(before, Refused::Change(_)), "{before:?}");
     let wrong = SONG.replace("motion = []", "motion = \"nowhere\"");
     root.write("songs/900.toml", &wrong);
-    let Err(Refused::Wrong(why)) = told(&bench, 900, false) else {
+    let Err(Refused::Change(why)) = told(&bench, 900, false) else {
         panic!("it is not told");
     };
-    assert!(why.contains("nowhere"), "{why}");
+    assert!(why.to_string().contains("nowhere"), "{why}");
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn a_change_is_made_only_on_the_version_that_is_on_the_page() {
     let nowhere = changed(&draft(&now, beats(2, 6.0))).unwrap_err();
     assert_eq!(
         nowhere,
-        Refused::Wrong("song 900 has no main phrase 2".into())
+        String::from("song 900 has no main phrase 2").into()
     );
 
     // The version before is changed the same way, but it still depends on what is there now.
@@ -172,7 +172,7 @@ fn a_change_is_made_only_on_the_version_that_is_on_the_page() {
     let other = newer.replace("number = 900", "number = 901");
     root.write("songs/900.toml", &other);
     let refused = changed(&draft(&version(&other), vec![])).unwrap_err();
-    assert_eq!(refused, Refused::Wrong("this is not song 900".into()));
+    assert_eq!(refused, String::from("this is not song 900").into());
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn a_phrase_is_looked_at_with_a_change() {
     let missing = looked(&question(2, vec![])).unwrap_err();
     assert_eq!(
         missing,
-        Refused::Wrong("song 900 has no main phrase 2".into())
+        String::from("song 900 has no main phrase 2").into()
     );
     // What the wall does differently is told, for this phrase only.
     assert_eq!(now.notes, Vec::<String>::new());

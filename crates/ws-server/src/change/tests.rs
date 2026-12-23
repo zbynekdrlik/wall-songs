@@ -44,8 +44,23 @@ fn theme() -> Theme {
 }
 
 fn applied(text: &str, change: Change) -> Result<String, String> {
-    apply(text, &theme(), &[change])
+    apply(text, &theme(), &[change]).map_err(|why| why.to_string())
 }
+
+/// A song of one phrase that moves in this way.
+fn moving(motion: &str) -> String {
+    format!(
+        "number = 9\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 1\ntext = \"x\"\nmotion = {motion}\n"
+    )
+}
+
+/// That song with these motions instead.
+fn moves(before: &str, motion: Vec<Used>) -> Result<String, String> {
+    let motion = Some(motion);
+    applied(&moving(before), Change { motion, ..main(1) })
+}
+
+const TOLD: &str = "phrase 1 is written in the file in a way that can only be changed there";
 
 fn main(number: u16) -> Change {
     Change {
@@ -211,11 +226,7 @@ fn a_motion_is_changed_and_the_others_stay_as_they_are_written() {
 
 #[test]
 fn a_remark_inside_a_motion_stays() {
-    let song = |motion: &str| {
-        format!(
-            "number = 9\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 1\ntext = \"x\"\nmotion = {motion}\n"
-        )
-    };
+    let song = moving;
     let written = "[{ use=\"land\", # hard\n  strength=0.5, # not too much\n  speed = 2 }]";
     let changed = |name: &str, strength, speed| {
         let used = Used {
@@ -241,6 +252,60 @@ fn a_remark_inside_a_motion_stays() {
     let motion = Some(vec![used(Some(0), "land")]);
     let changed = applied(&song(plain), Change { motion, ..main(1) }).unwrap();
     assert_eq!(changed, song("{ use = \"land\" }"));
+}
+
+#[test]
+fn a_remark_inside_a_value_stays_or_nothing_is_changed() {
+    let land = used(Some(0), "land");
+    let later = |delay| {
+        vec![Used {
+            delay,
+            ..land.clone()
+        }]
+    };
+    // Only the number is written anew.
+    let inside = "{ use = \"land\", delay = { beat = 1, # on the second beat\n } }";
+    let expected = moving(&inside.replace("= 1", "= 2"));
+    assert_eq!(moves(inside, later(2.0)).unwrap(), expected);
+    let dotted = "{ use = \"land\", # hard\n delay.beat = 1 }";
+    let expected = moving(&dotted.replace("= 1", "= 2.5"));
+    assert_eq!(moves(dotted, later(2.5)).unwrap(), expected);
+    // A remark stays with what it stands behind.
+    let behind = "{ use = \"land\" # hard\n }";
+    let strong = Used {
+        strength: 1.5,
+        ..land.clone()
+    };
+    let expected = moving("{ use = \"land\" # hard\n , strength = 1.5 }");
+    assert_eq!(moves(behind, vec![strong]).unwrap(), expected);
+
+    // Here a remark would go with what it is about.
+    let without = "[{ use = \"land\", without = [\"y\" # why\n] }]";
+    let drop = used(Some(0), "drop");
+    for (written, motion) in [
+        (inside, later(0.0)),
+        (without, vec![drop]),
+        (without, vec![]),
+    ] {
+        assert_eq!(moves(written, motion).unwrap_err(), TOLD, "{written}");
+    }
+    assert_eq!(remarks("a = \"# no\" # yes\r\n#two"), ["# yes", "#two"]);
+}
+
+#[test]
+fn a_file_of_windows_keeps_its_line_ends() {
+    let song = SONG.replace('\n', "\r\n");
+    let [land, sparkle, blow] = three();
+    let weaker = Used {
+        strength: 0.25,
+        ..sparkle.clone()
+    };
+    let new = used(None, "fade");
+    let motion = Some(vec![land, weaker, blow, new]);
+    let changed = applied(&song, Change { motion, ..main(3) }).unwrap();
+    let expected = with("strength = 0.5", "strength = 0.25");
+    let expected = expected.replace("# and gone\n", "# and gone\n  \"fade\",\n");
+    assert_eq!(changed, expected.replace('\n', "\r\n"));
 }
 
 #[test]
@@ -279,11 +344,7 @@ fn a_new_motion_comes_after_the_others() {
     assert_eq!(changed, with("\"blow\", # and gone\n]", written));
 
     // The other shapes a list can have.
-    let song = |motion: &str| {
-        format!(
-            "number = 9\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 1\ntext = \"x\"\nmotion = {motion}\n"
-        )
-    };
+    let song = moving;
     for (motion, was, written) in [
         ("[]", vec![], "[\"fade\"]"),
         ("[ \"land\" ]", vec!["land"], "[ \"land\", \"fade\" ]"),
@@ -308,6 +369,9 @@ fn a_new_motion_comes_after_the_others() {
             vec!["land"],
             "[\"land\" # a\n, \"fade\"]",
         ),
+        ("[ # nothing yet\n]", vec![], "[ # nothing yet\n\"fade\"\n]"),
+        // The one before goes away in the same step.
+        ("[\"land\" # a\n]", vec![], "[ # a\n\"fade\"\n]"),
     ] {
         let motion_of = |names: &[&str]| {
             let kept = names.iter().enumerate();
@@ -438,8 +502,13 @@ fn several_changes_come_one_after_another() {
         },
     ];
     let expected = with("beats = 8", "beats = 2").replace("\"Nám, nám\"", "\"Haj\"");
-    assert_eq!(apply(SONG, &theme(), &changes).unwrap(), expected);
-    assert_eq!(apply(SONG, &theme(), &[]).unwrap(), SONG);
+    let all = |changes: &[Change]| apply(SONG, &theme(), changes).map_err(|why| why.to_string());
+    assert_eq!(all(&changes).unwrap(), expected);
+    assert_eq!(all(&[]).unwrap(), SONG);
+    // There are three phrases.
+    let four = vec![main(1); 4];
+    let error = "4 changes are more than the song has phrases";
+    assert_eq!(all(&four).unwrap_err(), error);
 }
 
 #[test]
@@ -482,7 +551,6 @@ fn what_cannot_be_done_is_told() {
 fn what_is_written_in_an_unusual_way_is_left_alone() {
     let head = "number = 9\ntitle = \"x\"\nbpm = 60\n";
     let phrase = "[[main]]\nnumber = 1\ntext = \"x\"\n";
-    let told = "phrase 1 is written in the file in a way that can only be changed there";
     let later = Used {
         delay: 1.0,
         ..used(Some(0), "land")
@@ -494,7 +562,7 @@ fn what_is_written_in_an_unusual_way_is_left_alone() {
     for motion in ["[main.motion]\nuse = \"land\"\n", "motion.use = \"land\"\n"] {
         let song = format!("{head}{phrase}{motion}");
         assert!(Song::from_toml(&song).is_ok(), "{song}");
-        assert_eq!(applied(&song, change.clone()).unwrap_err(), told);
+        assert_eq!(applied(&song, change.clone()).unwrap_err(), TOLD);
         // What does not touch the motion is possible.
         let beats = Change {
             beats: Some(2.0),
@@ -503,4 +571,7 @@ fn what_is_written_in_an_unusual_way_is_left_alone() {
         let expected = format!("{head}{phrase}beats = 2\n{motion}");
         assert_eq!(applied(&song, beats).unwrap(), expected);
     }
+    let line = "main = [{ number = 1, text = \"x\", motion.use = \"land\" }]\n";
+    let error = applied(&format!("{head}{line}"), change).unwrap_err();
+    assert_eq!(error, TOLD);
 }

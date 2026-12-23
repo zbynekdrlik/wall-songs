@@ -31,7 +31,8 @@ pub struct Blocks {
     /// Of the phrase, in seconds.
     pub length: f64,
     /// Of the named motions in their order. `None` when nothing of a motion is left, because its
-    /// lanes are for other parts of the text or `without` takes them away.
+    /// lanes are for other parts of the text, `without` takes them away, or they leave with the
+    /// end of a phrase that has none of its own.
     pub named: Vec<Option<Block>>,
     /// Of the lanes that only this phrase has, all together.
     pub own: Option<Block>,
@@ -93,7 +94,7 @@ impl Moves {
 }
 
 impl Move {
-    /// `None` when it moves no part of the text.
+    /// `None` when it moves no part of the text, or waits for an end that nobody knows.
     fn block(&self, length: f64) -> Option<Block> {
         let starts = self.starts.iter().flatten().copied();
         let first = starts.clone().reduce(f64::min)?;
@@ -106,6 +107,7 @@ impl Move {
                     Some(_) => (from, length, Kind::Lasts, true),
                 }
             }
+            Source::Leave { end: None, .. } => return None,
             Source::Leave { points, .. } => {
                 let [from, to] = [first + points.first()?.at, last + points.last()?.at];
                 (length + from, length + to, Kind::Leaves, false)
@@ -138,10 +140,14 @@ mod tests {
 
     /// The blocks of a motion `go` with these lanes, used in this way.
     fn blocks(lanes: &str, used: Use, own: &str) -> Result<Blocks, String> {
+        blocks_in(&FRAME, lanes, used, own)
+    }
+
+    fn blocks_in(frame: &Frame, lanes: &str, used: Use, own: &str) -> Result<Blocks, String> {
         let motions: Motions = toml::from_str(&format!("[go]\n{lanes}")).unwrap();
         let library = Library::shipped().with(&motions);
         let own = toml::from_str(own).unwrap();
-        Blocks::new(&Uses(vec![used]), &library, &own, &FRAME, 4.0)
+        Blocks::new(&Uses(vec![used]), &library, &own, frame, 4.0)
     }
 
     fn block(lanes: &str, used: Use) -> Option<Block> {
@@ -213,6 +219,24 @@ mod tests {
     }
 
     #[test]
+    fn nothing_leaves_a_phrase_without_an_end_of_its_own() {
+        let open = Frame {
+            seconds: None,
+            ..FRAME
+        };
+        let leaves = "[[go.letters]]\nset = \"glow\"\n\
+                      leave = [{ second = -1, to = 0 }, { second = 0, to = 1 }]";
+        let named = |lanes: &str| {
+            let blocks = blocks_in(&open, lanes, Use::of("go"), "").unwrap();
+            blocks.named[0]
+        };
+        assert_eq!(named(leaves), None);
+        // What comes does it all the same.
+        let both = format!("{COMES}\n{leaves}");
+        assert_eq!(named(&both), is(0.5, 1.75, Kind::Comes, true));
+    }
+
+    #[test]
     fn what_repeats_or_follows_the_band_goes_on_to_the_end() {
         let late = || Use {
             delay: At::Beat(1.0),
@@ -252,6 +276,9 @@ mod tests {
         let expected = is(0.5, 4.0, Kind::Lasts, true);
         assert_eq!(block(&format!("{sound}\n{COMES}"), used()), expected);
         assert_eq!(block(&format!("{COMES}\n{sound}"), used()), expected);
+        // Lanes of letters are looked at after those of words.
+        let letters = sound.replace("whole", "letters");
+        assert_eq!(block(&format!("{COMES}\n{letters}"), used()), expected);
         let slow = Use {
             speed: 0.25,
             ..used()

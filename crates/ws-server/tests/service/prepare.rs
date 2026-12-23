@@ -2,7 +2,7 @@
 
 use super::*;
 use ws_api::Readiness;
-use ws_api::prepare::{Change, Draft, Kind, Looked, Question, Song, Songs, Track, film};
+use ws_api::prepare::{Change, Draft, ELSEWHERE, Kind, Looked, Question, Song, Songs, Track, film};
 
 const JSON: &str = "application/json";
 
@@ -209,9 +209,28 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
     let mut other = beats(&song.version, 1.0);
     other.changes[0].text = Some("Nám, nám!".into());
     assert!(film(other).body != first.body);
-    // Meanwhile the wall got its pictures.
-    let drawn = service.status().unwrap().engine.pictures;
-    service.until(|s| s.engine.pictures > drawn);
+}
+
+#[test]
+fn the_wall_goes_on_while_a_film_is_drawn() {
+    let root = root("beside");
+    let mut service = root.start();
+    let first = service.until(|s| s.engine.pictures > 0).engine;
+    let song: Song = get(&service, "/902").read();
+    // Four seconds are 100 pictures.
+    let question = json(&question(beats(&song.version, 8.0)));
+    let film = ask(&service, "POST", "/902/film", JSON, &question);
+    assert_eq!(film.fact(film::COUNT), 100);
+    // The counters are told once a second.
+    let told = service.status().unwrap().engine.pictures;
+    let last = service.until(|s| s.engine.pictures > told).engine;
+    // The log says how long the card had work for the film. If it had none for the wall
+    // meanwhile, all pictures of that time would have come too late.
+    let log = logged(&root.path, "a film was drawn");
+    let (_, drawn) = log.split_once("drawn_ms=").unwrap();
+    let drawn: u64 = drawn.split(' ').next().unwrap().parse().unwrap();
+    let [late, all] = [last.late - first.late, drawn * u64::from(last.fps) / 1000];
+    assert!(3 * late < 2 * all, "{late} of {all} pictures were late");
 }
 
 #[test]
@@ -255,6 +274,17 @@ fn what_is_no_change_of_a_song_is_refused() {
     let nowhere = ask(&service, "POST", "/902/film", JSON, &json(&nowhere));
     assert!(nowhere.is(422), "{}", nowhere.head);
     assert_eq!(nowhere.text(), "song 902 has no main phrase 7");
+    assert!(!nowhere.head.contains(ELSEWHERE), "{}", nowhere.head);
+    // The page has words of its own for what can be changed only in the file.
+    let table = WORKED.replace("motion = [\"land\"]", "motion.use = \"land\"");
+    root.write("songs/903.toml", &table.replace("902", "903"));
+    let song: Song = get(&service, "/903").read();
+    let mut away = beats(&song.version, 2.0);
+    away.changes[0].motion = Some(vec![]);
+    let away = ask(&service, "PUT", "/903", JSON, &json(&away));
+    assert!(away.is(422), "{}", away.head);
+    assert_eq!(away.fact(ELSEWHERE), 1);
+    assert!(away.text().contains("only be changed there"));
     let file = std::fs::read_to_string(root.path.join("songs/902.toml")).unwrap();
     assert_eq!(file, WORKED);
 }

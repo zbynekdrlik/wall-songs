@@ -36,6 +36,8 @@ tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sig
 toml = { workspace = true }
 # Says where in the text of a song file something stands, so that nothing else there is touched.
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+# The part of toml_edit that finds the remarks, so that none of them is lost.
+toml_parser = { version = "1", default-features = false }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
 unicode-normalization = { workspace = true }

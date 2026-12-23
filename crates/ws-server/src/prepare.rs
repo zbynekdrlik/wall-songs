@@ -8,7 +8,7 @@
 
 use crate::bench::{Bench, Film, Phrase, alone, parse};
 use crate::board::Board;
-use crate::change::{apply, track};
+use crate::change::{self, apply, track};
 use crate::library::{Library, Listed};
 use crate::show;
 use axum::Router;
@@ -22,7 +22,8 @@ use std::sync::Arc;
 use tracing::info;
 use ws_api::Readiness;
 use ws_api::prepare::{
-    self as api, Draft, File, Kind, Looked, Motion, Question, Shape, Songs, Used, film as names,
+    self as api, Draft, ELSEWHERE, File, Kind, Looked, Motion, Question, Shape, Songs, Used,
+    film as names,
 };
 use ws_model::{Block, Blocks, Song, Theme, Track};
 
@@ -33,12 +34,18 @@ enum Refused {
     Missing(String),
     /// The file is not the one that is on the page: somebody else has written it.
     Stale,
-    Wrong(String),
+    Change(change::Refused),
 }
 
 impl From<String> for Refused {
     fn from(why: String) -> Refused {
-        Refused::Wrong(why)
+        Refused::Change(why.into())
+    }
+}
+
+impl From<change::Refused> for Refused {
+    fn from(why: change::Refused) -> Refused {
+        Refused::Change(why)
     }
 }
 
@@ -46,11 +53,18 @@ impl IntoResponse for Refused {
     fn into_response(self) -> Response {
         info!(why = ?self, "the page for preparation is refused");
         match self {
-            Refused::Missing(why) => (StatusCode::NOT_FOUND, why),
-            Refused::Stale => (StatusCode::CONFLICT, "the file has changed since".into()),
-            Refused::Wrong(why) => (StatusCode::UNPROCESSABLE_ENTITY, why),
+            Refused::Missing(why) => (StatusCode::NOT_FOUND, why).into_response(),
+            Refused::Stale => (StatusCode::CONFLICT, "the file has changed since").into_response(),
+            Refused::Change(why) => {
+                let text = why.to_string();
+                // The page has words of its own for this one.
+                let elsewhere = match why {
+                    change::Refused::Elsewhere(phrase) => Some([(ELSEWHERE, phrase.to_string())]),
+                    change::Refused::Wrong(_) => None,
+                };
+                (StatusCode::UNPROCESSABLE_ENTITY, elsewhere, text).into_response()
+            }
         }
-        .into_response()
     }
 }
 
@@ -217,7 +231,7 @@ fn changed(
     }
     let text = apply(&text, library.theme(), &draft.changes)?;
     if parse(&text)?.number != number {
-        return Err(Refused::Wrong(format!("this is not song {number}")));
+        return Err(format!("this is not song {number}").into());
     }
     Ok(text)
 }
@@ -314,6 +328,12 @@ fn looked(bench: &Bench, number: u16, question: &Question) -> Result<Looked, Ref
     let place = show::place(&song, track, question.number)?;
     let shape = shape(&song, library.theme(), track, place)?;
     let notes = library.check(alone(song, track, place))?.notes;
+    info!(
+        song = number,
+        phrase = question.number,
+        ?notes,
+        "a phrase was looked at"
+    );
     Ok(Looked { shape, notes })
 }
 

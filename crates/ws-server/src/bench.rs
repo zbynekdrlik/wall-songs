@@ -17,6 +17,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use time::OffsetDateTime;
 use tracing::info;
+use ws_api::prepare::LETTERS;
 use ws_engine::{GpuError, Renderer, Still};
 use ws_model::{Song, Track};
 
@@ -35,11 +36,8 @@ const FILM_COLUMNS: usize = 16;
 const QUALITY: u8 = 82;
 /// No phrase is on for so long.
 const LONGEST: f64 = 3600.0;
-/// Bytes of a song file and letters of one phrase: far more than a song has (30 kB and 100). The
-/// time to place the letters grows much faster than their number, so a mistake in a text could
-/// keep the PC of the wall busy for minutes.
+/// Bytes of a song file: far more than a song has (30 kB).
 const LARGEST: usize = 256 * 1024;
-const LETTERS: usize = 500;
 
 pub struct Bench {
     root: PathBuf,

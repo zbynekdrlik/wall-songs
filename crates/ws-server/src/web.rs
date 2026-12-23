@@ -46,7 +46,8 @@ pub fn router(
     root: std::path::PathBuf,
 ) -> Router {
     let page = || async { file("index.html") };
-    // One for both: a change by hand and one by an AI must not lose each other.
+    // One for both, so that a change by hand and one by an AI are written one after another and
+    // the version before is kept each time.
     let bench = Arc::new(Bench::new(root));
     let prepare = prepare::router(board.clone(), bench.clone());
     Router::new()

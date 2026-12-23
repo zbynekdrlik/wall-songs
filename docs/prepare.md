@@ -20,7 +20,7 @@ An AI writes the songs; the page `/prepare` is for the last touch by a person. N
 | The beginning of a block that leaves (brown) | `speed`; such a motion counts from the end of the phrase, so it has no `delay` |
 | The yellow line | `beats` of the phrase |
 
-Everything stops at quarters of a beat. A green block lasts to the end of the phrase, because the motion repeats or follows the band; one that only follows the band cannot be moved. A motion that also has parts which follow the band begins where its other parts do. A row `vlastné` stands for the lanes that only this phrase has; they are shown, but only an AI changes them, as it does the styles.
+Everything stops at quarters of a beat, and only the value that was dragged is written anew. A green block lasts to the end of the phrase, because the motion repeats or follows the band; one that only follows the band cannot be moved. A motion that also has parts which follow the band begins where its other parts do. A phrase without a length of its own ends with the next one, so no text can leave it: such a motion has no block until the phrase gets a length. A row `vlastné` stands for the lanes that only this phrase has; they are shown, but only an AI changes them, as it does the styles.
 
 The chosen motion can be made stronger or weaker, replaced by another one, or taken away; a new one comes after the others. A phrase without motions of its own has those of the song. The first change gives it a list of its own, and the song keeps its list.
 
@@ -28,7 +28,7 @@ The chosen motion can be made stronger or weaker, replaced by another one, or ta
 
 After every change the film is drawn again, but only `Uložiť` writes the file, and the wall has the change within seconds, also while the song is on.
 
-- Only the values that were changed are written anew. Everything else in the file stays as it is, with the remarks. A phrase whose motion is written as a table of its own (`[main.motion]`) can be changed only in the file.
+- Only the values that were changed are written anew. Everything else in the file stays as it is, with the remarks and the line ends. What cannot be changed like that is refused, and the page says that it is possible only in the file: a motion written as a table of its own (`[main.motion]`), or one with a remark inside that would go with it.
 - The version before stays beside the file, as for an AI. `Predošlá verzia` brings it back; it counts when it is saved.
 - When somebody else has changed the file since the page was opened, nothing is saved and the page says so.
 - `Zahodiť zmeny` opens the song again as it is saved. Before that, and before the page is left, it asks. Safari on an iPad does not ask when the tab itself is closed.
@@ -43,6 +43,6 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
 
-The types are in `crates/ws-api/src/prepare.rs`. A change names the `version` it was made on; when the file is another one by now, the answer is 409. The body has to be `application/json`, so a page of a stranger cannot send it.
+The types are in `crates/ws-api/src/prepare.rs`. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file`, the number of the phrase. The body has to be `application/json`, so a page of a stranger cannot send it.
 
 There is one film at a time for the whole service: a newer question ends the one before, which is answered with 204. With `?wait=true` it ends nothing and comes after the film that is being drawn; the page asks like that after a 204, so that two people do not end the films of each other for ever. The graphics card gets one small picture at a time, so the wall waits for one of them at most. The service logs `a film was drawn` with `drawn_ms`, the time with the card, and `took_ms`, all of it. Whether the wall noticed is in `/api/status`: `engine.late` and `output.long_gaps` must not grow while films are drawn.

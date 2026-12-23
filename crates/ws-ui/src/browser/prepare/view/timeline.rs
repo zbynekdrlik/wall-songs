@@ -4,7 +4,7 @@ use super::Desk;
 use crate::prepare::timeline::{Grip, beats, dragged, grips, longer, numbers, percent, shown};
 use crate::prepare::words;
 use crate::prepare::work::Work;
-use leptos::ev::PointerEvent;
+use leptos::ev::{PointerEvent, TouchEvent};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use leptos::web_sys::Element;
@@ -155,6 +155,14 @@ impl Board {
     }
 }
 
+/// The movement of the finger belongs to the page. Else the browser takes a quick one for a throw,
+/// and the next tap, wherever it is, only for the end of that.
+fn mine(event: &TouchEvent) {
+    if event.cancelable() {
+        event.prevent_default();
+    }
+}
+
 pub fn motion_of(phrase: &Phrase, motion: usize) -> Option<(Used, Option<Block>)> {
     let used = phrase.motion.get(motion)?.clone();
     let block = phrase.shape.blocks.get(motion).copied().flatten();
@@ -188,7 +196,6 @@ pub fn Timeline(desk: Desk) -> impl IntoView {
                 <div class="rail">
                     <div
                         class="block fixed"
-                        title="Pohyb jednotlivých slov a písmen. Mení ho len AI."
                         style:left=move || board.at(own.from)
                         style:width=move || width(board, &own)
                     ></div>
@@ -213,7 +220,9 @@ pub fn Timeline(desk: Desk) -> impl IntoView {
     let now = move || board.at(desk.time.get() * bpm.get() / 60.0);
     let ends = move || match phrase.with(|phrase| phrase.beats) {
         Some(_) => format!("Fráza trvá {}.", words::beats(board.length())),
-        None => "Frázu ukončí tá, čo príde po nej. Potiahnutím konca dostane vlastnú dĺžku.".into(),
+        None => "Frázu ukončí tá, čo príde po nej. Potiahnutím konca dostane vlastnú dĺžku, \
+                 a až potom môže text aj odísť."
+            .into(),
     };
     let beat = move || format!("{}%", 100.0 / board.shown.get());
     view! {
@@ -231,6 +240,7 @@ pub fn Timeline(desk: Desk) -> impl IntoView {
                         on:pointermove=move |event| board.follow(&event)
                         on:pointerup=move |_| board.release()
                         on:pointercancel=move |_| board.drag.set(None)
+                        on:touchmove=move |event| mine(&event)
                     ></span>
                 </div>
             </div>
@@ -243,6 +253,9 @@ pub fn Timeline(desk: Desk) -> impl IntoView {
                 <div class="now" style:left=now></div>
             </div>
             <p class="remark" data-testid="length">{ends}</p>
+            <Show when=move || phrase.with(|phrase| phrase.shape.own.is_some())>
+                <p class="remark">"Vlastné pohyby slov a písmen tu mení len AI."</p>
+            </Show>
             <Show when=move || usual.get()>
                 <p class="remark">
                     "Tieto pohyby má celá skladba. Zmena tu platí len pre túto frázu."
@@ -299,13 +312,13 @@ fn Row(board: Board, motion: usize, name: String) -> impl IntoView {
                 <div
                     class=class
                     class:fixed=!whole
-                    title=words::kind(kind)
                     style:left=left
                     style:width=width
                     on:pointerdown=hold
                     on:pointermove=move |event| board.follow(&event)
                     on:pointerup=move |_| board.release()
                     on:pointercancel=move |_| board.drag.set(None)
+                    on:touchmove=move |event| mine(&event)
                     on:click=move |_| board.desk.motion.set(Some(motion))
                 >
                     {grips}
