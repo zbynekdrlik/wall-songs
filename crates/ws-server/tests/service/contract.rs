@@ -85,7 +85,7 @@ fn workers(service: &Service) -> Vec<String> {
 }
 
 /// Waits until the log has this so many times; it is written a moment later than it happens.
-fn logged(root: &Root, text: &str, times: usize) {
+fn counted(root: &Root, text: &str, times: usize) {
     let end = Instant::now() + PATIENCE;
     loop {
         let log = log_of(&root.path);
@@ -159,7 +159,7 @@ fn off_gives_everything_back_and_lasts_over_a_restart() {
     assert!(still >= pictures, "it is not started again: {still}");
     for state in ["off", "on"] {
         let told = format!("wall-songs is switched state=\"{state}\" from=127.0.0.1:");
-        logged(&root, &told, 2);
+        counted(&root, &told, 2);
     }
 }
 
@@ -170,7 +170,7 @@ fn a_state_that_cannot_be_read_is_on() {
     let mut service = root.start();
     let status = service.until(|s| s.engine.pictures > 0);
     assert_eq!(status.state, PowerState::On);
-    logged(&root, "it is on error=\"state.json: state: ", 1);
+    counted(&root, "it is on error=\"state.json: state: ", 1);
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn the_settings_are_changed_in_the_file_and_the_picture_follows() {
         "width = 320 # small\nheight = 180",
     );
     assert!(text.starts_with(&expected), "{text}");
-    logged(&root, "the configuration is changed before=", 2);
+    counted(&root, "the configuration is changed before=", 2);
 
     // While it is off, the new values wait.
     assert_eq!(switch(&service, "off").code, 202);
@@ -295,7 +295,7 @@ fn a_change_that_is_refused_changes_nothing() {
     let wrong = configure(&service, now.tag(), &new);
     assert_eq!(wrong.error(400), "fps = 0 is not between 1 and 240");
     assert_eq!(file(&root), written);
-    logged(&root, "the configuration is refused why=", 4);
+    counted(&root, "the configuration is refused why=", 4);
     assert!(service.status().unwrap().engine.pictures >= pictures);
 
     // A file that somebody broke by hand is not touched either, and nothing starts with it.
