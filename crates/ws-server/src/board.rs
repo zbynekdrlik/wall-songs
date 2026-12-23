@@ -8,7 +8,7 @@ use crate::live::Shown;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use tokio::sync::watch;
-use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Presenter, Songs, Status};
+use ws_api::{Asks, Engine, EngineState, LastNote, Midi, Output, Presenter, Songs, Sound, Status};
 use ws_midi::Heard;
 use ws_model::Track;
 
@@ -19,6 +19,7 @@ pub struct Board {
     midi: Mutex<Midi>,
     /// The last note that meant something, and what.
     cue: Mutex<Option<(Heard, Cue)>>,
+    sound: Mutex<Sound>,
     presenter: Mutex<Presenter>,
     songs: Mutex<Songs>,
     event: Mutex<Desk>,
@@ -34,6 +35,7 @@ impl Default for Board {
             output: Mutex::default(),
             midi: Mutex::default(),
             cue: Mutex::default(),
+            sound: Mutex::default(),
             presenter: Mutex::default(),
             songs: Mutex::default(),
             event: Mutex::default(),
@@ -58,6 +60,7 @@ impl Board {
                 last: lock(&self.cue).map(last_note),
                 ..lock(&self.midi).clone()
             },
+            sound: lock(&self.sound).clone(),
             presenter: lock(&self.presenter).clone(),
             songs: lock(&self.songs).clone(),
             event: lock(&self.event).told().clone(),
@@ -74,6 +77,10 @@ impl Board {
 
     pub fn midi(&self, write: impl FnOnce(&mut Midi)) {
         write(&mut lock(&self.midi));
+    }
+
+    pub fn sound(&self, write: impl FnOnce(&mut Sound)) {
+        write(&mut lock(&self.sound));
     }
 
     pub fn presenter(&self, write: impl FnOnce(&mut Presenter)) {

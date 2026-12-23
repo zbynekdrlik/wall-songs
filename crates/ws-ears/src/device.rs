@@ -1,0 +1,434 @@
+//! The Dante device: it is kept running, its sound goes through an ear, and how it is doing is
+//! told in one of the states of the messages.
+
+use dlink::{
+    Block, Config, HostError, Kept, KeptState, Link, Map, Phase, Place, Process, SubState,
+    SubStatus, slots,
+};
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::mpsc::SyncSender;
+use tracing::{info, warn};
+use ws_model::Sound;
+use ws_sound::Ear;
+use ws_wire::{Settings, State, clock};
+
+/// A sound with its moment.
+pub type Heard = (i64, Sound);
+
+/// The device of the configuration. It stops when this is dropped.
+pub struct Device {
+    kept: Kept,
+    way: Arc<Way>,
+    channels: usize,
+}
+
+impl Device {
+    /// Returns at once; the device comes when its network card is there and is tried again until
+    /// it runs. What it remembers from Dante Controller, its patches too, is kept in `folder`.
+    pub fn start(
+        settings: &Settings,
+        folder: &Path,
+        hear: SyncSender<Heard>,
+    ) -> Result<Device, String> {
+        if settings.channels.is_empty() {
+            return Err("channels = [] receives nothing".into());
+        }
+        if let Some(slot) = settings.slot
+            && slot >= slots::SLOTS
+        {
+            return Err(format!("slot = {slot} is not under {}", slots::SLOTS));
+        }
+        let (settings, state_file) = (settings.clone(), folder.join("dante.toml"));
+        let place = place(&settings.interface);
+        let split = config(&settings, &state_file, (None, None)).split()?;
+        let way = Arc::new(Way {
+            rate: settings.rate,
+            handover: split.rx_path_ns - split.latency_ns,
+            now: AtomicI64::new(split.rx_path_ns as i64),
+        });
+        let (channels, listened) = (settings.channels.len(), way.clone());
+        let start = move |place: &Place| {
+            let ports = ports(&settings, place);
+            if ports.0.is_none()
+                && let Some(address) = address(place)
+                && let Some(why) = refused(|port| UdpSocket::bind((address, port)))
+            {
+                return Err(HostError::Run(why));
+            }
+            info!(device = settings.device, ports = ?ports.0, "the Dante device starts");
+            let config = config(&settings, &state_file, ports);
+            let listener = Listener::new(listened.clone(), hear.clone());
+            let map = Map {
+                rx: (0..settings.channels.len()).collect(),
+                tx: Vec::new(),
+            };
+            Link::start(&config, place, map, listener)
+        };
+        let kept = Kept::spawn(place, start).map_err(|e| e.to_string())?;
+        Ok(Device {
+            kept,
+            way,
+            channels,
+        })
+    }
+
+    /// How it is doing. It also has to be asked now and then for the moments of the values to be
+    /// right: another latency can come from Dante Controller or from who sends the sound.
+    pub fn state(&self) -> State {
+        let connected = self.kept.with(|link| {
+            let rx = &link.media().rx;
+            let later = (0..self.channels).map(|channel| rx.delay(channel)).max();
+            if let Some(latency) = rx.playout() {
+                self.way.is(latency + later.unwrap_or(0));
+            }
+            let channels = link.rx_channels();
+            connected(channels.iter().filter_map(|channel| channel.status))
+        });
+        state(&self.kept.state(), connected.unwrap_or(false))
+    }
+}
+
+/// How long the sound is on its way: from the moment it was played until the device wants it to be
+/// used.
+struct Way {
+    rate: u32,
+    /// The part that is always the same, in nanoseconds.
+    handover: u64,
+    /// All of it, in nanoseconds.
+    now: AtomicI64,
+}
+
+impl Way {
+    /// The device waits for the sound for so many samples.
+    fn is(&self, samples: u64) {
+        let now = self.handover + samples * 1_000_000_000 / u64::from(self.rate);
+        let now = i64::try_from(now).unwrap_or(0);
+        if self.now.swap(now, Ordering::Relaxed) != now {
+            info!(ms = now as f64 / 1e6, "the sound has another way now");
+        }
+    }
+}
+
+/// One channel is enough to hear something.
+fn connected(mut channels: impl Iterator<Item = SubStatus>) -> bool {
+    channels.any(|status| status.state() == SubState::Connected)
+}
+
+/// A network card is named the way the system names it, or by its address.
+fn place(interface: &str) -> Place {
+    match interface.parse() {
+        Ok(address) => Place::Ip(address),
+        Err(_) => Place::Iface(interface.into()),
+    }
+}
+
+type Ports = (Option<dlink::Ports>, Option<u16>);
+
+/// The ports of the slot in the configuration, or the first that are free on this network card:
+/// other Dante devices of the computer have some already.
+fn ports(settings: &Settings, place: &Place) -> Ports {
+    if let Some(slot) = settings.slot {
+        let (ports, process) = slots::slot(slot);
+        return (Some(ports), Some(process));
+    }
+    match address(place) {
+        Some(address) => slots::pick(&Place::Ip(address), None, None),
+        None => (None, None),
+    }
+}
+
+/// Whether the ports are not free because the network does not let this program in. One that
+/// another device holds already is told as taken, so all of them are tried.
+fn refused(bind: impl Fn(u16) -> std::io::Result<UdpSocket>) -> Option<String> {
+    let ports = (0..slots::SLOTS).map(|slot| slots::slot(slot).0.arc);
+    let error = ports
+        .filter_map(|port| bind(port).err())
+        .find(|e| e.kind() == ErrorKind::PermissionDenied)?;
+    Some(format!(
+        "the Dante network does not let this program in, its path has to be on the list: {error}"
+    ))
+}
+
+fn address(place: &Place) -> Option<Ipv4Addr> {
+    if let Place::Ip(address) = place {
+        return Some(*address);
+    }
+    let cards = dstack::host::interfaces().map_err(|e| e.to_string());
+    match cards.and_then(|cards| dstack::daemon::find_interface(place, &cards)) {
+        Ok(card) => card.map(|card| card.ip),
+        Err(e) => {
+            warn!(error = e, "the network card cannot be looked up");
+            None
+        }
+    }
+}
+
+fn config(settings: &Settings, state_file: &PathBuf, (ports, process): Ports) -> Config {
+    let mut config = Config::new(settings.device.as_str(), state_file)
+        .rx(settings.channels.iter().map(String::as_str))
+        // The ear takes the samples as they are, so nothing has to be converted.
+        .sample_rate(settings.rate)
+        .product("New Level", "wall-songs");
+    if let Some(ports) = ports {
+        config = config.ports(ports);
+    }
+    if let Some(process) = process {
+        config = config.process_id(process);
+    }
+    config
+}
+
+/// The words of Windows and Linux for "this program may not".
+const REFUSED: [&str; 2] = ["os error 10013", "os error 13)"];
+
+fn state(kept: &KeptState, connected: bool) -> State {
+    match kept.phase {
+        Phase::Waiting => State::Waiting,
+        Phase::Running if connected => State::Hearing,
+        Phase::Running => State::Unconnected,
+        Phase::Retrying => {
+            let why = kept.last_error.clone().unwrap_or_default();
+            if REFUSED.iter().any(|refused| why.contains(refused)) {
+                State::Refused
+            } else {
+                State::Failed(why)
+            }
+        }
+    }
+}
+
+/// Gets the sound block by block on the thread of the device. It must not wait there.
+struct Listener {
+    ear: Ear,
+    /// Nanoseconds from one sample to the next.
+    sample: f64,
+    way: Arc<Way>,
+    hear: SyncSender<Heard>,
+}
+
+impl Listener {
+    fn new(way: Arc<Way>, hear: SyncSender<Heard>) -> Listener {
+        Listener {
+            ear: Ear::new(way.rate),
+            sample: 1e9 / f64::from(way.rate),
+            way,
+            hear,
+        }
+    }
+}
+
+impl Process for Listener {
+    fn process(&mut self, block: &mut Block<'_>) {
+        // Without the clock of the network a block has no time; then it is taken as just played.
+        let way = self.way.now.load(Ordering::Relaxed);
+        let start = block.play_at().unwrap_or_else(clock::now) - way;
+        let channels = block.inputs();
+        for i in 0..block.frames() {
+            let sum: f64 = (0..channels).map(|channel| block.input(channel)[i]).sum();
+            let sample = sum / channels as f64;
+            if let Some(sound) = self.ear.hear(sample as f32) {
+                let at = start + (i as f64 * self.sample) as i64;
+                // When nobody takes them, the values are old by the time somebody does.
+                let _ = self.hear.try_send((at, sound));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::sync_channel;
+
+    fn settings(more: &str) -> Settings {
+        let text = format!("device = \"wall\"\ninterface = \"Dante\"\n{more}");
+        toml::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn every_trouble_has_its_state() {
+        let kept = |phase, error: Option<&str>| KeptState {
+            phase,
+            starts: 1,
+            last_error: error.map(String::from),
+            looks: 1,
+        };
+        let taken = "run: ARC on UDP 4440: Only one usage of each socket address (os error 10048)";
+        let closed = "run: ARC on UDP 4440: forbidden by its access permissions. (os error 10013)";
+        let closed_here = "run: ARC on UDP 4440: Permission denied (os error 13)";
+        for (phase, error, connected, expected) in [
+            (Phase::Waiting, None, false, State::Waiting),
+            (Phase::Running, None, true, State::Hearing),
+            (Phase::Running, None, false, State::Unconnected),
+            // What was wrong before it ran is over.
+            (Phase::Running, Some(closed), true, State::Hearing),
+            (Phase::Retrying, Some(closed), false, State::Refused),
+            (Phase::Retrying, Some(closed_here), false, State::Refused),
+            (
+                Phase::Retrying,
+                Some(taken),
+                false,
+                State::Failed(taken.into()),
+            ),
+            (Phase::Retrying, None, false, State::Failed(String::new())),
+        ] {
+            assert_eq!(state(&kept(phase, error), connected), expected, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn one_channel_with_sound_is_enough() {
+        let of = |state| {
+            let status = SubStatus::ALL.iter().find(|status| status.state() == state);
+            *status.unwrap()
+        };
+        let (good, bad) = (of(SubState::Connected), of(SubState::Error));
+        for (channels, expected) in [
+            (vec![], false),
+            (vec![bad, of(SubState::Pending)], false),
+            (vec![bad, good], true),
+        ] {
+            let told = format!("{channels:?}");
+            assert_eq!(connected(channels.into_iter()), expected, "{told}");
+        }
+    }
+
+    #[test]
+    fn without_a_slot_the_first_free_ports_are_taken() {
+        let settings = settings("");
+        let (ports_here, process) = ports(&settings, &place("127.0.0.1"));
+        assert!(ports_here.is_some() && process.is_some());
+        let nowhere = ports(&settings, &place("no such card"));
+        assert!(nowhere.0.is_none() && nowhere.1.is_none());
+    }
+
+    #[test]
+    fn a_closed_network_is_told_from_ports_that_are_taken() {
+        let error = |what: ErrorKind| Err(std::io::Error::from(what));
+        assert_eq!(refused(|_| error(ErrorKind::AddrInUse)), None);
+        // Another device of the computer has the first ports.
+        let closed = |port| match port {
+            4440 => error(ErrorKind::AddrInUse),
+            _ => error(ErrorKind::PermissionDenied),
+        };
+        assert!(refused(closed).unwrap().contains("not let this program in"));
+        assert_eq!(refused(|_| UdpSocket::bind("127.0.0.1:0")), None);
+        // Windows says it with a number, which makes the state.
+        if cfg!(windows) {
+            let error = |_| Err(std::io::Error::from_raw_os_error(10013));
+            assert!(refused(error).unwrap().contains(REFUSED[0]));
+        }
+    }
+
+    #[test]
+    fn the_device_only_receives_at_the_rate_of_the_network() {
+        let settings = settings("channels = [\"a\", \"b\"]\nslot = 3");
+        let ports = ports(&settings, &place(&settings.interface));
+        assert_eq!(ports.1, Some(3));
+        let config = config(&settings, &"x.toml".into(), ports);
+        assert_eq!(config.device_rate(), 96_000);
+        assert!(!config.converts());
+        assert!(config.directions() == dlink::Directions::of(true, false));
+        assert!(config.device().is_ok(), "{:?}", config.device().err());
+        // About 15 ms, so a hit is old already when it is noticed.
+        let path = config.split().unwrap().rx_path_ns;
+        assert!((5_000_000..20_000_000).contains(&path), "{path}");
+    }
+
+    #[test]
+    fn a_device_that_cannot_be_is_refused() {
+        let folder = std::env::temp_dir();
+        let (hear, _heard) = sync_channel(1);
+        let start = |more: &str| {
+            let settings = settings(more);
+            Device::start(&settings, &folder, hear.clone()).map(|device| device.state())
+        };
+        assert_eq!(start("slot = 14"), Ok(State::Waiting), "no such card");
+        assert_eq!(start("slot = 15"), Err("slot = 15 is not under 15".into()));
+        assert!(start("channels = []").unwrap_err().contains("channels"));
+    }
+
+    #[test]
+    fn a_network_card_has_a_name_or_an_address() {
+        assert_eq!(place("Dante"), Place::Iface("Dante".into()));
+        assert_eq!(place("127.0.0.1"), Place::Ip(Ipv4Addr::LOCALHOST));
+        assert_eq!(address(&place("127.0.0.1")), Some(Ipv4Addr::LOCALHOST));
+        assert_eq!(address(&place("no such card")), None);
+    }
+
+    #[test]
+    fn the_values_have_the_moment_when_the_sound_was_played() {
+        const FRAMES: usize = 128;
+        let (hear, heard) = sync_channel(1_000);
+        let way = Arc::new(Way {
+            rate: 48_000,
+            handover: 1_000_000,
+            now: AtomicI64::new(0),
+        });
+        let mut listener = Listener::new(way.clone(), hear);
+        // 14 ms, and one more in the end.
+        way.is(48 * 14);
+        // Half a second of a quiet deep tone, half as strong and upside down on the second channel.
+        let mut out = [];
+        let mut ear = Ear::new(48_000);
+        let mut expected = Vec::new();
+        for number in 0..188_u32 {
+            if number == 100 {
+                way.is(48 * 15);
+            }
+            let mut input = [0.0; 2 * FRAMES];
+            for i in 0..FRAMES {
+                let seconds = (f64::from(number) * FRAMES as f64 + i as f64) / 48_000.0;
+                let sample = 0.032 * (seconds * 60.0 * std::f64::consts::TAU).sin();
+                (input[i], input[FRAMES + i]) = (sample, -sample / 2.0);
+                expected.extend(ear.hear((sample / 4.0) as f32));
+            }
+            let at = 1_000_000_000 + i64::from(number) * 128_000_000 / 48;
+            let block = Block::new(FRAMES, &input, &mut out);
+            listener.process(&mut block.played_at(at));
+        }
+        let heard: Vec<Heard> = heard.try_iter().collect();
+        assert_eq!(heard.len(), 188, "one a block");
+        for ((at, _), number) in heard.iter().zip(0..) {
+            // The last sample of the block.
+            let start = if number < 100 {
+                985_000_000
+            } else {
+                984_000_000
+            };
+            let expected = start + (number * 128 + 127) * 1_000_000 / 48;
+            assert!((at - expected).abs() < 1_000, "{at} {expected}");
+        }
+        let sounds: Vec<Sound> = heard.into_iter().map(|(_, sound)| sound).collect();
+        assert_eq!(sounds, expected, "the middle of both channels");
+        let low = sounds[187].low;
+        assert!(
+            (0.1..0.9).contains(&low),
+            "{low} would be another one if louder"
+        );
+    }
+
+    #[test]
+    fn a_block_without_a_time_was_just_played() {
+        let (hear, heard) = sync_channel(1);
+        let way = Way {
+            rate: 48_000,
+            handover: 0,
+            now: AtomicI64::new(1_000),
+        };
+        let mut listener = Listener::new(Arc::new(way), hear);
+        let mut out = [];
+        let input = [0.0; 256];
+        let before = clock::now();
+        // Two values, but there is room for one: nobody waits.
+        listener.process(&mut Block::new(256, &input, &mut out));
+        let (at, sound) = heard.recv().unwrap();
+        assert!((before - 1_000..=clock::now() + 3_000_000).contains(&at));
+        assert_eq!(sound, Sound::SILENCE);
+        assert!(heard.try_recv().is_err());
+    }
+}

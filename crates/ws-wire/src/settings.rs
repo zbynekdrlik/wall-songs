@@ -1,0 +1,61 @@
+//! `[sound]` of `config.toml`, which both programs read.
+
+use serde::Deserialize;
+
+/// The Dante device that receives the band.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    /// Its name in the Dante network.
+    pub device: String,
+    /// The network card of the Dante network, by its name in the system or by its address.
+    pub interface: String,
+    /// The names of its receiving channels. What they receive is patched in Dante Controller.
+    #[serde(default = "channels")]
+    pub channels: Vec<String>,
+    /// The samples a second of the Dante network.
+    #[serde(default = "rate")]
+    pub rate: u32,
+    /// Which set of ports it has, when that is agreed with the other Dante devices of the
+    /// computer. Without it the first free one.
+    #[serde(default)]
+    pub slot: Option<u16>,
+}
+
+fn channels() -> Vec<String> {
+    ["L", "R"].map(String::from).into()
+}
+
+fn rate() -> u32 {
+    96_000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_and_a_network_card_are_enough() {
+        let least = "device = \"wall\"\ninterface = \"Dante\"";
+        let settings: Settings = toml::from_str(least).unwrap();
+        let expected = Settings {
+            device: "wall".into(),
+            interface: "Dante".into(),
+            channels: vec!["L".into(), "R".into()],
+            rate: 96_000,
+            slot: None,
+        };
+        assert_eq!(settings, expected);
+        let all = format!("{least}\nchannels = [\"a\"]\nrate = 48000\nslot = 3");
+        let settings: Settings = toml::from_str(&all).unwrap();
+        assert_eq!((settings.rate, settings.slot), (48_000, Some(3)));
+        assert_eq!(settings.channels, ["a"]);
+        for wrong in [
+            "device = \"wall\"",
+            "interface = \"x\"",
+            &format!("{least}\nname = 1"),
+        ] {
+            assert!(toml::from_str::<Settings>(wrong).is_err(), "{wrong}");
+        }
+    }
+}

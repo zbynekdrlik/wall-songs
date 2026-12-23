@@ -112,6 +112,10 @@ fn the_configuration_of_the_installer_shows_the_defaults() {
         .map(|line| format!("{line}\n"))
         .collect();
     let mut shown: Config = toml::from_str(&keys).unwrap();
+    let sound: ws_wire::Settings = toml::from_str("device = \"\"\ninterface = \"\"").unwrap();
+    let shown_sound = shown.sound.take().unwrap();
+    assert_eq!(shown_sound.channels, sound.channels);
+    assert_eq!(shown_sound.rate, sound.rate);
     // These have no default; the lines show how they are written.
     assert!(shown.song.take().is_some() && shown.theme.take().is_some());
     assert!(shown.ableset.url.take().is_some() && shown.presenter.url.take().is_some());

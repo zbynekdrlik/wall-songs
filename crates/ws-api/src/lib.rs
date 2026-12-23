@@ -17,6 +17,7 @@ pub struct Status {
     pub engine: Engine,
     pub output: Output,
     pub midi: Midi,
+    pub sound: Sound,
     #[serde(default)]
     pub presenter: Presenter,
     pub songs: Songs,
@@ -184,6 +185,68 @@ pub enum Asks {
     Second(u16),
 }
 
+/// How the listening to the band goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundState {
+    #[default]
+    Starting,
+    /// The configuration has no `[sound]`.
+    Unset,
+    /// The program that listens does not run.
+    Missing,
+    /// It runs, but its messages are of another version.
+    Foreign,
+    /// The network card of the Dante network is not there.
+    Waiting,
+    /// The Dante network does not let the program in.
+    Refused,
+    /// The Dante device does not start; it is tried again all the time.
+    Failed,
+    /// It runs, but nobody sends it anything.
+    Unconnected,
+    Hearing,
+    /// Sound from a file is played instead of the band.
+    File,
+    /// Notes from a file without a sound: a made-up drum takes its place.
+    MadeUp,
+}
+
+/// The sound that the motions follow.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Sound {
+    pub state: SoundState,
+    /// The name of the Dante device.
+    pub source: Option<String>,
+    /// Why it is not heard.
+    pub error: Option<String>,
+    /// How strong it is now, 1 is the strongest of the last while.
+    pub level: f32,
+    /// For how long phrases have been coming since there was a sound the last time.
+    pub unheard_s: u64,
+}
+
+impl Sound {
+    /// So long phrases may come without a sound; a song can begin softly.
+    const PATIENCE_S: u64 = 10;
+
+    /// The motions should follow the band, but they cannot.
+    fn lost(&self) -> bool {
+        match self.state {
+            SoundState::Starting | SoundState::Unset | SoundState::File | SoundState::MadeUp => {
+                false
+            }
+            SoundState::Hearing => self.unheard_s >= Sound::PATIENCE_S,
+            SoundState::Missing
+            | SoundState::Foreign
+            | SoundState::Waiting
+            | SoundState::Refused
+            | SoundState::Failed
+            | SoundState::Unconnected => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PresenterState {
@@ -313,7 +376,7 @@ impl Status {
         match (self.engine.state, self.output.state) {
             (EngineState::Failed, _) => Health::Bad,
             (EngineState::Drawing, OutputState::Sending)
-                if !self.deaf() && !self.blind() && !self.unprepared() =>
+                if !self.deaf() && !self.blind() && !self.unprepared() && !self.sound.lost() =>
             {
                 Health::Good
             }
@@ -354,6 +417,10 @@ impl Status {
             (EngineState::Drawing, OutputState::Sending) if self.unprepared() => {
                 "Obraz sa vysiela, ale skladba akcie nie je pripravená"
             }
+            // A text that is missing is worse than one that moves without the band.
+            (EngineState::Drawing, OutputState::Sending) if self.sound.lost() => {
+                "Obraz sa vysiela, ale nepočuť kapelu"
+            }
             (EngineState::Drawing, OutputState::Sending) => "Obraz sa vysiela",
             (EngineState::Drawing, OutputState::Starting) => "Kreslí, vysielanie sa spúšťa",
             (EngineState::Drawing, OutputState::Unavailable) => "Kreslí, ale nevysiela",
@@ -366,6 +433,7 @@ impl Status {
             &self.engine.error,
             &self.output.error,
             &self.midi.error,
+            &self.sound.error,
             &self.presenter.error,
         ];
         errors.into_iter().filter_map(|error| error.as_deref())
@@ -392,6 +460,7 @@ mod tests {
                 state: MidiState::Open,
                 ..Default::default()
             },
+            sound: Sound::default(),
             presenter: Presenter::default(),
             songs: Songs::default(),
             event: Event::default(),
@@ -447,6 +516,44 @@ mod tests {
             let mut status = status(EngineState::Drawing, OutputState::Sending);
             status.midi.state = state;
             assert_eq!(status.health(), Health::Good, "{state:?}");
+        }
+    }
+
+    #[test]
+    fn without_the_band_it_is_not_good() {
+        use SoundState as S;
+        for (state, unheard_s, lost) in [
+            (S::Starting, 99, false),
+            (S::Unset, 99, false),
+            (S::File, 99, false),
+            (S::MadeUp, 99, false),
+            (S::Hearing, 9, false),
+            (S::Hearing, 10, true),
+            (S::Missing, 0, true),
+            (S::Foreign, 0, true),
+            (S::Waiting, 0, true),
+            (S::Refused, 0, true),
+            (S::Failed, 0, true),
+            (S::Unconnected, 0, true),
+        ] {
+            let mut status = status(EngineState::Drawing, OutputState::Sending);
+            (status.sound.state, status.sound.unheard_s) = (state, unheard_s);
+            let (health, headline) = if lost {
+                (Health::Attention, "Obraz sa vysiela, ale nepočuť kapelu")
+            } else {
+                (Health::Good, "Obraz sa vysiela")
+            };
+            assert_eq!(status.health(), health, "{state:?} {unheard_s}");
+            assert_eq!(status.headline(), headline);
+            // Texts that do not come are the worse trouble.
+            status.event.songs = vec![song(1, Readiness::Textless)];
+            let unprepared = "Obraz sa vysiela, ale skladba akcie nie je pripravená";
+            assert_eq!(status.headline(), unprepared);
+            status.presenter.state = PresenterState::Lost;
+            let blind = "Obraz sa vysiela, ale Presenter neodpovedá";
+            assert_eq!(status.headline(), blind);
+            status.midi.state = MidiState::Missing;
+            assert_eq!(status.headline(), "Obraz sa vysiela, ale chýba MIDI port");
         }
     }
 
@@ -531,9 +638,11 @@ mod tests {
         all.engine.error = Some("no card".into());
         all.output.error = Some("no NDI".into());
         all.midi.error = Some("no port".into());
+        all.sound.error = Some("no sound".into());
         all.presenter.error = Some("no answer".into());
         let told: Vec<_> = all.errors().collect();
-        assert_eq!(told, ["no card", "no NDI", "no port", "no answer"]);
+        let all = ["no card", "no NDI", "no port", "no sound", "no answer"];
+        assert_eq!(told, all);
     }
 
     #[test]
@@ -563,6 +672,7 @@ mod tests {
         assert_eq!(json["engine"]["draw"]["p99"], 0.0);
         assert_eq!(json["engine"]["lead"], "waiting");
         assert_eq!(json["midi"]["state"], "open");
+        assert_eq!(json["sound"]["state"], "starting");
         assert_eq!(json["midi"]["last"]["asks"]["deck"], 6);
         assert_eq!(json["presenter"]["state"], "off");
         let event = &json["event"];

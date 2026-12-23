@@ -1,4 +1,5 @@
 import { spawn, ChildProcess } from "child_process";
+import { createSocket } from "dgram";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { createServer } from "http";
 import { AddressInfo } from "net";
@@ -15,7 +16,7 @@ export class Service {
   readonly url: string;
   private child?: ChildProcess;
 
-  constructor(port: number) {
+  constructor(readonly port: number) {
     this.url = `http://127.0.0.1:${port}`;
     writeFileSync(
       join(this.root, "config.toml"),
@@ -43,6 +44,19 @@ export class Service {
   replay(notes: string) {
     this.write("notes.txt", notes);
     this.start("replay", join(this.root, "notes.txt"));
+  }
+
+  /** Speaks for the program that listens to the band, until the returned function is called. */
+  ears(message: () => object) {
+    const socket = createSocket("udp4");
+    const timer = setInterval(
+      () => socket.send(JSON.stringify(message()), this.port, "127.0.0.1"),
+      20,
+    );
+    return () => {
+      clearInterval(timer);
+      socket.close();
+    };
   }
 
   async stop() {

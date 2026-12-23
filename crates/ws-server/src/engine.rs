@@ -136,6 +136,11 @@ fn run(
             show.keep(outside.texts.clone());
         }
         let (heard, news) = outside.listen(due.instant, show.index(), board);
+        // A song is often chosen long before it is played, a phrase only when it is. A slide or a
+        // tap may come without the band as well.
+        if heard.iter().any(|cue| matches!(cue, Cue::Phrase(..))) {
+            outside.hearing.phrase(due.instant);
+        }
         let cues = &outside.cues;
         let want = cues.want(show.index());
         let changed = show.follow(want.clone());
@@ -186,6 +191,7 @@ fn run(
                 engine.showing = showing;
                 engine.tempo = show.tempo(cues);
             });
+            board.sound(|sound| outside.hearing.tell(sound));
         }
         if log.due(woke) {
             log_minute(board);
@@ -282,7 +288,7 @@ fn tell_song(show: &Show, board: &Board) {
 
 fn log_minute(board: &Board) {
     let status = board.status();
-    let (engine, output) = (status.engine, status.output);
+    let (engine, output, sound) = (status.engine, status.output, status.sound);
     info!(
         pictures = engine.pictures,
         late = engine.late,
@@ -294,6 +300,8 @@ fn log_minute(board: &Board) {
         send_ms = ?output.send,
         longest_gap_ms = output.longest_gap_ms,
         long_gaps = output.long_gaps,
+        sound = ?sound.state,
+        level = sound.level,
         "running"
     );
 }

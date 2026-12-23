@@ -3,6 +3,7 @@
 
 use crate::choices::Choices;
 use crate::cues::{Cues, Want};
+use crate::hearing::Sounds;
 use crate::input::Arrived;
 use crate::library::{Library, Prepared};
 use crate::recording::Recording;
@@ -11,8 +12,7 @@ use crate::texts::Texts;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use ws_engine::Scene;
-use ws_model::Sound;
+use ws_engine::{SHUTTER, Scene};
 use ws_sound::Recorded;
 
 /// The run at one of its moments.
@@ -87,8 +87,9 @@ impl Run {
     }
 
     /// The sound of the moment; `None` when the run has none.
-    pub fn sound(&self) -> Option<Sound> {
-        self.sound.as_ref().map(|sound| sound.at(self.seconds))
+    pub fn sounds(&self) -> Option<Sounds> {
+        let sound = self.sound.as_ref()?;
+        Some([self.seconds, self.seconds - SHUTTER].map(|seconds| sound.at(seconds)))
     }
 
     /// When the sound is over, in seconds from the start.
@@ -100,8 +101,8 @@ impl Run {
     pub fn scene(&self, song: &Prepared) -> Scene {
         match &self.want {
             _ if self.cues.black() => Scene::black(),
-            Want::Alone => show::alone(song, self.seconds, self.sound()),
-            want => show::led(song, &self.cues, want, self.now, self.sound()),
+            Want::Alone => show::alone(song, self.seconds, self.sounds()),
+            want => show::led(song, &self.cues, want, self.now, self.sounds()),
         }
     }
 }
@@ -112,6 +113,7 @@ mod tests {
     use crate::config::Config;
     use crate::testing::{Folder, tone};
     use std::sync::Arc;
+    use ws_model::Sound;
 
     /// The sample, and one song with phrases for the notes.
     const SONG: &str = include_str!("../../../assets/sample/song.toml");
@@ -142,7 +144,7 @@ mod tests {
 
         assert_eq!(run.go_to(0.5, &mut library), Ok(true), "the first one");
         assert_eq!(run.want(), &Want::Alone);
-        let silent = Some(Sound::SILENCE);
+        let silent = Some([Sound::SILENCE; 2]);
         assert_eq!(run.scene(&song), show::alone(&song, 0.5, silent));
         assert_eq!(run.go_to(1.5, &mut library), Ok(true));
         assert_eq!(run.want(), &Want::Phrases(900));
@@ -150,12 +152,15 @@ mod tests {
         // The phrase began at 2 s, and the tone is on.
         assert_eq!(run.go_to(3.25, &mut library), Ok(false));
         assert_eq!(run.want(), &Want::Phrases(900));
-        assert!(run.sound().unwrap().low > 0.9);
+        assert!(run.sounds().unwrap()[0].low > 0.9);
         let expected = |sound| show::alone(&song, 1.25, sound);
         let first = |scene: Scene| scene.glyphs[0];
-        assert_eq!(first(run.scene(&song)), first(expected(run.sound())));
+        assert_eq!(first(run.scene(&song)), first(expected(run.sounds())));
         assert_ne!(first(run.scene(&song)), first(expected(silent)));
-        assert_eq!(run.go_to(4.0, &mut library), Ok(false));
+        // The tone ends at 4 s: a picture later its end is seen in the blur.
+        assert_eq!(run.go_to(4.0 + SHUTTER / 2.0, &mut library), Ok(false));
+        let [now, before] = run.sounds().unwrap();
+        assert!(now.low < before.low, "{now:?} {before:?}");
         assert_eq!(run.scene(&song), Scene::black());
     }
 
@@ -197,7 +202,7 @@ mod tests {
             let error = go_to(seconds).unwrap_err();
             assert!(error.contains("cannot be counted"), "{error}");
         }
-        assert_eq!((run.sound(), run.quiet_from()), (None, None));
+        assert_eq!((run.sounds(), run.quiet_from()), (None, None));
     }
 
     #[test]

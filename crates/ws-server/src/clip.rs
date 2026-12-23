@@ -219,7 +219,7 @@ impl Clip {
             }
             let scene = match one {
                 None => run.scene(&song),
-                Some(alone) => phrase(&song, alone, seconds, run.sound()),
+                Some(alone) => phrase(&song, alone, seconds, run.sounds()),
             };
             let picture = renderer.still(&scene).map_err(|e| e.to_string())?;
             each(i + 1, picture.on_black())?;

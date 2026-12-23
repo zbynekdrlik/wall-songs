@@ -14,10 +14,12 @@ path = "src/main.rs"
 ws-api = { workspace = true }
 ws-engine = { workspace = true }
 ws-midi = { workspace = true }
+ws-logs = { workspace = true }
 ws-model = { workspace = true }
 ws-ndi = { workspace = true }
 ws-rig = { workspace = true }
 ws-sound = { workspace = true }
+ws-wire = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 base64 = "0.23"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
@@ -31,7 +33,6 @@ tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sig
 toml = { workspace = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
-tracing-subscriber = { workspace = true }
 unicode-normalization = { workspace = true }
 
 [dev-dependencies]

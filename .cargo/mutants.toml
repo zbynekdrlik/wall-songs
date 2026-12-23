@@ -7,6 +7,8 @@ exclude_globs = [
   "crates/ws-tray/src/shell.rs",
   "crates/ws-ui/src/browser.rs",
   "crates/ws-ui/src/live.rs",
+  # The clock of Windows: tested there, but this gate runs on Linux.
+  "crates/ws-wire/src/clock/counter.rs",
   # Needs the NDI runtime, which CI does not have; checked with `watch`.
   "crates/ws-ndi/examples/**",
   "crates/ws-ndi/src/stream.rs",
@@ -20,6 +22,8 @@ exclude_re = [
   "(gpu|letters).rs.* replace \\| with \\^",
   # At a tie both parabolas give the same distance.
   "replace <= with < in Scan::run",
+  # Two strengths that filters made are never equal to the last bit.
+  "drums.rs.* replace > with >= in Drums::step",
   # Only two sizes that are equal to the last bit would tell them apart.
   "layout.rs.* replace > with >= in lay$",
 ]

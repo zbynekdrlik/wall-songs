@@ -72,8 +72,8 @@ impl Filter {
 
     fn pass(&mut self, sample: f64) -> f64 {
         let out = self.b[0] * sample + self.before[0];
-        self.before[0] = self.b[1] * sample - self.a[0] * out + self.before[1];
-        self.before[1] = self.b[2] * sample - self.a[1] * out;
+        self.before[0] = rest(self.b[1] * sample - self.a[0] * out + self.before[1]);
+        self.before[1] = rest(self.b[2] * sample - self.a[1] * out);
         out
     }
 }
@@ -113,7 +113,7 @@ impl Strength {
 
     pub fn hear(&mut self, sample: f64) {
         let sample = self.filters.iter_mut().fold(sample, |s, f| f.pass(s));
-        self.now = towards(self.now, sample * sample, self.keep);
+        self.now = rest(towards(self.now, sample * sample, self.keep));
     }
 
     pub fn now(&self) -> f64 {
@@ -156,12 +156,18 @@ impl Bass {
         let speed = self.speed.pass(sample);
         // Both together are twice the mean square of a tone.
         let square = (height * height + speed * speed) / 2.0;
-        self.now = towards(self.now, square, self.keep);
+        self.now = rest(towards(self.now, square, self.keep));
     }
 
     pub fn now(&self) -> f64 {
         self.now
     }
+}
+
+/// In silence the values halve for ever, down to numbers so small that some processors are a
+/// hundred times slower with them. What nobody could hear any more is nothing.
+fn rest(value: f64) -> f64 {
+    if value.abs() < 1e-30 { 0.0 } else { value }
 }
 
 /// How much of a value is left after `step` seconds when it sinks to about a third in `third`.
@@ -177,6 +183,11 @@ pub fn towards(from: f64, to: f64, keep: f64) -> f64 {
 /// Decibels as a ratio of strengths.
 pub fn ratio(decibels: f64) -> f64 {
     10_f64.powf(decibels / 10.0)
+}
+
+/// A ratio of strengths in decibels.
+pub fn decibels(ratio: f64) -> f64 {
+    10.0 * ratio.log10()
 }
 
 #[cfg(test)]
@@ -256,6 +267,29 @@ mod tests {
             let middle = (top + bottom) / 2.0;
             assert!((middle - wanted).abs() < 0.3, "{hertz} Hz: {middle} dB");
         }
+    }
+
+    #[test]
+    fn after_a_while_of_silence_everything_rests() {
+        let mut strength = Strength::new(between(30.0, 130.0, RATE), 3.0, RATE);
+        let mut bass = Bass::new(30.0, 130.0, 3.0, RATE);
+        for i in 0..240_000 {
+            let sample = if i < 4_800 {
+                (f64::from(i) * 0.01).sin()
+            } else {
+                0.0
+            };
+            strength.hear(sample);
+            bass.hear(sample);
+        }
+        let filters = strength.filters.iter().chain(&bass.band);
+        for filter in filters.chain([&bass.height, &bass.speed]) {
+            assert_eq!(filter.before, [0.0; 2]);
+        }
+        assert_eq!((strength.now(), bass.now()), (0.0, 0.0));
+        // A sound that is only just there stays, on both sides of nothing.
+        let sounds = [1e-29, -1e-29, 1e-30, 1e-31];
+        assert_eq!(sounds.map(rest), [1e-29, -1e-29, 1e-30, 0.0]);
     }
 
     #[test]

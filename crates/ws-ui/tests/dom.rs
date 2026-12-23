@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use ws_api::{
     Engine, EngineState, Event, EventSong, EventState, Midi, Output, OutputState, Presenter,
-    Readiness, Songs, Status,
+    Readiness, Songs, Sound, Status,
 };
 use ws_ui::{LOST, Page};
 
@@ -52,6 +52,7 @@ async fn the_page_follows_the_state() {
             ..Output::default()
         },
         midi: Midi::default(),
+        sound: Sound::default(),
         presenter: Presenter::default(),
         songs: Songs::default(),
         event: Event {
