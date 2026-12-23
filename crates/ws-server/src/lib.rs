@@ -15,6 +15,7 @@ pub mod decks;
 pub mod ears;
 pub mod engine;
 pub mod event;
+pub mod files;
 pub mod hearing;
 pub mod input;
 pub mod library;

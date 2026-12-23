@@ -210,6 +210,21 @@ mod tests {
     }
 
     #[test]
+    fn it_leaves_only_after_its_time() {
+        assert_eq!(moment(ON).unwrap().leaving, None);
+        assert!(moment(ON + 0.01).unwrap().leaving.is_some());
+    }
+
+    #[test]
+    fn the_words_come_one_after_the_other() {
+        let theme = theme("[[types]]\nname = \"a\"\nmotion = \"settle\"");
+        let preview = Preview::new(&theme, &theme.types[0]).unwrap();
+        assert!(preview.word(1, 0.0).contains("opacity:0"), "not there yet");
+        assert_ne!(preview.word(0, 0.1), preview.word(1, 0.1));
+        assert_eq!(preview.word(1, 2.0), "");
+    }
+
+    #[test]
     fn the_text_hears_a_drum_on_every_beat() {
         let sound = |now| moment(now).unwrap().sound;
         let hit = Sound {
@@ -248,6 +263,39 @@ mod tests {
     }
 
     #[test]
+    fn what_nobody_can_see_is_not_written() {
+        let plain = Look::PLAIN;
+        let place = |place| geometry(&Look { place, ..plain }, 1.0);
+        let paint = |paint| geometry(&Look { paint, ..plain }, 1.0);
+        let turned = |turn| Place {
+            turn,
+            ..plain.place
+        };
+        assert_eq!(place(turned(0.0005)), "");
+        assert!(place(turned(0.1)).contains("rotateY(0.1deg)"));
+        let wide = |spacing| Place {
+            spacing,
+            ..plain.place
+        };
+        assert_eq!(place(wide(0.0005)), "");
+        assert_eq!(place(wide(-0.1)), "letter-spacing:-0.070em;");
+        let blurred = |blur| Paint {
+            blur,
+            ..plain.paint
+        };
+        assert_eq!(paint(blurred(0.005)), "");
+        assert_eq!(paint(blurred(0.2)), "filter:blur(0.070em);");
+        let half = Look {
+            paint: Paint {
+                opacity: 0.5,
+                ..plain.paint
+            },
+            ..plain
+        };
+        assert_eq!(geometry(&half, 0.5), "opacity:0.250;");
+    }
+
+    #[test]
     fn the_colours_are_those_of_the_theme() {
         let theme = theme("");
         let preview = Preview::new(&theme, &theme.types[0]).unwrap();
@@ -262,6 +310,18 @@ mod tests {
         let expected = "color:rgb(128 0 128/1.00);text-shadow:0 0 0.1em rgb(1 2 3/0.90),\
                         0 0 0.45em rgb(1 2 3/0.60);";
         assert_eq!(css(half), expected);
+        for faint in [
+            Paint {
+                glow: 0.01,
+                ..plain
+            },
+            Paint {
+                split: 0.01,
+                ..plain
+            },
+        ] {
+            assert_eq!(css(faint), css(plain));
+        }
         let split = Paint {
             split: 0.1,
             ..plain

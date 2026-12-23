@@ -174,6 +174,24 @@ mod tests {
     }
 
     #[test]
+    fn a_page_is_woken_only_by_something_new() {
+        let board = Board::default();
+        let mut page = board.watch();
+        let black = || {
+            let mut shown = Shown::default();
+            shown.live.black = true;
+            shown
+        };
+        board.live(Shown::default());
+        assert!(!page.has_changed().unwrap());
+        board.live(black());
+        assert!(page.has_changed().unwrap());
+        assert!(page.borrow_and_update().live.black);
+        board.live(black());
+        assert!(!page.has_changed().unwrap());
+    }
+
+    #[test]
     fn a_failure_stays_visible_while_the_engine_starts_again() {
         let board = Board::default();
         board.engine(|engine| (engine.state, engine.pictures) = (EngineState::Drawing, 100));

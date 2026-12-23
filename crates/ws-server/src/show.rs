@@ -337,7 +337,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::cues::Cue;
-    use crate::input::{Arrived, Input};
+    use crate::input::{Arrived, Input, Tap};
     use crate::library::tests::Root;
     use crate::library::{Library, SAMPLE_THEME, prepare};
     use std::path::Path;
@@ -465,6 +465,20 @@ mod tests {
         assert!(picture(&mut show, Some(by_notes)), "by the notes");
         show.there = false;
         assert!(!picture(&mut show, None), "nothing is there");
+
+        let mut cues = cues;
+        cues.push(Arrived {
+            at: now,
+            input: Input::Tap(Tap::Black(true)),
+        });
+        cues.advance(now, &Index::default());
+        let mut black = |cues: &Cues| {
+            let drawn = show.draw(cues, now, 1.0, None).unwrap().unwrap();
+            let drawn = drawn.wait().unwrap().rgba().to_vec();
+            drawn.chunks(4).all(|pixel| pixel == [0, 0, 0, 255])
+        };
+        assert!(black(&cues), "whatever is on");
+        assert!(!black(&Cues::default()));
     }
 
     #[test]

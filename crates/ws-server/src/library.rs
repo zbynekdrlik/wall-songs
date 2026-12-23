@@ -1016,6 +1016,7 @@ pub(crate) mod tests {
         let decks = library.index().decks;
         let songs = [6, 7, 8].map(|deck| decks.song(deck));
         assert_eq!(songs, [Some(900), None, Some(902)]);
+        assert_eq!(library.decks().song(8), Some(902));
         root.remove("songs/900.toml");
         assert!(library.look());
         assert!(refused(&mut library, Want::Phrases(900)).contains("song 900"));

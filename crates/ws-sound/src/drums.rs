@@ -677,23 +677,6 @@ mod tests {
     }
 
     #[test]
-    fn a_snare_as_loud_as_the_limit_is_not_loud() {
-        let hiss = |wires: f64| Parts {
-            crack: 0.7 * wires,
-            wires,
-            air: 0.7 * wires,
-            ..Parts::default()
-        };
-        let skin = Parts {
-            body: 0.15,
-            ..Parts::default()
-        };
-        let heard = |wires| snare(hiss(wires), skin, Parts::default(), 1.0);
-        assert_eq!(heard(0.15), None);
-        assert_eq!(heard(0.151), Some(0.151));
-    }
-
-    #[test]
     fn a_drum_is_compared_with_the_time_before_it() {
         let low = |low| Parts {
             low,

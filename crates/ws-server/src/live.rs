@@ -299,6 +299,10 @@ mod tests {
         assert_eq!((&live.song, &live.source, live.both), (&None, &None, false));
         assert!(live.lines.is_empty() && live.next.is_none());
         assert_eq!(live.version, VERSION);
+        assert_eq!(live.problem.as_deref(), Some("why"));
+        assert!(!live.hidden);
+        let off = after(&[Input::Tap(input::Tap::Hide(true))], [None, None]);
+        assert!(off.live.hidden);
         // The types can be chosen for all songs at any time.
         assert_eq!(live.types, ["Pokojne", "Silno"]);
         let kind = (live.kind.as_deref(), live.chosen_by);
@@ -363,6 +367,19 @@ mod tests {
         assert_eq!((third.on, third.next), (vec![2], Some(3)));
         let last = live(&[deck(5), slide("one", 3)], Some(1));
         assert_eq!((last.on, last.next), (vec![3], None));
+        // After a restart only its text is known; then it is the first one with it.
+        let recorded = |text: &str| {
+            let slide = Slide {
+                presentation: Some("one".into()),
+                text: text.into(),
+                ..Slide::default()
+            };
+            live(&[deck(5), Input::Slide(slide)], Some(1))
+        };
+        let by_text = recorded("Radujme sa!");
+        assert_eq!((by_text.on, by_text.next), (vec![2], Some(3)));
+        let empty = recorded("");
+        assert_eq!((empty.on, empty.next), (vec![], Some(0)), "any empty one");
         // The text is turned off: nothing is on, but the place in the song is known.
         let off = live(&[deck(5), slide("one", 1)], None);
         assert_eq!((off.on, off.next), (vec![], Some(2)));

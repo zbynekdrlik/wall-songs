@@ -202,8 +202,8 @@ impl Clip {
         };
         let fps = f64::from(config.fps);
         let count = count(length * fps)?;
-        if let Some(end) = run.quiet_from().filter(|end| *end < from + length) {
-            eprintln!("the sound ends after {end:.1} s, the rest of the clip has none");
+        if let Some(warning) = without_sound(run.quiet_from(), from, length) {
+            eprintln!("{warning}");
         }
         let open = |song: &Prepared| {
             Renderer::new(&song.content, config.width, config.height).map_err(|e| e.to_string())
@@ -226,6 +226,14 @@ impl Clip {
         }
         Ok(())
     }
+}
+
+/// What to say when the sound is over at `end`, before the clip is.
+fn without_sound(end: Option<f64>, from: f64, length: f64) -> Option<String> {
+    let end = end.filter(|end| *end < from + length)?;
+    Some(format!(
+        "the sound ends after {end:.1} s, the rest of the clip has none"
+    ))
 }
 
 /// How many pictures there are, at least one.
@@ -262,6 +270,14 @@ mod tests {
             Command::Clip(clip) => Ok(clip),
             other => panic!("{line}: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_sound_that_ends_before_the_clip_is_told() {
+        let told = |end| without_sound(end, 2.0, 3.0);
+        assert!(told(Some(4.9)).unwrap().contains("after 4.9 s"));
+        assert_eq!(told(Some(5.0)), None);
+        assert_eq!(told(None), None, "there is no sound at all");
     }
 
     const SONG: &str = "title = \"x\"\nbpm = 120\n\

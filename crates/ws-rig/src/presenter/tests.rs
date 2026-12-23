@@ -338,6 +338,14 @@ async fn without_the_other_slides_it_goes_on_with_those_it_gets() {
     assert_eq!(test.pages().await, [BORN, JOY_TIDY, "Nám"]);
 }
 
+#[test]
+fn the_pauses_grow_up_to_ten_seconds() {
+    let next = |pause: &Duration| Some(PATIENCE.after(*pause));
+    let pauses = std::iter::successors(Some(PATIENCE.first_pause), next);
+    let pauses: Vec<u64> = pauses.map(|pause| pause.as_secs()).take(6).collect();
+    assert_eq!(pauses, [1, 2, 4, 8, 10, 10]);
+}
+
 #[tokio::test]
 async fn a_lost_connection_is_told_and_opened_again() {
     let slides = Some(whole(&[("s1", BORN), ("s2", JOY)]));
@@ -358,6 +366,9 @@ async fn a_lost_connection_is_told_and_opened_again() {
     assert_eq!(test.slide().await.text, JOY_TIDY);
 
     // Nothing arrives, not even that it is alive.
+    assert_eq!(test.lost().await, "it went silent");
+    assert_eq!(test.next().await, Told::Connected);
+    // The same once more: it was there meanwhile, so it is news.
     assert_eq!(test.lost().await, "it went silent");
     assert_eq!(test.next().await, Told::Connected);
 

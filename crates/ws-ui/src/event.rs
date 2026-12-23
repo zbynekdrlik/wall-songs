@@ -260,6 +260,8 @@ mod tests {
         ] {
             assert_eq!(sentence(&readiness), text);
         }
+        let colours = [Readiness::Textless, Readiness::Slides, READY].map(|r| colour(&r));
+        assert_eq!(colours, ["bad", "attention", "good"]);
     }
 
     #[test]

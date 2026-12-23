@@ -77,11 +77,8 @@ impl Choices {
     pub fn read(root: &Path) -> Result<Choices, String> {
         let file = &root.join(FILE);
         let told = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
-        match std::fs::read_to_string(file) {
-            Ok(text) => toml::from_str(&text).map_err(|e| told(&e)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Choices::default()),
-            Err(e) => Err(told(&e)),
-        }
+        let text = crate::files::read_text(file).map_err(|e| told(&e))?;
+        toml::from_str(&text.unwrap_or_default()).map_err(|e| told(&e))
     }
 
     /// Whoever reads the file sees the old one or the new one, never a half of it.
@@ -121,6 +118,9 @@ mod tests {
         assert_eq!(choices.of("163"), Some(("Zdola", false)));
         choices.set(&choose(None, None));
         assert_eq!(choices, Choices::default());
+        assert_eq!(choices.all(), None);
+        choices.set(&choose(None, Some("Silno")));
+        assert_eq!(choices.all(), Some("Silno"));
     }
 
     #[test]

@@ -82,6 +82,13 @@ struct Patience {
     last_pause: Duration,
 }
 
+impl Patience {
+    /// The pause after this one.
+    fn after(&self, pause: Duration) -> Duration {
+        (pause * 2).min(self.last_pause)
+    }
+}
+
 const PATIENCE: Patience = Patience {
     answer: Duration::from_secs(5),
     silence: Duration::from_secs(5),
@@ -121,7 +128,7 @@ async fn follow_with(address: &str, patience: Patience, mut told: impl FnMut(Tol
             told(Told::Lost(why));
         }
         sleep(pause).await;
-        pause = (pause * 2).min(patience.last_pause);
+        pause = patience.after(pause);
     }
 }
 

@@ -493,6 +493,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_moment_before_something_took_its_place_it_did_not_leave() {
+        let now = Moment {
+            leaving: Some(0.5),
+            ..at(2.0)
+        };
+        let half = LEAVE_SECONDS / 2.0;
+        let before = now.earlier(half);
+        assert_eq!((before.seconds, before.leaving), (2.0 - half, Some(0.0)));
+        assert_eq!(now.earlier(half / 2.0).leaving, Some(0.25));
+        assert_eq!(now.earlier(half * 1.01).leaving, None);
+        assert_eq!(at(2.0).earlier(half).leaving, None);
+    }
+
     /// Where the words are at a time.
     fn xs(moves: &Moves, seconds: f64) -> [f32; 4] {
         [0, 1, 2, 3].map(|word| moves.word(word, &at(seconds)).place.shift[0])

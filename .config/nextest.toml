@@ -15,3 +15,8 @@ test-group = "card"
 [profile.mutants]
 fail-fast = { max-fail = 1, terminate = "immediate" }
 slow-timeout = { period = "30s", terminate-after = 1 }
+
+# The quick tests find most of the changes; the whole service is asked only about the rest.
+[[profile.mutants.overrides]]
+filter = "binary(service) | binary(program)"
+priority = -100

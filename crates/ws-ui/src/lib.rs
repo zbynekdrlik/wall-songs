@@ -75,7 +75,7 @@ pub fn Page(#[prop(into)] status: Signal<Option<Status>>) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, EngineState, Event, Midi, Output, OutputState, Presenter, Songs};
+    use ws_api::{Engine, EngineState, Event, Midi, Output, OutputState, Presenter, Songs, Sound};
 
     #[test]
     fn the_colour_says_how_the_service_is() {
@@ -93,6 +93,7 @@ mod tests {
                     ..Output::default()
                 },
                 midi: Midi::default(),
+                sound: Sound::default(),
                 presenter: Presenter::default(),
                 songs: Songs::default(),
                 event: Event::default(),

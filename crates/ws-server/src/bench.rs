@@ -260,14 +260,11 @@ fn versions(path: &Path) -> std::io::Result<Vec<PathBuf>> {
 
 /// Saves a text. Returns where the version before is.
 fn save(path: &Path, text: &str) -> std::io::Result<Option<PathBuf>> {
-    let before = match std::fs::read(path) {
-        Ok(before) if before == text.as_bytes() => return Ok(None),
-        Ok(before) => Some(before),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        // It would be lost.
-        Err(e) => return Err(e),
-    };
-    replace(path, before.as_deref(), text)
+    // One that cannot be read would be lost.
+    match crate::files::read(path)? {
+        Some(before) if before == text.as_bytes() => Ok(None),
+        before => replace(path, before.as_deref(), text),
+    }
 }
 
 /// Replaces the file in one step, so that nobody reads a half of it, not even after the computer

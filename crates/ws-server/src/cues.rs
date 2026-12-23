@@ -1422,6 +1422,7 @@ mod tests {
         let mut run = Run::silent();
         run.tap(0, Tap::Slide(slide_of(163, "Haj")));
         assert_eq!(run.want(0), Want::Alone, "no song is on");
+        assert_eq!(run.cues.slide(), None);
         run.push(100, Cue::Deck(5));
         run.tap(1000, Tap::Slide(slide_of(163, "Haj")));
         assert_eq!(run.want(1000), text(Some("163"), Some(163)));
@@ -1445,6 +1446,8 @@ mod tests {
         assert_eq!(run.source(1000), Some(Presenter));
         // The text comes now and not in the middle of its motion.
         assert_eq!(run.slides(1010), [Some(("Haj", 10, 100)), None]);
+        run.tap(1100, Tap::Source(Presenter));
+        assert_eq!(run.slides(1110), [Some(("Haj", 110, 100)), None], "once");
         // Notes go on underneath, and nobody else takes the song over.
         run.push(1500, main(1));
         run.push(1600, Cue::Deck(6));
@@ -1473,6 +1476,7 @@ mod tests {
         let mut run = Run::new(&[(0, main(3))]);
         run.tap(1000, Tap::Hide(true));
         assert_eq!(run.on(1075, true), [Some((1, 1075, 50)), None]);
+        assert!(run.cues.hidden());
         assert_eq!(run.on(1150, true), [None, None]);
         run.push(2000, main(1));
         assert_eq!(run.on(2000, true), [None, None]);
@@ -1516,6 +1520,59 @@ mod tests {
         run.tap(3000, Tap::Hide(true));
         run.tap(4000, Tap::Slide(slide_of(163, "Haj")));
         assert_eq!(run.slides(4010), [Some(("Haj", 10, 100)), None]);
+    }
+
+    #[test]
+    fn a_slide_that_leaves_is_drawn_as_one_that_leaves() {
+        let mut run = Run::silent();
+        run.push(0, Cue::Deck(5));
+        run.slide(100, Some("163"), "a");
+        run.slide(1000, Some("163"), "b");
+        let want = run.want(1075);
+        let stage = |ms| run.cues.stage(&want, &song("centre"), run.start + MS(ms));
+        assert_eq!(stage(1075).map(|on| on.unwrap().leaving), [None, Some(0.5)]);
+    }
+
+    #[test]
+    fn a_presentation_chosen_after_the_note_does_not_wait_for_the_old_one() {
+        let mut run = Run::silent();
+        run.slide(0, Some("163"), "Haj");
+        // A song without phrases. What is left of the one before must not take it over.
+        run.push(1000, Cue::Deck(8));
+        assert_eq!(run.want(1000), text(None, Some(12)));
+        // Another presentation: somebody has chosen it now.
+        run.slide(2000, Some("foreign"), "Haj");
+        assert_eq!(run.want(2000), text(Some("foreign"), None));
+    }
+
+    #[test]
+    fn a_slide_of_a_recording_is_known_by_its_text_and_its_song() {
+        let slide = |number: Option<u16>, presentation: Option<&str>, id: Option<&str>| Slide {
+            presentation: presentation.map(String::from),
+            number,
+            id: id.map(String::from),
+            text: "Haj".into(),
+            ..Slide::default()
+        };
+        let now = |number, presentation| slide(number, presentation, Some("1"));
+        for (told, slide, again) in [
+            (
+                slide(Some(163), None, None),
+                now(Some(163), Some("p")),
+                true,
+            ),
+            (
+                slide(Some(163), None, None),
+                now(Some(54), Some("p")),
+                false,
+            ),
+            (slide(None, Some("p"), None), now(None, Some("p")), true),
+            (slide(None, Some("p"), None), now(None, Some("q")), false),
+            // It is the same slide shown again, not a recording.
+            (now(Some(163), Some("p")), now(Some(163), Some("p")), false),
+        ] {
+            assert_eq!(is_told_again(&told, &slide), again, "{told:?} {slide:?}");
+        }
     }
 
     #[test]

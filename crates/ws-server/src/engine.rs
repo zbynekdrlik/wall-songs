@@ -176,10 +176,9 @@ fn run(
         times.add(woke.elapsed());
 
         let on = show.on(cues, due.instant, seconds);
-        if changed || news || told != Some(on) {
+        if is_news(&mut told, on, changed || news) {
             let song = show.song().map(|song| song.song());
             board.live(shown(cues, show.index(), &want, song, show.why(), on));
-            told = Some(on);
         }
 
         if report.due(woke) {
@@ -200,6 +199,16 @@ fn run(
     log_minute(board);
     info!("engine stopped");
     Ok(())
+}
+
+/// Whether the page of the operator has to hear of a picture with these phrases: something else
+/// is new, or they are not those it was `told` of last.
+fn is_news(
+    told: &mut Option<[Option<usize>; 2]>,
+    on: [Option<usize>; 2],
+    something_else: bool,
+) -> bool {
+    told.replace(on) != Some(on) || something_else
 }
 
 impl Outside {
@@ -446,6 +455,32 @@ impl Sent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_with_nothing_new_is_not_told() {
+        let mut told = None;
+        assert!(is_news(&mut told, [None, None], false), "the first one");
+        assert!(!is_news(&mut told, [None, None], false));
+        assert!(is_news(&mut told, [None, None], true));
+        assert!(is_news(&mut told, [Some(1), None], false));
+        assert!(!is_news(&mut told, [Some(1), None], false));
+        assert!(is_news(&mut told, [None, None], false), "it is over");
+    }
+
+    #[test]
+    fn a_note_that_was_due_is_news_once() {
+        let (tell, arriving) = std::sync::mpsc::channel();
+        let hearing = Hearing::new(crate::hearing::Source::Nothing);
+        let mut outside = Outside::new(arriving, vec![], Texts::default(), hearing);
+        let (index, board) = (Index::default(), Board::default());
+        let now = Instant::now();
+        let input = crate::input::Input::Note(Cue::Deck(6).note().unwrap());
+        tell.send(Arrived { at: now, input }).unwrap();
+        outside.take();
+        let heard = (vec![Cue::Deck(6)], true);
+        assert_eq!(outside.listen(now, &index, &board), heard);
+        assert_eq!(outside.listen(now, &index, &board), (vec![], false));
+    }
 
     #[test]
     fn only_a_gap_over_fifty_milliseconds_is_long() {

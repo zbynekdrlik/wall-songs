@@ -107,12 +107,9 @@ impl Config {
     /// Reads the configuration of a root directory; a missing file is the default.
     pub fn load(root: &Path) -> Result<Config, String> {
         let path = root.join(Config::FILE);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(format!("{}: {e}", path.display())),
-        };
-        Config::parse(&text, root).map_err(|e| format!("{}: {e}", path.display()))
+        let told = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        let text = crate::files::read_text(&path).map_err(|e| told(&e))?;
+        Config::parse(&text.unwrap_or_default(), root).map_err(|e| told(&e))
     }
 
     /// Relative paths are seen from the root directory.

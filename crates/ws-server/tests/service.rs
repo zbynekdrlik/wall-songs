@@ -211,6 +211,31 @@ impl Service {
         })
     }
 
+    /// What a page that is open the whole time is told of what `work` does.
+    fn live_during(&self, work: impl FnOnce(), wanted: impl Fn(&Live) -> bool) {
+        let url = format!("ws://127.0.0.1:{}/api/live/ws", self.port);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (mut page, _) = runtime
+            .block_on(tokio_tungstenite::connect_async(url))
+            .unwrap();
+        let mut next = || {
+            let message = runtime.block_on(page.next());
+            let text = message.expect("the page was left alone").unwrap();
+            let text = text.into_text().unwrap();
+            (!text.is_empty()).then(|| serde_json::from_str::<Live>(&text).unwrap())
+        };
+        let first = std::iter::from_fn(|| Some(next())).flatten().next();
+        assert!(!wanted(&first.unwrap()));
+        work();
+        let end = Instant::now() + PATIENCE;
+        while !next().is_some_and(|live| wanted(&live)) {
+            assert!(Instant::now() < end, "it is not told");
+        }
+    }
+
     /// The page hears of a change after the picture that shows it, so one waits for it there too.
     fn until_live(&self, wanted: impl Fn(&Live) -> bool) -> Live {
         let end = Instant::now() + PATIENCE;
@@ -1078,9 +1103,8 @@ fn the_operator_leads_a_song_by_taps() {
     assert_eq!(live.lines[0].text, "Nesiem vám noviny");
     service.tap(&line(slide));
     service.until(showing("Nesiem vám noviny"));
-    service.tap(&Tap::Black(true));
+    service.live_during(|| service.tap(&Tap::Black(true)), |live| live.black);
     service.until(|s| s.engine.showing.is_empty());
-    service.until_live(|live| live.black);
     service.tap(&Tap::Black(false));
     service.until(showing("Nesiem vám noviny"));
     service.until_live(|live| !live.black);

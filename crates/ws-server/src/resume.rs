@@ -2,7 +2,6 @@
 
 use crate::input::{Arrived, Input};
 use crate::recording::dated;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -62,11 +61,12 @@ fn recorded(root: &Path, date: SystemTime) -> (Vec<(SystemTime, Input)>, Vec<Pre
     for day in [date - DAY, date] {
         let day = OffsetDateTime::from(day).date();
         let file = root.join("logs").join(format!("notes.{day}.txt"));
-        match std::fs::read_to_string(&file) {
-            Ok(text) => list.extend(text.lines().filter_map(|line| dated(line, &mut texts))),
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => warn!(file = %file.display(), error = %e, "what was on is not known"),
-        }
+        let text = crate::files::read_text(&file).unwrap_or_else(|e| {
+            warn!(file = %file.display(), error = %e, "what was on is not known");
+            None
+        });
+        let text = text.unwrap_or_default();
+        list.extend(text.lines().filter_map(|line| dated(line, &mut texts)));
     }
     (list, texts)
 }
