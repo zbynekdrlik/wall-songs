@@ -53,7 +53,8 @@ fn a_value_is_replaced_and_everything_else_stays() {
     let expected = FILE
         .replace("fps = 50 ", "fps = 60 ")
         .replace("'Ableton-FOH'", "'Say \"hi\"'")
-        .replace("[\n  \"L\", # left\n  \"R\",\n]", "[\"a\", \"b\"]");
+        .replace("\"L\", # left", "\"a\", # left")
+        .replace("\"R\"", "\"b\"");
     assert_eq!(done, expected);
     assert_eq!(changed(FILE, |_| {}), FILE);
 }
@@ -144,6 +145,14 @@ fn other_ways_to_write_a_table_are_kept() {
     let expected = "fps = 50\nmidi = { port = \"x\" } # b\nwidth = 640\n\
                     ndi.name = \"y\" # d\nndi.runtime = \"z\"\n";
     assert_eq!(done, expected);
+
+    let machine = "machine = { name = \"songs\", addresses = [\n'10.0.0.7', # a\n] } # b\n";
+    let done = changed(machine, |config| {
+        let machine = config.machine.as_mut().unwrap();
+        machine.addresses.push("10.0.0.8".into());
+    });
+    let more = machine.replace("# a\n", "# a\n\"10.0.0.8\",\n");
+    assert_eq!(done, more);
 
     let machine = "machine = { name = \"songs\", addresses = [] } # a\n";
     let done = changed(machine, |config| config.machine = None);

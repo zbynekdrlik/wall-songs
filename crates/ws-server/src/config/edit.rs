@@ -2,6 +2,8 @@
 //! each other, so only what changes is replaced and all the rest stays byte for byte. A value
 //! that goes away leaves the remarks around it.
 
+mod list;
+
 use super::Config;
 use serde_json::Value;
 use std::ops::Range;
@@ -78,7 +80,7 @@ fn in_lines(
     new: Option<String>,
 ) -> Option<Vec<Edit>> {
     match (table.get(key), new) {
-        (Some(item), Some(new)) => Some(vec![(item.as_value()?.span()?, new)]),
+        (Some(item), Some(new)) => Some(vec![value(text, item.as_value()?, new)?]),
         (Some(_), None) => {
             let mut cuts = Vec::new();
             cut(text, table, key, &mut cuts)?;
@@ -110,14 +112,32 @@ fn in_lines(
     }
 }
 
+/// Another value in the place of `old`.
+fn value(text: &str, old: &Written, new: String) -> Option<Edit> {
+    let span = old.span()?;
+    let list = list::written(&text[span.clone()], &new);
+    Some((span, list.unwrap_or(new)))
+}
+
 /// `table = { key = value }`.
 fn in_braces(text: &str, table: &Written, key: &str, new: Option<String>) -> Option<Edit> {
+    let old = table.as_inline_table()?.get(key);
+    if let (Some(old), Some(new)) = (old, &new) {
+        return value(text, old, new.clone());
+    }
     let span = table.span()?;
     let mut table: Written = text[span.clone()].parse().ok()?;
     let keys = table.as_inline_table_mut()?;
     match new {
         Some(new) => drop(keys.insert(key, new.parse().ok()?)),
-        None => drop(keys.remove(key)),
+        None => {
+            // The space before the end of the table stays there.
+            let space = keys.iter().last()?.1.decor().suffix().cloned();
+            keys.remove(key);
+            if let (Some((_, last)), Some(space)) = (keys.iter_mut().last(), space) {
+                last.decor_mut().set_suffix(space);
+            }
+        }
     }
     Some((span, table.to_string()))
 }
