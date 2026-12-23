@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.5"
+version = "0.1.7"
 edition = "2024"
 publish = false
 repository = "https://github.com/zbynekdrlik/wall-songs"
@@ -17,6 +17,8 @@ ws-model = { path = "crates/ws-model" }
 ws-ndi = { path = "crates/ws-ndi" }
 ws-rig = { path = "crates/ws-rig" }
 axum = "0.8.9"
+# The types of the contract that every service of the rig follows.
+rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v1.9.35" }
 rmcp = { version = "3.17", default-features = false }
 ws-sound = { path = "crates/ws-sound" }
 ws-wire = { path = "crates/ws-wire" }
@@ -35,6 +37,8 @@ unicode-normalization = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+# cargo-llvm-cov sets it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 
 # Glyph fields are computed in tests too; without optimisation they take minutes.
 [profile.dev.package.ws-engine]
@@ -42,6 +46,10 @@ opt-level = 3
 
 # The same for the filters: a test hears minutes of sound.
 [profile.dev.package.ws-sound]
+opt-level = 3
+
+# And for the film of a phrase, a picture as large as 250 small ones.
+[profile.dev.package.jpeg-encoder]
 opt-level = 3
 
 [profile.release]

@@ -1,14 +1,23 @@
-# A picture on a software card uses every core, so only one test draws at a time.
+# A picture on a software card uses every core, and one that takes longer than two seconds is a
+# failure of the card. So only one test draws at a time, and on the four processors of CI only one
+# whole program (below) runs beside it.
 [test-groups]
 card = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = "binary(picture) | binary(clip) | test(letters::) | test(clip::) | test(show::) | test(stand::)"
+filter = "binary(picture) | binary(clip) | test(letters::) | test(card::) | test(clip::) | test(show::) | test(stand::)"
 test-group = "card"
+threads-required = 2
 
 [[profile.default.overrides]]
 filter = "test(bench::) | test(mcp::)"
 test-group = "card"
+threads-required = 2
+
+# Each of these is the whole program, which draws the wall all the time.
+[[profile.default.overrides]]
+filter = "binary(service)"
+threads-required = 2
 
 # For the mutation gate: a changed program often hangs. That is a failed test like any other,
 # and one failed test is enough.

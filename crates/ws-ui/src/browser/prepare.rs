@@ -1,0 +1,514 @@
+//! The pages for preparation in the browser: what they ask the service, the film on the canvas,
+//! and the warning before something that is not saved is lost.
+
+mod view;
+
+use super::TRY_AGAIN;
+use crate::prepare::film::Sheet;
+use crate::prepare::words::Trouble;
+use crate::prepare::work::Work;
+use leptos::ev::beforeunload;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use leptos::wasm_bindgen::{JsCast, JsValue};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::time::Duration;
+use view::songs::SongsPage;
+use view::{Act, Desk, SongPage};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{
+    AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
+    RequestInit, Response,
+};
+use ws_api::prepare::{ELSEWHERE, Looked, Question, Song};
+
+/// So long nobody types or drags before the film is drawn again.
+const PAUSE: Duration = Duration::from_millis(300);
+/// Somebody else has asked for a film at the same time: this long until the next question.
+const TURN: Duration = Duration::from_secs(1);
+
+const LOSE: &str = "Máš neuložené zmeny. Naozaj ich chceš zahodiť?";
+
+/// The page `/prepare`.
+pub fn songs() {
+    let (songs, set) = signal(None);
+    let asking = async move {
+        loop {
+            let answer = match ask::<()>("GET", "/api/prepare/songs", None, None).await {
+                Ok(answer) => read(answer).await,
+                Err(e) => Err(e),
+            };
+            let done = answer.is_ok();
+            set.set(Some(answer));
+            if done {
+                return;
+            }
+            sleep(TRY_AGAIN).await;
+        }
+    };
+    mount_to_body(move || {
+        // Only a page that is there can wait for something.
+        spawn_local(asking);
+        view! { <SongsPage songs=songs/> }
+    });
+}
+
+/// The page `/prepare/<number>`.
+pub fn song(number: u16) {
+    let desk = Desk::new(!super::stands_still());
+    let leaving = StoredValue::new(false);
+    let unsaved = move || {
+        let work = desk.work;
+        work.with_untracked(|work| work.as_ref().is_some_and(Work::unsaved))
+    };
+    let sure = move || !unsaved() || window().confirm_with_message(LOSE).unwrap_or(false);
+    let leave = Callback::new(move |()| {
+        let sure = sure();
+        // The browser would ask the same again.
+        leaving.set_value(sure && unsaved());
+        sure
+    });
+    window_event_listener(beforeunload, move |event| {
+        // A yes counts once: the browser can show this page again as it was.
+        let sure = leaving.try_update_value(std::mem::take).unwrap_or(false);
+        if unsaved() && !sure {
+            event.prevent_default();
+            // Older browsers want this.
+            event.set_return_value("?");
+        }
+    });
+    let act = Callback::new(move |act| match act {
+        Act::Save => save(desk, number),
+        Act::Again => {
+            if sure() {
+                open(desk, number, false);
+            }
+        }
+        Act::Before => open(desk, number, true),
+        Act::Restore(track, phrase) => {
+            desk.motion.set(None);
+            desk.trouble.set(None);
+            desk.work.update(|work| {
+                if let Some(work) = work {
+                    work.restore(track, phrase);
+                }
+            });
+        }
+    });
+    mount_to_body(move || {
+        open(desk, number, false);
+        play(desk);
+        let film = StoredValue::new_local(None::<ImageBitmap>);
+        follow(desk, number, film);
+        Effect::new(move |_| draw(desk, film));
+        view! { <SongPage number=number desk=desk act=act leave=leave/> }
+    });
+}
+
+fn address(number: u16, what: &str) -> String {
+    format!("/api/prepare/songs/{number}{what}")
+}
+
+/// Reads the song; with `before` the version before the one that is saved.
+fn open(desk: Desk, number: u16, before: bool) {
+    desk.busy.set(true);
+    spawn_local(async move {
+        let what = if before { "?before=true" } else { "" };
+        let address = address(number, what);
+        let song = loop {
+            let answer = match ask::<()>("GET", &address, None, None).await {
+                Ok(answer) => read::<Song>(answer).await,
+                Err(e) => Err(e),
+            };
+            match answer {
+                Ok(song) => break Some(song),
+                Err(Trouble::Lost) => {
+                    desk.trouble.set(Some(Trouble::Lost));
+                    sleep(TRY_AGAIN).await;
+                }
+                Err(trouble) => {
+                    desk.trouble.set(Some(trouble));
+                    break None;
+                }
+            }
+        };
+        if let Some(song) = song {
+            show(
+                desk,
+                if before {
+                    Work::before(song)
+                } else {
+                    Work::new(song)
+                },
+            );
+        }
+        desk.busy.set(false);
+    });
+}
+
+fn show(desk: Desk, work: Work) {
+    let phrases = work.phrases().len();
+    let place = desk.place.get_untracked();
+    if place >= phrases {
+        desk.place.set(0);
+    }
+    desk.motion.set(None);
+    desk.trouble.set(None);
+    desk.work.set(Some(work));
+}
+
+fn save(desk: Desk, number: u16) {
+    let Some(draft) = desk
+        .work
+        .with_untracked(|work| Some(work.as_ref()?.draft()))
+    else {
+        return;
+    };
+    desk.busy.set(true);
+    spawn_local(async move {
+        let answer = match ask("PUT", &address(number, ""), Some(&draft), None).await {
+            Ok(answer) => read::<Song>(answer).await,
+            Err(e) => Err(e),
+        };
+        match answer {
+            Ok(song) => show(desk, Work::new(song)),
+            // Nothing is saved, and nothing is lost: the changes are still on the page.
+            Err(Trouble::Lost) => {
+                let why = "služba neodpovedá, skús to ešte raz".into();
+                desk.trouble.set(Some(Trouble::Refused(why)));
+            }
+            Err(trouble) => desk.trouble.set(Some(trouble)),
+        }
+        desk.busy.set(false);
+    });
+}
+
+/// Looks at the chosen phrase again and draws its film after every change of it. While the song is
+/// being saved or opened, and when somebody else has changed it, nothing is asked: the service
+/// would refuse the version that is not the newest any more. What it has refused is not asked again.
+fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalStorage>) {
+    let question = Memo::new(move |_| {
+        let place = desk.place.get();
+        desk.work.with(|work| work.as_ref()?.question(place))
+    });
+    // Counts the questions, so that an answer to an old one is not taken for the newest.
+    let newest = StoredValue::new(0_u32);
+    let running = StoredValue::new_local(None::<AbortController>);
+    let refused = StoredValue::new(None::<Question>);
+    Effect::new(move |before: Option<Option<Question>>| {
+        let (before, question) = (before.flatten(), question.get());
+        let turn = newest.with_value(|turn| turn + 1);
+        newest.set_value(turn);
+        running.update_value(|running| {
+            if let Some(running) = running.take() {
+                running.abort();
+            }
+        });
+        if desk.busy.get() {
+            return before;
+        }
+        let of = |question: &Question| (question.track, question.number);
+        let known = before.as_ref().map(of);
+        if known != question.as_ref().map(of) {
+            // Another phrase: the film of the one before says nothing about it.
+            desk.sheet.set(None);
+            desk.time.set(0.0);
+            desk.notes.set(Vec::new());
+        }
+        let stale = |trouble: &Option<Trouble>| trouble == &Some(Trouble::Stale);
+        let known_to_fail =
+            question.is_some() && refused.with_value(|refused| refused == &question);
+        if desk.trouble.with_untracked(stale) || known_to_fail {
+            desk.waiting.set(false);
+            return question;
+        }
+        desk.waiting.set(question.is_some());
+        // What was wrong before this change need not be wrong any more.
+        if before != question {
+            desk.trouble.set(None);
+        }
+        let Some(asked) = question.clone() else {
+            return question;
+        };
+        let Ok(control) = AbortController::new() else {
+            return question;
+        };
+        let signal = control.signal();
+        running.set_value(Some(control));
+        let is_newest = move || newest.get_value() == turn;
+        let pause = if known.is_some() {
+            PAUSE
+        } else {
+            Duration::ZERO
+        };
+        set_timeout(
+            move || {
+                if !is_newest() {
+                    return;
+                }
+                let looked = (asked.clone(), signal.clone());
+                spawn_local(async move {
+                    let taken = look(desk, number, &looked.0, &looked.1, is_newest).await;
+                    refused.set_value((!taken).then_some(looked.0));
+                });
+                spawn_local(async move {
+                    if let Some((sheet, picture)) =
+                        filmed(desk, number, &asked, &signal, is_newest).await
+                    {
+                        film.update_value(|film| {
+                            // It is large: the browser would keep it for a while.
+                            if let Some(old) = film.replace(picture) {
+                                old.close();
+                            }
+                        });
+                        desk.sheet.set(Some(sheet));
+                        desk.time.update(|time| *time = sheet.again(*time));
+                    }
+                    if is_newest() {
+                        desk.waiting.set(false);
+                    }
+                });
+            },
+            pause,
+        );
+        question
+    });
+}
+
+/// `false` when the version it was asked about is not the newest any more.
+async fn look(
+    desk: Desk,
+    number: u16,
+    question: &Question,
+    signal: &AbortSignal,
+    is_newest: impl Fn() -> bool,
+) -> bool {
+    let address = address(number, "/look");
+    loop {
+        let answer = match ask("POST", &address, Some(question), Some(signal)).await {
+            Ok(answer) => read::<Looked>(answer).await,
+            Err(e) => Err(e),
+        };
+        if !is_newest() {
+            return true;
+        }
+        match answer {
+            Ok(looked) => {
+                if desk.trouble.get_untracked() == Some(Trouble::Lost) {
+                    desk.trouble.set(None);
+                }
+                desk.notes.set(looked.notes);
+                desk.work.update(|work| {
+                    if let Some(work) = work {
+                        work.looked(question, looked.shape);
+                    }
+                });
+                return true;
+            }
+            Err(Trouble::Lost) => {
+                // That something was not saved is more than that.
+                desk.trouble.update(|trouble| {
+                    if !matches!(trouble, Some(Trouble::Refused(_))) {
+                        *trouble = Some(Trouble::Lost);
+                    }
+                });
+                sleep(TRY_AGAIN).await;
+            }
+            Err(Trouble::Stale) => {
+                let work = desk.work;
+                match work.with_untracked(|work| work.as_ref().is_some_and(Work::unsaved)) {
+                    true => desk.trouble.set(Some(Trouble::Stale)),
+                    // Nothing is lost here: the song as it is now.
+                    false => open(desk, number, false),
+                }
+                return false;
+            }
+            Err(trouble) => {
+                desk.trouble.set(Some(trouble));
+                return true;
+            }
+        }
+    }
+}
+
+/// The film of a phrase; what is wrong with it is told by [`look`].
+async fn filmed(
+    desk: Desk,
+    number: u16,
+    question: &Question,
+    signal: &AbortSignal,
+    is_newest: impl Fn() -> bool,
+) -> Option<(Sheet, ImageBitmap)> {
+    // The first question ends the film of somebody else. To do that again and again would leave
+    // both without one.
+    let mut address = address(number, "/film");
+    let wait = format!("{address}?wait=true");
+    loop {
+        let answer = ask("POST", &address, Some(question), Some(signal)).await;
+        if !is_newest() {
+            return None;
+        }
+        let pause = match answer {
+            // Somebody else has asked for a newer one: this one waits its turn.
+            Ok(answer) if answer.status() == 204 => {
+                address.clone_from(&wait);
+                TURN
+            }
+            Ok(answer) => {
+                if desk.trouble.get_untracked() == Some(Trouble::Off) {
+                    desk.trouble.set(None);
+                }
+                let film = picture(&answer).await;
+                return match film {
+                    Ok(film) if is_newest() => Some(film),
+                    Ok((_, old)) => {
+                        old.close();
+                        None
+                    }
+                    Err(e) => {
+                        if is_newest() {
+                            let why = format!("obraz sa nedá ukázať ({e:?})");
+                            desk.trouble.set(Some(Trouble::Refused(why)));
+                        }
+                        None
+                    }
+                };
+            }
+            Err(Trouble::Lost) => TRY_AGAIN,
+            // The film comes as soon as somebody has turned it on.
+            Err(Trouble::Off) => {
+                desk.trouble.set(Some(Trouble::Off));
+                TRY_AGAIN
+            }
+            Err(Trouble::Stale) => return None,
+            Err(trouble) => {
+                desk.trouble.set(Some(trouble));
+                return None;
+            }
+        };
+        sleep(pause).await;
+        if !is_newest() {
+            return None;
+        }
+    }
+}
+
+async fn picture(answer: &Response) -> Result<(Sheet, ImageBitmap), JsValue> {
+    let headers = answer.headers();
+    let fact = |name: &str| headers.get(name).ok().flatten()?.parse().ok();
+    let sheet = Sheet::new(fact).ok_or("no facts about the film")?;
+    let blob: Blob = JsFuture::from(answer.blob()?).await?.dyn_into()?;
+    let bitmap = window().create_image_bitmap_with_blob(&blob)?;
+    let bitmap = JsFuture::from(bitmap).await?.dyn_into()?;
+    Ok((sheet, bitmap))
+}
+
+/// Shows the picture of the moment.
+fn draw(desk: Desk, film: StoredValue<Option<ImageBitmap>, LocalStorage>) {
+    let time = desk.time.get();
+    let (Some(canvas), sheet) = (desk.canvas.get(), desk.sheet.get()) else {
+        return;
+    };
+    let context = canvas.get_context("2d").ok().flatten();
+    let Some(context) = context.and_then(|c| c.dyn_into::<CanvasRenderingContext2d>().ok()) else {
+        return;
+    };
+    let Some(sheet) = sheet else {
+        let [width, height] = [canvas.width(), canvas.height()].map(f64::from);
+        return context.clear_rect(0.0, 0.0, width, height);
+    };
+    if (canvas.width(), canvas.height()) != (sheet.width, sheet.height) {
+        canvas.set_width(sheet.width);
+        canvas.set_height(sheet.height);
+    }
+    let (left, top) = sheet.picture(time);
+    let [left, top, width, height] = [left, top, sheet.width, sheet.height].map(f64::from);
+    film.with_value(|film| {
+        let Some(film) = film else { return };
+        let drawn = context.draw_image_with_image_bitmap_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+            film, left, top, width, height, 0.0, 0.0, width, height,
+        );
+        if let Err(e) = drawn {
+            leptos::logging::error!("the picture cannot be shown: {e:?}");
+        }
+    });
+}
+
+/// Moves the time as long as the film plays.
+fn play(desk: Desk) {
+    fn step(desk: Desk, before: f64) {
+        request_animation_frame(move || {
+            let now = window().performance().map_or(before, |clock| clock.now());
+            // The browser stops this while nobody sees the page.
+            let passed = (now - before).clamp(0.0, 100.0) / 1000.0;
+            let sheet = desk.sheet.get_untracked();
+            if let (Some(sheet), true) = (sheet, desk.playing.get_untracked()) {
+                desk.time.update(|time| *time = sheet.again(*time + passed));
+            }
+            step(desk, now);
+        });
+    }
+    step(desk, f64::MAX);
+}
+
+async fn sleep(time: Duration) {
+    let time = i32::try_from(time.as_millis()).unwrap_or(i32::MAX);
+    let promise = js_sys::Promise::new(&mut |done, _| {
+        // Without a timer it goes on at once, which is still right.
+        if window()
+            .set_timeout_with_callback_and_timeout_and_arguments_0(&done, time)
+            .is_err()
+        {
+            let _ = done.call0(&JsValue::NULL);
+        }
+    });
+    let _ = JsFuture::from(promise).await;
+}
+
+async fn ask<T: Serialize>(
+    method: &str,
+    address: &str,
+    body: Option<&T>,
+    signal: Option<&AbortSignal>,
+) -> Result<Response, Trouble> {
+    let refused = |e: JsValue| Trouble::Refused(format!("{e:?}"));
+    let init = RequestInit::new();
+    init.set_method(method);
+    init.set_signal(signal);
+    if let Some(body) = body {
+        let body = serde_json::to_string(body).map_err(|e| Trouble::Refused(e.to_string()))?;
+        init.set_body(&body.into());
+        let headers = Headers::new().map_err(refused)?;
+        headers
+            .set("content-type", "application/json")
+            .map_err(refused)?;
+        init.set_headers(&headers);
+    }
+    let answer = window().fetch_with_str_and_init(address, &init);
+    let answer = JsFuture::from(answer).await.map_err(|_| Trouble::Lost)?;
+    let answer: Response = answer.dyn_into().map_err(refused)?;
+    match answer.status() {
+        200..300 => Ok(answer),
+        404 => Err(Trouble::Missing),
+        409 => Err(Trouble::Stale),
+        503 => Err(Trouble::Off),
+        _ => {
+            let phrase = answer.headers().get(ELSEWHERE).ok().flatten();
+            match phrase.and_then(|phrase| serde_json::from_str(&phrase).ok()) {
+                Some((track, number)) => Err(Trouble::Elsewhere(track, number)),
+                None => Err(Trouble::Refused(text(&answer).await?)),
+            }
+        }
+    }
+}
+
+async fn text(answer: &Response) -> Result<String, Trouble> {
+    let text = answer.text().map_err(|_| Trouble::Lost)?;
+    let text = JsFuture::from(text).await.map_err(|_| Trouble::Lost)?;
+    Ok(text.as_string().unwrap_or_default())
+}
+
+async fn read<T: DeserializeOwned>(answer: Response) -> Result<T, Trouble> {
+    serde_json::from_str(&text(&answer).await?).map_err(|e| Trouble::Refused(e.to_string()))
+}

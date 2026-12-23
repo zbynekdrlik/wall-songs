@@ -1,6 +1,13 @@
 import { spawn, ChildProcess } from "child_process";
 import { createSocket } from "dgram";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
 import { createServer } from "http";
 import { AddressInfo } from "net";
 import { tmpdir } from "os";
@@ -8,6 +15,23 @@ import { dirname, join, resolve } from "path";
 
 const PROGRAM =
   process.env.WALL_SONGS ?? resolve(__dirname, "../../target/debug/wall-songs");
+
+/** A port nobody uses, so that the tests of two checkouts on one machine do not get the answers of
+ * each other. Not one that the system chooses: it would give the same one to the next connection
+ * of any program before the service is there. */
+export async function freePort(): Promise<number> {
+  const free = (port: number) =>
+    new Promise<boolean>((done) => {
+      const probe = createServer();
+      probe.once("error", () => done(false));
+      probe.listen(port, "0.0.0.0", () => probe.close(() => done(true)));
+    });
+  for (let i = 0; i < 10_000; i++) {
+    const port = 20_000 + ((process.pid + i) % 10_000);
+    if (await free(port)) return port;
+  }
+  throw new Error("no free port");
+}
 
 /** The real program with a root directory and a port of its own. NDI and the MIDI port are pointed
  * at places where they are not, so that every machine shows the same. */
@@ -34,6 +58,10 @@ export class Service {
     const path = join(this.root, name);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
+  }
+
+  read(name: string): string {
+    return readFileSync(join(this.root, name), "utf8");
   }
 
   start(...args: string[]) {

@@ -2,30 +2,25 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::io::Write;
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
-use tracing::{error, info, warn};
+use std::sync::Arc;
+use std::time::Duration;
+use tracing::{error, info};
 use ws_engine::Renderer;
 use ws_midi::{Inputs, System};
+use ws_server::bench::Bench;
 use ws_server::choices::Choices;
 use ws_server::clip::Clip;
 use ws_server::command::{Command, USAGE, parse};
 use ws_server::config::Config;
-use ws_server::engine::Outside;
-use ws_server::hearing::{Hearing, Source as Sound};
-use ws_server::input::{Arrived, Input};
 use ws_server::library::Library;
-use ws_server::notes::Source;
-use ws_server::recording::Recording;
 use ws_server::report::Service;
-use ws_server::resume::{self, Before};
 use ws_server::run::Run;
-use ws_server::texts::Texts;
-use ws_server::{Board, VERSION, ears, engine, event, link, notes, presenter, web};
-use ws_sound::Recorded;
+use ws_server::switch::Switch;
+use ws_server::work::Files;
+use ws_server::{Board, VERSION, contract, web};
 use ws_wire::default_root;
 
 fn main() -> ExitCode {
@@ -45,11 +40,11 @@ fn main() -> ExitCode {
             out,
             notes,
             sound,
-        } => Run::read(notes.as_deref(), sound.as_deref(), chosen(&root))
+        } => Run::read(notes.as_deref(), sound.as_deref(), Choices::left(&root))
             .and_then(|run| still(&root, run, at, &out)),
         Command::Clip(wanted) => clip(&root, &wanted),
         Command::Serve => serve(&root, None),
-        Command::Replay { notes, sound } => replay(&root, &notes, sound.as_deref()),
+        Command::Replay { notes, sound } => serve(&root, Some(Files { notes, sound })),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -82,34 +77,11 @@ fn still(root: &Path, mut run: Run, at: f64, out: &Path) -> Result<(), String> {
 fn clip(root: &Path, wanted: &Clip) -> Result<(), String> {
     let config = wanted.adapt(Config::load(root)?)?;
     let mut library = Library::open(root, &config)?;
-    wanted.write(&mut library, &config, chosen(root))
-}
-
-fn replay(root: &Path, notes: &Path, sound: Option<&Path>) -> Result<(), String> {
-    let start = Arc::new(OnceLock::new());
-    let sound = match sound {
-        Some(file) => Sound::File(Recorded::read(file)?, start.clone()),
-        None => Sound::Nothing,
-    };
-    let source = Source::File {
-        name: notes.display().to_string(),
-        notes: Recording::read(notes)?,
-        start,
-    };
-    serve(root, Some((source, sound)))
-}
-
-/// The types of animation as the operator left them. A preview uses them too, but only the
-/// service changes them.
-fn chosen(root: &Path) -> Choices {
-    Choices::read(root).unwrap_or_else(|e| {
-        warn!(error = e, "nobody knows which types were chosen");
-        Choices::default()
-    })
+    wanted.write(&mut library, &config, Choices::left(root))
 }
 
 #[tokio::main(worker_threads = 2)]
-async fn serve(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> {
+async fn serve(root: &Path, files: Option<Files>) -> Result<(), String> {
     // wgpu tells a lot about itself at `info`.
     let quiet = "info,wgpu_core=warn,wgpu_hal=warn,naga=warn";
     let _logs = ws_logs::start(root, "wall-songs", quiet)?;
@@ -131,62 +103,28 @@ async fn readable(root: &Path) {
     }
 }
 
-async fn run(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> {
+async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
     // A broken file is reported by the engine on the page; for that the page needs a port.
     let loaded = Config::load(root);
-    let broken = loaded.is_err();
+    // What is played from a file needs nobody to follow.
+    let ends = loaded.is_err() && files.is_none();
     let config = loaded.unwrap_or_default();
     let port = config.port;
-    // What is played from a file comes from there alone.
-    let live = files.is_none();
-    let choices = chosen(root);
     // The port comes first: a second wall-songs must end here, before it sends a second stream.
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
     let board = Arc::new(Board::default());
-    let (ears, (source, sound)) = match files {
-        Some(files) => (None, files),
-        None => {
-            let (ears, news) = ears::start(port, root, &board).map_err(|e| e.to_string())?;
-            let port_of_notes = Source::Port(config.midi.port.clone());
-            (Some(ears), (port_of_notes, Sound::Band(news)))
-        }
+    let service = Arc::new(Service::new(config.machine.clone()));
+    let bench = Arc::new(Bench::new(root.into()));
+    let switch = {
+        let (board, bench, service) = (board.clone(), bench.clone(), service.clone());
+        Switch::new(root.into(), files, board, bench, service)
     };
-    // A file has its own beginning.
-    let (before, texts) = match &source {
-        Source::File { notes, .. } => {
-            let texts = Texts::recorded(notes, choices.clone());
-            (Vec::new(), texts)
-        }
-        Source::Port(_) => {
-            let Before { list, live } = resume::before(root, Instant::now(), SystemTime::now());
-            let (ahead, choices) = (Vec::new(), choices.clone());
-            let texts = Texts {
-                live,
-                ahead,
-                choices,
-            };
-            (list, texts)
-        }
-    };
-    let (notes, arriving) = notes::start(source, root, choices, &board)?;
-    let outside = Outside::new(arriving, before, texts, Hearing::new(sound));
-    let running =
-        engine::start(root.to_path_buf(), board.clone(), outside).map_err(|e| e.to_string())?;
-    let inlet = notes.inlet();
-    let ahead = |texts| {
-        if live {
-            let (at, input) = (Instant::now(), Input::Ahead(texts));
-            inlet(Arrived { at, input });
-        }
-    };
-    let slides = async {
-        match live {
-            true => presenter::follow(&config.presenter, &inlet, &board).await,
-            false => std::future::pending().await,
-        }
-    };
+    switch.begin(config).await?;
+    let web = web::router(board, service, switch.inlet(), bench);
+    let web = web.merge(contract::router(switch.clone()));
+    let web = web.into_make_service_with_connect_info::<SocketAddr>();
     info!(port, "the page is served");
     let stopped = async {
         if let Err(e) = tokio::signal::ctrl_c().await {
@@ -194,27 +132,17 @@ async fn run(root: &Path, files: Option<(Source, Sound)>) -> Result<(), String> 
             std::future::pending::<()>().await;
         }
     };
-    let web = {
-        let service = Service::new(config.machine.clone());
-        web::router(board.clone(), service, inlet.clone(), root.to_path_buf())
-    };
-    // The notes of a file come from no other computer.
-    let sender = config.midi.from.as_ref().filter(|_| live);
     tokio::select! {
         served = async { axum::serve(listener, web).await } => {
             served.map_err(|e| e.to_string())?;
         }
-        never = event::follow(&config, &board, ahead) => match never {},
-        never = slides => match never {},
-        never = link::follow(sender, &board) => match never {},
         () = stopped => {}
-        () = readable(root), if broken && live => {
+        never = switch.mend() => match never {},
+        () = readable(root), if ends => {
             info!("config.toml can be read now, the next start takes it");
         }
     }
-    drop(notes);
-    drop(running);
-    drop(ears);
+    switch.end().await;
     Ok(())
 }
 

@@ -2,18 +2,24 @@
 #![cfg(target_arch = "wasm32")]
 
 use leptos::prelude::*;
+use leptos::wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use ws_api::{
-    Engine, EngineState, Event, EventSong, EventState, Midi, Output, OutputState, Presenter,
-    Readiness, Songs, Sound, Status,
+    Engine, EngineState, Event, EventSong, EventState, Midi, Output, OutputState, PowerState,
+    Presenter, Readiness, Songs, Sound, Status,
 };
-use ws_ui::{LOST, Page};
+use ws_ui::{Asked, LOST, Page};
 
 wasm_bindgen_test_configure!(run_in_browser);
 
+fn there(name: &str) -> Option<leptos::web_sys::Element> {
+    document()
+        .query_selector(&format!("[data-testid={name}]"))
+        .unwrap()
+}
+
 fn part(name: &str) -> leptos::web_sys::Element {
-    let found = document().query_selector(&format!("[data-testid={name}]"));
-    found.unwrap().unwrap_or_else(|| panic!("no {name}"))
+    there(name).unwrap_or_else(|| panic!("no {name}"))
 }
 
 fn text(name: &str) -> String {
@@ -25,7 +31,10 @@ async fn the_page_follows_the_state() {
     // Leptos updates the page on its async executor; without one nothing would change.
     let _ = any_spawner::Executor::init_wasm_bindgen();
     let (status, set_status) = signal(None);
-    mount_to_body(move || view! { <Page status=status/> });
+    let asked = RwSignal::new(Asked::default());
+    let taps = RwSignal::new(0);
+    let on = Callback::new(move |()| taps.update(|taps| *taps += 1));
+    mount_to_body(move || view! { <Page status=status asked=asked on=on/> });
     leptos::task::tick().await;
     assert_eq!(text("state"), LOST);
     assert_eq!(part("state").class_name(), "state bad");
@@ -41,6 +50,7 @@ async fn the_page_follows_the_state() {
     set_status.set(Some(Status {
         version: "9.8.7".into(),
         uptime_s: 1,
+        state: PowerState::On,
         engine: Engine {
             state: EngineState::Drawing,
             showing: vec!["Radujme sa!".into()],
@@ -85,13 +95,39 @@ async fn the_page_follows_the_state() {
     assert_eq!(song(0).class_name(), "good");
     assert_eq!(song(0).text_content().unwrap(), "900KoledaPripravená.");
     assert_eq!(song(1).class_name(), "bad");
-    let without = "054Nová <i>Nemá žiadny text.";
+    let without = "054Nová <i>Nemá text: ani frázy pre noty z Abletonu, ani slajdy v Presenteri.";
     assert_eq!(song(1).text_content().unwrap(), without);
     assert!(text("event").contains("bez čísla skladby: Bez čísla"));
+
+    assert!(there("on").is_none(), "it is on");
+
+    // Off: one line and the way back, and nothing about what is not there.
+    let turned = |state| {
+        set_status.update(|status| status.as_mut().unwrap().state = state);
+        leptos::task::tick()
+    };
+    turned(PowerState::Off).await;
+    assert_eq!(text("state"), "VypnutéZapnúť");
+    assert_eq!(part("state").class_name(), "state off");
+    assert_eq!(text("rows"), "");
+    assert!(there("event").is_none());
+    let button: leptos::web_sys::HtmlButtonElement = part("on").dyn_into().unwrap();
+    button.click();
+    assert_eq!(taps.get_untracked(), 1);
+    asked.set(Asked::Waiting);
+    leptos::task::tick().await;
+    assert!(button.disabled(), "one tap is enough");
+    asked.set(Asked::Refused("fps: x".into()));
+    leptos::task::tick().await;
+    assert!(!button.disabled());
+    assert_eq!(text("state"), "VypnutéNedá sa zapnúť: fps: xZapnúť");
+    turned(PowerState::On).await;
+    assert_eq!(text("state"), state.concat());
+    turned(PowerState::Off).await;
+    assert_eq!(text("state"), "VypnutéZapnúť", "the old reason is over");
 
     set_status.set(None);
     leptos::task::tick().await;
     assert_eq!(text("state"), LOST);
-    let event = document().query_selector("[data-testid=event]");
-    assert!(event.unwrap().is_none(), "nobody knows it now");
+    assert!(there("event").is_none(), "nobody knows it now");
 }

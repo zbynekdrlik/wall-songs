@@ -52,7 +52,7 @@ library = "NEW LEVEL"
 ```
 
 - The slide that is on in Presenter is on here, as a whole and with its line breaks, in the style of the song. A new slide sends the old one away; an empty slide leaves the picture empty.
-- A song file with phrases is led by notes, and Presenter's text of that song is not shown unless the operator says so. Every other song is led by Presenter, and phrase notes do nothing for it. A file that has only a style gives its style to the text.
+- A song file with phrases is led by notes, and Presenter's text of that song is not shown unless the operator says so. Every other song is led by Presenter, and phrase notes do nothing for it. A file that has only a style gives its style to the text; one with `led_by = "presenter"` also gives every slide a motion of its own ([`songs.md`](songs.md)).
 - Who really does something on the stage leads. The song note of Ableton changes the song at once; Presenter changes it with the first slide of another song that has a text, not by only choosing a presentation.
 - While Ableton plays the phrases of a song, a slide of another song waits: it comes on when no note has come for 20 seconds, and the next phrase of Ableton cancels it. So a stray click in Presenter changes nothing during a song, and after it you can go on by hand. If Presenter did take over, the next phrase of Ableton brings its song back.
 - Only in `library` does the number of a presentation mean the song with that number here and in Ableton. A presentation of another library is shown too, in the style of the event.
@@ -64,7 +64,7 @@ library = "NEW LEVEL"
 
 A text of Presenter comes as a whole, so its motion is a type: how it comes, what it does while it is on, and how it leaves when the next slide takes its place. The event theme has the list; without one these six are there, the first is the usual one: `Pokojne`, `Zdola`, `Slovo po slove`, `Silno`, `Zľahka`, `Hravo`. They are written in [`assets/types.toml`](../assets/types.toml), and a theme writes its own in the same way.
 
-What counts, from the strongest: the choice on the page `/live` for this song, the choice there for all songs, `type = "Silno"` in the song file, `motion` in the song file, the first type of the theme. The choices are kept in `live.toml` in the folder with `config.toml`; only wall-songs writes that file. The tuned phrases of a song file have motions of their own and no type.
+What counts, from the strongest: the choice on the page `/live` for this song, the choice there for all songs, `type = "Silno"` in the song file, `motion` in the song file, the first type of the theme. The choices are kept in `live.toml` in the folder with `config.toml`; only wall-songs writes that file. The tuned phrases of a song file have motions of their own and no type. When the slides start them (`led_by = "presenter"`), only the choice for this song takes their place; a phrase for which the file says no motion at all follows the choice for all songs too.
 
 ## The page of the operator
 

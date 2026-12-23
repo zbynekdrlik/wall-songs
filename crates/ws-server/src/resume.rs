@@ -206,7 +206,7 @@ mod tests {
         let (id, number) = (Some("163".to_string()), Some(163));
         assert_eq!(want, Want::Text { id, number });
         // Presenter tells after the restart what is on there, which is no news.
-        let song = crate::texts::song_of(&live, None, &Uses::default());
+        let song = crate::texts::song_of(&live, None, &Uses::default(), &[]);
         let on =
             |cues: &Cues, want: &Want, at| -> Option<Playing> { cues.stage(want, &song, at)[0] };
         let tapped = on(&cues, &want, now).unwrap();

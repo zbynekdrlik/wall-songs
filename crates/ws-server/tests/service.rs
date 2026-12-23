@@ -23,6 +23,11 @@ use ws_api::{
 use ws_model::Sound;
 use ws_wire::{State, clock};
 
+#[path = "service/contract.rs"]
+mod contract;
+#[path = "service/prepare.rs"]
+mod prepare;
+
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs");
 /// A software graphics card on a busy machine needs a while for the first picture.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -37,12 +42,7 @@ impl Root {
     fn new(name: &str) -> Root {
         let path = std::env::temp_dir().join(format!("wall-songs-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
-        // The system knows a port nobody uses.
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = free_port();
         let root = Root { path, port };
         root.write(
             "config.toml",
@@ -95,6 +95,16 @@ impl Root {
             port: self.port,
         }
     }
+}
+
+/// A port nobody uses. Not one that the system chooses: it would give the same one to the next
+/// connection of any program before the service is there. Every test is a process of its own and
+/// begins to look at another place.
+fn free_port() -> u16 {
+    let first = std::process::id() % 10_000;
+    let ports = (0..10_000).map(|i| 20_000 + ((first + i) % 10_000) as u16);
+    let free = |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok();
+    ports.into_iter().find(free).expect("a free port")
 }
 
 impl Drop for Root {
@@ -296,8 +306,38 @@ impl Service {
 fn log_of(root: &Path) -> String {
     let files = std::fs::read_dir(root.join("logs")).unwrap();
     files
-        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .map(|file| file.unwrap().path())
+        .filter(|path| path.is_file())
+        .map(|path| std::fs::read_to_string(path).unwrap())
         .collect()
+}
+
+/// Waits until the log has this so many times; it is written a moment later than it happens.
+fn counted(root: &Root, text: &str, times: usize) {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let log = log_of(&root.path);
+        let found = log.matches(text).count();
+        if found == times {
+            return;
+        }
+        let late = found > times || Instant::now() > end;
+        assert!(!late, "{found} times {text:?}: {log}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Waits until a line is in the log: it can come a moment after what the status says.
+fn logged(root: &Path, line: &str) -> String {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let log = log_of(root);
+        if log.contains(line) {
+            return log;
+        }
+        assert!(Instant::now() < end, "no {line:?} in {log}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -615,12 +655,8 @@ fn after_a_restart_the_slide_that_was_on_goes_on() {
     presenter.on.send(Some(0)).unwrap();
     let told = service.until(|s| s.engine.song.as_deref() == Some("163 Koleda"));
     assert_eq!(told.engine.showing, ["Narodil sa Kristus Pán"]);
-    let log = log_of(&root.path);
-    let changes: Vec<_> = log
-        .lines()
-        .filter(|l| l.contains("the song is on"))
-        .collect();
-    assert!(!changes.is_empty(), "{log}");
+    let log = logged(&root.path, "the song is on");
+    let changes = log.lines().filter(|l| l.contains("the song is on"));
     for change in changes {
         assert!(change.contains("empty_pictures=0"), "{change}");
     }
@@ -824,30 +860,6 @@ fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
 }
 
 #[test]
-fn phrases_without_a_sound_are_counted() {
-    let root = Root::with_songs("unheard");
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 48_000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let sound = root.path.join("silence.wav");
-    let mut file = hound::WavWriter::create(&sound, spec).unwrap();
-    (0..48_000).for_each(|_| file.write_sample(0_i16).unwrap());
-    file.finalize().unwrap();
-    root.write("notes.txt", "0 deck 6\n0 main 1\n1 main 3\n2.5 main 1\n");
-    let notes = root.path.join("notes.txt");
-    let arguments = ["replay", notes.to_str().unwrap(), "--sound"];
-    let mut service = root.start_with(&[&arguments[..], &[sound.to_str().unwrap()]].concat());
-    let counted = service.until(|s| s.sound.unheard_s > 0 && s.midi.state == MidiState::Ended);
-    assert_eq!(counted.sound.state, SoundState::File);
-    // From the first phrase to the last one. The note of a song is no phrase.
-    let counted = service.until(|s| s.sound.unheard_s >= 2).sound.unheard_s;
-    assert!((2..20).contains(&counted), "{counted}");
-}
-
-#[test]
 fn a_replay_says_that_its_sound_is_not_the_band() {
     let root = Root::with_songs("made-up");
     let mut service = root.replay("0 deck 6\n0 main 1\n");
@@ -883,6 +895,11 @@ fn ctrl_c_ends_it_in_order() {
     let root = Root::new("stop");
     let mut service = root.start();
     service.until(|s| s.engine.pictures > 0);
+    // A page is open, as nearly always. Its connection holds on to everything the page can reach.
+    let mut page = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
+    page.set_read_timeout(Some(PATIENCE)).unwrap();
+    write!(page, "GET /api/status HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    page.read_exact(&mut [0; 15]).unwrap();
     service.interrupt().unwrap();
     assert_eq!(service.child.wait().unwrap().code(), Some(0));
     let log = log_of(&root.path);

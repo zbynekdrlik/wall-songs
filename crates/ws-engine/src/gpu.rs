@@ -7,6 +7,7 @@
 //! One renderer serves every song: a [`Loader`] puts their letters on the card, and
 //! [`Renderer::change`] says which of them are drawn.
 
+use crate::card::Card;
 use crate::content::Content;
 use crate::glow::{self, Glow, begin, begin_on_black};
 use crate::letters::{Letters, Loader};
@@ -53,9 +54,6 @@ impl Trouble {
 }
 
 pub struct Renderer {
-    adapter: String,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
     trouble: Trouble,
     width: u32,
     height: u32,
@@ -71,33 +69,14 @@ pub struct Renderer {
     /// Buffers that carry no picture now, and the way back for the others.
     free: Receiver<wgpu::Buffer>,
     back: Sender<wgpu::Buffer>,
+    card: Card,
 }
 
 impl Renderer {
     /// Opens the graphics card and loads the letters of `content`.
     pub fn new(content: &Content, width: u32, height: u32) -> Result<Renderer, GpuError> {
-        pollster::block_on(Renderer::open(content, width, height))
-    }
-
-    async fn open(content: &Content, width: u32, height: u32) -> Result<Renderer, GpuError> {
-        // WGPU_BACKEND and the like can override the choice, for tests and for diagnosis.
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let options = wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-            apply_limit_buckets: false,
-        };
-        let adapter = instance
-            .request_adapter(&options)
-            .await
-            .map_err(|e| GpuError::NoCard(e.to_string()))?;
-        let info = adapter.get_info();
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
-            .await
-            .map_err(|e| GpuError::NoCard(format!("{}: {e}", info.name)))?;
+        let card = Card::open()?;
+        let device = &card.device;
         let trouble = Trouble::default();
         let errors = trouble.clone();
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| errors.set(e.to_string())));
@@ -129,18 +108,17 @@ impl Renderer {
         let out_view = out.create_view(&Default::default());
 
         let half = glow::half(width, height);
-        let pipelines = Pipelines::new(&device, [width, height], half);
+        let pipelines = Pipelines::new(device, [width, height], half);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let glow = Glow::new(&device, &pipelines, &sampler, half);
+        let glow = Glow::new(device, &pipelines, &sampler, half);
         let loader = Loader {
-            device: device.clone(),
-            queue: queue.clone(),
             layout: pipelines.glyphs.clone(),
             sampler,
+            card: card.clone(),
         };
         let letters = loader.load(content)?;
         let light_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -162,13 +140,10 @@ impl Renderer {
             back.send(buffer).expect("the ring was just made");
         }
         let renderer = Renderer {
-            adapter: format!("{} ({:?})", info.name, info.backend),
             pipelines,
             loader,
             letters,
             glow,
-            device,
-            queue,
             trouble,
             width,
             height,
@@ -178,6 +153,7 @@ impl Renderer {
             out_view,
             free,
             back,
+            card,
         };
         renderer.trouble.check()?;
         Ok(renderer)
@@ -185,7 +161,7 @@ impl Renderer {
 
     /// The graphics card and the interface it is driven through.
     pub fn adapter(&self) -> &str {
-        &self.adapter
+        &self.card.name
     }
 
     /// What puts the letters of other songs on this graphics card, on any thread.
@@ -211,6 +187,7 @@ impl Renderer {
         let slot = Slot {
             buffer,
             back: self.back.clone(),
+            card: self.card.clone(),
         };
         let shadows = scene.shadows.len() as u32;
         let glyphs = shadows + scene.glyphs.len() as u32;
@@ -228,7 +205,7 @@ impl Renderer {
             ),
             (&self.letters.sparks, 0, bytemuck::cast_slice(&scene.sparks)),
         ] {
-            self.queue.write_buffer(buffer, from, bytes);
+            self.card.queue.write_buffer(buffer, from, bytes);
         }
 
         let pipelines = &self.pipelines;
@@ -237,7 +214,7 @@ impl Renderer {
             pass.set_bind_group(0, &self.letters.group, &[]);
             pass.draw(0..4, glyphs);
         };
-        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mut encoder = self.card.device.create_command_encoder(&Default::default());
         let glows = scene.glows();
         if glows {
             self.glow.spread(&mut encoder, pipelines, |pass| {
@@ -274,7 +251,7 @@ impl Renderer {
             },
             self.out.size(),
         );
-        let Some(submission) = self.queue.submit([encoder.finish()]) else {
+        let Some(submission) = self.card.queue.submit([encoder.finish()]) else {
             self.trouble.check()?;
             return Err(GpuError::Failed("it refused the work".into()));
         };
@@ -288,7 +265,6 @@ impl Renderer {
             slot,
             submission,
             ready,
-            device: self.device.clone(),
             width: self.width,
             height: self.height,
         }))
@@ -318,6 +294,7 @@ impl Renderer {
 struct Slot {
     buffer: wgpu::Buffer,
     back: Sender<wgpu::Buffer>,
+    card: Card,
 }
 
 impl Drop for Slot {
@@ -333,7 +310,6 @@ pub struct Drawn {
     slot: Slot,
     submission: wgpu::SubmissionIndex,
     ready: Receiver<Result<(), wgpu::BufferAsyncError>>,
-    device: wgpu::Device,
     width: u32,
     height: u32,
 }
@@ -342,7 +318,9 @@ impl Drawn {
     /// Waits until the picture is finished. Drawing goes on meanwhile on its own thread.
     pub fn wait(self) -> Result<Picture, GpuError> {
         let lost = |what: String| GpuError::NoPicture(what);
-        self.device
+        self.slot
+            .card
+            .device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(self.submission.clone()),
                 timeout: Some(PATIENCE),

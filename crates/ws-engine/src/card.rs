@@ -1,0 +1,141 @@
+//! The graphics card, which is opened and closed through one door.
+//!
+//! A program has more than one card open: the wall has one, and the page has its own for the
+//! pictures it shows. What lies under wgpu does not bear it when one is opened while another one is
+//! opened or closed. The Vulkan loader 1.4.341 walks its list of cards without a lock, and the
+//! software card of Windows falls in its own compiler; both end the program with a memory fault.
+//! So there is one door for the whole program, and one card at a time goes through it. Drawing
+//! does not touch it.
+//!
+//! wgpu closes a card when the last thing that came from it is gone. Whoever keeps such things
+//! therefore keeps the [`Card`] too, as its last field, so that it is dropped after them.
+
+use crate::gpu::GpuError;
+use std::ops::Deref;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+fn door() -> MutexGuard<'static, ()> {
+    static DOOR: Mutex<()> = Mutex::new(());
+    DOOR.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A clone is the same card.
+#[derive(Clone)]
+pub struct Card(Arc<Closing>);
+
+pub struct Open {
+    /// Its name and the interface it is driven through.
+    pub name: String,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
+/// Empty only while it is dropped.
+struct Closing(Option<Open>);
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        let _door = door();
+        self.0 = None;
+    }
+}
+
+impl Deref for Card {
+    type Target = Open;
+
+    fn deref(&self) -> &Open {
+        self.0.0.as_ref().expect("it is there until the last drop")
+    }
+}
+
+/// A build with debug assertions asks for the debugging of Vulkan, and wgpu then gives names to
+/// things on the card. The loader 1.4.341 walks its list of cards for each name, and that is while
+/// drawing, not at the door. Without it the tests have the same card as the wall.
+fn asked() -> wgpu::InstanceDescriptor {
+    let mut asked = wgpu::InstanceDescriptor::new_without_display_handle();
+    // As in a release build.
+    asked.flags = wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL;
+    asked
+}
+
+impl Card {
+    pub fn open() -> Result<Card, GpuError> {
+        let _door = door();
+        pollster::block_on(Open::new()).map(|open| Card(Arc::new(Closing(Some(open)))))
+    }
+}
+
+impl Open {
+    async fn new() -> Result<Open, GpuError> {
+        // For a diagnosis: WGPU_DEBUG, WGPU_VALIDATION, WGPU_BACKEND and the like.
+        let instance = wgpu::Instance::new(asked().with_env());
+        let options = wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+            apply_limit_buckets: false,
+        };
+        let adapter = instance
+            .request_adapter(&options)
+            .await
+            .map_err(|e| GpuError::NoCard(e.to_string()))?;
+        let info = adapter.get_info();
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .map_err(|e| GpuError::NoCard(format!("{}: {e}", info.name)))?;
+        Ok(Open {
+            name: format!("{} ({:?})", info.name, info.backend),
+            device,
+            queue,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread::{Scope, ScopedJoinHandle, sleep};
+    use std::time::{Duration, Instant};
+    use wgpu::InstanceFlags;
+
+    #[test]
+    fn nothing_on_the_card_gets_a_name() {
+        let flags = asked().flags;
+        assert!(
+            !flags.intersects(InstanceFlags::DEBUG | InstanceFlags::VALIDATION),
+            "{flags:?}"
+        );
+    }
+
+    /// Does it on a thread of its own and says how, once it is done or has waited for long enough.
+    fn waits<'s, T: Send + 's>(
+        scope: &'s Scope<'s, '_>,
+        work: impl FnOnce() -> T + Send + 's,
+    ) -> (bool, ScopedJoinHandle<'s, T>) {
+        let end = Instant::now() + Duration::from_secs(2);
+        let thread = scope.spawn(work);
+        while !thread.is_finished() && Instant::now() < end {
+            sleep(Duration::from_millis(5));
+        }
+        (!thread.is_finished(), thread)
+    }
+
+    #[test]
+    fn one_card_at_a_time_goes_through_the_door() {
+        let card = Card::open().unwrap();
+        let same = card.clone();
+        let waited = std::thread::scope(|scope| {
+            let somebody = door();
+            let (opening, opened) = waits(scope, Card::open);
+            let (still_in_use, _) = waits(scope, move || drop(card));
+            let (closing, closed) = waits(scope, move || drop(same));
+            // Before anything is judged: a card that is dropped here needs the door as well.
+            drop(somebody);
+            opened.join().unwrap().unwrap();
+            closed.join().unwrap();
+            [opening, still_in_use, closing]
+        });
+        assert_eq!(waited, [true, false, true], "opened, still in use, closed");
+    }
+}

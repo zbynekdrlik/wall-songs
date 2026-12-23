@@ -4,13 +4,18 @@
 //!
 //! Every message is one datagram to the loopback address, at the number of the service's page.
 //! Nobody waits: a message that nobody reads is gone, and the next one says everything again.
+//!
+//! The other way there are only files: `[sound]` of `config.toml` and whether wall-songs is on
+//! ([`power`]).
 
 pub mod clock;
+pub mod file;
 mod message;
+pub mod power;
 mod settings;
 
 pub use message::{EVERY, Message, State, VERSION};
-pub use settings::Settings;
+pub use settings::{SLOTS, Settings};
 
 /// Where the configuration, the logs and everything else is unless `--root` says otherwise.
 pub fn default_root() -> std::path::PathBuf {

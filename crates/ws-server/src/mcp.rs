@@ -6,7 +6,7 @@
 //! where they come from (`Origin`), programs do not.
 
 use crate::VERSION;
-use crate::bench::{Bench, Drawn, Phrase};
+use crate::bench::{Bench, Drawn, OFF, Phrase};
 use crate::board::Board;
 use crate::library::SAMPLE_SONG;
 use base64::Engine;
@@ -18,16 +18,17 @@ use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, Stream
 use rmcp::{ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
-use std::path::PathBuf;
 use std::sync::Arc;
+use ws_api::{EngineState, EventState, Status};
 use ws_model::Track;
+use ws_rig::presenter::Presentation;
 
 const GUIDE: &str = include_str!("../../../docs/songs.md");
 const MOTIONS: &str = include_str!("../../../assets/motions.toml");
 const INSTRUCTIONS: &str = "wall-songs draws the animated song texts of a band on an LED wall. \
     Start with `event`: it says which songs the band plays next and which of them have no \
-    animated text, or other words than the slides of Presenter. `guide` says how a song file is \
-    written. Work on a draft and look at it with `draw_phrase` and `draw_row`. The owner decides \
+    animated text, or other words than the slides of Presenter. `slides` gives the texts for a \
+    new song, `guide` says how a song file is written. Work on a draft and look at it with `draw_phrase` and `draw_row`. The owner decides \
     about the texts: show him the pictures before you save anything, because `write_song` puts it \
     on the wall within seconds, also when the song is just being played.";
 
@@ -39,9 +40,8 @@ pub struct Tools {
 
 pub fn service(
     board: Arc<Board>,
-    root: PathBuf,
+    bench: Arc<Bench>,
 ) -> StreamableHttpService<Tools, NeverSessionManager> {
-    let bench = Arc::new(Bench::new(root));
     let tools = Tools { board, bench };
     // Every request stands for itself, so nothing is left behind by a client that goes away.
     let config = StreamableHttpServerConfig::default()
@@ -50,6 +50,12 @@ pub fn service(
         .disable_allowed_hosts()
         .enforce_origin_validation();
     StreamableHttpService::new(move || Ok(tools.clone()), Arc::default(), config)
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct Slides {
+    /// The number of a song of the event.
+    number: u16,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -131,21 +137,42 @@ impl From<Which> for Phrase {
 #[tool_router]
 impl Tools {
     /// The songs of the nearest event in the order in which they are played, and for each of them
-    /// what would be on the wall now: `broken` (its file cannot be used), `textless` (no text at
-    /// all), `deckless` (an animated text, but the song is not in decks.toml, so no note of
-    /// Ableton can start it), `unknown` (no animated text, and Presenter does not answer), `slides` (no animated
-    /// text, the slides of Presenter are shown), `differs` (other words than the slides) or
+    /// what would be on the wall now: `broken` (its file cannot be used), `textless` (nothing can
+    /// start a text: neither phrases for the notes of Ableton nor slides in Presenter), `deckless`
+    /// (an animated text, but the song is not in decks.toml, so the note of Ableton does not
+    /// start it), `unknown` (no animated text, and Presenter does not answer), `slides` (no
+    /// animated text, the slides of Presenter are shown), `differs` (other words than the slides;
+    /// where the slides start the phrases, a slide without a phrase that has all of its words) or
     /// `ready`.
     #[tool(annotations(read_only_hint = true))]
     async fn event(&self) -> Result<String, String> {
-        pretty(&self.board.status().event)
+        pretty(&self.status()?.event)
+    }
+
+    /// The slides that Presenter has for a song of the event, in its order: the texts a new song
+    /// file starts from. An empty one is where nothing is shown.
+    #[tool(annotations(read_only_hint = true))]
+    async fn slides(
+        &self,
+        Parameters(Slides { number }): Parameters<Slides>,
+    ) -> Result<String, String> {
+        self.status()?;
+        let of = |presentation: &Presentation| {
+            let texts = presentation.pages.iter().map(|page| page.text.as_str());
+            json!({ "name": presentation.name, "slides": texts.collect::<Vec<_>>() })
+        };
+        let slides = self.board.event(|desk| desk.presentation(number).map(of));
+        pretty(
+            &slides
+                .ok_or_else(|| format!("no slides of song {number} are known: `event` says why"))?,
+        )
     }
 
     /// The song files, and everything that the service cannot use, with the reason.
     #[tool(annotations(read_only_hint = true))]
     async fn songs(&self) -> Result<String, String> {
+        let broken = self.status()?.songs.broken;
         let files = self.work(Bench::list).await?;
-        let broken = self.board.status().songs.broken;
         pretty(&json!({ "files": files, "broken": broken }))
     }
 
@@ -212,6 +239,21 @@ impl Tools {
         let phrase = which.into();
         let drawn = self.work(move |bench| bench.row(&phrase, from, to, count));
         Ok(shown(drawn.await?))
+    }
+
+    /// Not while it is off or did not start: then it would say that there is no event and nothing
+    /// is broken, only because nobody looks.
+    fn status(&self) -> Result<Status, String> {
+        let status = self.board.status();
+        if status.is_off() {
+            return Err(OFF.into());
+        }
+        let engine = &status.engine;
+        if engine.state == EngineState::Failed && status.event.state == EventState::Off {
+            let why = engine.error.as_deref().unwrap_or_default();
+            return Err(format!("wall-songs does not work now: {why}"));
+        }
+        Ok(status)
     }
 
     /// Files and the graphics card take their time: not on the threads of the page.

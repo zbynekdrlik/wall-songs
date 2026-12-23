@@ -1,0 +1,170 @@
+//! Everything that is there only while wall-songs is on: the drawing with its stream, the notes,
+//! the sound, and whoever is followed. It starts and stops as a whole ([`crate::switch`]), so
+//! that afterwards nothing holds a device or a connection. The page stays.
+
+use crate::board::Board;
+use crate::choices::Choices;
+use crate::config::Config;
+use crate::ears::{self, Ears};
+use crate::engine::{self, Outside, Running};
+use crate::hearing::{Hearing, Source as Sound};
+use crate::input::{Arrived, Inlet, Input};
+use crate::notes::{self, Notes, Source};
+use crate::recording::Recording;
+use crate::resume::{self, Before};
+use crate::texts::Texts;
+use crate::{event, link, presenter};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::{Instant, SystemTime};
+use tokio::task::JoinSet;
+use tracing::error;
+use ws_sound::Recorded;
+
+/// What is played instead of the band.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Files {
+    pub notes: PathBuf,
+    pub sound: Option<PathBuf>,
+}
+
+pub struct Work {
+    /// What it was started with.
+    config: Config,
+    followers: JoinSet<()>,
+    notes: Notes,
+    running: Running,
+    ears: Option<Ears>,
+}
+
+impl Work {
+    /// Reads files and may take a moment. The followers run on the runtime of the caller.
+    pub fn start(
+        root: &Path,
+        config: Config,
+        files: Option<&Files>,
+        board: &Arc<Board>,
+    ) -> Result<Work, String> {
+        let choices = Choices::left(root);
+        let (source, sound, ears) = match files {
+            Some(files) => {
+                let start = Arc::new(OnceLock::new());
+                let sound = match &files.sound {
+                    Some(file) => Sound::File(Recorded::read(file)?, start.clone()),
+                    None => Sound::Nothing,
+                };
+                let name = files.notes.display().to_string();
+                let notes = Recording::read(&files.notes)?;
+                (Source::File { name, notes, start }, sound, None)
+            }
+            None => {
+                let (ears, news) =
+                    ears::start(config.port, root, board).map_err(|e| e.to_string())?;
+                let source = Source::Port(config.midi.port.clone());
+                (source, Sound::Band(news), Some(ears))
+            }
+        };
+        // A file has its own beginning.
+        let (before, texts) = match &source {
+            Source::File { notes, .. } => (Vec::new(), Texts::recorded(notes, choices.clone())),
+            Source::Port(_) => {
+                let Before { list, live } = resume::before(root, Instant::now(), SystemTime::now());
+                let texts = Texts {
+                    live,
+                    ahead: Vec::new(),
+                    choices: choices.clone(),
+                };
+                (list, texts)
+            }
+        };
+        let (notes, arriving) = notes::start(source, root, choices, board)?;
+        let outside = Outside::new(arriving, before, texts, Hearing::new(sound));
+        let running =
+            engine::start(root.into(), board.clone(), outside).map_err(|e| e.to_string())?;
+        // What is played from a file comes from there alone.
+        let inlet = files.is_none().then(|| notes.inlet());
+        Ok(Work {
+            followers: follow(&config, board, inlet),
+            config,
+            notes,
+            running,
+            ears,
+        })
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// For what comes from the page.
+    pub fn inlet(&self) -> Inlet {
+        self.notes.inlet()
+    }
+
+    /// Returns when everything is given back and nobody writes on the board any more.
+    pub async fn stop(self) {
+        let Work {
+            mut followers,
+            notes,
+            running,
+            ears,
+            ..
+        } = self;
+        followers.shutdown().await;
+        // They wait for their threads.
+        let rest = tokio::task::spawn_blocking(move || {
+            drop(notes);
+            drop(running);
+            drop(ears);
+        });
+        if let Err(e) = rest.await {
+            error!(error = %e, "the work did not end in order");
+        }
+    }
+}
+
+/// Without an inlet only the event is followed, for the page.
+fn follow(config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<()> {
+    let mut followers = JoinSet::new();
+    let (event, desk, ahead) = (config.clone(), board.clone(), inlet.clone());
+    followers.spawn(async move {
+        let ahead = |texts| {
+            if let Some(inlet) = &ahead {
+                let (at, input) = (Instant::now(), Input::Ahead(texts));
+                inlet(Arrived { at, input });
+            }
+        };
+        match event::follow(&event, &desk, ahead).await {}
+    });
+    if let Some(inlet) = inlet {
+        let (from, board_of_link) = (config.midi.from.clone(), board.clone());
+        followers.spawn(async move { match link::follow(from.as_ref(), &board_of_link).await {} });
+        let (config, board) = (config.presenter.clone(), board.clone());
+        followers.spawn(async move { match presenter::follow(&config, &inlet, &board).await {} });
+    }
+    followers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Folder;
+
+    #[tokio::test]
+    async fn nobody_has_the_board_after_a_stop() {
+        let root = Folder::new("stop");
+        // The engine starts again and again, and no graphics card is needed.
+        root.write("config.toml", "width = 0");
+        let files = Files {
+            notes: root.write("notes.txt", ""),
+            sound: None,
+        };
+        let board = Arc::new(Board::default());
+        let work = Work::start(&root.0, Config::default(), Some(&files), &board).unwrap();
+        // The follower of the event has begun.
+        tokio::task::yield_now().await;
+        assert!(Arc::strong_count(&board) > 1);
+        work.stop().await;
+        assert_eq!(Arc::strong_count(&board), 1);
+    }
+}

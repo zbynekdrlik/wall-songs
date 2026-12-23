@@ -7,6 +7,7 @@
 use crate::board::Board;
 use crate::config::{Config, PresenterConfig};
 use crate::decks::Decks;
+use crate::words;
 use futures_util::future::join_all;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
@@ -15,7 +16,6 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::sleep;
 use tracing::{info, warn};
-use unicode_normalization::UnicodeNormalization;
 use ws_api::{Event, EventSong, EventState, Readiness};
 use ws_rig::ableset::{self, Told};
 use ws_rig::presenter::{Presentation, Reader};
@@ -31,6 +31,8 @@ pub enum File {
     Broken(String),
     /// The texts of its phrases; none when it has only a style.
     Phrases(Vec<String>),
+    /// The texts of phrases that the slides of Presenter start.
+    Slides(Vec<String>),
 }
 
 /// The song files by the number of the song.
@@ -51,23 +53,34 @@ pub struct Answer {
 
 /// What would be on the wall if the band played this song now.
 pub fn readiness(number: u16, files: &Files, decks: &Decks, slides: &Slides) -> Readiness {
-    let ours = match files.get(&number) {
+    let (texts, by_notes) = match files.get(&number) {
         Some(File::Broken(why)) => return Readiness::Broken { why: why.clone() },
-        Some(File::Phrases(texts)) => words(texts.iter().map(String::as_str)),
-        None => Vec::new(),
+        Some(File::Phrases(texts)) => (&texts[..], true),
+        Some(File::Slides(texts)) => (&texts[..], false),
+        None => (&[][..], true),
     };
     let presentation = slides.get(&number);
     let pages = presentation.into_iter().flatten().flat_map(|p| &p.pages);
-    let theirs = words(pages.map(|page| page.text.as_str()));
+    let pages: Vec<&str> = pages.map(|page| page.text.as_str()).collect();
+    let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let theirs = different(pages.iter().copied());
+    // Without a slide nothing starts what the slides start.
+    let started = by_notes || !theirs.is_empty();
+    let ours = different(texts.iter().copied().filter(|_| started));
     match (ours.is_empty(), theirs.is_empty()) {
         (true, true) if presentation.is_none() => Readiness::Unknown,
         (true, true) => Readiness::Textless,
         (true, false) => Readiness::Slides,
-        // The slides do not need a note, but whoever made the animated text expects to see it.
+        // The slides do not need a note, but whoever made the animated text expects to see it. One
+        // that the slides start needs the note too: it takes the last slide of the song before away.
         (false, _) if !decks.has(number) => Readiness::Deckless,
         (false, true) => Readiness::Ready { compared: false },
         (false, false) => {
-            let (added, missing) = (without(&ours, &theirs), without(&theirs, &ours));
+            let (added, missing) = match by_notes {
+                true => (without(&ours, &theirs), without(&theirs, &ours)),
+                // Here a slide needs a phrase with all of its words.
+                false => (alone(&texts, &pages), alone(&pages, &texts)),
+            };
             if added.is_empty() && missing.is_empty() {
                 Readiness::Ready { compared: true }
             } else {
@@ -79,26 +92,29 @@ pub fn readiness(number: u16, files: &Files, decks: &Decks, slides: &Slides) -> 
 
 /// Every different word once, without its case and its punctuation. The phrases are cut in other
 /// places than the slides and repeat other parts, so only the words can be compared.
-fn words<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut words = Vec::new();
-    for text in texts {
-        // An accent can be a letter of its own.
-        let text = text.nfc().collect::<String>().to_lowercase();
-        // "don't" is one word, however its apostrophe is written.
-        let text = text.replace(['\'', '’', '‘', '`', '´'], "");
-        for word in text.split(|letter: char| !letter.is_alphanumeric()) {
-            if !word.is_empty() && words.iter().all(|known| known != word) {
-                words.push(word.to_string());
-            }
+fn different<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut different = Vec::new();
+    for word in texts.flat_map(words::of) {
+        if !different.contains(&word) {
+            different.push(word);
         }
     }
-    words
+    different
 }
 
 /// Those of the first words that are not among the others.
 fn without(words: &[String], others: &[String]) -> Vec<String> {
     let missing = words.iter().filter(|word| !others.contains(word));
     missing.cloned().collect()
+}
+
+/// The different words of those texts that none of the others has just so.
+fn alone(texts: &[&str], others: &[&str]) -> Vec<String> {
+    let others: Vec<_> = others.iter().map(|text| words::of(text)).collect();
+    let alone = texts
+        .iter()
+        .filter(|text| !others.contains(&words::of(text)));
+    different(alone.copied())
 }
 
 /// Everything known about the event. The readiness follows from the rest at every change.
@@ -167,6 +183,19 @@ impl Desk {
         }
     }
 
+    /// The same for a song that need not be in the event.
+    pub fn readiness(&self, number: u16) -> Readiness {
+        let files = self.files.as_ref();
+        files.map_or(Readiness::Unknown, |(files, decks)| {
+            readiness(number, files, decks, &self.slides)
+        })
+    }
+
+    /// The slides of a song of the event, as far as Presenter told them.
+    pub fn presentation(&self, number: u16) -> Option<&Presentation> {
+        self.slides.get(&number)?.as_deref()
+    }
+
     /// The numbers of the songs, each once.
     pub fn numbers(&self) -> BTreeSet<u16> {
         self.told.songs.iter().map(|song| song.number).collect()
@@ -181,7 +210,7 @@ impl Desk {
         let numbers = self.numbers().into_iter();
         let shown = numbers.filter(|number| match files.get(number) {
             Some(File::Phrases(texts)) => texts.is_empty(),
-            Some(File::Broken(_)) | None => true,
+            Some(File::Broken(_) | File::Slides(_)) | None => true,
         });
         shown
             .filter_map(|number| self.slides.get(&number)?.clone())

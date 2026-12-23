@@ -2,13 +2,13 @@
 
 LED-wall visuals for the live band during songs on the SNV **songs PC**: transitions, audio- and tempo-reactive effects, text effects and song lyrics. It replaces the Resolume set-up the team calls "resolume songs".
 
-Today it is the foundation: a service draws the lyrics of one song (a built-in sample of a public-domain carol) and sends them as the NDI stream `TXT`, 1920 × 1080, 60 pictures a second, with a transparent background. Project rules for contributors and agents: `CLAUDE.md`.
+A service draws the lyrics, moved by the notes of Ableton, the slides of Presenter and the sound of the band, and sends them as the NDI stream `TXT`, 1920 × 1080, 60 pictures a second, with a transparent background. Project rules for contributors and agents: `CLAUDE.md`.
 
 ## Install on Windows
 
 1. Install [NDI 6 Runtime](https://ndi.video). Without it wall-songs draws, but sends nothing and says so.
 2. Unpack the artefact `wall-songs-windows` of a green CI run and run `install.ps1` as administrator. It registers the engine and the icon next to the clock for the user who is logged on, waits until the engine draws, and starts the version before again when it does not.
-3. The page is at `http://<the PC>:8940/`, the state for programs at `/api/status` ([`docs/status.md`](docs/status.md)). The operator has `/live` for a tablet: the texts of the song, and the types of animation ([`docs/notes.md`](docs/notes.md)).
+3. The page is at `http://<the PC>:8940/`, the state for programs at `/api/status` ([`docs/status.md`](docs/status.md)). The settings can be changed and wall-songs turned off and on while it runs, from dcontroller too ([`docs/settings.md`](docs/settings.md)). The operator has `/live` for a tablet: the texts of the song, and the types of animation ([`docs/notes.md`](docs/notes.md)).
 
 Everything is in `C:\ProgramData\wall-songs`:
 
@@ -20,17 +20,21 @@ Everything is in `C:\ProgramData\wall-songs`:
 | The current version and the one before it | `app\<version>\` |
 | The program that listens to the band ([`docs/sound.md`](docs/sound.md)) | `ears\` |
 
-A change of the configuration or the fonts is read when the engine starts; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
+What somebody writes into `config.toml` and new fonts are taken over when wall-songs starts or is turned off and on; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first, one from before 0.1.6 does not know that wall-songs can be off ([`docs/settings.md`](docs/settings.md)), and one from before 0.1.7 cannot read a song file with `led_by`. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
 
 ## Songs
 
 How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.md).
+
+The page `/prepare` shows a phrase as a film and its motions on a timeline, where a person moves them by hand: [`docs/prepare.md`](docs/prepare.md).
 
 ## The next event
 
 With the addresses of AbleSet and Presenter in `config.toml` the page lists the songs that the band plays next, in their order, and says for each of them what would be on the wall. It is an alarm when a song has no text at all, when its file cannot be used, or when nobody can say because Presenter does not give its slides. The others are a hint for whoever prepares the songs: a song that has no animated text yet is shown from its slides, and one whose words differ from the slides may have a mistake on either side.
 
 The event is what is switched on in AbleSet between `MODE GO LIVE 1 !!!` and `MODE REC STOP`. wall-songs only reads there and in Presenter; it never writes and never starts anything.
+
+A song that nobody has prepared gets a ticket by itself. How it is worked: [`docs/new-song.md`](docs/new-song.md).
 
 ## Tools for an AI
 
@@ -43,6 +47,7 @@ claude mcp add --transport http wall-songs http://<the PC>:8940/mcp
 | Tool | |
 |---|---|
 | `event` | The songs of the next event and what each of them lacks |
+| `slides` | The slides of Presenter for a song of the event, the texts a new song file starts from |
 | `songs`, `read_song` | The song files; `read_song` also gives the versions before |
 | `guide` | How a song file is written, with an example and all motions |
 | `draw_phrase`, `draw_row` | A phrase at one moment, or its motion as a row of pictures; also of a draft that is not saved |
@@ -74,4 +79,4 @@ wall-songs clip --phrase 5 --width 1280 --fps 60 --out - |
 
 ## Licences
 
-NDI® is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)). The fonts Anton and Big Shoulders are under the SIL Open Font License, see `assets/fonts`.
+NDI® is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)). The fonts Anton and Big Shoulders are under the SIL Open Font License, see `assets/fonts`. The films of the page for preparation are written with [`jpeg-encoder`](https://github.com/vstroebel/jpeg-encoder): this software is based in part on the work of the Independent JPEG Group.

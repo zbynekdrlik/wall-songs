@@ -1,12 +1,15 @@
-//! `config.toml` in the root directory. Every key is optional.
+//! `config.toml` in the root directory. Every key is optional. What is wrong with a value begins
+//! with its key, also for whoever changes it from outside ([`crate::settings`]).
+
+pub mod edit;
 
 use rig_service::Machine;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use ws_api::DEFAULT_PORT;
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
     pub port: u16,
@@ -28,7 +31,7 @@ pub struct Config {
     pub theme: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct NdiConfig {
     /// The name of the NDI source.
@@ -37,7 +40,7 @@ pub struct NdiConfig {
     pub runtime: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MidiConfig {
     /// How the name of the port begins on which Ableton sends its notes.
@@ -47,8 +50,8 @@ pub struct MidiConfig {
 }
 
 /// Written `name:port` or `address:port`; the port is that of its connection with this computer.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Sender {
     pub name: String,
     pub port: u16,
@@ -70,14 +73,20 @@ impl TryFrom<String> for Sender {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+impl From<Sender> for String {
+    fn from(Sender { name, port }: Sender) -> String {
+        format!("{name}:{port}")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct AbleSetConfig {
     /// `http://name`. Without it nobody knows the songs of the nearest event.
     pub url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct PresenterConfig {
     /// Its address, `http://name` or `http://name:port`. Without it Presenter is not followed.
@@ -138,43 +147,62 @@ impl Config {
 
     /// Reads the configuration of a root directory; a missing file is the default.
     pub fn load(root: &Path) -> Result<Config, String> {
+        let (_, config) = Config::written(root)?;
+        Ok(config.seen_from(root))
+    }
+
+    /// The text of the file and what it says, with its paths as they stand there.
+    pub fn written(root: &Path) -> Result<(String, Config), String> {
         let path = root.join(Config::FILE);
         let told = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
         let text = crate::files::read_text(&path).map_err(|e| told(&e))?;
-        Config::parse(&text.unwrap_or_default(), root).map_err(|e| told(&e))
+        let text = text.unwrap_or_default();
+        let config = Config::parse(&text).map_err(|e| told(&e))?;
+        Ok((text, config))
+    }
+
+    pub fn parse(text: &str) -> Result<Config, String> {
+        let config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        config.check()?;
+        Ok(config)
     }
 
     /// Relative paths are seen from the root directory.
-    fn parse(text: &str, root: &Path) -> Result<Config, String> {
-        let mut config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
-        if !(1..=240).contains(&config.fps) {
-            return Err(format!("fps = {} is not between 1 and 240", config.fps));
-        }
-        if !(16..=8192).contains(&config.width) || !(16..=8192).contains(&config.height) {
-            let Config { width, height, .. } = config;
-            return Err(format!("a picture of {width} x {height} cannot be drawn"));
-        }
-        if config.midi.port.trim().is_empty() {
-            // Every name begins with nothing: it would listen to any port.
-            return Err("midi: the port has no name".into());
-        }
-        if let Some(machine) = &config.machine {
-            check(machine).map_err(|e| format!("machine: {e}"))?;
-        }
-        let addresses = [
-            ("ableset", &config.ableset.url),
-            ("presenter", &config.presenter.url),
-        ];
-        for (name, url) in addresses {
-            if let Some(url) = url.as_ref().filter(|url| !url.starts_with("http://")) {
-                return Err(format!("{name}: {url:?} does not begin with http://"));
-            }
-        }
-        let paths = [&mut config.song, &mut config.theme, &mut config.ndi.runtime];
+    fn seen_from(mut self, root: &Path) -> Config {
+        let paths = [&mut self.song, &mut self.theme, &mut self.ndi.runtime];
         for path in paths.into_iter().flatten() {
             *path = root.join(&path);
         }
-        Ok(config)
+        self
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        for (key, value, least, most) in [
+            ("fps", self.fps, 1, 240),
+            ("width", self.width, 16, 8192),
+            ("height", self.height, 16, 8192),
+        ] {
+            if !(least..=most).contains(&value) {
+                return Err(format!("{key} = {value} is not between {least} and {most}"));
+            }
+        }
+        if self.midi.port.trim().is_empty() {
+            // Every name begins with nothing: it would listen to any port.
+            return Err("midi.port: the port has no name".into());
+        }
+        if let Some(machine) = &self.machine {
+            check(machine).map_err(|e| format!("machine.{e}"))?;
+        }
+        let addresses = [
+            ("ableset.url", &self.ableset.url),
+            ("presenter.url", &self.presenter.url),
+        ];
+        for (key, url) in addresses {
+            if let Some(url) = url.as_ref().filter(|url| !url.starts_with("http://")) {
+                return Err(format!("{key}: {url:?} does not begin with http://"));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -182,14 +210,14 @@ impl Config {
 /// or the address that every PC has for itself would join strangers.
 fn check(machine: &Machine) -> Result<(), String> {
     if machine.name.trim().is_empty() {
-        return Err("the name is blank".into());
+        return Err("name: the name is blank".into());
     }
     for address in &machine.addresses {
         let parsed: Result<Ipv4Addr, _> = address.parse();
         if !parsed.is_ok_and(|ip| !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified())
         {
             return Err(format!(
-                "{address:?} is no address in the rig, like 10.0.0.7"
+                "addresses: {address:?} is no address in the rig, like 10.0.0.7"
             ));
         }
     }
@@ -201,7 +229,7 @@ mod tests {
     use super::*;
 
     fn parse(text: &str) -> Result<Config, String> {
-        Config::parse(text, Path::new("/root"))
+        Ok(Config::parse(text)?.seen_from(Path::new("/root")))
     }
 
     #[test]
@@ -239,12 +267,14 @@ mod tests {
         for (text, reason) in [
             ("fsp = 50", "fsp"),
             ("fps = 0", "fps = 0"),
-            ("fps = 241", "between 1 and 240"),
-            ("width = 15", "15 x 1080"),
-            ("height = 8193", "1920 x 8193"),
+            ("fps = 241", "fps = 241 is not between 1 and 240"),
+            ("width = 15", "width = 15 is not between 16 and 8192"),
+            ("width = 8193", "width = 8193"),
+            ("height = 15", "height = 15"),
+            ("height = 8193", "height = 8193"),
             ("[ndi]\nnme = \"X\"", "nme"),
             ("[midi]\nprt = \"X\"", "prt"),
-            ("[midi]\nport = \" \"", "no name"),
+            ("[midi]\nport = \" \"", "midi.port: the port has no name"),
             ("[midi]\nfrom = \"foh\"", "\"foh\" is not"),
             ("[midi]\nfrom = \"foh:x\"", "\"foh:x\" is not"),
             ("[midi]\nfrom = \":37000\"", "\":37000\" is not"),
@@ -257,27 +287,29 @@ mod tests {
             ("[machine]\nname = \"x\"", "addresses"),
             (
                 "[machine]\nname = \" \"\naddresses = []",
-                "machine: the name",
+                "machine.name: the name",
             ),
             ("[ableset]\nadress = \"X\"", "adress"),
             (
                 "[ableset]\nurl = \"ableset\"",
-                "ableset: \"ableset\" does not",
+                "ableset.url: \"ableset\" does not",
             ),
             ("[presenter]\nlibary = \"X\"", "libary"),
             (
                 "[presenter]\nurl = \"https://x\"",
-                "presenter: \"https://x\" does not",
+                "presenter.url: \"https://x\" does not",
             ),
         ] {
             let error = parse(text).unwrap_err();
             assert!(error.contains(reason), "{text}: {error}");
         }
         assert!(parse("fps = 240\nwidth = 16\nheight = 8192").is_ok());
+        assert!(parse("fps = 1\nwidth = 8192\nheight = 16").is_ok());
         for address in ["songs", "127.0.0.1", "169.254.1.2", "0.0.0.0", "fd00::7"] {
             let text = format!("[machine]\nname = \"x\"\naddresses = [\"10.0.0.7\", {address:?}]");
             let error = parse(&text).unwrap_err();
-            assert!(error.contains(&format!("{address:?} is no")), "{error}");
+            let expected = format!("machine.addresses: {address:?} is no");
+            assert!(error.starts_with(&expected), "{error}");
         }
     }
 
@@ -288,7 +320,9 @@ mod tests {
         let config = parse(text).unwrap();
         assert_eq!(config.midi.port, "Ableton-FOH");
         let (name, port) = ("foh".into(), 37000);
-        assert_eq!(config.midi.from, Some(Sender { name, port }));
+        let sender = Sender { name, port };
+        assert_eq!(String::from(sender.clone()), "foh:37000");
+        assert_eq!(config.midi.from, Some(sender));
         let machine = config.machine.unwrap();
         assert_eq!(
             (machine.name.as_str(), machine.addresses.len()),

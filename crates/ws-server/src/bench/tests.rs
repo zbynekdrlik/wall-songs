@@ -220,6 +220,16 @@ fn a_picture_has_the_shape_of_the_wall() {
     assert_eq!(height(&config(8192, 16), 480), 16);
 }
 
+/// All of them on one sheet.
+fn sheet(pictures: &[Still], columns: usize) -> Still {
+    let size = [pictures[0].width, pictures[0].height];
+    let mut sheet = Sheet::new(pictures.len(), columns, size, GAP);
+    for (place, picture) in pictures.iter().enumerate() {
+        sheet.put(place, picture);
+    }
+    sheet.still
+}
+
 #[test]
 fn a_sheet_is_read_like_a_page() {
     let picture = |value: u8| Still {
@@ -236,7 +246,7 @@ fn a_sheet_is_read_like_a_page() {
     }
     let first: Vec<u8> = sheet.rgba.iter().step_by(4).copied().collect();
     assert_eq!(first, expected);
-    let one = super::sheet(&[picture(10)], 4);
+    let one = self::sheet(&[picture(10)], 4);
     assert_eq!(one, picture(10), "no gap around");
 }
 
@@ -369,12 +379,28 @@ fn a_row_shows_a_phrase_from_its_start_to_its_end() {
 }
 
 #[test]
+fn the_graphics_card_is_open_for_every_size_of_the_wall() {
+    let root = Root::new("ready");
+    let bench = root.bench();
+    let open = || bench.alone().open.keys().copied().collect::<Vec<_>>();
+    // Also with no song at all.
+    bench.get_ready().unwrap();
+    assert_eq!(open(), [[480, 270], [1280, 720]]);
+    root.write("config.toml", WALL);
+    bench.get_ready().unwrap();
+    assert_eq!(open(), [[480, 72], [1280, 192]]);
+    bench.switch(PowerState::Off);
+    assert_eq!(bench.get_ready(), Err(OFF.into()));
+    assert!(open().is_empty());
+}
+
+#[test]
 fn the_graphics_card_stays_open_for_the_next_picture() {
     let root = Root::new("open");
     root.write("config.toml", WALL);
     root.write("songs/900.toml", DAWN);
     let bench = root.bench();
-    let open = || bench.alone().keys().copied().collect::<Vec<_>>();
+    let open = || bench.alone().open.keys().copied().collect::<Vec<_>>();
     let [first, third] = [1, 3].map(|number| phrase(Track::Main, number));
     let before = drawn(&bench, &first, 4.0);
     assert_eq!(open(), [[1280, 192]]);
@@ -391,6 +417,17 @@ fn the_graphics_card_stays_open_for_the_next_picture() {
 
     bench.row(&first, 0.0, None, 2).unwrap();
     assert_eq!(open(), [[480, 72], [1280, 192]]);
+
+    // Until it is switched off.
+    bench.switch(PowerState::Off);
+    assert!(open().is_empty());
+    let refused = bench.picture(&first, 4.0).unwrap_err();
+    assert_eq!(refused, OFF);
+    let no_film = bench.film(&first, bench.turn(false)).unwrap_err();
+    assert_eq!(no_film, OFF);
+    assert!(open().is_empty());
+    bench.switch(PowerState::On);
+    assert!(drawn(&bench, &first, 4.0) == before);
 }
 
 #[test]
@@ -433,4 +470,205 @@ fn what_cannot_be_drawn_is_told() {
     assert_eq!(draft, "this is song 901, not 900");
     let broken = refused(&|phrase| phrase.draft = Some("number = ".into()));
     assert!(broken.contains("cannot be read"), "{broken}");
+}
+
+// Films. Their pictures are those of a row, but as a JPEG: a little different.
+
+/// One second long, on the second track, and slowly out of the dark.
+const SHORT: &str = r#"
+number = 900
+title = "Koleda"
+bpm = 120
+motion = []
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+[[second]]
+number = 1
+text = "Radujme sa!"
+[[second]]
+number = 4
+text = "Veseľme sa!"
+beats = 2.1
+[[second.whole]]
+set = "opacity"
+keys = [{ second = 0, to = 0 }, { second = 1, to = 1 }]
+"#;
+
+/// The picture at a place of a film.
+fn picture_of(film: &Film, place: u32) -> Still {
+    use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options};
+    let options = options::DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&film.jpeg), options);
+    let rgba = decoder.decode().unwrap();
+    let info = decoder.info().unwrap();
+    let sheet = Still {
+        width: info.width.into(),
+        height: info.height.into(),
+        rgba,
+    };
+    let [width, height] = film.size;
+    let rows = film.count.div_ceil(film.columns);
+    let expected = (film.columns * width, rows * height);
+    assert_eq!((sheet.width, sheet.height), expected);
+    let (left, top) = (place % film.columns * width, place / film.columns * height);
+    let points = (0..height).flat_map(|y| (0..width).map(move |x| (left + x, top + y)));
+    Still {
+        width,
+        height,
+        rgba: points.flat_map(|(x, y)| sheet.pixel(x, y)).collect(),
+    }
+}
+
+/// How far two pictures are from each other, for a point and a colour.
+fn difference(one: &Still, other: &Still) -> f64 {
+    let pairs = one.rgba.iter().zip(&other.rgba);
+    let all: u64 = pairs.map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+    all as f64 / one.rgba.len() as f64
+}
+
+#[test]
+fn a_film_shows_the_whole_phrase_picture_by_picture() {
+    let root = Root::new("film");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", SHORT);
+    let bench = root.bench();
+    let last = phrase(Track::Second, 4);
+    let film = bench.film(&last, bench.turn(false)).unwrap().unwrap();
+    // 2.1 beats are 1.05 seconds, and the last picture begins before the end.
+    assert_eq!((film.count, film.columns, film.rate), (27, 16, 25));
+    assert_eq!(film.size, [480, 72]);
+    let all = |picture: &Still| light(picture, [0, 0, 480, 72]);
+    assert_eq!(all(&picture_of(&film, 0)), 0, "it comes out of the dark");
+    // The fourth picture of a row over the same time is the one after 0.6 seconds.
+    let row = decoded(&bench.row(&last, 0.0, Some(0.8), 5).unwrap().png);
+    let there = |x: u32, y: u32| row.pixel(3 * 484 + x, y);
+    let points = (0..72).flat_map(|y| (0..480).map(move |x| (x, y)));
+    let there = Still {
+        width: 480,
+        height: 72,
+        rgba: points.flat_map(|(x, y)| there(x, y)).collect(),
+    };
+    let far = |place| difference(&picture_of(&film, place), &there);
+    let [before, same, after] = [far(5), far(15), far(26)];
+    assert!(
+        same < 1.5 && before > 2.0 * same && after > 2.0 * same,
+        "{before} {same} {after}"
+    );
+
+    // It is drawn on the card for the small pictures, and a draft is drawn as well.
+    assert_eq!(
+        bench.alone().open.keys().copied().collect::<Vec<_>>(),
+        [[480, 72]]
+    );
+    let draft = Phrase {
+        draft: Some(SHORT.replace("beats = 2.1", "beats = 1")),
+        ..last
+    };
+    let film = bench.film(&draft, bench.turn(false)).unwrap().unwrap();
+    assert_eq!((film.count, film.columns), (13, 13));
+}
+
+#[test]
+fn a_film_ends_when_a_newer_one_is_asked_for() {
+    let root = Root::new("newer");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", DAWN);
+    let bench = root.bench();
+    let third = phrase(Track::Main, 3);
+    let [older, newer] = [bench.turn(false), bench.turn(false)];
+    assert_eq!((older, newer), (1, 2));
+    assert_eq!(bench.turn(true), newer, "who waits ends no film");
+    assert_eq!(bench.film(&third, older), Ok(None));
+    std::thread::scope(|scope| {
+        // Eight seconds are 200 pictures.
+        let film = scope.spawn(|| bench.film(&third, newer));
+        while bench.cards.try_lock().is_ok() {
+            assert!(!film.is_finished(), "it did not wait for the newer one");
+            std::thread::yield_now();
+        }
+        bench.turn(false);
+        assert_eq!(film.join().unwrap(), Ok(None));
+    });
+    // The card is still there for the next one.
+    let first = phrase(Track::Second, 1);
+    assert!(bench.row(&first, 0.0, None, 2).is_ok());
+}
+
+#[test]
+fn a_film_that_cannot_be_drawn_is_told() {
+    let root = Root::new("nofilm");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", SHORT);
+    let bench = root.bench();
+    let refused = |phrase: &Phrase| bench.film(phrase, bench.turn(false)).unwrap_err();
+    let missing = refused(&phrase(Track::Main, 4));
+    assert_eq!(missing, "song 900 has no main phrase 4");
+    let draft = Phrase {
+        draft: Some(SHORT.replace("motion = []", "motion = \"nowhere\"")),
+        ..phrase(Track::Main, 1)
+    };
+    assert!(refused(&draft).contains("nowhere"));
+}
+
+#[test]
+fn a_film_has_a_picture_for_every_twenty_fifth_of_a_second() {
+    let counts = [0.001, 0.04, 0.05, 1.0, 1.01, 9.99, 10.0, 10.5, 3600.0].map(pictures_in);
+    assert_eq!(counts, [1, 1, 2, 25, 26, 250, 250, 250, 250]);
+}
+
+#[test]
+fn a_picture_too_large_for_a_jpeg_is_told() {
+    let picture = |width: u32, height: u32| Still {
+        width,
+        height,
+        rgba: vec![0; width as usize * height as usize * 4],
+    };
+    assert!(jpeg(&picture(65_535, 1)).is_ok());
+    let error = "65536 x 1 is too large";
+    assert_eq!(jpeg(&picture(65_536, 1)).unwrap_err(), error);
+    assert!(jpeg(&picture(1, 65_536)).is_err());
+}
+
+#[test]
+fn a_phrase_alone_is_the_song_without_the_others() {
+    let song = Song::from_toml(DAWN).unwrap();
+    let texts = |song: &Song| {
+        let texts = |phrases: &[ws_model::Phrase]| {
+            let texts = phrases.iter().map(|phrase| phrase.text.clone());
+            texts.collect::<Vec<_>>()
+        };
+        (texts(&song.main), texts(&song.second))
+    };
+    let main = alone(song.clone(), Track::Main, 0);
+    assert_eq!(
+        texts(&main),
+        (vec!["Narodil sa Kristus Pán".into()], vec![])
+    );
+    let main = alone(song.clone(), Track::Main, 1);
+    assert_eq!(texts(&main), (vec!["Radujme sa!".into()], vec![]));
+    let second = alone(song.clone(), Track::Second, 0);
+    assert_eq!(texts(&second), (vec![], vec!["Veseľme sa!".into()]));
+    assert_eq!((second.bpm, &second.motion), (song.bpm, &song.motion));
+}
+
+#[test]
+fn a_song_is_rewritten_from_what_is_there_now() {
+    let root = Root::new("rewrite");
+    root.write("songs/900.toml", DAWN);
+    let bench = root.bench();
+    let mut seen = String::new();
+    let written = bench.rewrite(|library| {
+        seen = bench.read_of(library, 900, 0)?;
+        Ok::<_, String>(seen.replace("beats = 4", "beats = 5"))
+    });
+    let written = written.unwrap();
+    assert_eq!(seen, DAWN);
+    assert_eq!(root.read(&written.kept.unwrap()), DAWN);
+    assert!(root.read("songs/900.toml").contains("beats = 5"));
+    let refused = bench.rewrite(|_| Err::<String, _>("no".to_string()));
+    assert_eq!(refused, Err("no".into()));
+    let broken = bench.rewrite(|_| Ok::<_, String>("number = ".into()));
+    assert!(broken.unwrap_err().contains("cannot be read"));
+    assert_eq!(root.songs().len(), 2);
 }

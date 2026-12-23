@@ -101,6 +101,50 @@ fn an_animated_text_that_no_note_can_start_is_not_ready() {
 }
 
 #[test]
+fn a_text_that_the_slides_start_needs_them() {
+    let tuned = |texts: &[&str]| File::Slides(texts.iter().map(|text| text.to_string()).collect());
+    let ours = || Some(tuned(&[BORN]));
+    assert_eq!(of(ours(), Some(presentation(900, &[BORN]))), COMPARED);
+    assert_eq!(of(ours(), None), Readiness::Unknown);
+    for nothing in [None, presentation(900, &[""])] {
+        assert_eq!(of(ours(), Some(nothing)), Readiness::Textless);
+    }
+    // Without its deck the note of the song says nothing: the last slide of the song before stays.
+    let files = Files::from([(899, tuned(&[BORN]))]);
+    let slides = Slides::from([(899, presentation(899, &[BORN]))]);
+    let without_deck = readiness(899, &files, &decks(), &slides);
+    assert_eq!(without_deck, Readiness::Deckless);
+}
+
+#[test]
+fn a_slide_is_ready_only_with_a_phrase_that_has_all_of_its_words() {
+    let of = |texts: &[&str], slides: &[&str]| {
+        let texts = texts.iter().map(|text| text.to_string());
+        of(
+            Some(File::Slides(texts.collect())),
+            Some(presentation(900, slides)),
+        )
+    };
+    assert_eq!(
+        of(
+            &[BORN, JOY],
+            &[JOY, "", "NARODIL SA\nKristus Pán - veseľme sa"]
+        ),
+        COMPARED
+    );
+    assert_eq!(of(&[BORN], &[BORN, "Haj"]), differs(&[], &["haj"]));
+    assert_eq!(of(&[BORN, "Haj"], &[BORN]), differs(&["haj"], &[]));
+    // Somebody has cut a slide in two: neither half moves as the phrase any more.
+    let words = ["narodil", "sa", "kristus", "pán", "veseľme"];
+    let cut = ["Narodil sa Kristus Pán", "veseľme sa"];
+    assert_eq!(of(&[BORN], &cut), differs(&words, &words));
+    assert_eq!(
+        of(&[JOY], &["Sa radujme"]),
+        differs(&["radujme", "sa"], &["sa", "radujme"])
+    );
+}
+
+#[test]
 fn the_words_count_and_not_how_they_are_cut_written_or_repeated() {
     let slides = presentation(900, &["Narodil sa\nKristus Pán!", "Haj, haj. Don’t go"]);
     let of = |texts: &[&str]| of(Some(file(texts)), Some(slides.clone()));
@@ -220,7 +264,7 @@ fn what_presenter_does_not_say_is_as_it_was_known_last() {
 #[test]
 fn the_slides_of_every_song_without_an_animated_text_are_prepared() {
     let mut desk = Desk::default();
-    desk.setlist(event(&[904, 900, 901, 902, 903, 900]));
+    desk.setlist(event(&[904, 900, 901, 902, 903, 900, 905]));
     let slides = Slides::from([(904, presentation(904, &[JOY]))]);
     desk.slides(answered(slides));
     // The files may have a text for it: they were not read yet.
@@ -231,16 +275,17 @@ fn the_slides_of_every_song_without_an_animated_text_are_prepared() {
             (900, file(&[])),
             (901, file(&[JOY])),
             (902, File::Broken("x".into())),
+            (905, File::Slides(vec![JOY.into()])),
         ]),
         decks(),
     );
-    let numbers = [900, 901, 902, 904, 905];
+    let numbers = [900, 901, 902, 904, 905, 906];
     let slides = numbers.map(|number| (number, presentation(number, &[JOY])));
     desk.slides(answered(slides.into_iter().chain([(903, None)]).collect()));
     let ahead = desk.ahead();
-    // 900 is played twice, 903 has no slides, 905 is not in the event.
+    // 900 is played twice, 903 has no slides, 906 is not in the event.
     let numbers: Vec<_> = ahead.iter().map(|text| text.number.unwrap()).collect();
-    assert_eq!(numbers, [900, 902, 904]);
+    assert_eq!(numbers, [900, 902, 904, 905]);
 }
 
 /// The site as the test wants it: the names of the setlist, the presentations of the library by

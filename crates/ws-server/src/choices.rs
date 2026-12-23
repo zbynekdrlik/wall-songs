@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use tracing::warn;
 
 /// One choice of the operator.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +74,14 @@ impl Choices {
         self.all.as_deref()
     }
 
+    /// As the operator left them. A preview uses them too, but only the service changes them.
+    pub fn left(root: &Path) -> Choices {
+        Choices::read(root).unwrap_or_else(|e| {
+            warn!(error = e, "nobody knows which types were chosen");
+            Choices::default()
+        })
+    }
+
     /// Those of the last run. A missing file is no choice.
     pub fn read(root: &Path) -> Result<Choices, String> {
         let file = &root.join(FILE);
@@ -81,14 +90,10 @@ impl Choices {
         toml::from_str(&text.unwrap_or_default()).map_err(|e| told(&e))
     }
 
-    /// Whoever reads the file sees the old one or the new one, never a half of it.
     fn write(&self, file: &Path) -> Result<(), String> {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         let text = format!("# Written by wall-songs: what was chosen on the page /live.\n{text}");
-        let new = file.with_extension("toml.new");
-        std::fs::write(&new, text)
-            .and_then(|()| std::fs::rename(&new, file))
-            .map_err(|e| format!("{}: {e}", file.display()))
+        ws_wire::file::replace(file, &text).map_err(|e| format!("{}: {e}", file.display()))
     }
 }
 

@@ -2,7 +2,7 @@
 
 use crate::lane::Lane;
 use crate::motion::{Lanes, Library, Motions, Uses};
-use crate::moves::{Frame, Moves};
+use crate::moves::{Blocks, Frame, Moves};
 use crate::style::{StylePatch, Theme};
 use serde::Deserialize;
 use unicode_segmentation::UnicodeSegmentation;
@@ -39,6 +39,17 @@ pub enum SecondPlace {
     Below,
 }
 
+/// Who starts the phrases of a song.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LedBy {
+    /// Ableton, with a note for every phrase.
+    #[default]
+    Notes,
+    /// Presenter: a slide with the words of a phrase moves as that phrase says.
+    Presenter,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Song {
@@ -46,6 +57,8 @@ pub struct Song {
     pub number: u16,
     pub title: String,
     pub bpm: f64,
+    #[serde(default)]
+    pub led_by: LedBy,
     /// What this song changes on the theme.
     #[serde(default)]
     pub style: StylePatch,
@@ -120,15 +133,36 @@ impl Song {
         }
     }
 
+    /// The motions with a name that its phrases can use: its own ones, those of the event and
+    /// those that come with wall-songs.
+    pub fn library(&self, theme: &Theme) -> Library {
+        Library::shipped().with(&theme.motions).with(&self.motions)
+    }
+
+    /// The motions that a phrase uses: its own, else those of the song, else those of the event.
+    pub fn uses<'a>(&'a self, theme: &'a Theme, phrase: &'a Phrase) -> &'a Uses {
+        static NOTHING: Uses = Uses(Vec::new());
+        let usual = self.motion.as_ref().or(theme.motion.as_ref());
+        phrase.motion.as_ref().or(usual).unwrap_or(&NOTHING)
+    }
+
+    /// When the motions of a phrase work, by its place in its track.
+    pub fn blocks(&self, theme: &Theme, track: Track, place: usize) -> Result<Blocks, SongError> {
+        let phrase = &self.track(track)[place];
+        let uses = self.uses(theme, phrase);
+        let (library, frame) = (self.library(theme), phrase.frame(self.bpm));
+        let length = phrase.seconds_alone(self.bpm);
+        Blocks::new(uses, &library, &phrase.lanes(), &frame, length)
+            .map_err(|problem| self.problem(track, phrase, problem))
+    }
+
     /// The motion of every phrase, by track, with the motions of the event and of the song.
     pub fn moves(&self, theme: &Theme) -> Result<[Vec<Moves>; 2], SongError> {
-        let library = Library::shipped().with(&theme.motions).with(&self.motions);
-        let nothing = Uses::default();
-        let usual = self.motion.as_ref().or(theme.motion.as_ref());
+        let library = self.library(theme);
         let of = |track: Track| {
             let phrases = self.track(track).iter();
             let moves = phrases.map(|phrase| {
-                let uses = phrase.motion.as_ref().or(usual).unwrap_or(&nothing);
+                let uses = self.uses(theme, phrase);
                 Moves::new(uses, &library, &phrase.lanes(), &phrase.frame(self.bpm))
                     .map_err(|problem| self.problem(track, phrase, problem))
             });
@@ -152,6 +186,12 @@ impl Song {
             return Err(SongError::Song {
                 song: self.number,
                 problem: format!("the tempo is {} beats a minute", self.bpm),
+            });
+        }
+        if self.led_by == LedBy::Presenter && !self.second.is_empty() {
+            return Err(SongError::Song {
+                song: self.number,
+                problem: "Presenter shows one text at a time, so it leads only [[main]]".into(),
             });
         }
         for track in Track::ALL {
@@ -332,6 +372,16 @@ mod tests {
     }
 
     #[test]
+    fn notes_lead_a_song_unless_it_says_presenter_which_has_one_track() {
+        let text = |track| format!("[[{track}]]\nnumber = 1\ntext = \"a\"");
+        assert_eq!(song(&text("second")).unwrap().led_by, LedBy::Notes);
+        let slides = |track| format!("led_by = \"presenter\"\n{}", text(track));
+        assert_eq!(song(&slides("main")).unwrap().led_by, LedBy::Presenter);
+        let second = refused(&slides("second"));
+        assert!(second.contains("leads only [[main]]"), "{second}");
+    }
+
+    #[test]
     fn a_length_must_be_positive() {
         for beats in ["0", "-1", "nan", "inf"] {
             let text = format!("[[main]]\nnumber = 1\ntext = \"a\"\nbeats = {beats}");
@@ -396,6 +446,35 @@ mod tests {
             [5.0, 4.0, 0.0],
             "the song's own b counts, not that of the event"
         );
+    }
+
+    #[test]
+    fn the_blocks_of_a_phrase_know_its_motions_and_its_length() {
+        let text = "[[motions.a.whole]]\nset = \"glow\"\nkeys = [{ beat = 0, to = 1 }, { beat = 3, to = 0 }]\n\
+                    [[main]]\nnumber = 1\ntext = \"x\"\n\
+                    [[second]]\nnumber = 7\ntext = \"x\"\nbeats = 6\nmotion = [\"a\", \"leave\"]\n\
+                    [[second.whole]]\nset = \"y\"\nkeys = [{ beat = 1, to = 1 }, { beat = 2, to = 0 }]";
+        let song = song(text).unwrap();
+        let theme = theme("motion = \"breathe\"");
+        // 120 beats a minute.
+        let blocks = song.blocks(&theme, Track::Second, 0).unwrap();
+        let times = |block: &crate::Block| [block.from, block.to];
+        assert_eq!(blocks.length, 3.0);
+        let named: Vec<_> = blocks.named.iter().flatten().map(times).collect();
+        assert_eq!(named, [[0.0, 1.5], [2.75, 3.0]]);
+        assert_eq!(blocks.own.as_ref().map(times), Some([0.5, 1.0]));
+        // The motion of the event, and the length that a phrase without one has.
+        let blocks = song.blocks(&theme, Track::Main, 0).unwrap();
+        assert_eq!((blocks.length, blocks.own), (4.0, None));
+        let named: Vec<_> = blocks.named.iter().flatten().map(times).collect();
+        assert_eq!(named, [[0.0, 4.0]]);
+
+        let broken = super::Song::from_toml(
+            "number = 1\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 4\ntext = \"x\"\nmotion = \"slm\"",
+        );
+        let error = broken.unwrap().blocks(&theme, Track::Main, 0).unwrap_err();
+        let told = "song 1, main track, phrase 4: there is no motion \"slm\"";
+        assert!(error.to_string().starts_with(told), "{error}");
     }
 
     #[test]

@@ -16,6 +16,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
+use ws_wire::power::{self, PowerState};
 use ws_wire::{EVERY, Message, State, default_root};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -90,6 +91,8 @@ fn listen(root: &Path) -> Result<(), String> {
         device: None,
         state: State::Unset,
         trouble: None,
+        switch: PowerState::On,
+        unread: None,
     };
     let (mut look, mut tell) = (Instant::now(), Instant::now());
     loop {
@@ -144,6 +147,10 @@ struct Ears {
     state: State,
     /// Why the configuration cannot be taken over, or why there is no device for it.
     trouble: Option<String>,
+    /// Whether wall-songs is on, as it could be read the last time.
+    switch: PowerState,
+    /// Why it cannot be read now.
+    unread: Option<String>,
 }
 
 impl Ears {
@@ -169,7 +176,32 @@ impl Ears {
         }
     }
 
+    /// Whether nobody wants to hear the band. A file that cannot be read changes nothing.
+    fn off(&mut self) -> bool {
+        let read = power::read(&self.root);
+        let unread = read.as_ref().err().cloned();
+        if unread != self.unread {
+            if let Some(error) = &unread {
+                warn!(error, state = self.switch.name(), "it stays as it is");
+            }
+            self.unread = unread;
+        }
+        if let Ok(state) = read
+            && state != self.switch
+        {
+            info!(state = state.name(), "wall-songs is switched");
+            self.switch = state;
+        }
+        self.switch == PowerState::Off
+    }
+
     fn follow(&mut self) -> Result<(), String> {
+        if self.off() {
+            // The device leaves the Dante network. Its settings are read again when it is on.
+            self.device = None;
+            self.file.sound = None;
+            return Ok(());
+        }
         let file = File::read(&self.root)?;
         if file.sound != self.file.sound {
             // The old one has to be gone first: both would want the same name and ports.

@@ -609,6 +609,21 @@ mod tests {
     }
 
     #[test]
+    fn a_text_that_breathes_lives_on_while_the_band_is_silent() {
+        let song = "number = 900\ntitle = \"x\"\nbpm = 120\nmotion = \"breathe\"\n\
+                    [[main]]\nnumber = 1\ntext = \"Radujme sa!\"\nbeats = 40";
+        let theme = Theme::from_toml(SAMPLE_THEME).unwrap();
+        let song = prepare(Song::from_toml(song).unwrap(), &theme, &Fonts::built_in()).unwrap();
+        let picture = |tenth: u32| {
+            let seconds = f64::from(tenth) / 10.0;
+            alone(&song, seconds, Some([Sound::SILENCE; 2]))
+        };
+        for tenth in 0..150 {
+            assert!(picture(tenth) != picture(tenth + 1), "{tenth} tenths");
+        }
+    }
+
+    #[test]
     fn the_made_up_sound_strikes_on_the_beat_and_fades_before_the_next() {
         let strengths = |seconds| {
             let sound = pulse(seconds, 120.0);

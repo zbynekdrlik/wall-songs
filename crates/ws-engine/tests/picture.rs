@@ -743,3 +743,30 @@ fn a_still_is_written_as_a_png_with_its_alpha() {
     assert_eq!(read, still.rgba);
     assert_eq!(still.pixel(1, 0), [0; 4]);
 }
+
+/// The page gets a card of its own while the wall is drawn, and a changed setting closes the card
+/// of the wall and opens another one. Neither the Vulkan loader 1.4.341 nor the software card of
+/// Windows bears that at the same moment: the program ends with a memory fault.
+#[test]
+fn cards_are_opened_and_closed_while_others_draw() {
+    let _turn = turn();
+    let content = content(
+        &theme("#ffffff", "#000000"),
+        "[[main]]\nnumber = 1\ntext = \"Haj\"",
+    );
+    let scene = content.scene(&on(0, 1.0), &Sound::default());
+    let again = |pictures| {
+        for _ in 0..15 {
+            let mut card = Renderer::new(&content, WIDTH / 4, HEIGHT / 4).unwrap();
+            let first = card.still(&scene).unwrap();
+            for _ in 1..pictures {
+                assert!(card.still(&scene).unwrap() == first);
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        for pictures in [1, 1, 20] {
+            scope.spawn(move || again(pictures));
+        }
+    });
+}

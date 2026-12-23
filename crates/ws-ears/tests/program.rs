@@ -5,6 +5,7 @@ use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
+use ws_wire::power::{self, PowerState};
 use ws_wire::{Message, State, clock};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs-ears");
@@ -166,6 +167,44 @@ fn it_follows_the_configuration_and_tells_what_it_hears() {
     ears.configure("");
     ears.until(|message| message.state == State::Unset);
     ears.log_with("wall-songs-ears starting");
+}
+
+#[test]
+fn while_it_is_off_there_is_no_device() {
+    let ears = Ears::start("off");
+    ears.configure("[sound]\ndevice = \"wall-off\"\ninterface = \"127.0.0.1\"");
+    let listens = |message: &Message| message.state == State::Unconnected;
+    let nothing = |message: &Message| message.state == State::Unset && message.device.is_none();
+    ears.until(listens);
+    power::write(&ears.root, PowerState::Off).unwrap();
+    ears.until(nothing);
+    // Nothing brings it back but the switch, and a mistake in the configuration is not its own.
+    ears.configure("[sound]\ndevice = 1");
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end {
+        let message = ears.hear();
+        assert!(nothing(&message), "{message:?}");
+    }
+    ears.configure("[sound]\ndevice = \"wall-off\"\ninterface = \"127.0.0.1\"");
+    power::write(&ears.root, PowerState::On).unwrap();
+    ears.until(listens);
+    // A file that cannot be read switches nothing off.
+    std::fs::write(ears.root.join("state.json"), "off").unwrap();
+    ears.log_with("it stays as it is error=\"state.json: state: ");
+    let now = clock::now();
+    let after = ears.until(|message| message.sound.is_some_and(|(at, _)| at > now));
+    assert_eq!(after.state, State::Unconnected);
+    // Nor on.
+    power::write(&ears.root, PowerState::Off).unwrap();
+    ears.until(nothing);
+    let odd = r#"{"state":"never"}"#;
+    std::fs::write(ears.root.join("state.json"), odd).unwrap();
+    ears.log_with("unknown variant `never`");
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end {
+        let message = ears.hear();
+        assert!(nothing(&message), "{message:?}");
+    }
 }
 
 #[test]

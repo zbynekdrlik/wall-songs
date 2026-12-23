@@ -1,0 +1,190 @@
+//! What the page for a song says in words.
+
+use super::work::Work;
+use crate::LOST;
+use ws_api::prepare::{Block, Kind, Phrase, Track};
+
+/// What the picture may lack: all that an engine notes about a phrase is about its letters.
+pub const LETTERS_LACK: &str = "Na stene to bude vyzerať inak: písmo skladby tu chýba alebo \
+                                nevie napísať niektorý znak.";
+
+/// Why something did not work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trouble {
+    /// Somebody else has written the song since it was opened.
+    Stale,
+    Lost,
+    /// wall-songs is off: nothing is drawn.
+    Off,
+    /// There is no file of this song.
+    Missing,
+    /// This phrase can be changed like that only in the song file.
+    Elsewhere(Track, u16),
+    /// The service says why.
+    Refused(String),
+}
+
+impl Trouble {
+    pub fn text(&self) -> String {
+        match self {
+            Trouble::Stale => {
+                "Skladbu medzitým zmenil niekto iný. Tvoje zmeny sa do nej už nedajú \
+                               uložiť. Načítaj ju znova a urob ich ešte raz."
+                    .into()
+            }
+            Trouble::Lost => format!("{LOST}. Skúša sa znova."),
+            Trouble::Off => "wall-songs je vypnutý, preto tu nie je ukážka. Zapneš ho na stránke \
+                             stavu."
+                .into(),
+            Trouble::Missing => "Táto skladba nemá súbor. Pripraví ho AI.".into(),
+            Trouble::Elsewhere(_, phrase) => format!(
+                "Toto sa vo fráze {phrase} dá zmeniť len priamo v súbore skladby. \
+                 Vráť to späť a popros o to AI."
+            ),
+            Trouble::Refused(why) => format!("Takto to nejde: {why}"),
+        }
+    }
+}
+
+/// What the page says about what is saved.
+pub fn saved(work: &Work, busy: bool) -> String {
+    match (work.mistake(), work.unsaved(), work.is_before()) {
+        _ if busy => "Pracuje sa…".into(),
+        (Some(mistake), ..) => format!("Nedá sa uložiť: {mistake}"),
+        (None, false, _) => "Všetko je uložené.".into(),
+        (None, true, false) => "Máš neuložené zmeny.".into(),
+        (None, true, true) => "Toto je predošlá verzia. Platiť bude, až keď ju uložíš.".into(),
+    }
+}
+
+/// A number with a decimal comma and no more digits than it needs.
+fn number(value: f64) -> String {
+    let short = format!("{value:.2}");
+    let short = short.trim_end_matches('0').trim_end_matches('.');
+    short.replace('.', ",")
+}
+
+/// A length in beats: 1 doba, 2 doby, 5 dôb, 4,5 doby.
+pub fn beats(value: f64) -> String {
+    let text = number(value);
+    let name = match text.as_str() {
+        "1" => "doba",
+        "2" | "3" | "4" => "doby",
+        part if part.contains(',') => "doby",
+        _ => "dôb",
+    };
+    format!("{text} {name}")
+}
+
+/// A time of the film.
+pub fn seconds(value: f64) -> String {
+    format!("{value:.1} s").replace('.', ",")
+}
+
+pub fn length(phrase: &Phrase) -> String {
+    let beats = beats(phrase.shape.length);
+    match phrase.beats {
+        Some(_) => beats,
+        None => "do ďalšej frázy".into(),
+    }
+}
+
+/// What a block is about, and what of it can be dragged.
+pub fn block(block: &Block) -> &'static str {
+    match (block.kind, block.shifts) {
+        (Kind::Comes, _) => "Príde a skončí. Potiahni ho celý alebo len jeho koniec.",
+        (Kind::Lasts, true) => "Trvá do konca frázy. Potiahni ho, keď má začať inokedy.",
+        (Kind::Lasts, false) => "Trvá celú frázu a riadi ho kapela, posunúť sa nedá.",
+        (Kind::Leaves, _) => "Končí sa s frázou. Potiahni jeho začiatok.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ws_api::prepare::{Shape, Song};
+
+    #[test]
+    fn a_length_is_said_as_a_person_says_it() {
+        let said = [1.0, 2.0, 4.0, 5.0, 16.0, 4.5, 0.25, 1.999_9, 21.0, 0.0].map(beats);
+        let expected = [
+            "1 doba",
+            "2 doby",
+            "4 doby",
+            "5 dôb",
+            "16 dôb",
+            "4,5 doby",
+            "0,25 doby",
+            "2 doby",
+            "21 dôb",
+            "0 dôb",
+        ];
+        assert_eq!(said, expected);
+        assert_eq!([0.0, 1.26, 10.0].map(seconds), ["0,0 s", "1,3 s", "10,0 s"]);
+        let mut phrase = Phrase {
+            shape: Shape {
+                length: 8.0,
+                ..Shape::default()
+            },
+            ..Phrase::default()
+        };
+        assert_eq!(length(&phrase), "do ďalšej frázy");
+        phrase.beats = Some(8.0);
+        assert_eq!(length(&phrase), "8 dôb");
+    }
+
+    #[test]
+    fn the_page_says_what_is_not_saved() {
+        let song = Song {
+            phrases: vec![Phrase {
+                number: 3,
+                text: "Radujme sa!".into(),
+                ..Phrase::default()
+            }],
+            ..Song::default()
+        };
+        let mut work = Work::new(song.clone());
+        assert_eq!(saved(&work, false), "Všetko je uložené.");
+        assert_eq!(saved(&work, true), "Pracuje sa…");
+        work.stretch(0, 4.0);
+        assert_eq!(saved(&work, false), "Máš neuložené zmeny.");
+        work.write(0, String::new());
+        assert_eq!(saved(&work, false), "Nedá sa uložiť: Fráza 3 nemá text.");
+        let before = saved(&Work::before(song), false);
+        assert_eq!(
+            before,
+            "Toto je predošlá verzia. Platiť bude, až keď ju uložíš."
+        );
+    }
+
+    #[test]
+    fn a_trouble_says_what_to_do() {
+        assert!(Trouble::Stale.text().contains("Načítaj ju znova"));
+        assert_eq!(Trouble::Lost.text(), "Služba neodpovedá. Skúša sa znova.");
+        assert!(Trouble::Off.text().contains("Zapneš ho"));
+        assert!(Trouble::Missing.text().contains("nemá súbor"));
+        let elsewhere = Trouble::Elsewhere(Track::Second, 3).text();
+        assert!(elsewhere.contains("vo fráze 3 "), "{elsewhere}");
+        assert!(elsewhere.contains("popros o to AI"), "{elsewhere}");
+        let refused = Trouble::Refused("the text is empty".into());
+        assert_eq!(refused.text(), "Takto to nejde: the text is empty");
+    }
+
+    #[test]
+    fn every_kind_of_block_is_explained() {
+        let of = |kind, shifts| {
+            let said = block(&Block {
+                from: 0.0,
+                to: 1.0,
+                kind,
+                shifts,
+            });
+            said.split_once('.').unwrap().0
+        };
+        assert_eq!(of(Kind::Comes, true), "Príde a skončí");
+        assert_eq!(of(Kind::Lasts, true), "Trvá do konca frázy");
+        let band = "Trvá celú frázu a riadi ho kapela, posunúť sa nedá";
+        assert_eq!(of(Kind::Lasts, false), band);
+        assert_eq!(of(Kind::Leaves, false), "Končí sa s frázou");
+    }
+}

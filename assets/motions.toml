@@ -222,7 +222,7 @@ keys = [{ beat = 1.5, to = 0 }, { beat = 2.5, to = 1, ease = "smooth" }]
 # ---------------------------------------------------------------- while it is on
 
 [breathe]
-about = "While it is on: the light and the size follow the bass."
+about = "While it is on: the light and the size follow the bass. The text comes slowly nearer and its light swells every four beats, so it lives on while the band is silent."
 [[breathe.whole]]
 set = "glow"
 sound = "low"
@@ -233,6 +233,13 @@ set = "scale"
 sound = "low"
 quiet = 1
 loud = 1.04
+[[breathe.whole]]
+set = "glow"
+repeat = { beat = 4 }
+keys = [{ beat = 0, to = 0 }, { beat = 2, to = 0.35, ease = "smooth" }, { beat = 4, to = 0, ease = "smooth" }]
+[[breathe.whole]]
+set = "z"
+keys = [{ second = 0, to = 0 }, { second = 20, to = 1.2 }]
 
 [pulse]
 about = "While it is on: a small jump forward on every beat, whatever the sound does."
@@ -324,8 +331,9 @@ keys = [{ beat = 0, to = 0 }, { beat = 0.3, to = 1, ease = "out" }, { beat = 1, 
 
 # ---------------------------------------------------------------- what the band does with it
 #
-# They hit with the real drums: a strong hit does more than a soft one, and without the band the
-# text stands still. They are short, so that the words can be read between two hits.
+# They hit with the real drums: a strong hit does more than a soft one, and without the band they do
+# nothing. Songs have long parts without drums, so they go together with a motion that lives by
+# itself: `breathe`, `drift`, `float`. They are short, so that the words can be read between two hits.
 
 [punch]
 about = "With the bass drum: the whole text jumps nearer and settles before the next hit."

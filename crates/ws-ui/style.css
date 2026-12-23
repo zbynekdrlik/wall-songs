@@ -33,6 +33,8 @@ h1 { margin: 0; font-size: 20px; }
 .good { --shade: var(--good); }
 .attention { --shade: var(--attention); }
 .bad { --shade: var(--bad); }
+.state.off { --shade: var(--quiet); }
+.state button { min-height: 52px; margin: 14px 0 0; padding: 8px 28px; font-size: 18px; }
 .event { margin: 28px 0 0; }
 h2 { margin: 0 0 10px; font-size: 17px; }
 .kinds { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; padding: 0; list-style: none; }
@@ -70,7 +72,9 @@ footer { color: var(--quiet); font-size: 13px; }
 footer a { color: inherit; }
 
 /* The page of the operator: read at a glance, hit without aiming. */
-header a { margin-left: auto; color: var(--quiet); }
+header a { color: var(--quiet); }
+header > a, header nav { margin-left: auto; }
+header nav { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .song h1 { font-size: 28px; overflow-wrap: anywhere; }
 button {
   border: 1px solid var(--line);
@@ -137,4 +141,142 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
   body:has(.sides) { max-width: 1320px; }
   .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
   .sides .types { margin-top: 16px; }
+}
+
+/* The pages for preparation. */
+.all-songs h2 { margin-top: 28px; }
+.songs { margin: 0; padding: 0; list-style: none; }
+.song.good, .song.attention, .song.bad {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  min-height: 60px;
+  margin: 0 0 6px;
+  padding: 8px 12px;
+  border-left: 6px solid var(--shade);
+  border-radius: 6px;
+  background: var(--card);
+  color: inherit;
+  text-decoration: none;
+}
+.song p { margin: 2px 0 0; color: var(--quiet); overflow-wrap: anywhere; }
+a.song strong { text-decoration: underline; text-underline-offset: 4px; }
+a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+body:has(.desk) { padding-bottom: 110px; }
+/* What the bar at the bottom covers is not in sight. */
+html:has(.desk) { scroll-padding: 20px 0 100px; }
+.desk[inert] { opacity: 0.6; }
+.desk .line { grid-template-columns: 32px 1fr; }
+.desk .line .number { color: var(--quiet); }
+.desk .words, .facts { display: block; }
+.facts { color: var(--quiet); font-size: 14px; overflow-wrap: anywhere; }
+.phrases { max-height: 30vh; }
+.film { margin: 16px 0 0; min-width: 0; }
+.film canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: #05060a; }
+.film canvas.old { opacity: 0.55; }
+.play { display: grid; grid-template-columns: 120px 1fr 60px; align-items: center; gap: 12px; margin: 10px 0; }
+.play button, .add, .switches button { min-height: 52px; }
+.play output, .strength output { text-align: right; font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; height: 48px; margin: 0; accent-color: var(--good); cursor: pointer; }
+.text { display: grid; gap: 6px; margin: 16px 0 0; color: var(--quiet); }
+textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 20px;
+  resize: vertical;
+}
+.timeline { --names: 104px; --space: 40px; position: relative; margin: 20px 0 0; }
+.lane { display: grid; grid-template-columns: var(--names) 1fr; min-height: 56px; border-bottom: 1px solid var(--line); }
+.lane .name {
+  overflow: hidden;
+  align-self: stretch;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.lane span.name { display: grid; align-items: center; color: var(--quiet); }
+.lane.chosen .name { background: var(--card); color: var(--good); font-weight: 700; }
+.rail {
+  position: relative;
+  margin-right: var(--space);
+  background: linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / var(--beat) 100%;
+}
+.marks .rail > span:not(.grip) { position: absolute; bottom: 4px; padding-left: 4px; color: var(--quiet); font-size: 13px; }
+.nothing { display: grid; align-items: center; height: 100%; padding-left: 8px; color: var(--quiet); font-size: 14px; }
+.block {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  bottom: 8px;
+  min-width: 6px;
+  border-radius: 6px;
+  background: #3f7fd0;
+  cursor: grab;
+  touch-action: none;
+}
+/* A short block is as easy to hit as a long one. */
+.block:not(.fixed)::before { position: absolute; inset: -8px 0 -8px min(0px, calc(100% - 44px)); content: ""; }
+.block.lasts { background: #4a8f78; }
+.block.leaves { background: #a8733f; }
+/* Nothing to drag there, so a finger moves the page. */
+.block.fixed { cursor: default; touch-action: pan-y; }
+.chosen .block { box-shadow: 0 0 0 2px var(--text); }
+.grip { position: absolute; z-index: 2; width: 44px; cursor: ew-resize; touch-action: none; }
+.block .grip { top: -8px; bottom: -8px; }
+.grip::after { position: absolute; top: 25%; bottom: 25%; width: 8px; border-radius: 4px; background: var(--text); content: ""; }
+.grip.end { left: calc(100% - 4px); }
+.grip.end::after { left: 0; }
+.grip.start { right: calc(100% - 4px); }
+.grip.start::after { right: 0; }
+.phrase-end { top: 0; bottom: 0; margin-left: -22px; }
+.phrase-end::after { left: 18px; background: var(--attention); }
+.over { position: absolute; z-index: 1; inset: 0 var(--space) auto var(--names); height: 100%; overflow: hidden; pointer-events: none; }
+.after { position: absolute; top: 0; right: 0; bottom: 0; border-left: 2px solid var(--attention); background: rgb(20 24 42 / 65%); }
+.now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bad); }
+.timeline .remark { position: relative; z-index: 2; margin: 10px 0 0; background: var(--page); }
+.motion { margin: 20px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
+.motion .switches button { background: var(--page); }
+.strength { display: grid; grid-template-columns: 50px 1fr 60px; align-items: center; gap: 12px; }
+.add { width: 100%; margin: 16px 0 0; }
+.motions { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.motions button { display: grid; align-content: start; gap: 4px; width: 100%; height: 100%; min-height: 60px; padding: 10px 12px; text-align: left; }
+.motions span { color: var(--quiet); font-size: 14px; }
+/* It answers what somebody did further down on the page. */
+.trouble { position: sticky; top: 8px; z-index: 4; }
+.state button { min-height: 48px; margin: 10px 0 0; padding: 6px 16px; }
+.saving {
+  position: fixed;
+  z-index: 5;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 2px solid var(--line);
+  background: var(--page);
+  font-size: 16px;
+}
+.saving p { margin: 0 auto 0 0; }
+.saving.unsaved { border-color: var(--attention); }
+.saving.unsaved p { color: var(--attention); }
+.saving button { min-height: 52px; padding: 6px 18px; }
+.save:not(:disabled) { border-color: var(--good); background: var(--good); color: var(--page); font-weight: 700; }
+/* A tablet held sideways: the phrases stand beside the work on one of them. */
+@media (min-width: 900px) {
+  body:has(.desk) { max-width: 1320px; }
+  .desk { display: grid; grid-template-columns: minmax(260px, 1fr) 2.4fr; gap: 28px; align-items: start; }
+  .phrases { position: sticky; top: 0; max-height: calc(100vh - 130px); }
+  /* The film has its real size, so the timeline is in sight as well. */
+  .work { display: grid; grid-template-columns: minmax(0, 480px) minmax(180px, 1fr); column-gap: 20px; align-items: start; }
+  .work > :not(.film, .text) { grid-column: 1 / -1; }
 }

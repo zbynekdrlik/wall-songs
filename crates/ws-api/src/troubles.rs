@@ -2,8 +2,7 @@
 //! rig before an event, which reads it from `GET /api/status`.
 
 use crate::{
-    EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness,
-    SoundState, Status,
+    EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness, Status,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -41,12 +40,14 @@ impl Trouble {
 
 /// So much of the set rate has to go out. A few late pictures are no trouble.
 const ENOUGH: f32 = 0.95;
-/// So long phrases may come without a sound; a song can begin softly.
-const PATIENCE_S: u64 = 10;
 
 impl Status {
-    /// Everything that is wrong, the worst first.
+    /// Everything that is wrong, the worst first. Nothing is while it is off: that was somebody's
+    /// wish.
     pub fn troubles(&self) -> Vec<Trouble> {
+        if self.is_off() {
+            return Vec::new();
+        }
         let all = [
             self.of_the_picture(),
             self.of_the_port(),
@@ -68,6 +69,9 @@ impl Status {
 
     /// The state in one short line.
     pub fn headline(&self) -> &'static str {
+        if self.is_off() {
+            return "Vypnuté";
+        }
         let worst = self.troubles().first().map(|trouble| trouble.what);
         worst.unwrap_or("Obraz sa vysiela")
     }
@@ -158,17 +162,13 @@ impl Status {
         })
     }
 
-    /// The motions should follow the band, but they cannot.
+    /// The motions should follow the band, but they cannot. Silence is no trouble: songs have long
+    /// parts without drums.
     fn of_the_sound(&self) -> Option<Trouble> {
-        let sound = &self.sound;
-        let why = match (sound.state.fault(), &sound.error) {
-            (Some(fault), Some(error)) => format!("{fault}: {error}"),
-            (Some(fault), None) => fault.into(),
-            (None, _) => {
-                let silent = sound.state == SoundState::Hearing && sound.unheard_s >= PATIENCE_S;
-                let seconds = silent.then_some(sound.unheard_s)?;
-                format!("texty idú už {seconds} s a zvuk je stále ticho")
-            }
+        let fault = self.sound.state.fault()?;
+        let why = match &self.sound.error {
+            Some(error) => format!("{fault}: {error}"),
+            None => fault.into(),
         };
         Some(Trouble {
             health: Health::Warn,

@@ -1,54 +1,11 @@
-import { test as base, expect, Page } from "@playwright/test";
+import { expect, Page } from "@playwright/test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { Service, Site } from "./service";
+import { complaints, drawing, test } from "./fixtures";
 
 const version = /^version = "([^"]+)"/m.exec(
   readFileSync(join(__dirname, "../../Cargo.toml"), "utf8"),
 )![1];
-
-/** Everything the browser complains about on the page. */
-function complaints(page: Page): string[] {
-  const all: string[] = [];
-  page.on("console", (message) => {
-    if (["error", "warning"].includes(message.type())) {
-      all.push(`${message.type()}: ${message.text()}`);
-    }
-  });
-  page.on("pageerror", (error) => all.push(`exception: ${error.message}`));
-  page.on("response", (answer) => {
-    if (answer.status() >= 400) all.push(`${answer.status()} ${answer.url()}`);
-  });
-  return all;
-}
-
-async function drawing(service: Service) {
-  await expect(async () => {
-    expect((await service.status()).engine.pictures).toBeGreaterThan(0);
-  }).toPass({ timeout: 60_000 });
-}
-
-const test = base.extend<{ idle: Service; service: Service; site: Site }>({
-  /** Not started yet. */
-  idle: async ({}, use) => {
-    const service = new Service(18941);
-    await use(service);
-    await service.remove();
-  },
-  /** An AbleSet and a Presenter that the service follows. */
-  site: async ({ idle }, use) => {
-    const site = new Site();
-    const url = await site.start();
-    idle.configure(`[ableset]\nurl = "${url}"\n[presenter]\nurl = "${url}"\nlibrary = "TEST"\n`);
-    await use(site);
-    await site.stop();
-  },
-  service: async ({ idle }, use) => {
-    idle.start();
-    await drawing(idle);
-    await use(idle);
-  },
-});
 
 /** The value in a row of the table. */
 function row(page: Page, name: string) {
@@ -224,7 +181,7 @@ test("the page says how ready every song of the next event is", async ({ page, i
     "900Narodil saPripravená.",
     "901Radujme saAnimovaný text má iné slová ako slajdy, navyše: dnes, chýba: veseľme.",
     "902Čas radostiNemá animovaný text, ukážu sa slajdy z Presentera.",
-    "054Bez textuNemá žiadny text.",
+    "054Bez textuNemá text: ani frázy pre noty z Abletonu, ani slajdy v Presenteri.",
   ]);
   await expect(songs.last()).toHaveClass("bad");
   // Their slides are prepared before anybody chooses them.
@@ -249,7 +206,7 @@ test("the page says how ready every song of the next event is", async ({ page, i
   );
   await expect(page.getByTestId("kinds")).not.toContainText("Bez textu");
   site.setlist[2] = "904 Pridaná {C 60 4/4}";
-  await expect(songs.nth(1)).toHaveText("904PridanáNemá žiadny text.");
+  await expect(songs.nth(1)).toHaveText("904PridanáNemá text: ani frázy pre noty z Abletonu, ani slajdy v Presenteri.");
 
   // AbleSet does not know the event any more: said, and the list stays.
   site.setlist = [];
