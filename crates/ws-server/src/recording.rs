@@ -426,7 +426,9 @@ mod tests {
         let list = Recording::parse(&text).unwrap().list;
         let times: Vec<_> = list.iter().map(|(at, _)| at.as_micros()).collect();
         assert_eq!(times, [0, 0, 400, 400]);
-        let much = [line(0, 0), line(900_000, 1), line(1, 2)].join("\n");
+        let most = [line(0, 0), line(500_000, 1), line(400_000, 2)].join("\n");
+        assert_eq!(Recording::parse(&most).unwrap().list.len(), 3);
+        let much = [line(0, 0), line(500_000, 1), line(399_999, 2)].join("\n");
         let error = Recording::parse(&much).unwrap_err();
         assert!(error.starts_with("line 3: "), "{error}");
         assert!(
