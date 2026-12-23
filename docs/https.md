@@ -43,7 +43,7 @@ It is no trouble in `health`: the wall and the page on its own port do not depen
 
 ## What is kept
 
-In `tls\` beside `config.toml`: `certificate.sealed` with its key, `account.sealed` for Let's Encrypt and `cloudflare-token.sealed`. Windows seals them for the user who runs wall-songs (DPAPI), so nobody else can open them, and on another PC or for another user the token has to be given again. On Linux only the rights of the files keep others away.
+In `tls\` beside `config.toml`: `certificate.sealed` with its key, `account.sealed` for Let's Encrypt and `cloudflare-token.sealed`. Windows seals them for the user who runs wall-songs (DPAPI), so nobody else can open them. Before wall-songs runs under another user, or with the folder on another PC, delete `tls\` and give the token again. On Linux only the rights of the files keep others away.
 
 An account that cannot be opened is made anew by itself. When Let's Encrypt says that it does not know the account any more, delete `account.sealed`, and the next attempt makes a new one. Nobody is asked for a certificate while `tls\` cannot be written.
 

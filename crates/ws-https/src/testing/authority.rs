@@ -38,6 +38,8 @@ pub struct Authority {
     pub asked: Vec<String>,
     /// It does not believe any proof.
     pub strict: bool,
+    /// It never answers why it did not believe one.
+    pub silent: bool,
     /// What else happens just before it gives a certificate.
     pub meanwhile: Option<Box<dyn FnOnce() + Send>>,
     /// The address of an account, its key and the fingerprint of the key.
@@ -66,6 +68,7 @@ impl Double {
             trust,
             asked: Vec::new(),
             strict: false,
+            silent: false,
             meanwhile: None,
             accounts: BTreeMap::new(),
             proved: Vec::new(),
@@ -295,6 +298,15 @@ async fn answer_about(
     Path((kind, number)): Path<(String, usize)>,
     body: Bytes,
 ) -> Response {
+    let is_silent = {
+        let authority = double.get();
+        let invalid = authority.orders[number].status == "invalid";
+        authority.silent && invalid && kind == "proof"
+    };
+    if is_silent {
+        double.get().asked.push(kind);
+        return std::future::pending().await;
+    }
     let mut authority = double.get();
     authority.asked.push(kind.clone());
     let Question { account, body } = match authority.read(&format!("{kind}/{number}"), &body) {

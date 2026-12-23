@@ -19,6 +19,8 @@ const SETTLES: Duration = Duration::from_secs(20);
 /// How long Let's Encrypt is asked whether it has looked at the proof, and then whether the
 /// certificate is there.
 const PATIENCE: Duration = Duration::from_secs(120);
+/// For the reason of a refusal. Without an answer there is still something to say.
+const WHY: Duration = Duration::from_secs(10);
 
 pub struct Acme {
     name: String,
@@ -96,7 +98,8 @@ impl Acme {
             Ok(status) => format!("the order is {status:?}"),
             Err(e) => reason(&e),
         };
-        let why = refusal(order).await.unwrap_or(why);
+        let refused = tokio::time::timeout(WHY, refusal(order)).await;
+        let why = refused.ok().flatten().unwrap_or(why);
         Err(format!("Let's Encrypt, the proof: {why}"))
     }
 

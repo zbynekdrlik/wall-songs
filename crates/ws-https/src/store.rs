@@ -185,8 +185,17 @@ mod tests {
         assert_eq!(files(), 1);
         let same = store.certificate(NAME).unwrap().unwrap();
         assert_eq!(same.pem, kept.pem, "what was there stays");
-        std::fs::remove_file(store.folder.join(CERTIFICATE)).unwrap();
-        std::fs::create_dir(store.folder.join(CERTIFICATE)).unwrap();
+        let file = store.folder.join(CERTIFICATE);
+        std::fs::remove_file(&file).unwrap();
+        // A file that cannot be read may still be good: it is told and not thrown away.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&file, &file).unwrap();
+            let error = store.can_keep_certificate().unwrap_err();
+            assert!(error.contains("certificate.sealed: "), "{error}");
+            std::fs::remove_file(&file).expect("it is still there");
+        }
+        std::fs::create_dir(&file).unwrap();
         let error = store.can_keep_certificate().unwrap_err();
         assert!(error.contains("certificate.sealed: "), "{error}");
     }

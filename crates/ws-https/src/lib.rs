@@ -36,7 +36,8 @@ use state::State;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::task::JoinSet;
+use tokio::sync::oneshot;
+use tracing::warn;
 use ws_api::Https;
 
 /// Serves `web` at `address` under `name` until it is dropped, and tells how that goes whenever it
@@ -48,15 +49,31 @@ pub async fn serve(
     web: Router,
     tell: impl Fn(Https) + Send + Sync + 'static,
 ) -> Infallible {
+    let acme = Acme::new(&name, store.clone());
+    serve_by(acme, store, name, address, web, tell).await
+}
+
+async fn serve_by(
+    acme: Acme,
+    store: Store,
+    name: String,
+    address: SocketAddr,
+    web: Router,
+    tell: impl Fn(Https) + Send + Sync + 'static,
+) -> Infallible {
     let state = Arc::new(State::new(&name, tell));
     let (shown, handle) = (Arc::default(), Handle::new());
-    let acme = Acme::new(&name, store.clone());
     let keeper = Keeper::new(acme, store, name, Arc::clone(&shown), Arc::clone(&state));
-    // Windows can take ten seconds to check whom it talks to, and the thread waits with it. In a
-    // task of its own that holds up neither this one nor whatever the caller does beside it. The
-    // set ends the task when this is dropped.
-    let mut keeping = JoinSet::new();
-    keeping.spawn(keeper.keep());
+    // Windows can take ten seconds to check whom it talks to, and the thread waits with it. In the
+    // runtime of the caller nobody would look at the network meanwhile, with other threads free or
+    // not: so the keeper has a thread and a runtime of its own. It ends when this is dropped.
+    let (_here, gone) = oneshot::channel();
+    let thread = std::thread::Builder::new().name("https".into());
+    if let Err(e) = thread.spawn(move || keeper.run(gone)) {
+        let why = format!("nobody can look after the certificate: {e}");
+        warn!("{why}");
+        state.certificate(Some(why));
+    }
     door::open(address, &handle, &web, &shown, &state).await
 }
 
@@ -90,34 +107,61 @@ fn reason(error: &dyn std::error::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Folder, NAME};
+    use crate::acme::tests::Site;
+    use crate::testing::{NAME, on_loopback, token};
+    use axum::routing::get;
     use std::sync::{Mutex, mpsc};
     use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_keeper_that_hangs_holds_nobody_up() {
-        let root = Folder::new("hangs");
+    async fn ask(connection: &mut TcpStream) {
+        let question = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+        connection.write_all(question).await.unwrap();
+        let mut answer = Vec::new();
+        while !answer.ends_with(b"here") {
+            assert_ne!(connection.read_buf(&mut answer).await.unwrap(), 0);
+        }
+    }
+
+    /// It hangs the moment something has come from the network, as in the check of a certificate
+    /// on Windows: that is when nobody else of the same runtime looks at the network. With a second
+    /// thread there this would show only now and then.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn while_the_keeper_hangs_everybody_else_is_answered() {
+        let site = Site::new("hangs").await;
+        site.store.keep_token(&token()).unwrap();
+        site.zone.zone().broken = Some("Internal error");
+        let page = on_loopback(Router::new().route("/", get(async || "here"))).await;
+        let page = page.trim_start_matches("http://");
+        let mut open = TcpStream::connect(page).await.unwrap();
+        ask(&mut open).await;
+
         let (hangs, mut hung) = tokio::sync::mpsc::unbounded_channel();
         let (go, wait) = mpsc::channel();
         let wait = Mutex::new(wait);
-        // The keeper finds no token, and telling that hangs until somebody else has done something.
         let tell = move |https: Https| {
             if https.error.is_some() {
-                hangs.send(false).unwrap();
+                hangs.send(None).unwrap();
                 let went = wait.lock().unwrap().recv_timeout(Duration::from_secs(10));
-                hangs.send(went.is_ok()).unwrap();
+                hangs.send(Some(went.is_ok())).unwrap();
             }
         };
-        let beside = async {
-            assert_eq!(hung.recv().await, Some(false));
-            go.send(()).unwrap();
-            hung.recv().await
+        let others = async {
+            assert_eq!(hung.recv().await, Some(None));
+            ask(&mut open).await;
+            ask(&mut TcpStream::connect(page).await.unwrap()).await;
+            // It may have given up by itself long ago.
+            let _ = go.send(());
+            hung.recv().await.unwrap()
         };
+        let (acme, store) = (site.acme(), site.store.clone());
         let address = ([127, 0, 0, 1], 0).into();
-        let went = tokio::select! {
-            never = serve(Store::new(&root.0), NAME.into(), address, Router::new(), tell) => match never {},
-            went = beside => went,
+        let served = serve_by(acme, store, NAME.into(), address, Router::new(), tell);
+        let answered = tokio::select! {
+            never = served => match never {},
+            answered = others => answered,
         };
-        assert_eq!(went, Some(true), "the caller was held up");
+        assert_eq!(answered, Some(true), "they had to wait for it");
     }
 }

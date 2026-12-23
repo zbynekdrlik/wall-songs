@@ -191,6 +191,24 @@ async fn an_error_goes_when_the_certificate_is_good_after_all() {
 }
 
 #[tokio::test]
+async fn it_ends_with_whoever_wanted_it() {
+    let bench = Bench::new("ends").await;
+    let keeper = bench.keeper(&bench.state());
+    let (here, gone) = oneshot::channel();
+    let thread = std::thread::spawn(move || keeper.run(gone));
+    let first = async {
+        while bench.kept().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    first.await;
+    assert!(!thread.is_finished(), "it waits for the next one");
+    drop(here);
+    let ended = tokio::task::spawn_blocking(move || thread.join());
+    ended.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn an_authority_that_never_answers_is_not_waited_for_without_an_end() {
     let mut bench = Bench::new("silent").await;
     let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

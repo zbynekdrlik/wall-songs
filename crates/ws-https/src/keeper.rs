@@ -11,6 +11,7 @@ use crate::token::Token;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
+use tokio::sync::oneshot;
 use tracing::{info, warn};
 use ws_api::Https;
 
@@ -64,7 +65,23 @@ impl<T: Fn(Https)> Keeper<T> {
         }
     }
 
-    pub async fn keep(mut self) -> Infallible {
+    /// Works on this thread alone until the other end of `gone` is dropped.
+    pub fn run(self, gone: oneshot::Receiver<Infallible>) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        match runtime {
+            Ok(runtime) => runtime.block_on(async {
+                tokio::select! {
+                    never = self.keep() => match never {},
+                    _ = gone => {}
+                }
+            }),
+            Err(e) => self.say(format!("nobody can look after the certificate: {e}")),
+        }
+    }
+
+    async fn keep(mut self) -> Infallible {
         self.begin().await;
         loop {
             let rest = self.look().await;

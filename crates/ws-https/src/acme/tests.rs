@@ -100,6 +100,29 @@ async fn a_proof_that_is_not_believed_goes_too() {
 }
 
 #[tokio::test]
+async fn the_reason_of_a_refusal_is_not_waited_for_without_an_end() {
+    let site = Site::new("silent-why").await;
+    site.authority.get().strict = true;
+    site.authority.get().silent = true;
+    let (acme, token) = (site.acme(), token());
+    // The clock jumps ahead from the moment when it is asked for the reason.
+    let asked = async {
+        while site.authority.asked("proof") < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        tokio::time::pause();
+        std::future::pending::<()>().await;
+    };
+    let begun = tokio::time::Instant::now();
+    let error = tokio::select! {
+        made = acme.order(&token) => made.unwrap_err(),
+        () = asked => unreachable!(),
+    };
+    assert_eq!(error, "Let's Encrypt, the proof: the order is Invalid");
+    assert!(begun.elapsed() < Duration::from_secs(60));
+}
+
+#[tokio::test]
 async fn an_authority_that_does_not_look_in_time_is_told_so() {
     let site = Site::new("late").await;
     let mut acme = site.acme();

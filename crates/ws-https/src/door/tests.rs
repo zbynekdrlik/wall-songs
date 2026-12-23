@@ -67,6 +67,13 @@ async fn whoever_never_ends_a_request_is_sent_away() {
     let certificate = good_for(90);
     shown.show(&certificate);
     let mut slow = connect(address, trust(&certificate)).await.unwrap();
+    // One whole request before: then only the next one can be what is waited for.
+    let question = b"GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    slow.write_all(question).await.unwrap();
+    let mut first = Vec::new();
+    while !first.ends_with(b"127.0.0.1") {
+        assert_ne!(slow.read_buf(&mut first).await.unwrap(), 0);
+    }
     slow.write_all(b"GET / HTTP/1.1\r\n").await.unwrap();
     // From here on the clock jumps ahead while everybody waits.
     tokio::time::pause();
