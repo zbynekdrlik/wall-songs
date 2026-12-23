@@ -14,6 +14,9 @@ wall-songs finds the songs of the next event in AbleSet by itself, and shows a s
 - The tempo is the first number in the name of the song in AbleSet.
 - The style of the event comes from the theme. The song gets only what makes it different: its font, its colour.
 - The motion follows the song, not the list of motions: a quiet verse comes and stays (`rise`, `breathe`), the chorus lands and hits with the drums (`slam`, `punch`, `flash`, `crack`), a long note grows. The same chorus the third time may be stronger, where notes start it.
+- Words carry the picture: a lane on one word (`only`) does what the word says. "Empty" loses its fill and keeps its line, "blood" turns red, "you open" opens.
+- The drums are silent for long parts of many songs. Every phrase needs a motion that lives by itself next to those that hit (`breathe`, `drift`, `float`), or it stands still there.
+- A line as wide as the picture touches its edge at every strong hit: give it `{ use = "punch", strength = 0.6 }`.
 - Look at every phrase of the draft: `draw_phrase` for how it reads, `draw_row` for how it comes and leaves. A line that is too long for the wall is broken by hand.
 
 ## 3. Let it run
@@ -30,7 +33,7 @@ A preview is one short video with the sound of the song: its loudest and its qui
 
 ## The hourly check
 
-On dev1 it is a timer of the user, `wall-songs-new-songs.timer`. It starts `scripts/new_songs.py` of the checkout with the address of the songs PC; the address is only in the unit. A song gets one ticket in its life: closed without an animated text it means that the slides are enough.
+On dev1 it is a timer of the user, `wall-songs-new-songs.timer`. It starts `scripts/new_songs.py` of the checkout with the address of the songs PC; the address is only in the unit. The unit sets `PATH` so that it finds the `gh` of `~/.local/bin`, which logs in. A song gets one ticket in its life: closed without an animated text it means that the slides are enough.
 
 ```sh
 systemctl --user list-timers wall-songs-new-songs.timer
