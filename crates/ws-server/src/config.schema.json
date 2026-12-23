@@ -195,6 +195,28 @@
         }
       }
     },
+    "tls": {
+      "title": "Verejné meno stránky",
+      "description": "Pod ním je stránka cez HTTPS. Mení sa len v súbore config.toml a platí od ďalšieho štartu.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name"],
+      "default": null,
+      "properties": {
+        "name": {
+          "title": "Meno",
+          "description": "Meno v internete, na ktoré je certifikát.",
+          "type": "string",
+          "readOnly": true
+        },
+        "port": {
+          "title": "Port",
+          "type": "integer",
+          "readOnly": true,
+          "default": 443
+        }
+      }
+    },
     "song": {
       "title": "Skladba na začiatok",
       "description": "Súbor skladby, ktorá hrá sama do prvej noty, napríklad songs/900.toml. Bez neho je obraz dovtedy prázdny.",

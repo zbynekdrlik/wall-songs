@@ -119,6 +119,10 @@ fn the_picture_begins_again_only_for_what_it_depends_on() {
         name: "songs".into(),
         addresses: vec![],
     });
+    new.tls = Some(crate::config::TlsConfig {
+        name: "songs.example.org".into(),
+        port: 443,
+    });
     assert!(!differs(&now, &new));
     new.midi.port = "x".into();
     assert!(differs(&now, &new));

@@ -321,11 +321,12 @@ fn change(
 }
 
 /// Whether the work has to start again. The program that listens reads its part itself, and how
-/// this computer is called has nothing to do with the picture.
+/// this computer and its page are called has nothing to do with the picture.
 fn differs(now: &Config, new: &Config) -> bool {
     let same = Config {
         sound: now.sound.clone(),
         machine: now.machine.clone(),
+        tls: now.tls.clone(),
         ..new.clone()
     };
     same != *now

@@ -1,0 +1,164 @@
+//! Keeps a certificate that is good: shows the one from before the restart and gets the next one
+//! in time.
+
+use crate::acme::Acme;
+use crate::aside;
+use crate::certificate::Certificate;
+use crate::door::Shown;
+use crate::state::State;
+use crate::store::Store;
+use crate::token::Token;
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+use tracing::{info, warn};
+use ws_api::Https;
+
+/// How often it is looked whether a new certificate is due.
+const LOOK: Duration = Duration::from_secs(12 * 60 * 60);
+/// While there is no token that can be used. Nobody was asked for anything then, so it may be
+/// looked often, and whoever sets the token sees soon what comes of it.
+const TOKEN_AGAIN: Duration = Duration::from_secs(5 * 60);
+/// After the first failure; twice as long after each one that follows, up to [`LAST`]. Let's
+/// Encrypt takes only a few failed proofs an hour.
+const FIRST: Duration = Duration::from_secs(60);
+const LAST: Duration = Duration::from_secs(6 * 60 * 60);
+/// For one attempt. A slow one that works takes some minutes; without an end, an authority that
+/// never answers would be the last thing that is ever tried.
+const ATTEMPT: Duration = Duration::from_secs(30 * 60);
+
+const NO_TOKEN: &str = "there is no token of Cloudflare: `wall-songs cloudflare-token` takes it";
+
+pub struct Keeper<'a, T> {
+    acme: Acme,
+    store: Store,
+    name: &'a str,
+    shown: &'a Arc<Shown>,
+    state: &'a State<T>,
+    /// What is shown now.
+    now: Option<Certificate>,
+    /// It is shown, but could not be written yet. Only a few certificates a week are given for one
+    /// name, so no other one is asked for because of that.
+    unwritten: bool,
+    /// Attempts in a row.
+    failed: u32,
+}
+
+impl<'a, T: Fn(Https)> Keeper<'a, T> {
+    pub fn new(
+        acme: Acme,
+        store: Store,
+        name: &'a str,
+        shown: &'a Arc<Shown>,
+        state: &'a State<T>,
+    ) -> Keeper<'a, T> {
+        Keeper {
+            acme,
+            store,
+            name,
+            shown,
+            state,
+            now: None,
+            unwritten: false,
+            failed: 0,
+        }
+    }
+
+    pub async fn keep(mut self) -> Infallible {
+        self.begin().await;
+        loop {
+            let rest = self.look().await;
+            tokio::time::sleep(rest).await;
+        }
+    }
+
+    /// Shows the certificate from before the restart, also one that has ended: it is better than
+    /// none.
+    async fn begin(&mut self) {
+        let (store, name) = (self.store.clone(), self.name.to_string());
+        match aside(move || store.certificate(&name)).await {
+            Ok(Some(kept)) => self.show(kept),
+            Ok(None) => info!(name = self.name, "there is no certificate yet"),
+            Err(why) => self.say(why),
+        }
+    }
+
+    /// Gets a new certificate if it is time. Returns for how long there is nothing to do.
+    async fn look(&mut self) -> Duration {
+        if !self.unwritten && self.now.as_ref().is_some_and(|now| !now.is_due(seconds())) {
+            return LOOK;
+        }
+        let store = self.store.clone();
+        let token = match aside(move || store.token()).await {
+            Ok(Some(token)) => token,
+            Ok(None) => return self.wait_for_token(NO_TOKEN.into()),
+            Err(why) => return self.wait_for_token(why),
+        };
+        let done = tokio::time::timeout(ATTEMPT, self.renew(&token)).await;
+        match done.unwrap_or_else(|_| Err("the attempt took too long".into())) {
+            Ok(()) => {
+                self.failed = 0;
+                self.state.certificate(None);
+                LOOK
+            }
+            Err(why) => {
+                self.failed += 1;
+                self.say(why);
+                pause(self.failed)
+            }
+        }
+    }
+
+    async fn renew(&mut self, token: &Token) -> Result<(), String> {
+        if !self.unwritten {
+            info!(name = self.name, "asking for a new certificate");
+            let new = self.acme.order(token).await?;
+            self.show(new);
+            self.unwritten = true;
+        }
+        if let Some(new) = self.now.clone() {
+            let store = self.store.clone();
+            aside(move || store.keep_certificate(&new)).await?;
+        }
+        self.unwritten = false;
+        Ok(())
+    }
+
+    fn show(&mut self, certificate: Certificate) {
+        self.shown.show(&certificate);
+        self.state.until(certificate.until);
+        info!(
+            name = self.name,
+            until = certificate.until,
+            "the certificate is shown"
+        );
+        self.now = Some(certificate);
+    }
+
+    fn wait_for_token(&self, why: String) -> Duration {
+        self.say(why);
+        TOKEN_AGAIN
+    }
+
+    /// Why there is no new certificate. The same thing again is not worth another line in the log.
+    fn say(&self, why: String) {
+        if self.state.certificate(Some(why.clone())) {
+            warn!(name = self.name, why, "there is no new certificate");
+        }
+    }
+}
+
+/// After so many failures in a row.
+fn pause(failed: u32) -> Duration {
+    let doubled = failed.saturating_sub(1).min(16);
+    FIRST.saturating_mul(1 << doubled).min(LAST)
+}
+
+/// Since 1970.
+fn seconds() -> u64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.unwrap_or_default().as_secs()
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,8 @@
 //! `wall-songs`: see [`ws_server::command::USAGE`].
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use axum::Router;
+use std::convert::Infallible;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
@@ -9,12 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use tracing::{error, info};
 use ws_engine::Renderer;
+use ws_https::{Store, Token};
 use ws_midi::{Inputs, System};
 use ws_server::bench::Bench;
 use ws_server::choices::Choices;
 use ws_server::clip::Clip;
 use ws_server::command::{Command, USAGE, parse};
-use ws_server::config::Config;
+use ws_server::config::{Config, TlsConfig};
 use ws_server::library::Library;
 use ws_server::report::Service;
 use ws_server::run::Run;
@@ -35,6 +38,10 @@ fn main() -> ExitCode {
     let done = match arguments.command {
         Command::Version => print(VERSION),
         Command::Ports => System.names().and_then(|names| print(&names.join("\n"))),
+        Command::CloudflareToken => {
+            let token = Token::read(std::io::stdin().lock());
+            token.and_then(|token| Store::new(&root).keep_token(&token))
+        }
         Command::Still {
             at,
             out,
@@ -103,13 +110,26 @@ async fn readable(root: &Path) {
     }
 }
 
+/// The page under its public name, too, when the configuration has one. Nothing that goes wrong
+/// there ends anything else.
+async fn public(root: &Path, tls: Option<TlsConfig>, web: Router, board: &Board) -> Infallible {
+    match tls {
+        None => std::future::pending().await,
+        Some(TlsConfig { name, port }) => {
+            let address = (Ipv4Addr::UNSPECIFIED, port).into();
+            let tell = |https| board.https(https);
+            ws_https::serve(Store::new(root), &name, address, web, tell).await
+        }
+    }
+}
+
 async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
     // A broken file is reported by the engine on the page; for that the page needs a port.
     let loaded = Config::load(root);
     // What is played from a file needs nobody to follow.
     let ends = loaded.is_err() && files.is_none();
     let config = loaded.unwrap_or_default();
-    let port = config.port;
+    let (port, tls) = (config.port, config.tls.clone());
     // The port comes first: a second wall-songs must end here, before it sends a second stream.
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .await
@@ -122,8 +142,9 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
         Switch::new(root.into(), files, board, bench, service)
     };
     switch.begin(config).await?;
-    let web = web::router(board, service, switch.inlet(), bench);
+    let web = web::router(board.clone(), service, switch.inlet(), bench);
     let web = web.merge(contract::router(switch.clone()));
+    let public = public(root, tls, web.clone(), &board);
     let web = web.into_make_service_with_connect_info::<SocketAddr>();
     info!(port, "the page is served");
     let stopped = async {
@@ -138,6 +159,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
         }
         () = stopped => {}
         never = switch.mend() => match never {},
+        never = public => match never {},
         () = readable(root), if ends => {
             info!("config.toml can be read now, the next start takes it");
         }

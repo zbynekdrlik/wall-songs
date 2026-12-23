@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 ws-api = { workspace = true }
 ws-engine = { workspace = true }
+ws-https = { workspace = true }
 ws-midi = { workspace = true }
 ws-logs = { workspace = true }
 ws-model = { workspace = true }
@@ -48,7 +49,9 @@ unicode-normalization = { workspace = true }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 hound = { workspace = true }
 png = "0.18"
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { workspace = true }
 zune-jpeg = "0.5"
