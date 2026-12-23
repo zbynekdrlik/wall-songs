@@ -64,9 +64,19 @@ Every value carries the moment when its sound was played, so that a hit begins i
 it is by then. The device counts back the way through the Dante network, about 15 ms with the latency
 it has by itself, and more when Dante Controller or the sender of the sound asks for more.
 
+## What the mood does when the band stops
+
+`mood` goes with the last second or two, so a stop of the band takes it down. When there is nothing
+at all in the stop (under -54 dB), the mood waits for up to 2 seconds. When something rings on, it
+does not wait: in the first real song it went from 0.74 to 0.53 in a stop of 0.7 s before a chorus,
+and was back 2 seconds later.
+
 ## What the drums are told by
 
-`crates/ws-sound/src/drums.rs` has the rules. How well they do shows
+`crates/ws-sound/src/drums.rs` has the rules. What they cannot do: a drum machine's snare half
+as high as the bass drum that hits with it, or less, is not told. A snare right after a loud crash
+cymbal can be missed. The first sound of strings or of a voice after silence can be taken for a hit,
+a crash together with a bass drum for a snare. How well they do shows
 
 ```sh
 cargo run --release -p ws-sound --example measure                      # made-up music
