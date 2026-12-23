@@ -225,6 +225,16 @@ impl Switch {
 
     async fn start(&self, work: &mut Option<Work>, config: Config) -> Result<(), String> {
         self.board.clear(PowerState::On);
+        // Beside the start: the wall never waits for the pictures of the page.
+        let bench = self.bench.clone();
+        spawn_blocking(move || {
+            if let Err(e) = bench.get_ready() {
+                warn!(
+                    error = e,
+                    "the first drawing for the page will hold up the wall"
+                );
+            }
+        });
         let (root, files, board) = (self.root.clone(), self.files.clone(), self.board.clone());
         let started = spawn_blocking(move || Work::start(&root, config, files.as_ref(), &board));
         let started = started.await.map_err(|e| e.to_string()).flatten();

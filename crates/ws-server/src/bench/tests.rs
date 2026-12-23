@@ -379,6 +379,22 @@ fn a_row_shows_a_phrase_from_its_start_to_its_end() {
 }
 
 #[test]
+fn the_graphics_card_is_open_for_every_size_of_the_wall() {
+    let root = Root::new("ready");
+    let bench = root.bench();
+    let open = || bench.alone().open.keys().copied().collect::<Vec<_>>();
+    // Also with no song at all.
+    bench.get_ready().unwrap();
+    assert_eq!(open(), [[480, 270], [1280, 720]]);
+    root.write("config.toml", WALL);
+    bench.get_ready().unwrap();
+    assert_eq!(open(), [[480, 72], [1280, 192]]);
+    bench.switch(PowerState::Off);
+    assert_eq!(bench.get_ready(), Err(OFF.into()));
+    assert!(open().is_empty());
+}
+
+#[test]
 fn the_graphics_card_stays_open_for_the_next_picture() {
     let root = Root::new("open");
     root.write("config.toml", WALL);

@@ -6,7 +6,7 @@
 //! as they are now, and it cannot disturb the one that is drawn.
 
 use crate::config::Config;
-use crate::library::{Library, Listed, Prepared};
+use crate::library::{Library, Listed, Prepared, SAMPLE_SONG};
 use crate::show;
 use jpeg_encoder::ColorType;
 use std::collections::BTreeMap;
@@ -55,8 +55,8 @@ pub struct Bench {
 }
 
 /// The graphics card, opened for pictures of a size. It stays open: every opening holds up the
-/// card for about 40 ms, and with it the picture for the wall. Only while wall-songs is off it is
-/// not even opened.
+/// card for 40 to 70 ms, and with it the picture for the wall. So it is opened when wall-songs
+/// starts, before anything is on the wall, and only while wall-songs is off it is not open.
 #[derive(Default)]
 struct Cards {
     off: bool,
@@ -139,6 +139,21 @@ impl Bench {
         if cards.off {
             cards.open.clear();
         }
+    }
+
+    /// Opens the card for the pictures of every size and draws one with each, so that no drawing
+    /// has to open it later. For a wall of another shape the sizes are others.
+    pub fn get_ready(&self) -> Result<(), String> {
+        let mut cards = self.alone();
+        let (config, library) = self.open()?;
+        let song = library.check(parse(SAMPLE_SONG)?)?;
+        let sizes = WIDTH.map(|width| [width, height(&config, width)]);
+        cards.open.retain(|size, _| sizes.contains(size));
+        for size in sizes {
+            let scene = show::phrase(&song, (Track::Main, 0), 1.0, None);
+            with_card(&mut cards, size, &song, |card| card.still(&scene))?;
+        }
+        Ok(())
     }
 
     /// What is there now; nothing of it is kept.
@@ -488,7 +503,14 @@ fn with_card<T>(
             open.change(letters);
             open
         }
-        None => Renderer::new(&song.content, size[0], size[1]).map_err(told)?,
+        None => {
+            let start = Instant::now();
+            let [width, height] = size;
+            let opened = Renderer::new(&song.content, width, height).map_err(told)?;
+            let took_ms = start.elapsed().as_millis();
+            info!(width, height, took_ms, "a card is open for pictures");
+            opened
+        }
     };
     let drawn = draw(&mut renderer).map_err(told)?;
     cards.insert(size, renderer);
