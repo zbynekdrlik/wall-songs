@@ -22,7 +22,9 @@ An AI writes the songs; the page `/prepare` is for the last touch by a person. N
 
 Everything stops at quarters of a beat. A green block lasts to the end of the phrase, because the motion repeats or follows the band; one that only follows the band cannot be moved. A motion that also has parts which follow the band begins where its other parts do. A phrase without a length of its own ends with the next one, so no text can leave it: such a motion has no block until the phrase gets a length. A row `vlastné` stands for the lanes that only this phrase has; they are shown, but only an AI changes them, as it does the styles.
 
-The chosen motion can be made stronger or weaker, replaced by another one, or taken away; a new one comes after the others. A phrase without motions of its own has those of the song. The first change gives it a list of its own, and the song keeps its list.
+The chosen motion can be made stronger or weaker, replaced by another one, or taken away; a new one comes after the others. The list has them by the feeling they give, `Pokojné`, `Radostné`, `Silné` and `Tvrdé`, and offers instead of a motion only those that work at the same time: something else that brings the text, or something else that takes it away. A phrase without motions of its own has those of the song. The first change gives it a list of its own, and the song keeps its list.
+
+In a passage of the song (`[[part]]`, see [songs](songs.md)) all phrases move as the passage says. The page shows and changes how they move in the rest of the song; a passage is a matter for an AI.
 
 ## Saving
 

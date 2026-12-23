@@ -25,6 +25,8 @@ number = 1
 text = "Veseľme sa!"
 beats = 4
 motion = []
+[motions.mine]
+about = "It shines."
 "#;
 
 fn root(name: &str) -> (Folder, Bench) {
@@ -117,7 +119,19 @@ fn a_song_is_told_in_beats_with_all_that_can_be_changed() {
     assert_eq!(first.blocks[1].unwrap().kind, Kind::Lasts);
 
     let about = |name: &str| song.motions.iter().find(|motion| motion.name == name);
-    assert!(!about("land").unwrap().about.is_empty());
+    let land = about("land").unwrap();
+    assert_eq!((&*land.label, land.feel), ("Dopad", Some(Feel::Strong)));
+    assert!(land.about.contains("dopadnú"), "{}", land.about);
+    assert_eq!(land.kind, Some(Kind::Comes));
+    // What the song calls its own has its name and the words of its file.
+    let mine = Motion {
+        name: "mine".into(),
+        label: "mine".into(),
+        about: "It shines.".into(),
+        feel: None,
+        kind: None,
+    };
+    assert_eq!(about("mine"), Some(&mine));
     assert!(song.motions.is_sorted_by(|a, b| a.name < b.name));
 }
 

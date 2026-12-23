@@ -246,9 +246,11 @@ textarea {
 .motion .switches button { background: var(--page); }
 .strength { display: grid; grid-template-columns: 50px 1fr 60px; align-items: center; gap: 12px; }
 .add { width: 100%; margin: 16px 0 0; }
-.motions { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
-.motions button { display: grid; align-content: start; gap: 4px; width: 100%; height: 100%; min-height: 60px; padding: 10px 12px; text-align: left; }
-.motions span { color: var(--quiet); font-size: 14px; }
+[data-testid="motions"] h3 { margin: 16px 0 0; font-size: 17px; }
+.motions { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.motions button { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 4px 10px; width: 100%; height: 100%; min-height: 60px; padding: 10px 12px; text-align: left; }
+.motions span { grid-column: 1 / -1; color: var(--quiet); font-size: 14px; }
+.motions em { color: var(--quiet); font-size: 14px; font-style: normal; }
 /* It answers what somebody did further down on the page. */
 .trouble { position: sticky; top: 8px; z-index: 4; }
 .state button { min-height: 48px; margin: 10px 0 0; padding: 6px 16px; }

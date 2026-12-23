@@ -17,12 +17,18 @@
 
 [fade]
 about = "Comes: the whole text fades in. The quietest one, for anything."
+label = "Rozsvietenie"
+feel = "calm"
+says = "Celý text sa pomaly rozsvieti. Najtichší príchod, hodí sa ku všetkému."
 [[fade.whole]]
 set = "opacity"
 keys = [{ second = 0, to = 0 }, { second = 0.4, to = 1, ease = "smooth" }]
 
 [rise]
 about = "Comes: letters slide up from behind a line, one after another. Elegant, for slow songs."
+label = "Zdola"
+feel = "calm"
+says = "Písmená jedno po druhom vystúpia spoza riadku."
 [[rise.letters]]
 set = "y"
 across = { second = 0.15 }
@@ -35,6 +41,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.4, to = 1, ease = "snap" }]
 
 [drop]
 about = "Comes: letters fall from above and bounce on the line. Playful, for happy songs."
+label = "Zhora"
+feel = "joyful"
+says = "Písmená popadajú zhora a na riadku odskočia."
 [[drop.letters]]
 set = "y"
 across = { second = 0.1 }
@@ -46,6 +55,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.05, to = 1 }]
 
 [land]
 about = "Comes: the words fall from the viewer onto the wall, quickly one after another, and each flashes where it hits."
+label = "Dopad"
+feel = "strong"
+says = "Slová rýchlo po sebe dopadnú spredu na stenu a pri dopade sa zablesnú."
 [[land.words]]
 set = "z"
 across = { second = 0.15 }
@@ -61,6 +73,9 @@ keys = [{ second = 0.17, to = 0 }, { second = 0.2, to = 1.6 }, { beat = 1.5, to 
 
 [slam]
 about = "Comes: the whole text hits the wall at once and everything shakes. For the first words of a loud part."
+label = "Úder"
+feel = "strong"
+says = "Celý text naraz narazí do steny a všetko sa zatrasie. Na prvé slová hlasnej časti."
 [[slam.whole]]
 set = "z"
 keys = [{ beat = 0, to = 6 }, { beat = 0.25, to = 0, ease = "in" }]
@@ -79,6 +94,9 @@ keys = [{ beat = 0.25, to = 0 }, { beat = 0.25, to = 0.1 }, { beat = 1, to = 0, 
 
 [cascade]
 about = "Comes: letters turn up out of the depth in a quick wave and settle. Lively, for any tempo."
+label = "Vlna z hĺbky"
+feel = "joyful"
+says = "Písmená sa v rýchlej vlne vynoria z hĺbky a ustália sa."
 [[cascade.letters]]
 set = "tilt"
 across = { second = 0.18 }
@@ -94,6 +112,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.1, to = 1 }]
 
 [pop]
 about = "Comes: words jump up like on a spring, quickly one after another. Playful and rhythmic."
+label = "Vyskočenie"
+feel = "joyful"
+says = "Slová jedno po druhom vyskočia ako na pružine."
 [[pop.words]]
 set = "scale"
 across = { second = 0.12 }
@@ -105,6 +126,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.05, to = 1 }]
 
 [doors]
 about = "Comes: the words open like doors, one after another. Wide and calm."
+label = "Dvere"
+feel = "calm"
+says = "Slová sa jedno po druhom otvoria ako dvere."
 [[doors.words]]
 set = "turn"
 across = { second = 0.15 }
@@ -116,6 +140,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.12, to = 1 }]
 
 [swing]
 about = "Comes: each word swings around its middle like a sign and calms down."
+label = "Hojdačka"
+feel = "joyful"
+says = "Každé slovo sa zakýve ako tabuľa na reťazi a ustáli sa."
 [[swing.words]]
 set = "tilt"
 across = { second = 0.12 }
@@ -127,6 +154,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.06, to = 1 }]
 
 [typewriter]
 about = "Comes: letters are there one by one, without any motion. Dry and exact."
+label = "Písací stroj"
+feel = "calm"
+says = "Písmená sa zjavia jedno po druhom, bez pohybu."
 [[typewriter.letters]]
 set = "opacity"
 across = { second = 0.35 }
@@ -134,6 +164,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.02, to = 1, ease = "hold" }]
 
 [focus]
 about = "Comes: a blurred, large text becomes sharp and goes on drawing back. Like the title of a film, for slow songs."
+label = "Zaostrenie"
+feel = "calm"
+says = "Veľký rozmazaný text sa zaostrí a pomaly ustupuje, ako názov filmu."
 [[focus.whole]]
 set = "blur"
 keys = [{ second = 0, to = 0.5 }, { second = 0.35, to = 0.05, ease = "out" }, { beat = 2.5, to = 0 }]
@@ -146,6 +179,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.3, to = 1, ease = "smooth" }]
 
 [gather]
 about = "Comes: letters fly together from all over the room. For a big entrance."
+label = "Zlet"
+feel = "strong"
+says = "Písmená sa zletia zo všetkých strán."
 [[gather.letters]]
 set = "scatter"
 across = { second = 0.1 }
@@ -159,6 +195,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.15, to = 1 }]
 
 [settle]
 about = "Comes: words appear out of their own light, quickly one after another, and calm down. For slow songs."
+label = "Zo svetla"
+feel = "calm"
+says = "Slová sa jedno po druhom vynoria z vlastného svetla a upokoja sa."
 [[settle.words]]
 set = "opacity"
 across = { second = 0.12 }
@@ -173,6 +212,9 @@ keys = [{ beat = 0, to = 1.1 }, { beat = 2.2, to = 0, ease = "out" }]
 
 [write]
 about = "Comes: letter after letter out of the light, as if a quick hand wrote it, and the light goes after it. For fonts like handwriting."
+label = "Rukopis"
+feel = "calm"
+says = "Písmená vznikajú zo svetla jedno po druhom, akoby ich písala ruka."
 [[write.letters]]
 set = "reveal"
 across = { second = 0.28 }
@@ -184,12 +226,18 @@ keys = [{ beat = 0, to = 1.4 }, { beat = 1.6, to = 0, ease = "out" }]
 
 [wipe]
 about = "Comes: the text is uncovered from the left to the right. With `speed = 0.2` as slowly as it is sung."
+label = "Odkrytie"
+feel = "calm"
+says = "Text sa odkryje zľava doprava."
 [[wipe.whole]]
 set = "reveal"
 keys = [{ second = 0, to = 0 }, { second = 0.38, to = 1, ease = "smooth" }]
 
 [open]
 about = "Comes: the text opens from its middle to both sides."
+label = "Otvorenie"
+feel = "calm"
+says = "Text sa otvorí od stredu na obe strany."
 [[open.whole]]
 set = "reveal"
 from = "middle"
@@ -200,12 +248,18 @@ keys = [{ second = 0, to = -0.25 }, { second = 0.4, to = 0, ease = "snap" }]
 
 [strips]
 about = "Comes: the letters grow out of thin strips, like through a blind."
+label = "Žalúzie"
+feel = "joyful"
+says = "Písmená vyrastú z tenkých prúžkov, ako keď sa otvoria žalúzie."
 [[strips.whole]]
 set = "strips"
 keys = [{ second = 0, to = 1 }, { second = 0.38, to = 0, ease = "smooth" }]
 
 [wire]
 about = "Comes: the outline of the letters at once, then they fill up from left to right."
+label = "Obrys a výplň"
+feel = "strong"
+says = "Najprv svietia len obrysy písmen, potom sa zľava doprava vyplnia."
 [[wire.letters]]
 set = "opacity"
 across = { second = 0.2 }
@@ -223,6 +277,9 @@ keys = [{ beat = 1.5, to = 0 }, { beat = 2.5, to = 1, ease = "smooth" }]
 
 [breathe]
 about = "While it is on: the light and the size follow the bass. The text comes slowly nearer and its light swells every four beats, so it lives on while the band is silent."
+label = "Dýchanie"
+feel = "calm"
+says = "Text sa pomaly približuje a jeho svetlo dýcha s basmi. Žije aj vtedy, keď kapela stíchne."
 [[breathe.whole]]
 set = "glow"
 sound = "low"
@@ -243,6 +300,9 @@ keys = [{ second = 0, to = 0 }, { second = 20, to = 1.2 }]
 
 [pulse]
 about = "While it is on: a small jump forward on every beat, whatever the sound does."
+label = "Pulz"
+feel = "joyful"
+says = "Na každú dobu text trochu poskočí dopredu, nech kapela hrá čokoľvek."
 [[pulse.whole]]
 set = "z"
 repeat = { beat = 1 }
@@ -254,6 +314,9 @@ keys = [{ beat = 0, to = 0.8 }, { beat = 0.8, to = 0, ease = "out" }]
 
 [wave]
 about = "While it is on: a wave runs through the letters, higher when the band is louder."
+label = "Vlnenie"
+feel = "joyful"
+says = "Písmenami prebieha vlna. Čím hlasnejšia kapela, tým je vyššia."
 [[wave.letters]]
 set = "wave"
 sound = "level"
@@ -262,6 +325,9 @@ loud = 0.3
 
 [float]
 about = "While it is on: the text sways slowly in space. For slow songs."
+label = "Vznášanie"
+feel = "calm"
+says = "Text sa pomaly kolíše v priestore."
 [[float.whole]]
 set = "turn"
 repeat = { beat = 16 }
@@ -273,12 +339,19 @@ keys = [{ beat = 0, to = 0 }, { beat = 3, to = 6, ease = "smooth" }, { beat = 9,
 
 [drift]
 about = "While it is on: the text comes slowly nearer all the time, so that nothing stands still."
+label = "Približovanie"
+feel = "calm"
+says = "Text sa celý čas pomaličky približuje."
+when = "lasts"
 [[drift.whole]]
 set = "z"
 keys = [{ second = 0, to = 0 }, { second = 20, to = 1.2 }]
 
 [twitch]
 about = "While it is on: the letters twitch with the cymbals. Nervous, for hard parts."
+label = "Šklbanie"
+feel = "hard"
+says = "Písmená sa šklbú s činelmi. Nervózne."
 [[twitch.letters]]
 set = "shake"
 sound = "high"
@@ -287,6 +360,9 @@ loud = 0.14
 
 [glitch]
 about = "While it is on: every second beat the picture tears and its colours come apart."
+label = "Porucha"
+feel = "hard"
+says = "Každú druhú dobu sa obraz roztrhne a farby sa rozídu."
 [[glitch.whole]]
 set = "glitch"
 repeat = { beat = 2 }
@@ -298,6 +374,9 @@ keys = [{ second = 0, to = 0.06 }, { second = 0.3, to = 0, ease = "out" }]
 
 [neon]
 about = "While it is on: only the shining outline of the letters, which flickers as it is switched on."
+label = "Neón"
+feel = "strong"
+says = "Svietia len obrysy písmen a pri zapnutí zablikajú."
 [[neon.whole]]
 set = "fill"
 keys = [{ beat = 0, to = 0 }]
@@ -317,12 +396,19 @@ keys = [{ second = 0, to = 0 }, { second = 0.04, to = 1, ease = "hold" }, { seco
 
 [sparkle]
 about = "While it is on: small sparks light up on the edges of the letters."
+label = "Iskrenie"
+feel = "joyful"
+says = "Na okrajoch písmen sa rozsvecujú iskričky."
+when = "lasts"
 [[sparkle.letters]]
 set = "sparkles"
 keys = [{ beat = 0, to = 0 }, { beat = 2, to = 0.7 }]
 
 [sweep]
 about = "While it is on: the second colour runs through the letters every four beats."
+label = "Prebehnutie svetla"
+feel = "calm"
+says = "Každé štyri doby prebehne písmenami druhá farba."
 [[sweep.letters]]
 set = "accent"
 across = { beat = 1 }
@@ -337,6 +423,9 @@ keys = [{ beat = 0, to = 0 }, { beat = 0.3, to = 1, ease = "out" }, { beat = 1, 
 
 [punch]
 about = "With the bass drum: the whole text jumps nearer and settles before the next hit."
+label = "Poskok s bubnom"
+feel = "strong"
+says = "Pri údere veľkého bubna text poskočí dopredu a vráti sa."
 [[punch.whole]]
 set = "scale"
 on = "kick"
@@ -344,6 +433,9 @@ keys = [{ second = 0, to = 1.16 }, { second = 0.28, to = 1, ease = "out" }]
 
 [flash]
 about = "With the bass drum: a flash of light in the second colour, which dies away."
+label = "Záblesk s bubnom"
+feel = "strong"
+says = "Pri údere veľkého bubna text zažiari druhou farbou a svetlo dohasne."
 [[flash.whole]]
 set = "glow"
 on = "kick"
@@ -355,6 +447,9 @@ keys = [{ second = 0, to = 1 }, { second = 0.2, to = 0, ease = "out" }]
 
 [crack]
 about = "With the snare: the text tears and shakes for a moment, and its colours come apart."
+label = "Roztrhnutie"
+feel = "hard"
+says = "Pri údere malého bubna sa text na chvíľu roztrhne a zatrasie. Patrí len k slovám o boji a víťazstve."
 [[crack.whole]]
 set = "glitch"
 on = "snare"
@@ -372,6 +467,9 @@ keys = [{ second = 0, to = 0.12 }, { second = 0.2, to = 0, ease = "out" }]
 
 [ripple]
 about = "With the bass drum: the hit runs from the middle through the letters, which jump and shine."
+label = "Vlna od bubna"
+feel = "joyful"
+says = "Úder veľkého bubna prebehne od stredu písmenami, ktoré vyskočia a zažiaria."
 [[ripple.letters]]
 set = "y"
 on = "kick"
@@ -393,6 +491,9 @@ keys = [{ second = 0, to = 0 }, { second = 0.05, to = 1.5 }, { second = 0.35, to
 
 [wake]
 about = "With the mood: only an outline in a quiet verse, full, larger and shining in a loud chorus."
+label = "Prebúdzanie"
+feel = "strong"
+says = "V tichej časti len obrys, v hlasnej plný, väčší a žiarivý text."
 [[wake.whole]]
 set = "fill"
 sound = "mood"
@@ -418,12 +519,18 @@ loud = 1.04
 
 [leave]
 about = "Leaves: the whole text fades away in the last half beat."
+label = "Zhasnutie"
+feel = "calm"
+says = "V poslednej pol dobe celý text zhasne."
 [[leave.whole]]
 set = "opacity"
 leave = [{ beat = -0.5, to = 1 }, { beat = 0, to = 0, ease = "in" }]
 
 [blow]
 about = "Leaves: the wind takes the letters one after another to the right."
+label = "Odviatie"
+feel = "calm"
+says = "Vietor odnesie písmená jedno po druhom doprava."
 [[blow.letters]]
 set = "x"
 across = { beat = 1 }
@@ -442,6 +549,9 @@ leave = [{ beat = -0.8, to = 1 }, { beat = 0, to = 0 }]
 
 [fall]
 about = "Leaves: the letters lose their hold and fall down."
+label = "Zosypanie"
+feel = "hard"
+says = "Písmená stratia oporu a spadnú."
 [[fall.letters]]
 set = "y"
 across = { beat = 0.7 }
@@ -460,6 +570,9 @@ leave = [{ beat = -0.3, to = 1 }, { beat = 0, to = 0 }]
 
 [fly]
 about = "Leaves: the text flies past the viewer."
+label = "Prelet"
+feel = "strong"
+says = "Text preletí okolo diváka."
 [[fly.whole]]
 set = "z"
 leave = [{ beat = -1, to = 0 }, { beat = 0, to = 6, ease = "in" }]
@@ -469,6 +582,9 @@ leave = [{ beat = -0.25, to = 1 }, { beat = 0, to = 0 }]
 
 [melt]
 about = "Leaves: the text becomes wide and blurred and is gone. The way back of `focus`."
+label = "Rozplynutie"
+feel = "calm"
+says = "Text sa roztiahne, rozmaže a zmizne."
 [[melt.whole]]
 set = "blur"
 leave = [{ beat = -1.5, to = 0 }, { beat = 0, to = 0.45, ease = "in" }]
@@ -481,6 +597,9 @@ leave = [{ beat = -1, to = 1 }, { beat = 0, to = 0, ease = "smooth" }]
 
 [shut]
 about = "Leaves: the text closes from both sides to its middle. The way back of `open`."
+label = "Zatvorenie"
+feel = "calm"
+says = "Text sa z oboch strán zatvorí do stredu."
 [[shut.whole]]
 set = "reveal"
 from = "middle"

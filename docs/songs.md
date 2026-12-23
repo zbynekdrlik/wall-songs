@@ -92,6 +92,21 @@ text = "Radujme sa!"
 motion = { use = "knock", speed = 2 }
 ```
 
+A person chooses motions on the page `/prepare`, in Slovak and by their feeling. A motion of the song's own can say the same three things there, `label = "Klopanie"`, `says = "Každé slovo zaklope na stenu."` and `feel = "strong"` (`calm`, `joyful`, `strong` or `hard`); without them it has its name and stands under `Ostatné`. `when = "lasts"` is for one that reaches its place and stays there, so that it is not offered as an arrival.
+
+### Which motion fits the words
+
+The loudness of the band is not enough: it plays most of a song with full force, and then everything would hit. The words decide first, the band second.
+
+| Words | Motions |
+|---|---|
+| Tender or holy: the cross, a lamb, bread, rest, a quiet prayer | `settle`, `rise`, `focus`, `write` to come; `breathe`; no `slam`, no `crack`, `punch` at 0.4 at most |
+| Joy, dance, thanks | `pop`, `drop`, `cascade`; `ripple`, `sparkle` |
+| Praise and a call with the whole band | `slam` or `land`; `punch`; `flash` on the first phrase of the part, not on each |
+| A fight, a wall that falls, a victory over death | `slam` with `crack`. Only here, once or twice in a song: in every chorus it says nothing any more |
+
+Where the band falls silent under words that were loud before, give that part a [passage](#the-same-phrase-in-a-loud-and-in-a-quiet-part).
+
 What a phrase can change about a motion it uses:
 
 | | |

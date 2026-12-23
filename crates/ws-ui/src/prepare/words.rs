@@ -2,7 +2,7 @@
 
 use super::work::Work;
 use crate::LOST;
-use ws_api::prepare::{Block, Kind, Phrase, Track};
+use ws_api::prepare::{Block, Feel, Kind, Phrase, Track};
 
 /// What the picture may lack: all that an engine notes about a phrase is about its letters.
 pub const LETTERS_LACK: &str = "Na stene to bude vyzerať inak: písmo skladby tu chýba alebo \
@@ -86,6 +86,27 @@ pub fn length(phrase: &Phrase) -> String {
     match phrase.beats {
         Some(_) => beats,
         None => "do ďalšej frázy".into(),
+    }
+}
+
+/// The feeling that a group of motions gives.
+pub fn feel(feel: Option<Feel>) -> &'static str {
+    match feel {
+        Some(Feel::Calm) => "Pokojné",
+        Some(Feel::Joyful) => "Radostné",
+        Some(Feel::Strong) => "Silné",
+        Some(Feel::Hard) => "Tvrdé",
+        None => "Ostatné",
+    }
+}
+
+/// When a motion works, in a word.
+pub fn kind(kind: Option<Kind>) -> &'static str {
+    match kind {
+        Some(Kind::Comes) => "príchod",
+        Some(Kind::Lasts) => "trvá",
+        Some(Kind::Leaves) => "odchod",
+        None => "",
     }
 }
 

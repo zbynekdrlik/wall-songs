@@ -11,7 +11,7 @@ use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
 use leptos::prelude::*;
 use timeline::{Timeline, motion_of};
-use ws_api::prepare::{LETTERS, Motion, Phrase, Track, Used};
+use ws_api::prepare::{Feel, LETTERS, Motion, Phrase, Track, Used};
 
 /// What a person asks for beside the changes themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +183,7 @@ fn Phrases(desk: Desk) -> impl IntoView {
         let mut lines: Vec<_> = lines
             .map(|(place, phrase)| {
                 let motion = phrase.motion.iter();
-                let names: Vec<&str> = motion.map(|used| used.name.as_str()).collect();
+                let names: Vec<String> = motion.map(|used| work.label(&used.name)).collect();
                 let facts = [words::length(phrase), names.join(", ")];
                 let facts = facts.into_iter().filter(|fact| !fact.is_empty());
                 let facts: Vec<String> = facts.collect();
@@ -370,12 +370,15 @@ fn Chosen(desk: Desk) -> impl IntoView {
         }
         pick.set(None);
     });
-    let about = move |name: &str| {
-        motions.with(|motions| {
-            let motion = motions.iter().find(|motion| motion.name == name);
-            motion.map(|motion| motion.about.clone())
-        })
-    };
+    let chosen = Memo::new(move |_| {
+        let name = name.get()?;
+        motions.with(|motions| motions.iter().find(|motion| motion.name == name).cloned())
+    });
+    let choice = desk.part(move |work| match pick.get() {
+        None => Vec::new(),
+        Some(Pick::New) => work.choice(None),
+        Some(Pick::Another) => work.choice(name.get().as_deref()),
+    });
     let open = move |what| {
         move |_| {
             pick.update(|pick| {
@@ -387,11 +390,11 @@ fn Chosen(desk: Desk) -> impl IntoView {
         }
     };
     let one = move || {
-        name.get().map(|name| {
+        chosen.get().map(|motion| {
             view! {
                 <section class="motion" data-testid="motion">
-                    <h2>{name.clone()}</h2>
-                    <p class="remark">{about(&name)}</p>
+                    <h2>{motion.label}</h2>
+                    <p class="remark">{motion.about}</p>
                     <p class="remark" data-testid="block">{block}</p>
                     <label class="strength">
                         "Sila"
@@ -420,29 +423,40 @@ fn Chosen(desk: Desk) -> impl IntoView {
         {one}
         <button class="add" data-testid="add" on:click=open(Pick::New)>"+ Pridať pohyb"</button>
         <Show when=move || pick.get().is_some()>
-            <Motions motions=motions take=take/>
+            <Motions choice=choice take=take/>
         </Show>
     }
 }
 
-/// Every motion with what it looks like.
+/// The motions to choose from with what they look like, by the feeling they give.
 #[component]
-fn Motions(motions: Memo<Vec<Motion>>, take: Callback<String>) -> impl IntoView {
-    let all = move || {
-        let motions = motions.get().into_iter().map(|Motion { name, about }| {
-            let chosen = name.clone();
+fn Motions(
+    choice: Memo<Vec<(Option<Feel>, Vec<Motion>)>>,
+    take: Callback<String>,
+) -> impl IntoView {
+    let one = move |motion: Motion| {
+        let name = motion.name;
+        view! {
+            <li>
+                <button data-motion=name.clone() on:click=move |_| take.run(name.clone())>
+                    <strong>{motion.label}</strong>
+                    <em>{words::kind(motion.kind)}</em>
+                    <span>{motion.about}</span>
+                </button>
+            </li>
+        }
+    };
+    let groups = move || {
+        let groups = choice.get().into_iter().map(|(feel, motions)| {
+            let motions = motions.into_iter().map(one).collect_view();
             view! {
-                <li>
-                    <button on:click=move |_| take.run(chosen.clone())>
-                        <strong>{name}</strong>
-                        <span>{about}</span>
-                    </button>
-                </li>
+                <h3>{words::feel(feel)}</h3>
+                <ul class="motions">{motions}</ul>
             }
         });
-        motions.collect_view()
+        groups.collect_view()
     };
-    view! { <ul class="motions" data-testid="motions">{all}</ul> }
+    view! { <section data-testid="motions">{groups}</section> }
 }
 
 #[component]

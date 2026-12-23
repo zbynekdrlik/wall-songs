@@ -2,9 +2,11 @@
 
 use super::{Frame, Move, Moves, Source};
 use crate::motion::{Lanes, Library, Uses};
+use serde::Deserialize;
 
 /// How a motion goes with the length of its phrase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Kind {
     /// It does its work once and is done.
     Comes,
