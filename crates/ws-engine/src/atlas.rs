@@ -119,9 +119,13 @@ fn rim(field: &Field) -> Vec<[f32; 2]> {
     on_edge.into_iter().step_by(step).collect()
 }
 
+/// The most threads that measure glyphs. When the covered lines are counted, all threads count in
+/// the same places of the memory and wait for each other: four took eight times the work of one.
+const THREADS: usize = if cfg!(coverage) { 1 } else { 4 };
+
 /// The fields of the glyphs that draw something, measured on several threads.
 fn measure(faces: &[Face], keys: &[GlyphKey]) -> Vec<(GlyphKey, Field)> {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(THREADS));
     let share = keys.len().div_ceil(threads).max(1);
     std::thread::scope(|scope| {
         let workers: Vec<_> = keys

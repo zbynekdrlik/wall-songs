@@ -37,6 +37,8 @@ unicode-normalization = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+# cargo-llvm-cov sets it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 
 # Glyph fields are computed in tests too; without optimisation they take minutes.
 [profile.dev.package.ws-engine]
