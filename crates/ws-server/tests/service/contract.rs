@@ -143,6 +143,9 @@ fn off_gives_everything_back_and_lasts_over_a_restart() {
     let (_, refused) = service.ask("", &draw);
     assert!(refused.contains("wall-songs is off"), "{refused}");
     assert_eq!(switch(&service, "off").code, 202, "it is off already");
+    // What the program had not written yet would be lost with it.
+    let told = |state: &str| format!("wall-songs is switched state=\"{state}\" from=127.0.0.1:");
+    counted(&root, &told("off"), 2);
     let error = switch(&service, "sleeping");
     assert!(error.error(400).starts_with("state: "), "{}", error.body);
     drop(service);
@@ -157,10 +160,7 @@ fn off_gives_everything_back_and_lasts_over_a_restart() {
     assert_eq!(switch(&service, "on").code, 202);
     let still = service.status().unwrap().engine.pictures;
     assert!(still >= pictures, "it is not started again: {still}");
-    for state in ["off", "on"] {
-        let told = format!("wall-songs is switched state=\"{state}\" from=127.0.0.1:");
-        counted(&root, &told, 2);
-    }
+    counted(&root, &told("on"), 2);
 }
 
 #[test]
