@@ -17,6 +17,7 @@ pub struct Status {
     pub engine: Engine,
     pub output: Output,
     pub midi: Midi,
+    #[serde(default)]
     pub sound: Sound,
     #[serde(default)]
     pub presenter: Presenter,
