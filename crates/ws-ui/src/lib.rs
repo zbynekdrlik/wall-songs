@@ -47,6 +47,11 @@ pub(crate) fn state_class(status: Option<&Status>) -> &'static str {
     }
 }
 
+/// The state while it is on. Without it everything would only say that nothing is there.
+fn working(status: Option<&Status>) -> Option<Status> {
+    status.filter(|status| !status.is_off()).cloned()
+}
+
 /// The reason of the worst trouble, which is the headline, and then all the others.
 fn beside_the_headline(status: &Status) -> Vec<String> {
     let troubles = status.troubles();
@@ -71,9 +76,8 @@ pub fn Page(
     };
     let class = move || status.with(|status| state_class(status.as_ref()));
     let headline = move || status.with(|s| s.as_ref().map_or(LOST, Status::headline));
-    // While it is off, everything else would only say that nothing is there.
     let off = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(Status::is_off)));
-    let working = move || status.with(|s| s.as_ref().filter(|s| !s.is_off()).cloned());
+    let working = move || status.with(|status| working(status.as_ref()));
     let turn_on = move || off.get().then(|| view! { <TurnOn asked=asked on=on/> });
     let errors = move || {
         status.with(|status| {
@@ -177,6 +181,9 @@ mod tests {
             ..Status::default()
         };
         assert_eq!(state_class(Some(&off)), "state off");
+        assert_eq!(working(Some(&off)), None);
+        let on = Status::default();
+        assert_eq!(working(Some(&on)), Some(on));
     }
 
     #[test]
