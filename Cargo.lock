@@ -5465,6 +5465,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-loops"
+version = "0.1.8"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
 name = "ws-midi"
 version = "0.1.8"
 dependencies = [

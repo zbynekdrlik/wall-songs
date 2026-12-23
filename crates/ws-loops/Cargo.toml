@@ -1,0 +1,17 @@
+[package]
+name = "ws-loops"
+description = "Video loops in Resolume's DXV3, unpacked to textures that a graphics card reads by itself"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[features]
+# Writes small loops, for the tests of the crates that show them.
+write = []
+
+[dependencies]
+tracing = { workspace = true }
+
+[lints]
+workspace = true
