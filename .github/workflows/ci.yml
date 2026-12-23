@@ -136,12 +136,14 @@ jobs:
           # A changed program can ask for terabytes and take the whole runner down with it. The
           # limit is for the tests only: a build out of memory would pass as "unviable".
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: prlimit --as=5000000000
-        # The page is not in git, but the build needs it: hence --gitignore=false.
+        # The page is not in git, but the build needs it: hence --gitignore=false. A test that
+        # hangs is ended by the profile after 30 seconds; the limit here is for all the tests of a
+        # crate, which take up to two minutes on two cores when only one of the last ones notices.
         run: |
           git diff origin/main...HEAD -- '*.rs' > "$RUNNER_TEMP/pr.diff"
           if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then echo "no Rust in this change"; exit 0; fi
           cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" --shard ${{ matrix.shard }}/30 \
-            --sharding round-robin --baseline=skip --timeout 90 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
+            --sharding round-robin --baseline=skip --timeout 300 --jobs 2 --gitignore=false -o "$RUNNER_TEMP" -- --all-targets
 
   e2e:
     needs: [ui]

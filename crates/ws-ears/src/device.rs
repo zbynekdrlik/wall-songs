@@ -81,9 +81,9 @@ impl Device {
     pub fn state(&self) -> State {
         let connected = self.kept.with(|link| {
             let rx = &link.media().rx;
-            let later = (0..self.channels).map(|channel| rx.delay(channel)).max();
             if let Some(latency) = rx.playout() {
-                self.way.is(latency + later.unwrap_or(0));
+                let later = (0..self.channels).map(|channel| rx.delay(channel));
+                self.way.is(latency, later);
             }
             let channels = link.rx_channels();
             connected(channels.iter().filter_map(|channel| channel.status))
@@ -103,8 +103,10 @@ struct Way {
 }
 
 impl Way {
-    /// The device waits for the sound for so many samples.
-    fn is(&self, samples: u64) {
+    /// The device waits for the sound for `latency` samples, and for as many more as the sender of
+    /// a channel asks for: `later`, for every channel.
+    fn is(&self, latency: u64, later: impl Iterator<Item = u64>) {
+        let samples = latency + later.max().unwrap_or(0);
         let now = self.handover + samples * 1_000_000_000 / u64::from(self.rate);
         let now = i64::try_from(now).unwrap_or(0);
         if self.now.swap(now, Ordering::Relaxed) != now {
@@ -370,15 +372,15 @@ mod tests {
             now: AtomicI64::new(0),
         });
         let mut listener = Listener::new(way.clone(), hear);
-        // 14 ms, and one more in the end.
-        way.is(48 * 14);
+        // 14 ms; in the end the sender of the second channel asks for one more.
+        way.is(48 * 14, [0, 0].into_iter());
         // Half a second of a quiet deep tone, half as strong and upside down on the second channel.
         let mut out = [];
         let mut ear = Ear::new(48_000);
         let mut expected = Vec::new();
         for number in 0..188_u32 {
             if number == 100 {
-                way.is(48 * 15);
+                way.is(48 * 14, [0, 48].into_iter());
             }
             let mut input = [0.0; 2 * FRAMES];
             for i in 0..FRAMES {
