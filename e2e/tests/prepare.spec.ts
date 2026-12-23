@@ -301,32 +301,22 @@ test("the list in another tab does not take the warning away", async ({ page, id
   expect(heard).toEqual([]);
 });
 
-test("two people look at films at the same time", async ({ page, idle, context }) => {
+test("a film that made room for a newer one waits for its turn", async ({ page, idle }) => {
   const heard = complaints(page);
   await start(idle);
-  // Seven seconds, so that the other film is asked for while this one is drawn.
-  idle.write("songs/900.toml", SONG.replace("beats = 8", "beats = 14"));
-  const other = await context.newPage();
-  const heardThere = complaints(other);
-  await other.goto(`${idle.url}/prepare/900`);
-  await filmed(other);
-  await page.goto(`${idle.url}/prepare/900`);
-  await filmed(page);
+  // The answer of the service when somebody else has asked for a film meanwhile. When that
+  // happens depends on the speed of the graphics card, so here it is said once in its name.
+  await page.route("**/film", (route) => route.fulfill({ status: 204 }), { times: 1 });
   const films: string[] = [];
   page.on("response", (answer) => {
     const [, film] = answer.url().split("/api/prepare/songs/900/film");
     if (film !== undefined) films.push(`${answer.status()}${film}`);
   });
-
-  const asked = page.waitForRequest(/\/900\/film$/);
-  await phrase(page, "Radujme sa!").click();
-  await asked;
-  await other.getByTestId("text").fill("Narodil sa nám");
-  await filmed(other);
+  await page.goto(`${idle.url}/prepare/900`);
   await filmed(page);
-  // Their film came first, and this one after it without ending another one.
+  // The question after it ends no other film.
   expect(films).toEqual(["204", "200?wait=true"]);
-  expect([...heard, ...heardThere]).toEqual([]);
+  expect(heard).toEqual([]);
 });
 
 test("what can be changed only in the file is said in words", async ({ page, idle }) => {
@@ -334,7 +324,10 @@ test("what can be changed only in the file is said in words", async ({ page, idl
   await start(idle);
   const table = SONG.replace(/motion = \["rise".*/, 'motion.use = "rise"');
   idle.write("songs/900.toml", table);
+  await page.setViewportSize({ width: 800, height: 700 });
   await page.goto(`${idle.url}/prepare/900`);
+  // This change stays.
+  await page.getByTestId("text").fill("Narodil sa nám");
   await phrase(page, "Radujme sa!").click();
   await page.getByTestId("lane-rise").getByRole("button").click();
   await expect(page.getByTestId("block")).toHaveText(/^Príde a skončí\./);
@@ -342,17 +335,24 @@ test("what can be changed only in the file is said in words", async ({ page, idl
   await page.getByTestId("away").click();
   const trouble = page.getByTestId("trouble");
   await expect(trouble).toHaveText(
-    "Toto sa vo fráze 2 dá zmeniť len priamo v súbore skladby. Zahoď zmeny a popros o to AI.",
+    /^Toto sa vo fráze 2 dá zmeniť len priamo v súbore skladby\. .* popros o to AI\./,
   );
-  page.on("dialog", (dialog) => dialog.accept());
-  await page.getByTestId("back").click();
+  // The page is scrolled down to the motions.
+  await show(page.getByTestId("add"));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  await expect(trouble.getByRole("button")).toBeInViewport({ ratio: 1, timeout: 2000 });
+  await trouble.getByRole("button", { name: "Vrátiť frázu" }).click();
   await expect(trouble).toHaveCount(0);
   await expect(page.getByTestId("lane-rise")).toBeVisible();
   // A sign that the font does not have.
   await page.getByTestId("text").fill("Radujme sa 中");
   await expect(page.getByTestId("lack")).toHaveText(/^Na stene to bude vyzerať inak:/);
   await filmed(page);
-  expect(idle.read("songs/900.toml")).toBe(table);
+  await page.getByTestId("save").click();
+  await expect(saved(page)).toHaveText("Všetko je uložené.");
+  expect(idle.read("songs/900.toml")).toBe(
+    table.replace("Narodil sa Kristus Pán", "Narodil sa nám").replace("Radujme sa!", "Radujme sa 中"),
+  );
 
   // What was refused is all the browser complains about: as an answer and in the console.
   const refusal =

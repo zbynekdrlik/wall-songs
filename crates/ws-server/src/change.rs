@@ -21,8 +21,8 @@ use ws_model::{Song, Theme, Track};
 pub enum Refused {
     /// There are many ways to write the same thing, and some cannot be changed value by value,
     /// for example a motion that is a table of its own, or a remark inside of what would go.
-    #[error("phrase {0} is written in the file in a way that can only be changed there")]
-    Elsewhere(u16),
+    #[error("phrase {1} is written in the file in a way that can only be changed there")]
+    Elsewhere(Named, u16),
     #[error("{0}")]
     Wrong(String),
 }
@@ -57,7 +57,7 @@ pub fn track(track: Named) -> Track {
 }
 
 fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, Refused> {
-    let elsewhere = || Refused::Elsewhere(change.number);
+    let elsewhere = || Refused::Elsewhere(change.track, change.number);
     let before = read(text)?;
     let track = track(change.track);
     let place = show::place(&before, track, change.number)?;

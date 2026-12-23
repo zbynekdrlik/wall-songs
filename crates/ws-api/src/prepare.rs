@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const LETTERS: usize = 500;
 
 /// The header of a refusal when a change is possible only in the song file itself. It carries
-/// the number of the phrase.
+/// the track and the number of the phrase: `["main",3]`.
 pub const ELSEWHERE: &str = "x-only-in-the-file";
 
 /// `GET /api/prepare/songs`.

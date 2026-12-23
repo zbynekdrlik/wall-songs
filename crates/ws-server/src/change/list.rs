@@ -152,10 +152,16 @@ fn put(table: &mut InlineTable, key: &str, value: Value, usual: bool) {
         last.decor_mut().set_suffix("");
         Some(space)
     });
+    let behind = table.trailing().as_str().unwrap_or_default().to_string();
     if usual {
         table.remove(key);
     } else {
         table.insert(key, value);
+        // So does one behind the last comma.
+        if let (true, Some(mut key)) = (behind.contains('#'), table.key_mut(key)) {
+            key.leaf_decor_mut().set_prefix(&behind);
+            table.set_trailing(&behind[behind.trim_end().len()..]);
+        }
     }
     if let (Some((_, last)), Some(space)) = (table.iter_mut().last(), space) {
         last.decor_mut().set_suffix(space);

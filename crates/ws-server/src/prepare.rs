@@ -59,7 +59,10 @@ impl IntoResponse for Refused {
                 let text = why.to_string();
                 // The page has words of its own for this one.
                 let elsewhere = match why {
-                    change::Refused::Elsewhere(phrase) => Some([(ELSEWHERE, phrase.to_string())]),
+                    change::Refused::Elsewhere(track, number) => {
+                        let phrase = serde_json::to_string(&(track, number)).ok();
+                        phrase.map(|phrase| [(ELSEWHERE, phrase)])
+                    }
                     change::Refused::Wrong(_) => None,
                 };
                 (StatusCode::UNPROCESSABLE_ENTITY, elsewhere, text).into_response()

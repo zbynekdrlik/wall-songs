@@ -279,11 +279,16 @@ fn a_remark_inside_a_value_stays_or_nothing_is_changed() {
     let expected = moving("{ use = \"land\" # hard\n , strength = 1.5 }");
     assert_eq!(moves(behind, vec![strong]).unwrap(), expected);
 
+    let comma = "{ use = \"land\", # hard\n }";
+    let later = later(0.5);
+    let expected = moving("{ use = \"land\", # hard\n delay = { beat = 0.5 },\n }");
+    assert_eq!(moves(comma, later).unwrap(), expected);
+
     // Here a remark would go with what it is about.
     let without = "[{ use = \"land\", without = [\"y\" # why\n] }]";
     let drop = used(Some(0), "drop");
     for (written, motion) in [
-        (inside, later(0.0)),
+        (inside, vec![land]),
         (without, vec![drop]),
         (without, vec![]),
     ] {

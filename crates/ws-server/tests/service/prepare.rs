@@ -283,7 +283,8 @@ fn what_is_no_change_of_a_song_is_refused() {
     away.changes[0].motion = Some(vec![]);
     let away = ask(&service, "PUT", "/903", JSON, &json(&away));
     assert!(away.is(422), "{}", away.head);
-    assert_eq!(away.fact(ELSEWHERE), 1);
+    let phrase = format!("{ELSEWHERE}: [\"main\",1]");
+    assert!(away.head.contains(&phrase), "{}", away.head);
     assert!(away.text().contains("only be changed there"));
     let file = std::fs::read_to_string(root.path.join("songs/902.toml")).unwrap();
     assert_eq!(file, WORKED);

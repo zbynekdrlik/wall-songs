@@ -21,6 +21,8 @@ pub enum Act {
     Again,
     /// The version before the one that is saved.
     Before,
+    /// One phrase as it was.
+    Restore(Track, u16),
 }
 
 /// Everything that the page shows and the browser keeps up to date.
@@ -133,14 +135,20 @@ pub fn SongPage(
     let opening = move || desk.work.with(Option::is_none) && desk.trouble.with(Option::is_none);
     let trouble = move || {
         desk.trouble.get().map(|trouble| {
-            let again = (trouble == Trouble::Stale).then(|| {
-                let again = move |_| act.run(Act::Again);
-                view! { <button on:click=again>"Načítať znova"</button> }
+            let way = match trouble {
+                Trouble::Stale => Some((Act::Again, "Načítať znova")),
+                Trouble::Elsewhere(track, phrase) => {
+                    Some((Act::Restore(track, phrase), "Vrátiť frázu"))
+                }
+                _ => None,
+            };
+            let way = way.map(|(way, name)| {
+                view! { <button on:click=move |_| act.run(way)>{name}</button> }
             });
             view! {
-                <section class="state bad" role="alert" data-testid="trouble">
+                <section class="state bad trouble" role="alert" data-testid="trouble">
                     <p>{trouble.text()}</p>
-                    {again}
+                    {way}
                 </section>
             }
         })

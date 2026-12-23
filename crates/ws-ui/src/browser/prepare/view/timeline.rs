@@ -288,6 +288,7 @@ fn Row(board: Board, motion: usize, name: String) -> impl IntoView {
             <span
                 class=class
                 on:pointerdown=move |event| board.hold(&event, Held::Motion(motion, grip))
+                on:touchmove=move |event| mine(&event)
             ></span>
         })
     };
@@ -318,7 +319,11 @@ fn Row(board: Board, motion: usize, name: String) -> impl IntoView {
                     on:pointermove=move |event| board.follow(&event)
                     on:pointerup=move |_| board.release()
                     on:pointercancel=move |_| board.drag.set(None)
-                    on:touchmove=move |event| mine(&event)
+                    on:touchmove=move |event| {
+                        if whole {
+                            mine(&event);
+                        }
+                    }
                     on:click=move |_| board.desk.motion.set(Some(motion))
                 >
                     {grips}

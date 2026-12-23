@@ -86,6 +86,15 @@ pub fn song(number: u16) {
             }
         }
         Act::Before => open(desk, number, true),
+        Act::Restore(track, phrase) => {
+            desk.motion.set(None);
+            desk.trouble.set(None);
+            desk.work.update(|work| {
+                if let Some(work) = work {
+                    work.restore(track, phrase);
+                }
+            });
+        }
     });
     mount_to_body(move || {
         open(desk, number, false);
@@ -460,8 +469,8 @@ async fn ask<T: Serialize>(
         409 => Err(Trouble::Stale),
         _ => {
             let phrase = answer.headers().get(ELSEWHERE).ok().flatten();
-            match phrase.and_then(|phrase| phrase.parse().ok()) {
-                Some(phrase) => Err(Trouble::Elsewhere(phrase)),
+            match phrase.and_then(|phrase| serde_json::from_str(&phrase).ok()) {
+                Some((track, number)) => Err(Trouble::Elsewhere(track, number)),
                 None => Err(Trouble::Refused(text(&answer).await?)),
             }
         }

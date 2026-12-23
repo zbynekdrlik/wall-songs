@@ -1,7 +1,7 @@
 //! A song while somebody works on it: what the service told, what is different by now, and what
 //! has to be sent to look at it or to save it.
 
-use ws_api::prepare::{Block, Change, Draft, Kind, Phrase, Question, Shape, Song, Used};
+use ws_api::prepare::{Block, Change, Draft, Kind, Phrase, Question, Shape, Song, Track, Used};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Work {
@@ -98,6 +98,14 @@ impl Work {
         let mut phrases = self.phrases.iter();
         let empty = phrases.find(|phrase| !has_text(phrase))?;
         Some(format!("Fráza {} nemá text.", empty.number))
+    }
+
+    /// Puts one phrase back as it was. The changes of the others stay.
+    pub fn restore(&mut self, track: Track, number: u16) {
+        let pairs = self.phrases.iter_mut().zip(&self.base.phrases);
+        for (now, was) in pairs.filter(|(_, was)| (was.track, was.number) == (track, number)) {
+            now.clone_from(was);
+        }
     }
 
     pub fn write(&mut self, place: usize, text: String) {
@@ -212,7 +220,6 @@ fn fresh(name: &str) -> Used {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::prepare::Track;
 
     fn block(to: f64) -> Option<Block> {
         Some(Block {
@@ -398,6 +405,23 @@ mod tests {
         assert_eq!(work.phrases()[0].motion[1], other);
         assert_eq!(work.phrases()[0].shape.blocks[1], None);
         assert_eq!(names(&work, 0).len(), 3);
+    }
+
+    #[test]
+    fn one_phrase_is_put_back_and_the_others_keep_their_changes() {
+        let mut work = Work::new(song());
+        for place in 0..3 {
+            work.stretch(place, 6.0);
+        }
+        work.restore(Track::Second, 1);
+        let lengths = |work: &Work| {
+            let phrases = work.phrases().iter();
+            phrases.map(|phrase| phrase.beats).collect::<Vec<_>>()
+        };
+        assert_eq!(lengths(&work), [Some(6.0), Some(6.0), None]);
+        work.restore(Track::Main, 3);
+        assert_eq!(lengths(&work), [Some(6.0), None, None]);
+        assert_eq!(work.phrases()[1..], song().phrases[1..]);
     }
 
     #[test]

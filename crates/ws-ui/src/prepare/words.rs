@@ -2,7 +2,7 @@
 
 use super::work::Work;
 use crate::LOST;
-use ws_api::prepare::{Block, Kind, Phrase};
+use ws_api::prepare::{Block, Kind, Phrase, Track};
 
 /// What the picture may lack: all that an engine notes about a phrase is about its letters.
 pub const LETTERS_LACK: &str = "Na stene to bude vyzerať inak: písmo skladby tu chýba alebo \
@@ -16,8 +16,8 @@ pub enum Trouble {
     Lost,
     /// There is no file of this song.
     Missing,
-    /// The phrase with this number can be changed like that only in the song file.
-    Elsewhere(u16),
+    /// This phrase can be changed like that only in the song file.
+    Elsewhere(Track, u16),
     /// The service says why.
     Refused(String),
 }
@@ -32,9 +32,9 @@ impl Trouble {
             }
             Trouble::Lost => format!("{LOST}. Skúša sa znova."),
             Trouble::Missing => "Táto skladba nemá súbor. Pripraví ho AI.".into(),
-            Trouble::Elsewhere(phrase) => format!(
+            Trouble::Elsewhere(_, phrase) => format!(
                 "Toto sa vo fráze {phrase} dá zmeniť len priamo v súbore skladby. \
-                 Zahoď zmeny a popros o to AI."
+                 Vráť ju, ako bola, a popros o to AI."
             ),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
         }
@@ -157,9 +157,9 @@ mod tests {
         assert!(Trouble::Stale.text().contains("Načítaj ju znova"));
         assert_eq!(Trouble::Lost.text(), "Služba neodpovedá. Skúša sa znova.");
         assert!(Trouble::Missing.text().contains("nemá súbor"));
-        let elsewhere = Trouble::Elsewhere(3).text();
+        let elsewhere = Trouble::Elsewhere(Track::Second, 3).text();
         assert!(elsewhere.contains("vo fráze 3 "), "{elsewhere}");
-        assert!(elsewhere.contains("Zahoď zmeny"), "{elsewhere}");
+        assert!(elsewhere.contains("popros o to AI"), "{elsewhere}");
         let refused = Trouble::Refused("the text is empty".into());
         assert_eq!(refused.text(), "Takto to nejde: the text is empty");
     }
