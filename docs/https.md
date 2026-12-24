@@ -42,6 +42,19 @@ It is no trouble in `health`: the wall and the page on its own port do not depen
 - wall-songs answers only under names of ours: an address, a name without a dot, one that ends with `.lan` or `.local`, and `name`. Under any other it says 421, so a tunnel has to leave `name` in `Host`. What the pages follow live (`/api/ws`, `/api/live/ws`) is only for our own pages: what a browser sends in `Origin` has to be the name in `Host`, or the answer is 403.
 - `tls` is changed only in the file: `PUT /api/config` refuses it.
 
+## Check it after an install
+
+`e2e/deployed.mjs` opens the pages in a real browser and wants the right version, live values and a clean console:
+
+```sh
+cd e2e && npm ci
+node deployed.mjs http://songs-snv.lan:8940 <version>                                # directly
+AT=<address of the PC> node deployed.mjs https://wsongssnv.newlevel.media <version>  # with its own certificate
+AT=<address of Cloudflare> node deployed.mjs https://wsongssnv.newlevel.media <version>  # from the internet
+```
+
+The last one needs `CF_ACCESS`, the service token that gets a program through the login (zbynekdrlik/airuleset#1539). It gets into the environment by `airuleset.py secret exec`, never on the command line.
+
 ## What is kept
 
 In `tls\` beside `config.toml`: `certificate.sealed` with its key, `account.sealed` for Let's Encrypt and `cloudflare-token.sealed`, and the key of the AI ([preparing](prepare.md#say-how-it-should-feel)), `ai-key.sealed`. Windows seals them for the user who runs wall-songs (DPAPI), so nobody else can open them, and the installer opens the folder only to this user and to administrators. Before wall-songs runs under another user, or with the folder on another PC, delete `tls\` and give the token again. On Linux only the rights of the files keep others away.
