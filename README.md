@@ -27,7 +27,7 @@ What somebody writes into `config.toml` and new fonts are taken over when wall-s
 
 How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.md).
 
-The page `/prepare` shows a phrase as a film and its motions on a timeline, where a person moves them by hand or says how it should feel and chooses from drafts of an AI: [`docs/prepare.md`](docs/prepare.md).
+The page `/prepare` shows a phrase as a film and its motions on a timeline, where a person moves them by hand. For the motions, the look of the letters and the backgrounds they can say how it should feel and choose from drafts of an AI: [`docs/prepare.md`](docs/prepare.md).
 
 ## The next event
 

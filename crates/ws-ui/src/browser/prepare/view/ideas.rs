@@ -108,11 +108,13 @@ pub fn Wishes(desk: Desk, act: Callback<Act>) -> impl IntoView {
     // Drafts for something else are nothing to what is chosen now.
     let shown = Memo::new(move |_| {
         let seen = desk.seen();
-        let fits = |offer: &Offer| {
-            let work = desk.work.get();
-            work.is_some_and(|work| offer.is_for(&work, seen))
+        let fits = |offer: &&Offer| {
+            let is_for =
+                |work: &Option<_>| work.as_ref().is_some_and(|work| offer.is_for(work, seen));
+            desk.work.with(is_for)
         };
-        drafts.offer.get().filter(fits)
+        let fitting = |offer: &Option<Offer>| offer.as_ref().filter(fits).cloned();
+        drafts.offer.with(fitting)
     });
     view! {
         <Show when=move || there.get()>

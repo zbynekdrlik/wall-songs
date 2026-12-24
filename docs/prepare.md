@@ -45,10 +45,17 @@ The newest recording in which the song was played counts, and nobody has to cut 
 
 ## Say how it should feel
 
-With an AI turned on (below), `Ako to má pôsobiť?` stands beside the film. A person taps a feeling, `Pokojnejšie`, `Radostnejšie`, `Silnejšie` or `Tvrdšie`, or writes it in their own words, for the chosen phrase or for the whole song. The answer is three drafts, each with a name and one sentence. A tap puts a draft on the page, and the film shows it; the next one takes its place, and `Pôvodné` brings back what was there before. A draft is a change like one by hand: it can be tuned on the timeline, and only `Uložiť` writes it.
+With an AI turned on (below), `Ako to má pôsobiť?` stands beside the film. A person taps a feeling, `Pokojnejšie`, `Radostnejšie`, `Silnejšie` or `Tvrdšie`, or writes it in their own words, for the chosen phrase or for the whole song. The answer is three drafts, each with a name and one sentence. A tap puts a draft on the page, and the film shows it; the next one takes its place, and `Pôvodné` brings back what was there before. A draft is a change like one by hand: it can be tuned further, and only `Uložiť` writes it.
 
-- The AI chooses only motions that the song has, how strong and how fast they are and when they begin. Words, fonts, colours and backgrounds stay. What it writes goes through the same check as a change by hand; a phrase that can be changed only in the file stays out of a draft.
-- It gets the title, the tempo, the words of all phrases, their motions, and the wish. Only providers that do not keep what they are asked are allowed. No sound, no name of the site and no address goes out.
+The same stands on all three sides of the page, and each of them changes only what it is for:
+
+- `Texty`: the motions of the phrase or of the whole song, how strong and how fast they are and when they begin. A phrase that can be changed only in the file stays out of a draft.
+- `Vzhľad`: the font, size, colours and light of the letters in the whole song. What the event holds the same in all songs is not asked for, and what a draft has as the event has it stays with the event.
+- `Pozadia`: a background instead of the chosen one, or a new one, of up to three loops and drawings. The AI does not see the loops: it knows their names, the colour of most of their light and what their name says about their pace. It leaves out a loop that nobody could use.
+
+What the AI writes goes through the same check as a change by hand.
+
+- It gets the title, the tempo, the words of all phrases and the wish; for the motions those of the phrases, for the look the colours and fonts, for a background the names of the loops. Only providers that do not keep what they are asked are allowed. No sound, no name of the site and no address goes out.
 - One question at a time, and none without a tap, because each costs money. `the AI answered` in the log says what it `cost` in dollars, and `took_ms`.
 
 **Turn it on.** wall-songs asks through [OpenRouter](https://openrouter.ai) and needs a key of an account there. It goes in over the standard input, like [the token of Cloudflare](https.md#turn-it-on), in a PowerShell of the user under whom wall-songs runs:
@@ -96,7 +103,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
 | `GET /api/prepare/songs/<number>/takes` | The places of every phrase of the saved song in the newest recording: the moment `at` in microseconds since 1970, the `second` of the song, how much `faster` than the file it was played, and whether it lies in a `passage`; or the `lack`. With `?before=true` for the version before |
 | `POST /api/prepare/songs/<number>/sound` | What the hall heard in the seconds of the film, as a WAV file: 16 bits, 48 000 samples a second, two channels, 2 MB at most. The question is that of the film and has to name a place |
-| `POST /api/prepare/songs/<number>/ideas` | Drafts of motions by an AI: `words` with the wish, `phrases` it is about as `["main",3]`, none for the whole song, and the changes that are not saved. Each of the `ideas` has a `name`, a sentence `why`, and `changes` as they are saved |
+| `POST /api/prepare/songs/<number>/ideas` | Drafts by an AI: `words` with the wish, what it is `about`, and the changes that are not saved. `about` is `{"phrases":[["main",3]]}` with none for the whole song, `"look"`, or `{"background":2}` with `null` for a new one. Each of the `ideas` has a `name`, a sentence `why`, and what is `made`: `motions` as changes, a `look`, or a `background` as its loops |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
 | `POST /api/prepare/film` | The film of a background alone: its `loops`, the `bpm` and the `colours` for what is drawn live |
 | `GET /api/prepare/loops` | The loops and photos in the folders; the small picture of one is at `GET /api/prepare/loops/<name>` |
