@@ -118,8 +118,15 @@ fn off_gives_everything_back_and_lasts_over_a_restart() {
     };
     nothing(&service.status().unwrap());
     assert!(!hears(&root));
+    // Linux still lists a thread for a moment after whoever waited for its end goes on.
     #[cfg(target_os = "linux")]
-    assert_eq!(workers(&service), [""; 0]);
+    {
+        let soon = Instant::now() + Duration::from_secs(1);
+        while !workers(&service).is_empty() && Instant::now() < soon {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(workers(&service), [""; 0]);
+    }
     // The page is there, but nothing on it can do anything.
     let (tapped, why) = service.post("/api/live/tap", "application/json", r#"{"black":true}"#);
     assert!(
