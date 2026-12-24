@@ -82,12 +82,15 @@ pub fn read(file: &mut (impl Read + Seek)) -> Result<Movie, String> {
     let told = |e: std::io::Error| e.to_string();
     let end = file.seek(SeekFrom::End(0)).map_err(told)?;
     let mut at = 0_u64;
-    // It ends at the latest behind the end of the file, where nothing can be read.
     loop {
         file.seek(SeekFrom::Start(at)).map_err(told)?;
         let mut head = Vec::new();
         let mut start = file.by_ref().take(16);
         start.read_to_end(&mut head).map_err(told)?;
+        // Behind the end of the file there is nothing.
+        if head.is_empty() {
+            return Err(CUT.into());
+        }
         let mut bytes = Bytes(&head);
         let short = u64::from(bytes.word()?);
         let name: [u8; 4] = bytes.take()?;
