@@ -5,6 +5,8 @@
 //! folder `songs`. Every step opens the library again: it sees the files, the theme and the fonts
 //! as they are now, and it cannot disturb the one that is drawn.
 
+mod style;
+
 use crate::backcloth::Backcloth;
 use crate::config::Config;
 use crate::films::Films;
@@ -259,21 +261,28 @@ impl Bench {
         let path = library.path_of(song).ok_or_else(|| no_file(song))?;
         let path = match back.checked_sub(1) {
             None => path,
-            Some(older) => {
-                let mut versions = versions(&path).map_err(|e| self.told(&path, &e))?;
-                let count = versions.len();
-                versions.sort_unstable();
-                let version = versions.into_iter().rev().nth(older as usize);
-                version.ok_or_else(|| format!("song {song} has {count} older versions"))?
-            }
+            Some(older) => self.version(&path, older)?,
         };
         std::fs::read_to_string(&path).map_err(|e| self.told(&path, &e))
+    }
+
+    /// An older version of a file, the newest of them first.
+    fn version(&self, path: &Path, older: u32) -> Result<PathBuf, String> {
+        let mut versions = versions(path).map_err(|e| self.told(path, &e))?;
+        let count = versions.len();
+        versions.sort_unstable();
+        let version = versions.into_iter().rev().nth(older as usize);
+        version.ok_or_else(|| format!("{} has {count} older versions", self.name(path)))
+    }
+
+    fn alone_with_files(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Saves a song that can be drawn, over its file when it has one; the version before is kept
     /// beside it. The number is the one in the text.
     pub fn write(&self, text: &str) -> Result<Written, String> {
-        let _alone = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let _alone = self.alone_with_files();
         self.save(&self.open()?.1, text)
     }
 
@@ -283,7 +292,7 @@ impl Bench {
         &self,
         change: impl FnOnce(&Library) -> Result<String, E>,
     ) -> Result<Written, E> {
-        let _alone = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let _alone = self.alone_with_files();
         let library = self.open()?.1;
         let text = change(&library)?;
         Ok(self.save(&library, &text)?)

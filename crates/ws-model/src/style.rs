@@ -236,10 +236,7 @@ impl StylePatch {
     /// The properties that this level sets.
     pub fn sets(&self) -> BTreeSet<Property> {
         let all = [
-            (
-                Property::Font,
-                self.font.is_some() || self.weight.is_some(),
-            ),
+            (Property::Font, self.font.is_some() || self.weight.is_some()),
             (Property::Size, self.size.is_some()),
             (Property::Capitals, self.capitals.is_some()),
             (Property::Colour, self.colour.is_some()),
@@ -299,7 +296,7 @@ impl Theme {
     }
 
     /// A mistake in a type would otherwise show only when the operator chooses it.
-    fn check(&self) -> Result<(), ThemeError> {
+    pub fn check(&self) -> Result<(), ThemeError> {
         if !self.area.is_possible() {
             return Err(ThemeError::Area(self.area));
         }
@@ -584,7 +581,12 @@ mod tests {
     fn a_colour_is_read_channel_by_channel() {
         assert_eq!(RED.to_string(), "#ff0000");
         assert_eq!(
-            Colour { r: 0x0a, g: 0xbc, b: 9 }.to_string(),
+            Colour {
+                r: 0x0a,
+                g: 0xbc,
+                b: 9
+            }
+            .to_string(),
             "#0abc09"
         );
         assert_eq!(

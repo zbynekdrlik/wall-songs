@@ -5,6 +5,7 @@
 
 mod behind;
 mod list;
+pub mod style;
 
 pub use behind::{backgrounds, loops};
 

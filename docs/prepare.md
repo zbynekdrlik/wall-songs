@@ -26,6 +26,12 @@ The chosen motion can be made stronger or weaker, replaced by another one, or ta
 
 In a passage of the song (`[[part]]`, see [songs](songs.md)) all phrases move as the passage says. The page shows and changes how they move in the rest of the song; a passage is a matter for an AI.
 
+## The style of the event
+
+`/prepare/style`, `Štýl akcie`, is one look for all songs: the font, the colours, the light, the edge, the shadow and the size. On top is a picture of every song of the event (without an event: of every song file), and of a phrase with a look of its own where a song has one. They are drawn by the same engine as the wall after every change, so what a change does is seen in all songs at once before it is saved.
+
+Each property says which songs have their own. `Rovnaké vo všetkých skladbách` gives them the one of the event, in every phrase. The song files are not touched: turned off again, every song looks as before. A font says which characters of the songs it cannot write.
+
 ## Saving
 
 After every change the film is drawn again, but only `Uložiť` writes the file, and the wall has the change within seconds, also while the song is on.
@@ -44,6 +50,10 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
+| `GET /api/prepare/style` | The style of the event, the fonts there are, and what each song says itself. `?before=true` gives the version before |
+| `POST /api/prepare/style/look` | Phrases of songs in a style that is not saved: one JPEG as for a film, one picture for each |
+| `PUT /api/prepare/style` | Saves the style |
+| `GET /api/prepare/fonts/<file>` | A font as it is |
 
 The types are in `crates/ws-api/src/prepare.rs`. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` with the phrase, `["main",3]`. The body has to be `application/json`, so a page of a stranger cannot send it.
 

@@ -27,7 +27,7 @@ mod space;
 mod still;
 
 pub use content::{Content, PrepareError};
-pub use fonts::Fonts;
+pub use fonts::{Fonts, Offer};
 pub use gpu::Renderer;
 pub use letters::{Letters, Loader};
 pub use mixer::{Laid, Lit, Mixer, Sheet};

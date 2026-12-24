@@ -43,7 +43,6 @@ type Edit = (Range<usize>, String);
 
 /// Sets one key, at the top or in a table; `null` takes it away.
 fn set(text: &str, table: Option<&str>, key: &str, value: &Value) -> Result<String, String> {
-    let document = Document::parse(text).map_err(|e| e.to_string())?;
     let new = match value {
         Value::Null => None,
         // Whole, as it would stand behind the `=`.
@@ -53,6 +52,18 @@ fn set(text: &str, table: Option<&str>, key: &str, value: &Value) -> Result<Stri
                 .to_string(),
         ),
     };
+    set_written(text, table, key, new)?.ok_or(ELSEWHERE.into())
+}
+
+/// The same with a value as it stands behind the `=`. `None` when the text is written in a way
+/// that is not known here.
+pub fn set_written(
+    text: &str,
+    table: Option<&str>,
+    key: &str,
+    new: Option<String>,
+) -> Result<Option<String>, String> {
+    let document = Document::parse(text).map_err(|e| e.to_string())?;
     let top = document.as_table();
     let edits = match table {
         None => in_lines(text, top, "", key, new),
@@ -63,9 +74,7 @@ fn set(text: &str, table: Option<&str>, key: &str, value: &Value) -> Result<Stri
             _ => None,
         },
     };
-    edits
-        .map(|edits| splice(text, edits))
-        .ok_or(ELSEWHERE.into())
+    Ok(edits.map(|edits| splice(text, edits)))
 }
 
 /// In a table with a line for each key, or at the top of the file.

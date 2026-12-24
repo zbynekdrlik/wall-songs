@@ -4,6 +4,7 @@
 
 use crate::{Event, Readiness};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// The most letters of one phrase. The time to place them grows much faster than their number,
 /// so a mistake in a text could keep the PC of the wall busy for minutes. A song has 100.
@@ -277,6 +278,112 @@ pub struct Looked {
     pub shape: Shape,
     /// What is done differently than the song asks.
     pub notes: Vec<String>,
+}
+
+/// What a person calls one property of the look of the letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Property {
+    /// With its weight.
+    Font,
+    Size,
+    Capitals,
+    Colour,
+    /// The light around the letters.
+    Glow,
+    /// The second colour, which some motions go to.
+    Accent,
+    /// The line along the edge, which some motions turn on.
+    Outline,
+    /// How dark it is, and its colour.
+    Shadow,
+}
+
+/// How letters look. A colour is written as `#rrggbb`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Look {
+    pub font: String,
+    pub weight: f32,
+    /// 1 is the usual one.
+    pub size: f32,
+    pub capitals: bool,
+    pub colour: String,
+    pub glow: String,
+    pub accent: String,
+    pub outline: String,
+    /// From 0 to 1.
+    pub shadow: f32,
+    pub shadow_colour: String,
+}
+
+/// The look that the event gives to its songs.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Style {
+    pub look: Look,
+    /// These are the same in every phrase, whatever the songs say.
+    pub everywhere: BTreeSet<Property>,
+}
+
+/// `GET /api/prepare/style`, and the answer to a saved one.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct EventStyle {
+    /// Another text of the file is another version.
+    pub version: String,
+    /// An older version is kept.
+    pub has_before: bool,
+    pub style: Style,
+    pub fonts: Vec<Font>,
+    /// The songs of the event in its order; without an event those that have a file.
+    pub songs: Vec<Styled>,
+}
+
+/// A font that can be chosen. Its file is at `GET /api/prepare/fonts/<file>`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Font {
+    pub family: String,
+    pub weight: f32,
+    /// Another file has another name.
+    pub file: String,
+    /// The characters of the songs that it cannot write.
+    pub missing: String,
+}
+
+/// What of its look a song says itself.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Styled {
+    pub number: u16,
+    pub title: String,
+    /// What the song or one of its phrases sets.
+    pub own: BTreeSet<Property>,
+    /// The phrases that show how the song looks: one that has the look of the song, and one that
+    /// has a look of its own, if there is one.
+    pub shown: Vec<(Track, u16)>,
+}
+
+/// `PUT /api/prepare/style` saves the style of the event.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct StyleDraft {
+    /// The version of the file that is on the page.
+    pub version: String,
+    /// It is the version before that one, changed or not.
+    #[serde(default)]
+    pub before: bool,
+    pub style: Style,
+}
+
+/// `POST /api/prepare/style/look`: how these phrases would look with a style that is not saved.
+/// The answer is a JPEG as for a film, one picture for each of them in their order.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Posters {
+    pub style: Style,
+    pub phrases: Vec<Poster>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Poster {
+    pub song: u16,
+    pub track: Track,
+    pub phrase: u16,
 }
 
 /// The answer to `POST …/film` is one JPEG with all the pictures of the film in reading order.

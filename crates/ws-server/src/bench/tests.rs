@@ -493,7 +493,7 @@ keys = [{ second = 0, to = 0 }, { second = 1, to = 1 }]
 "#;
 
 /// The picture at a place of a film.
-fn picture_of(film: &Film, place: u32) -> Still {
+pub(super) fn picture_of(film: &Film, place: u32) -> Still {
     use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options};
     let options = options::DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&film.jpeg), options);

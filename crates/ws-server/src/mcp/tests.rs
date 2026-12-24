@@ -77,10 +77,11 @@ impl Site {
         let answer = self.call(tool, with).await.unwrap();
         assert_eq!(answer.len(), 2, "{answer:?}");
         let image = answer[0].as_image().unwrap();
-        assert_eq!(image.mime_type, "image/png");
-        let png = BASE64_STANDARD.decode(&image.data).unwrap();
-        assert_eq!(png[1..4], *b"PNG");
-        (png, text(&answer[1]).to_string())
+        let picture = BASE64_STANDARD.decode(&image.data).unwrap();
+        let is_png = picture[1..4] == *b"PNG";
+        let kind = if is_png { "image/png" } else { "image/jpeg" };
+        assert_eq!(image.mime_type, kind);
+        (picture, text(&answer[1]).to_string())
     }
 }
 
@@ -114,6 +115,7 @@ async fn an_ai_reads_what_it_can_do_here() {
         "draw_background",
         "draw_phrase",
         "draw_row",
+        "draw_songs",
         "event",
         "guide",
         "loops",
@@ -122,7 +124,9 @@ async fn an_ai_reads_what_it_can_do_here() {
         "show_loops",
         "slides",
         "songs",
+        "style",
         "write_song",
+        "write_style",
     ];
     assert_eq!(names, expected);
     for tool in &tools {
@@ -130,7 +134,7 @@ async fn an_ai_reads_what_it_can_do_here() {
         let hints = tool.annotations.as_ref().unwrap();
         // Another text on the wall in the middle of a song is not an addition.
         let (reads, destroys) = match tool.name.as_ref() {
-            "write_song" => (None, Some(true)),
+            "write_song" | "write_style" => (None, Some(true)),
             _ => (Some(true), None),
         };
         let told = (hints.read_only_hint, hints.destructive_hint);
@@ -397,4 +401,40 @@ async fn an_ai_finds_loops_and_looks_at_a_background() {
     assert!(black != blue);
     let refused = site.call("draw_phrase", phrase(json!(3))).await;
     assert_eq!(refused.unwrap_err(), "song 900 has no background 3");
+}
+
+#[tokio::test]
+async fn an_ai_changes_the_style_of_the_event() {
+    let site = Site::new("style").await;
+    std::fs::write(site.root.join("songs/900.toml"), SONG).unwrap();
+    let own = SONG
+        .replace("900", "901")
+        .replace("bpm = 60\n", "bpm = 60\nstyle = { colour = \"#00ff00\" }\n");
+    std::fs::write(site.root.join("songs/901.toml"), own).unwrap();
+    let told = site.told("style", json!({})).await;
+    assert!(told.starts_with(crate::library::SAMPLE_THEME), "{told}");
+    for line in [
+        r#"{"number":900,"own":[],"title":"Koleda"}"#,
+        r#"{"number":901,"own":["colour"],"title":"Koleda"}"#,
+        r#"{"font":"Anton","missing":"","weight":400.0}"#,
+    ] {
+        assert!(told.lines().any(|told| told == line), "{line} in {told}");
+    }
+    let red = crate::library::SAMPLE_THEME.replace("#fff4dc", "#ff0000");
+    let (now, names) = site.drawn("draw_songs", json!({})).await;
+    assert_eq!(
+        names,
+        "In reading order: 900 phrase 1 (main), 901 phrase 1 (main)."
+    );
+    let (draft, _) = site.drawn("draw_songs", json!({ "draft": red })).await;
+    assert!(now != draft);
+    let written = site.told("write_style", json!({ "toml": red })).await;
+    assert!(written.starts_with("Saved as themes"), "{written}");
+    assert!(site.drawn("draw_songs", json!({})).await.0 == draft);
+    let before = site.told("style", json!({ "back": 1 })).await;
+    assert!(before.starts_with(crate::library::SAMPLE_THEME), "{before}");
+    let wrong = site
+        .call("write_style", json!({ "toml": "name = 1" }))
+        .await;
+    assert!(wrong.unwrap_err().contains("the theme cannot be read"));
 }

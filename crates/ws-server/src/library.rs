@@ -238,7 +238,9 @@ pub struct Library {
     /// By the id of the presentation.
     texts: BTreeMap<String, Text>,
     folder_problem: Option<String>,
-    theme_file: Option<Watched>,
+    theme_file: Watched,
+    /// The configuration names the file, so it has to be there.
+    theme_named: bool,
     theme: Theme,
     /// What the file of the theme says.
     theme_text: Arc<str>,
@@ -275,7 +277,8 @@ impl Library {
             files: BTreeMap::new(),
             texts: BTreeMap::new(),
             folder_problem: None,
-            theme_file: config.theme.clone().map(Watched::new),
+            theme_file: Watched::new(config.theme_file(root)),
+            theme_named: config.theme.is_some(),
             theme: Theme::from_toml(SAMPLE_THEME).map_err(|e| e.to_string())?,
             theme_text: SAMPLE_THEME.into(),
             theme_problem: None,
@@ -388,8 +391,15 @@ impl Library {
     }
 
     fn look_at_theme(&mut self) -> bool {
-        let Some(news) = self.theme_file.as_mut().and_then(Watched::news) else {
+        let Some(news) = self.theme_file.news() else {
             return false;
+        };
+        let news = match news {
+            // Nobody has made a style for the event yet, or it was taken away again.
+            Err(e) if e.kind() == ErrorKind::NotFound && !self.theme_named => {
+                Ok(SAMPLE_THEME.to_string())
+            }
+            news => news,
         };
         let theme = news.map_err(|e| e.to_string()).and_then(|text| {
             let theme = Theme::from_toml(&text).map_err(|e| e.to_string())?;
@@ -406,9 +416,8 @@ impl Library {
                 }
             }
             Err(e) => {
-                let file = self.theme_file.as_ref();
-                let file = file.map(|file| self.path_name(&file.path));
-                self.theme_problem = Some(told(&file.unwrap_or_default(), &e));
+                let file = self.path_name(&self.theme_file.path);
+                self.theme_problem = Some(told(&file, &e));
             }
         }
         true
@@ -714,6 +723,11 @@ impl Library {
         self.file_of(number).or(named.map(|(path, _)| path.clone()))
     }
 
+    /// What the file of a song says, when it can be used.
+    pub fn written(&self, number: u16) -> Option<&Song> {
+        self.files[&self.file_of(number)?].item.song()
+    }
+
     /// The song files, for whoever writes them.
     pub fn list(&self) -> Vec<Listed> {
         let files = self.in_folder();
@@ -732,6 +746,21 @@ impl Library {
 
     pub fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// The theme as its file says it.
+    pub fn theme_text(&self) -> &str {
+        &self.theme_text
+    }
+
+    /// The same songs in another style, for looking at them before it is saved.
+    pub fn with_theme(mut self, theme: Theme) -> Library {
+        self.theme = theme;
+        self
+    }
+
+    pub fn fonts(&self) -> &Fonts {
+        &self.fonts
     }
 
     /// Which song is in which deck.

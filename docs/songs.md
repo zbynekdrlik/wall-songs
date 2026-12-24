@@ -204,6 +204,15 @@ Lengths are in heights of a capital letter, so a motion looks the same on a shor
 
 The theme of the event sets everything, a song changes some of it in `[style]`, and `lock` changes it for one phrase: `font`, `weight`, `size`, `capitals`, `colour`, `glow`, `accent`, `outline`, `shadow` (how dark, 0 to 1) and `shadow_colour`. A change in the theme changes every song that does not say otherwise.
 
+What the theme names in `everywhere` is the same in every phrase, also where a song or a `lock` says something else. So a change of the event is made once, no song file is touched, and a name taken off the list gives every song its own look back:
+
+```toml
+name = "Christmas"
+everywhere = ["font", "colour"]
+```
+
+There are `font` (with its `weight`), `size`, `capitals`, `colour`, `glow`, `accent`, `outline` and `shadow` (with its `shadow_colour`). The theme is the file that `theme` in `config.toml` names; without that it is `themes/event.toml`, which the first change makes. The tool `style` gives its text and says which songs have a look of their own, `draw_songs` shows all of them with a theme that is not saved, `write_style` saves it. A person does the same on the page `/prepare/style` ([preparing](prepare.md)).
+
 A wall may show only a part of the picture. `[area]` in the theme says where all text stands, in points of a picture of 1920 x 1080 from its upper left corner; what it does not name stays as it is:
 
 ```toml

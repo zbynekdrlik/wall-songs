@@ -6,6 +6,8 @@
 //! from outside leads out of the folder `songs`. A change has to say that it is JSON, which no
 //! other web site can do from the browser of somebody here.
 
+pub mod looks;
+
 use crate::bench::{Behind, Bench, Film, OFF, Phrase, alone, parse};
 use crate::board::Board;
 use crate::change::{self, apply, track};
@@ -92,6 +94,7 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>) -> Router {
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
         .route("/api/prepare/loops/{name}", get(small))
+        .merge(looks::router())
         .with_state(Shared { board, bench })
 }
 
