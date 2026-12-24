@@ -9,6 +9,15 @@ use std::time::{Duration, Instant};
 /// The sources answer one after the other, all of them within a second (measured on #23).
 const FIRST_LOOK: Duration = Duration::from_secs(2);
 
+/// A source of this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    /// As its program calls it.
+    pub name: String,
+    /// Where it is. A source that is made again has another one than before, or the same name twice.
+    pub address: String,
+}
+
 pub struct Sight {
     finder: Finder,
     computer: String,
@@ -27,14 +36,19 @@ impl Sight {
         })
     }
 
-    /// Their names, as their programs call them; `None` at the beginning, when some may be
-    /// missing.
-    pub fn here(&self) -> Result<Option<Vec<String>>, NdiError> {
+    /// All of them; `None` at the beginning, when some may be missing. One that has ended can stay
+    /// in it for some seconds.
+    pub fn here(&self) -> Result<Option<Vec<Seen>>, NdiError> {
         if self.since.elapsed() < FIRST_LOOK {
             return Ok(None);
         }
         let sources = self.finder.current_sources().map_err(NdiError::Look)?;
-        let names = sources.iter().filter_map(|s| on(&self.computer, s.name()));
-        Ok(Some(names.map(Into::into).collect()))
+        let seen = sources.iter().filter_map(|source| {
+            let name = on(&self.computer, source.name())?.into();
+            let address = source.address().map_or("", |address| address.as_str());
+            let address = address.into();
+            Some(Seen { name, address })
+        });
+        Ok(Some(seen.collect()))
     }
 }

@@ -13,5 +13,5 @@ mod stream;
 
 pub use outbox::{Outbox, Refused};
 pub use route::Route;
-pub use sight::Sight;
+pub use sight::{Seen, Sight};
 pub use stream::{Frame, NdiError, Stream};

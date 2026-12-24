@@ -2,7 +2,7 @@
 //! [`wall`](crate::wall).
 
 use crate::wall::{Net, Points};
-use ws_ndi::{Route, Sight};
+use ws_ndi::{Route, Seen, Sight};
 use ws_wire::wall::Names;
 
 /// Where the receivers find them again after every start. They lie apart, because Linux keeps a
@@ -16,7 +16,7 @@ pub struct Ndi(Option<Sight>);
 impl Net for Ndi {
     type Source = Route;
 
-    fn here(&mut self, names: &Names) -> Result<Option<Vec<String>>, String> {
+    fn here(&mut self, names: &Names) -> Result<Option<Vec<Seen>>, String> {
         let sight = match self.0.take() {
             Some(sight) => sight,
             None => Sight::open(names.runtime.as_deref()).map_err(|e| e.to_string())?,
@@ -34,6 +34,10 @@ impl Net for Ndi {
 impl Points for Route {
     fn point(&mut self, to: &str) -> Result<(), String> {
         Route::point(self, to).map_err(|e| e.to_string())
+    }
+
+    fn end(self) -> Result<(), String> {
+        Route::end(self).map_err(|e| e.to_string())
     }
 
     fn receivers(&self) -> u32 {

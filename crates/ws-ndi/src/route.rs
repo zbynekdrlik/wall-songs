@@ -53,6 +53,15 @@ impl Route {
         self.router.set_route(&source).map_err(turn)
     }
 
+    /// Ends it so that its receivers look for its name again and find it at another program of this
+    /// computer. Without that, as when this program is killed, they keep the source that it pointed
+    /// to, and never go back to its own name (measured on #23).
+    pub fn end(mut self) -> Result<(), NdiError> {
+        let name = self.own.clone();
+        let cleared = self.router.clear_route();
+        cleared.map_err(|source| NdiError::Point { name, source })
+    }
+
     /// How many programs receive it now.
     pub fn receivers(&self) -> u32 {
         self.router.connection_count().unwrap_or(0)
