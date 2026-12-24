@@ -68,9 +68,10 @@ pub fn shade(small: &Small) -> Shade {
         let (most, least) = (red.max(green).max(blue), red.min(green).min(blue));
         light += most;
         let chroma = most - least;
-        if chroma > 0.0 {
-            sums[place(hue(red, green, blue, most, chroma))] += chroma;
+        if chroma == 0.0 {
+            continue;
         }
+        sums[place(hue(red, green, blue, most, chroma))] += chroma;
     }
     let colour: f32 = sums.iter().sum();
     if colour <= light * COLOURED {
@@ -99,10 +100,9 @@ fn hue(red: f32, green: f32, blue: f32, most: f32, chroma: f32) -> f32 {
     (sixth * 60.0).rem_euclid(360.0)
 }
 
-/// Red, gold, green, blue, violet, pink.
+/// Red, gold, green, blue, violet, pink. Red is on both sides of the start.
 fn place(hue: f32) -> usize {
     match hue {
-        ..14.0 => 0,
         14.0..68.0 => 1,
         68.0..165.0 => 2,
         165.0..252.0 => 3,
@@ -160,6 +160,7 @@ mod tests {
             ([10, 20, 200], Shade::Blue),
             ([120, 20, 220], Shade::Violet),
             ([230, 30, 180], Shade::Pink),
+            ([200, 10, 60], Shade::Pink),
             ([200, 200, 200], Shade::None),
             ([210, 200, 190], Shade::None),
             ([0, 0, 0], Shade::None),
@@ -170,6 +171,8 @@ mod tests {
         let (red, blue) = ([40, 0, 0], [0, 0, 250]);
         assert_eq!(of(&[red, red, blue]), Shade::Blue);
         assert_eq!(of(&[[250, 0, 0], [0, 250, 0], blue]), Shade::Many);
+        // Exactly so much of the colour as one of them needs.
+        assert_eq!(of(&[[11, 0, 0], [0, 0, 9]]), Shade::Red);
         // White light and a little of a colour.
         assert_eq!(of(&[[250; 3], [250; 3], [250; 3], [90, 0, 0]]), Shade::None);
     }
@@ -179,7 +182,7 @@ mod tests {
         let folder = Folder::new("gallery");
         let path = folder.0.join("blue.mov");
         // It begins in the dark.
-        film(&path, [64, 32], &[0, 0x001f, 0xf800, 0xf800]);
+        film(&path, [64, 32], &[0, 0, 0x001f, 0xf800, 0xf800, 0xf800]);
         let seen = look(&path).unwrap();
         assert_eq!(seen.shade, Shade::Blue);
         let mut decoder = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(&seen.jpeg));

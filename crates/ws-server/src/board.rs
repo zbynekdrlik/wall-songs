@@ -281,6 +281,28 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn the_second_stream_is_told_only_where_there_is_one() {
+        let board = Board::default();
+        assert_eq!(board.status().backgrounds, None);
+        board.backgrounds_starting();
+        let told = || board.status().backgrounds.unwrap();
+        assert_eq!((told().state, told().error), (EngineState::Starting, None));
+        board.behind.write(|output| output.name = "BG".into());
+        assert_eq!(told().output.name, "BG");
+        board.backgrounds_failed("no card".into());
+        assert_eq!(told().state, EngineState::Failed);
+        assert_eq!(told().error.as_deref(), Some("no card"));
+        // The reason stays until it draws.
+        board.backgrounds(|told| told.pictures = 7);
+        assert_eq!(told().pictures, 7);
+        board.backgrounds_starting();
+        assert_eq!((told().state, told().pictures), (EngineState::Starting, 0));
+        assert_eq!(told().error.as_deref(), Some("no card"));
+        board.clear(PowerState::Off);
+        assert_eq!(board.status().backgrounds, None);
+    }
+
+    #[test]
     fn the_last_note_is_told_with_its_age_and_meaning() {
         let board = Board::default();
         assert_eq!(board.status().midi.last, None);

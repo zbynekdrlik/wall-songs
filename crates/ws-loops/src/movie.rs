@@ -81,18 +81,14 @@ impl<'a> Bytes<'a> {
 pub fn read(file: &mut (impl Read + Seek)) -> Result<Movie, String> {
     let told = |e: std::io::Error| e.to_string();
     let end = file.seek(SeekFrom::End(0)).map_err(told)?;
-    let mut at = 0;
-    while at < end {
+    let mut at = 0_u64;
+    // It ends at the latest behind the end of the file, where nothing can be read.
+    loop {
         file.seek(SeekFrom::Start(at)).map_err(told)?;
-        let mut head = [0; 16];
-        let mut count = 0;
-        while count < head.len() {
-            match file.read(&mut head[count..]).map_err(told)? {
-                0 => break,
-                more => count += more,
-            }
-        }
-        let mut bytes = Bytes(&head[..count]);
+        let mut head = Vec::new();
+        let mut start = file.by_ref().take(16);
+        start.read_to_end(&mut head).map_err(told)?;
+        let mut bytes = Bytes(&head);
         let short = u64::from(bytes.word()?);
         let name: [u8; 4] = bytes.take()?;
         let (length, head) = match short {
@@ -116,7 +112,6 @@ pub fn read(file: &mut (impl Read + Seek)) -> Result<Movie, String> {
         }
         at = at.checked_add(length).ok_or(CUT)?;
     }
-    Err(CUT.into())
 }
 
 fn movie(inside: Bytes, end: u64) -> Result<Movie, Why> {
@@ -150,6 +145,12 @@ fn size(table: Bytes) -> Option<[u32; 2]> {
     Some([size.short().ok()?, size.short().ok()?])
 }
 
+/// Whether so many pictures of one length cannot be in a file that ends there. A damaged number
+/// would take all of the memory.
+fn is_beyond(end: u64, count: u32, length: u32) -> bool {
+    u64::from(count) * u64::from(length) > end
+}
+
 fn pictures(media: Bytes, table: Bytes, size: [u32; 2], end: u64) -> Result<Movie, Why> {
     // Every table begins with its version.
     let of = |name| table.inside(name).map(|table| table.skip(4));
@@ -159,8 +160,7 @@ fn pictures(media: Bytes, table: Bytes, size: [u32; 2], end: u64) -> Result<Movi
         0 => lengths.table(Bytes::word)?,
         same => {
             let count = lengths.word()?;
-            // They all have to be in the file.
-            if u64::from(count) * u64::from(same) > end {
+            if is_beyond(end, count, same) {
                 return Err(CUT);
             }
             vec![same; count as usize]
@@ -207,4 +207,16 @@ fn pictures(media: Bytes, table: Bytes, size: [u32; 2], end: u64) -> Result<Movi
         seconds,
         places,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_of_one_length_have_to_be_in_the_file() {
+        assert!(!is_beyond(15, 3, 5));
+        assert!(is_beyond(14, 3, 5));
+        assert!(is_beyond(u64::from(u32::MAX), u32::MAX, u32::MAX));
+    }
 }

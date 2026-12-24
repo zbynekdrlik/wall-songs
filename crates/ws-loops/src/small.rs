@@ -154,6 +154,10 @@ mod tests {
         ] {
             assert_eq!(average(Kind::Bc1, &[three, points]), expected, "{points:x}");
         }
+        // Twice the same colour: nothing at all is there as well.
+        let same = RED << 16 | RED;
+        assert_eq!(average(Kind::Bc1, &[same, 0]), [255, 0, 0]);
+        assert_eq!(average(Kind::Bc1, &[same, 0xffff_ffff]), [0; 3]);
         // With transparency there are always four.
         let whole = [0xffff, 0, three, 0xaaaa_aaaa];
         assert_eq!(average(Kind::Bc3, &whole), [85, 0, 170]);
@@ -171,6 +175,9 @@ mod tests {
         // Six steps up, then nothing and everything.
         let up = |value| alpha(points(value) << 16 | 250 << 8 | 50);
         assert_eq!([0, 1, 2, 5, 6, 7].map(up), [50, 250, 90, 210, 0, 255]);
+        // Both ends alike: nothing and everything as well.
+        let same = |value| alpha(points(value) << 16 | 90 << 8 | 90);
+        assert_eq!([0, 1, 5, 6, 7].map(same), [90, 90, 90, 0, 255]);
         let half = [255 << 8, 0, RED, 0];
         assert_eq!(
             average(Kind::Bc3, &half),
@@ -203,6 +210,8 @@ mod tests {
         };
         // Two points on each side are one.
         assert_eq!(small([4, 4], [2, 2]), [(0, 0), (2, 0), (0, 2), (2, 2)]);
+        // All of the four points on each side count, not only the first ones.
+        assert_eq!(small([8, 8], [2, 2]), [(1, 1), (5, 1), (1, 5), (5, 5)]);
         // Too wide by two on each side, and too high by one.
         assert_eq!(small([8, 4], [2, 2]), [(2, 0), (4, 0), (2, 2), (4, 2)]);
         assert_eq!(small([4, 6], [2, 2]), [(0, 1), (2, 1), (0, 3), (2, 3)]);

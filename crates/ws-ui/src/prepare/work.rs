@@ -716,6 +716,8 @@ mod tests {
         work.hang(1, Some(5), "x".into());
         work.dim(1, 5, 0.0);
         work.take_down(1, 5);
+        let behind_the_last = work.background(1).unwrap().loops.len();
+        work.take_down(1, behind_the_last);
         work.drop_background(9);
         assert_eq!(work, before);
         work.write(0, "Nám".into());

@@ -122,6 +122,14 @@ async fn the_reason_of_a_refusal_is_not_waited_for_without_an_end() {
     assert!(begun.elapsed() < Duration::from_secs(60));
 }
 
+#[test]
+fn what_lets_encrypt_says_is_told_with_what_it_was_asked_for() {
+    let error = instant_acme::Error::Str("nobody is there");
+    let text = told("a new account", &error);
+    assert!(text.starts_with("Let's Encrypt, a new account: "), "{text}");
+    assert!(text.ends_with("nobody is there"), "{text}");
+}
+
 #[tokio::test]
 async fn an_authority_that_does_not_look_in_time_is_told_so() {
     let site = Site::new("late").await;

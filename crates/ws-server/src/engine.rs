@@ -142,8 +142,6 @@ fn run(
     tell_song(&show, board);
     // What is on the picture, for the page of the operator.
     let mut told = None;
-    // What was asked for behind it.
-    let mut asked = None;
 
     let start = Instant::now();
     let mut pace = Pace::new(config.fps, start);
@@ -165,13 +163,10 @@ fn run(
             tell_song(&show, board);
         }
         if let Some(behind) = behind {
-            let now = (cues.behind(), cues.black());
-            if changed || asked != Some(now) {
-                let tempo = show.tempo(cues);
-                let tempo = tempo.and_then(|tempo| tempo.tapped.or(tempo.file));
-                behind.ask(Asked::new(now.0, show.index(), tempo, now.1));
-                asked = Some(now);
-            }
+            let tempo = show.tempo(cues);
+            let tempo = tempo.and_then(|tempo| tempo.tapped.or(tempo.file));
+            let (on, black) = (cues.behind(), cues.black());
+            behind.ask(Asked::new(on, show.index(), tempo, black));
         }
         // A phrase can be asked for before its song is open.
         for cue in show
