@@ -111,7 +111,7 @@ fn the_whole_page_is_there_under_the_public_name_and_the_tools_for_an_ai_are_not
 
     // A foreign name can lead to this computer as well, and whoever owns it would speak for the
     // person in front of the browser.
-    let foreign = "songs.example.com";
+    let foreign = "elsewhere.example.org";
     for (method, path) in [("GET", "/"), ("GET", "/api/status"), ("PUT", "/api/state")] {
         assert_eq!(site.ask(method, path, foreign, "{}").0, 421, "{path}");
     }
