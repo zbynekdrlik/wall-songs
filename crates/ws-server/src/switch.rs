@@ -160,10 +160,7 @@ impl Switch {
 
     /// The program ends; the state stays as it is.
     pub async fn end(&self) {
-        let work = self.work.lock().await.take();
-        if let Some(work) = work {
-            work.stop().await;
-        }
+        self.halt(&mut *self.work.lock().await).await;
     }
 
     /// Turns it on or off.
