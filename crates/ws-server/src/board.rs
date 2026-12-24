@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use tokio::sync::watch;
 use ws_api::{
-    Asks, Backgrounds, Engine, EngineState, LastNote, Midi, Output, OutputState, PowerState,
+    Asks, Backgrounds, Engine, EngineState, Https, LastNote, Midi, Output, OutputState, PowerState,
     Presenter, Songs, Sound, Status,
 };
 use ws_midi::Heard;
@@ -32,6 +32,7 @@ pub struct Board {
     presenter: Mutex<Presenter>,
     songs: Mutex<Songs>,
     event: Mutex<Desk>,
+    https: Mutex<Option<Https>>,
     /// For the page of the operator, who cannot wait a second for it.
     live: watch::Sender<Shown>,
 }
@@ -51,6 +52,7 @@ impl Default for Board {
             presenter: Mutex::default(),
             songs: Mutex::default(),
             event: Mutex::default(),
+            https: Mutex::default(),
             live: watch::Sender::default(),
         }
     }
@@ -119,7 +121,8 @@ impl Outgoing {
 }
 
 impl Board {
-    /// Nobody works now. Whoever starts next writes on an empty board; off, it stays empty.
+    /// Nobody works now. Whoever starts next writes on an empty board; off, it stays empty. The
+    /// page goes on, so what is said about its address stays.
     pub fn clear(&self, state: PowerState) {
         *lock(&self.state) = state;
         *lock(&self.engine) = Engine::default();
@@ -160,6 +163,7 @@ impl Board {
             presenter: lock(&self.presenter).clone(),
             songs: lock(&self.songs).clone(),
             event: lock(&self.event).told().clone(),
+            https: lock(&self.https).clone(),
         }
     }
 
@@ -191,6 +195,11 @@ impl Board {
     /// What is known about the nearest event.
     pub fn event<T>(&self, work: impl FnOnce(&mut Desk) -> T) -> T {
         work(&mut lock(&self.event))
+    }
+
+    /// How the page is served under its public name.
+    pub fn https(&self, https: Https) {
+        *lock(&self.https) = Some(https);
     }
 
     /// Whoever watches hears about it at once, if anything is new.
@@ -292,8 +301,13 @@ mod tests {
     }
 
     #[test]
-    fn a_cleared_board_says_only_whether_it_is_on() {
+    fn a_cleared_board_says_only_whether_it_is_on_and_how_its_page_is_served() {
         let board = Board::default();
+        assert_eq!(board.status().https, None);
+        board.https(Https {
+            until: Some(7),
+            ..Https::default()
+        });
         assert_eq!(board.state(), PowerState::On);
         let empty = board.status();
         board.engine(|engine| engine.state = EngineState::Drawing);
@@ -319,6 +333,7 @@ mod tests {
         let full = board.status();
 
         board.clear(PowerState::Off);
+        assert_eq!(board.status().https.unwrap().until, Some(7));
         let off = Status {
             state: PowerState::Off,
             ..empty.clone()

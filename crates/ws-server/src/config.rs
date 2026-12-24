@@ -26,6 +26,8 @@ pub struct Config {
     pub presenter: PresenterConfig,
     /// The name of this PC in the rig and its addresses there, for the check of the rig.
     pub machine: Option<Machine>,
+    /// The public name of the page. Without it the page is served only over plain HTTP.
+    pub tls: Option<TlsConfig>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it that of the built-in sample.
@@ -108,6 +110,21 @@ pub struct PresenterConfig {
     pub library: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TlsConfig {
+    /// The certificate is for this name.
+    pub name: String,
+    /// Where the page is served over HTTPS, beside its own port.
+    #[serde(default = "https")]
+    pub port: u16,
+}
+
+/// The port that a browser takes by itself.
+fn https() -> u16 {
+    443
+}
+
 impl Default for Config {
     fn default() -> Config {
         Config {
@@ -122,6 +139,7 @@ impl Default for Config {
             ableset: AbleSetConfig::default(),
             presenter: PresenterConfig::default(),
             machine: None,
+            tls: None,
             song: None,
             theme: None,
         }
@@ -219,6 +237,17 @@ impl Config {
         if let Some(machine) = &self.machine {
             check(machine).map_err(|e| format!("machine.{e}"))?;
         }
+        if let Some(tls) = &self.tls {
+            if !is_public(&tls.name) {
+                let name = &tls.name;
+                return Err(format!(
+                    "tls.name: {name:?} is no name of the internet, like songs.example.org"
+                ));
+            }
+            if tls.port == self.port {
+                return Err("tls.port: the page over plain HTTP has this port".into());
+            }
+        }
         let addresses = [
             ("ableset.url", &self.ableset.url),
             ("presenter.url", &self.presenter.url),
@@ -248,6 +277,22 @@ fn check(machine: &Machine) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Whether somebody can own this name and get a certificate for it: at least two parts of letters,
+/// digits and inner hyphens, and no address.
+fn is_public(name: &str) -> bool {
+    let good = |part: &str| {
+        let known = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        (1..=63).contains(&part.len())
+            && part.chars().all(known)
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+    };
+    let last = name.rsplit_once('.').map(|(_, last)| last);
+    name.len() <= 253
+        && name.split('.').all(good)
+        && last.is_some_and(|last| last.contains(|c: char| c.is_ascii_alphabetic()))
 }
 
 #[cfg(test)]
@@ -325,6 +370,12 @@ mod tests {
                 "[machine]\nname = \" \"\naddresses = []",
                 "machine.name: the name",
             ),
+            ("[tls]", "missing field `name`"),
+            ("[tls]\nname = \"a.sk\"\nmail = \"x\"", "mail"),
+            (
+                "port = 443\n[tls]\nname = \"a.sk\"",
+                "tls.port: the page over plain HTTP has this port",
+            ),
             ("[ableset]\nadress = \"X\"", "adress"),
             (
                 "[ableset]\nurl = \"ableset\"",
@@ -364,6 +415,44 @@ mod tests {
             (machine.name.as_str(), machine.addresses.len()),
             ("songs", 1)
         );
+    }
+
+    #[test]
+    fn the_page_has_a_public_name_only_when_it_is_written_there() {
+        assert_eq!(parse("").unwrap().tls, None);
+        let read = |name: &str| {
+            let config = parse(&format!("[tls]\nname = {name:?}"))?;
+            Ok::<_, String>(config.tls.unwrap())
+        };
+        let (label, part) = ("a".repeat(63), "b".repeat(49));
+        let longest = format!("{label}.{label}.{label}.{part}.example.org");
+        assert_eq!(longest.len(), 253);
+        for name in ["songs.example.org", "a-1.xn--p1ai", "0.a1", &longest] {
+            let tls = read(name).unwrap();
+            assert_eq!((tls.name.as_str(), tls.port), (name, 443));
+        }
+        for name in [
+            "",
+            "songs",
+            "songs.",
+            ".example.org",
+            "a..org",
+            "10.0.0.7",
+            "-a.org",
+            "a-.org",
+            "a_b.org",
+            "https://a.org",
+            "a.org:443",
+            "*.a.org",
+            &format!("{label}a.org"),
+            &format!("b{longest}"),
+        ] {
+            let error = read(name).unwrap_err();
+            let expected = format!("tls.name: {name:?} is no name of the internet");
+            assert!(error.starts_with(&expected), "{error}");
+        }
+        let other = parse("[tls]\nname = \"a.sk\"\nport = 8443").unwrap();
+        assert_eq!(other.tls.unwrap().port, 8443);
     }
 
     #[test]

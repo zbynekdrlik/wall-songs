@@ -97,6 +97,11 @@ function Get-DefaultConfig {
 # [machine]
 # name = "songs"
 # addresses = ["10.0.0.7"]
+
+# The name of the page in the internet. Under it the page is served over HTTPS too, on port 443,
+# with a certificate that renews itself. It needs a token of Cloudflare: docs/https.md.
+# [tls]
+# name = "songs.example.org"
 '@
 }
 

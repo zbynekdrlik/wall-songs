@@ -27,9 +27,9 @@ curl -s  -X PUT -H 'If-Match: "<the ETag>"' -d @config.json http://songs:8940/ap
 - The picture starts again with the new settings, which takes a second or two of the wall. A change of `sound` or `machine` alone does not touch the picture.
 - When it does not start again, the answer is 500 and the new settings are in the file. It is tried again every 5 seconds until it works or somebody turns it off, and the page says why it does not.
 - `[backgrounds]` is the second stream, with what is behind the texts: `name` of its NDI source and `folders` with the loops and photos. Without a folder there is no second stream. The files are found by their names in all the folders and those inside them; each is looked at once, for the pictures on the page.
-- `port`, `ndi.runtime` and `backgrounds.folders` are changed only in the file: the first would take the page away, the second is a program that is run, and the third leads anywhere on the computer. `song` and `theme` are files in the folder of wall-songs.
+- `port`, `tls`, `ndi.runtime` and `backgrounds.folders` are changed only in the file: the first two would take the page away, the third is a program that is run, and the last leads anywhere on the computer. `song` and `theme` are files in the folder of wall-songs.
 
-A change that somebody writes into the file by hand is taken over when wall-songs is turned off and on, or with the next change over the network; `port` when the program starts.
+A change that somebody writes into the file by hand is taken over when wall-songs is turned off and on, or with the next change over the network; `port` and `tls` when the program starts.
 
 The installer gives the users of the PC the right to change `config.toml`, because the service has no administrator rights. When an administrator puts another file in its place, that right can be gone and a change gets 500; the next `install.ps1` gives it again.
 

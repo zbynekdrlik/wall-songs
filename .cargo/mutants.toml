@@ -8,7 +8,8 @@ exclude_globs = [
   "crates/ws-ui/src/browser.rs",
   "crates/ws-ui/src/browser/**",
   "crates/ws-ui/src/live.rs",
-  # The clock and the connections of Windows: tested there, but this gate runs on Linux.
+  # The clock, the connections and the seal of Windows: tested there, but this gate runs on Linux.
+  "crates/ws-https/src/sealed/dpapi.rs",
   "crates/ws-wire/src/clock/counter.rs",
   "crates/ws-rig/src/link/windows.rs",
   # Needs the NDI runtime, which CI does not have; checked with `watch`.
