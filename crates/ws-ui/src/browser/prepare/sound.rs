@@ -77,6 +77,7 @@ pub fn shown(
     });
     let place = |real: &Option<Real>| real.as_ref().map(|real| real.take.at);
     let is_other = place(&real) != sound.real.with_untracked(place);
+    sound.failed.set(false);
     sound.lack.set(lack);
     sound.real.set(real);
     is_other

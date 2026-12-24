@@ -32,7 +32,7 @@ Whether a motion fits can only be judged with what the band plays there. When th
 
 `Pustiť zvuk` plays what the hall heard at that place. A browser plays nothing before a tap, so the film begins silent. The sound is loaded only then, and from then on the film goes by it.
 
-The newest recording in which the song was played counts, and nobody has to cut or name anything: wall-songs finds the places by the notes and slides of that time in `logs/`. A note names a song by its deck in Arena, and `decks.toml` says which song that is today. So after the decks were numbered anew, an older recording is of use only where AbleSet said what it played: a place at which it names another song is left out. Where AbleSet was silent, listen whether it is the right song. When there is no sound for a phrase, the drum is made up as before and the page says why:
+The newest recording in which the song was played counts, and nobody has to cut or name anything: wall-songs finds the places by the notes and slides of that time in `logs/`. A note names a song by its deck in Arena, and `decks.toml` says which song that is today. So after the decks were numbered anew, an older recording is of use only where AbleSet said what it played: a place at which it names another song is left out. Where AbleSet was silent, listen whether it is the right song. Two slides with the same words one after the other are one place. When there is no sound for a phrase, the drum is made up as before and the page says why:
 
 | `lack` | |
 |---|---|
