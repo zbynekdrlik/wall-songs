@@ -8,6 +8,7 @@
 mod style;
 
 use crate::backcloth::{Backcloth, Band};
+use crate::choices::Choices;
 use crate::config::Config;
 use crate::films::Films;
 use crate::library::{Library, Listed, Prepared, SAMPLE_SONG};
@@ -249,6 +250,11 @@ impl Bench {
         let config = Config::load(&self.root)?;
         let library = Library::open(&self.root, &config)?;
         Ok((config, library))
+    }
+
+    /// The types of animation that the operator chose.
+    pub fn choices(&self) -> Choices {
+        Choices::left(&self.root)
     }
 
     pub fn list(&self) -> Result<Vec<Listed>, String> {

@@ -1,6 +1,6 @@
 # A new song, from the setlist to the wall
 
-wall-songs finds the songs of the next event in AbleSet by itself, and shows a song that nobody prepared from its slides in Presenter. Once an hour `scripts/new_songs.py` opens a ticket for every song that lacks more than that. This is how such a ticket is worked. No text of the band goes into the ticket or the repository.
+wall-songs finds the songs of the next event in AbleSet by itself, and shows a song that nobody prepared from its slides in Presenter. Once an hour `scripts/new_songs.py` opens a ticket for every song that lacks more than that. This is how such a ticket is worked. A person begins a song on the page instead, with `Pripraviť zo slajdov` ([`prepare.md`](prepare.md)); then it has a file and gets no ticket. No text of the band goes into the ticket or the repository.
 
 ## 1. Read the texts, and see who starts them
 

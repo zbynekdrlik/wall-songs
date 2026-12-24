@@ -2,7 +2,7 @@
 
 An AI writes the songs; the page `/prepare` is for the last touch by a person. Nobody needs to know the song file for it: the phrase is seen moving, and its motions are blocks that a finger or a mouse drags. A link to it is on the first page.
 
-`/prepare` lists the songs of the nearest event in their order, then all others, each with what it still lacks. `/prepare/<number>` opens one:
+`/prepare` lists the songs of the nearest event in their order, then all others, each with what it still lacks. A song that has only slides begins there: `Pripraviť zo slajdov` makes its file, with one phrase for every different slide, and opens it. The slides of Presenter go on starting them (`led_by`), and they move as the song moved until then, so nothing changes on the wall before somebody changes a phrase. `/prepare/<number>` opens a song:
 
 | Part | What it does |
 |---|---|
@@ -36,10 +36,12 @@ Each property says which songs have their own. `Rovnaké vo všetkých skladbác
 
 `Vzhľad` on the page of a song has the same properties for that song alone, beside the film of the chosen phrase. What is changed there is the song's own from then on; `Ako celá akcia` gives it back to the event. It is written into `[style]` of the song file.
 
-`Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
-
 - A property that the event holds in all songs cannot be changed there, and its row says so.
 - A phrase with a look of its own (`lock`) keeps it. The row names such phrases; their look is changed in the file.
+
+## The backgrounds of a song
+
+`Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
 
 ## Saving
 
@@ -56,6 +58,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 |---|---|
 | `GET /api/prepare/songs` | The event, and all song files with their readiness |
 | `GET /api/prepare/songs/<number>` | One song: its phrases with their blocks, the motions there are, and the `version` of the file. `?before=true` gives the version before |
+| `POST /api/prepare/songs/<number>` | Begins a song of the event with its slides, `{"from":"slides"}`; the answer is the song. 409 when it has phrases already |
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |

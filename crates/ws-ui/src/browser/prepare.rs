@@ -23,7 +23,7 @@ use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
     RequestInit, Response,
 };
-use ws_api::prepare::{Alone, ELSEWHERE, Looked, Loops, Question, Song, Spot, Track};
+use ws_api::prepare::{Alone, Begin, ELSEWHERE, Looked, Loops, Question, Song, Spot, Track};
 
 /// So long nobody types or drags before the film is drawn again.
 const PAUSE: Duration = Duration::from_millis(300);
@@ -53,12 +53,40 @@ pub fn songs() {
         }
     };
     let asked = RwSignal::new(Asked::default());
+    let (busy, trouble) = (RwSignal::new(None), RwSignal::new(None));
     let on = Callback::new(move |()| turn_on(asked));
+    let begin = view::songs::Begin {
+        act: Callback::new(move |number| spawn_local(begin(number, busy, trouble))),
+        busy,
+        trouble,
+    };
     mount_to_body(move || {
         // Only a page that is there can wait for something.
         spawn_local(asking);
-        view! { <SongsPage songs=songs asked=asked on=on/> }
+        view! { <SongsPage songs=songs asked=asked on=on begin=begin/> }
     });
+}
+
+/// Makes the first version of a song and opens it.
+async fn begin(number: u16, busy: RwSignal<Option<u16>>, trouble: RwSignal<Option<Trouble>>) {
+    busy.set(Some(number));
+    trouble.set(None);
+    let from = Some(&Begin::Slides);
+    match ask("POST", &address(number, ""), from, None).await {
+        // Somebody else was faster: the song is there.
+        Ok(_) | Err(Trouble::Stale) => {
+            let page = format!("/prepare/{number}");
+            if let Err(e) = window().location().assign(&page) {
+                trouble.set(Some(Trouble::Refused(format!("{e:?}"))));
+            }
+        }
+        Err(Trouble::Lost) => {
+            let why = "služba neodpovedá, skús to ešte raz".into();
+            trouble.set(Some(Trouble::Refused(why)));
+        }
+        Err(why) => trouble.set(Some(why)),
+    }
+    busy.set(None);
 }
 
 /// The page `/prepare/<number>`.

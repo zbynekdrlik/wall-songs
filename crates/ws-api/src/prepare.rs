@@ -53,6 +53,14 @@ pub enum Track {
     Second,
 }
 
+/// `POST /api/prepare/songs/<number>`: from what the first version of a song is made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "from", rename_all = "lowercase")]
+pub enum Begin {
+    /// The slides that Presenter has for a song of the event.
+    Slides,
+}
+
 /// `GET /api/prepare/songs/<number>`, and the answer to a saved change.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Song {

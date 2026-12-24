@@ -12,7 +12,7 @@ pub use behind::{backgrounds, lights};
 use crate::show;
 use std::ops::Range;
 use thiserror::Error;
-use toml_edit::{Document, InlineTable, Item, Table, Value};
+use toml_edit::{Array, Document, InlineTable, Item, Table, Value};
 use toml_parser::Source;
 use toml_parser::lexer::TokenKind;
 use ws_api::prepare::{Change, Track as Named, Used};
@@ -175,8 +175,13 @@ impl<'a> Written<'a> {
     }
 }
 
+/// Motions as they are written in a file.
+pub fn motions(uses: &Uses) -> Result<Array, String> {
+    uses.0.iter().map(list::value).collect()
+}
+
 /// A number as a person writes it.
-fn number(value: f64) -> Value {
+pub fn number(value: f64) -> Value {
     let whole = value as i64;
     if whole as f64 == value {
         return whole.into();

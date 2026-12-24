@@ -161,6 +161,7 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
   text-decoration: none;
 }
 .song p { margin: 2px 0 0; color: var(--quiet); overflow-wrap: anywhere; }
+.begin { width: 100%; min-height: 52px; margin: -2px 0 12px; }
 a.song strong { text-decoration: underline; text-underline-offset: 4px; }
 a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 body:has(.desk) { padding-bottom: 110px; }

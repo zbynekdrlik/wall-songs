@@ -8,8 +8,19 @@ use crate::{Asked, TurnOn};
 use leptos::prelude::*;
 use ws_api::prepare::Songs;
 
+/// What the page does for the list besides showing it.
+#[derive(Clone, Copy)]
+pub struct Begin {
+    /// Makes the first version of this song.
+    pub act: Callback<u16>,
+    /// The song that is being begun.
+    pub busy: RwSignal<Option<u16>>,
+    /// Why the last one was not.
+    pub trouble: RwSignal<Option<Trouble>>,
+}
+
 /// `known`: how ready the songs are.
-fn list(name: &'static str, rows: Vec<Row>, known: bool) -> impl IntoView {
+fn list(name: &'static str, rows: Vec<Row>, known: bool, begin: Begin) -> impl IntoView {
     let rows = rows.into_iter().map(|row| {
         let class = if known { colour(&row.readiness) } else { "off" };
         let ready = known.then(|| view! { <p>{sentence(&row.readiness)}</p> });
@@ -20,15 +31,32 @@ fn list(name: &'static str, rows: Vec<Row>, known: bool) -> impl IntoView {
                 {ready}
             </div>
         };
-        match row.opens {
+        let number = row.number;
+        let begins = (known && row.begins).then(|| {
+            let is_busy = move || begin.busy.get().is_some();
+            let name = move || match begin.busy.get() == Some(number) {
+                true => "Pripravuje sa…",
+                false => "Pripraviť zo slajdov",
+            };
+            view! {
+                <button
+                    class="begin"
+                    data-testid="begin"
+                    disabled=is_busy
+                    on:click=move |_| begin.act.run(number)
+                >
+                    {name}
+                </button>
+            }
+        });
+        let song = match row.opens {
             true => {
-                let to = format!("/prepare/{}", row.number);
-                view! { <li><a class=format!("song {class}") href=to>{inside}</a></li> }.into_any()
+                let to = format!("/prepare/{number}");
+                view! { <a class=format!("song {class}") href=to>{inside}</a> }.into_any()
             }
-            false => {
-                view! { <li><div class=format!("song {class}")>{inside}</div></li> }.into_any()
-            }
-        }
+            false => view! { <div class=format!("song {class}")>{inside}</div> }.into_any(),
+        };
+        view! { <li>{song} {begins}</li> }
     });
     view! { <ol class="songs" data-testid=name>{rows.collect_view()}</ol> }
 }
@@ -40,6 +68,7 @@ pub fn SongsPage(
     #[prop(into)] songs: Signal<Option<Result<Songs, Trouble>>>,
     asked: RwSignal<Asked>,
     on: Callback<()>,
+    begin: Begin,
 ) -> impl IntoView {
     let body = move || {
         songs.get().map(|songs| match songs {
@@ -61,7 +90,7 @@ pub fn SongsPage(
                         <TurnOn asked=asked on=on/>
                     </section>
                     <h2>"Skladby"</h2>
-                    {list("others", all, false)}
+                    {list("others", all, false, begin)}
                 }
                 .into_any()
             }
@@ -70,12 +99,12 @@ pub fn SongsPage(
                 let remarks = remarks(&songs.event).into_iter();
                 let remarks = remarks.map(|text| view! { <p class="remark">{text}</p> });
                 let more = (!others.is_empty()).then(|| {
-                    view! { <h2>"Ostatné skladby"</h2> {list("others", others, true)} }
+                    view! { <h2>"Ostatné skladby"</h2> {list("others", others, true, begin)} }
                 });
                 view! {
                     <h2>"Najbližšia akcia"</h2>
                     {remarks.collect_view()}
-                    {list("event", event, true)}
+                    {list("event", event, true, begin)}
                     {more}
                 }
                 .into_any()
@@ -89,6 +118,10 @@ pub fn SongsPage(
                 <strong>"Štýl akcie"</strong>
                 <span>"Písmo a farby pre všetky skladby naraz"</span>
             </a>
+            {move || {
+                let why = begin.trouble.get()?.text();
+                Some(view! { <p class="state bad" role="alert" data-testid="not-begun">{why}</p> })
+            }}
             {body}
         </main>
     }

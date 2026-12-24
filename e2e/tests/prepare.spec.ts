@@ -509,3 +509,49 @@ test("while wall-songs is off, the film waits until somebody turns it on", async
   const refusal = /^(503 .*\/api\/prepare\/songs\/900\/film(\?.*)?$|error: Failed to load resource: .* 503 )/;
   expect(heard.filter((line) => !refusal.test(line))).toEqual([]);
 });
+
+test("a song that nobody has prepared begins with its slides", async ({ page, idle, site }) => {
+  const heard = complaints(page);
+  site.setlist = [
+    "MODE GO LIVE 1 !!!",
+    "901 Dobrá novina {A 93 4/4}",
+    "902 Bez slajdov {A 80 4/4}",
+    "MODE REC STOP",
+  ];
+  site.library = {
+    "901 Dobrá novina": ["Nesiem vám noviny", "", "Radujme sa!", "Nesiem vám\nnoviny"],
+  };
+  idle.write("decks.toml", "6 = 901\n");
+  // What the operator chose on the page for the hall counts for this song too.
+  idle.write("live.toml", 'type = "Silno"\n');
+  idle.start();
+  await drawing(idle);
+  await page.goto(`${idle.url}/prepare`);
+  const songs = page.getByTestId("event").locator("li");
+  await expect(songs.nth(0)).toContainText("Nemá animovaný text, ukážu sa slajdy z Presentera.");
+  await expect(songs.nth(1)).toContainText("Nemá text");
+  await expect(songs.nth(1).getByTestId("begin"), "there is nothing to begin with").toHaveCount(0);
+  await songs.nth(0).getByTestId("begin").click();
+
+  await page.waitForURL(`${idle.url}/prepare/901`);
+  await expect(page.getByTestId("phrases").getByRole("button")).toHaveText([
+    /^1Nesiem vám noviny/,
+    /^2Radujme sa!/,
+  ]);
+  const film = page.getByTestId("film-state");
+  await expect(film).toHaveText("Bubon v ukážke je vymyslený.");
+  const file = idle.read("songs/901.toml");
+  expect(file).toContain('title = "Dobrá novina"\nbpm = 93\nled_by = "presenter"\n');
+  expect(file).toContain('motion = ["slam", "pulse", "fly"]\n');
+
+  // From here on it is a song like every other one.
+  await page.getByTestId("phrases").getByRole("button", { name: "Radujme sa!" }).click();
+  await page.getByTestId("text").fill("Radujme sa, veseľme sa!");
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  expect(idle.read("songs/901.toml")).toContain('text = "Radujme sa, veseľme sa!"');
+  await page.goto(`${idle.url}/prepare`);
+  await expect(songs.nth(0)).toContainText("Animovaný text má iné slová ako slajdy");
+  await expect(page.getByTestId("begin")).toHaveCount(0);
+  expect(heard).toEqual([]);
+});
