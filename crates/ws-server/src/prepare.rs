@@ -69,6 +69,7 @@ impl IntoResponse for Refused {
                 let spot = match why {
                     change::Refused::Elsewhere(track, number) => Some(Spot::Phrase(track, number)),
                     change::Refused::Backgrounds => Some(Spot::Backgrounds),
+                    change::Refused::Look => Some(Spot::Look),
                     change::Refused::Wrong(_) => None,
                 };
                 let spot = spot.and_then(|spot| serde_json::to_string(&spot).ok());
@@ -300,6 +301,9 @@ fn changed(
     if let Some(backgrounds) = &draft.backgrounds {
         text = change::backgrounds(&text, backgrounds)?;
     }
+    if let Some(look) = &draft.look {
+        text = change::style::song(&text, library.theme(), look)?;
+    }
     if parse(&text)?.number != number {
         return Err(format!("this is not song {number}").into());
     }
@@ -338,11 +342,13 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
                 usual: phrase.motion.is_none(),
                 motion: motion(&song, theme, phrase),
                 shape: shape(&song, theme, of, place)?,
+                own: change::style::named(&phrase.lock.sets()),
             });
         }
     }
-    let library = song.library(theme);
-    let motions = library.all().map(|(name, one)| Motion {
+    let fonts = looks::fonts(&library, std::slice::from_ref(&song));
+    let known = song.library(theme);
+    let motions = known.all().map(|(name, one)| Motion {
         name: name.into(),
         label: or(&one.label, name),
         about: or(&one.says, &one.about),
@@ -352,7 +358,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
             ws_model::Feel::Strong => Feel::Strong,
             ws_model::Feel::Hard => Feel::Hard,
         }),
-        kind: library.kind(name).map(kind),
+        kind: known.kind(name).map(kind),
     });
     Ok(api::Song {
         number: song.number,
@@ -363,6 +369,9 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         phrases,
         motions: motions.collect(),
         backgrounds: backgrounds(&song),
+        look: change::style::own(theme, &song),
+        event: change::style::told(theme),
+        fonts,
     })
 }
 

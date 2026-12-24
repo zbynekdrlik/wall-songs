@@ -2,6 +2,7 @@
 //! blocks that a finger moves. What is behind them is on the other side of the page.
 
 pub mod behind;
+mod rows;
 pub mod songs;
 pub mod style;
 mod timeline;
@@ -13,6 +14,7 @@ use behind::{Backgrounds, Choosing};
 use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
 use leptos::prelude::*;
+use rows::{Looks, Rows};
 use timeline::{Timeline, motion_of};
 use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used};
 
@@ -20,6 +22,7 @@ use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Us
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Texts,
+    Look,
     Backgrounds,
 }
 
@@ -128,6 +131,29 @@ impl Desk {
         })
     }
 
+    /// The rows show the look of the song, and it can leave a property to the event.
+    fn rows(self) -> Rows {
+        let is = move |get: &dyn Fn(&Work) -> bool| {
+            self.work.with(|work| work.as_ref().is_some_and(get))
+        };
+        Rows {
+            look: self.part(|work| work.look().clone()),
+            fonts: self.part(|work| work.song().fonts.clone()),
+            change: Callback::new(move |look| self.edit(|work| work.dress(look))),
+            is_on: Callback::new(move |property| is(&|work| work.is_of_event(property))),
+            turn: Callback::new(move |(property, on)| {
+                self.edit(|work| work.leave_to_event(property, on));
+            }),
+            turns: "Ako celá akcia",
+            is_held: Callback::new(move |property| is(&|work| work.is_held(property))),
+            reach: Callback::new(move |property| {
+                let reach = |work: &Work| work.reach(property);
+                self.work
+                    .with(|work| work.as_ref().map(reach).unwrap_or_default())
+            }),
+        }
+    }
+
     /// The loops of the background that is worked on.
     fn lit(self) -> Memo<Vec<Lit>> {
         self.part(move |work| {
@@ -212,6 +238,7 @@ pub fn SongPage(
     let title = Signal::derive(move || format!("{number:03} {}", title.get()));
     let is_open = Memo::new(move |_| desk.work.with(Option::is_some));
     let there = desk.part(|work| !work.phrases().is_empty());
+    let behind = Memo::new(move |_| desk.side.get() == Side::Backgrounds);
     let texts = Memo::new(move |_| desk.side.get() == Side::Texts);
     let opening = move || desk.work.with(Option::is_none) && desk.trouble.with(Option::is_none);
     let saved = move || {
@@ -225,7 +252,7 @@ pub fn SongPage(
         <Show when=opening><p class="remark">"Skladba sa otvára…"</p></Show>
         <Show when=move || is_open.get()>
             <Halves desk=desk/>
-            <Show when=move || texts.get() fallback=move || view! { <Backgrounds desk=desk/> }>
+            <Show when=move || !behind.get() fallback=move || view! { <Backgrounds desk=desk/> }>
                 <Show
                     when=move || there.get()
                     fallback=|| view! { <p class="remark">"Skladba nemá žiadnu frázu."</p> }
@@ -234,9 +261,14 @@ pub fn SongPage(
                         <Phrases desk=desk/>
                         <div class="work">
                             <Film desk=desk/>
-                            <Text desk=desk/>
-                            <Timeline desk=desk/>
-                            <Chosen desk=desk/>
+                            <Show
+                                when=move || texts.get()
+                                fallback=move || view! { <Looks rows=desk.rows()/> }
+                            >
+                                <Text desk=desk/>
+                                <Timeline desk=desk/>
+                                <Chosen desk=desk/>
+                            </Show>
                         </div>
                     </main>
                 </Show>
@@ -266,7 +298,8 @@ fn Halves(desk: Desk) -> impl IntoView {
     };
     view! {
         <nav class="halves" data-testid="halves">
-            {one(Side::Texts, "Texty")} {one(Side::Backgrounds, "Pozadia")}
+            {one(Side::Texts, "Texty")} {one(Side::Look, "Vzhľad")}
+            {one(Side::Backgrounds, "Pozadia")}
         </nav>
     }
 }
@@ -377,7 +410,7 @@ fn Film(desk: Desk) -> impl IntoView {
             desk.time.set(time);
         }
     };
-    let texts = move || desk.side.get() == Side::Texts;
+    let texts = move || desk.side.get() != Side::Backgrounds;
     let state = move || match (desk.waiting.get(), desk.sheet.with(Option::is_none)) {
         (true, _) => "Kreslí sa…",
         (false, true) => "Obraz tu zatiaľ nie je.",

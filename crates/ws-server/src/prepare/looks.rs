@@ -114,7 +114,7 @@ fn name(data: &[u8]) -> String {
     format!("{:016x}", hasher.finish())
 }
 
-fn fonts(library: &Library, songs: &[Song]) -> Vec<Font> {
+pub(super) fn fonts(library: &Library, songs: &[Song]) -> Vec<Font> {
     let phrases = songs
         .iter()
         .flat_map(|song| song.main.iter().chain(&song.second));

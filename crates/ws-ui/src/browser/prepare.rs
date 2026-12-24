@@ -83,6 +83,7 @@ pub fn song(number: u16) {
             desk.edit(|work| match spot {
                 Spot::Phrase(track, phrase) => work.restore(track, phrase),
                 Spot::Backgrounds => work.restore_backgrounds(),
+                Spot::Look => work.restore_look(),
             });
             desk.settle();
         }
@@ -276,7 +277,9 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
         desk.work.with(|work| {
             let work = work.as_ref()?;
             Some(match desk.side.get() {
-                Side::Texts => Subject::Phrase(work.question(place, desk.behind.get())?),
+                Side::Texts | Side::Look => {
+                    Subject::Phrase(work.question(place, desk.behind.get())?)
+                }
                 Side::Backgrounds => {
                     let one = work.background(number)?;
                     Subject::Behind(number, one.loops.clone())

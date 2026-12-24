@@ -29,6 +29,8 @@ pub enum Refused {
     Elsewhere(Named, u16),
     #[error("the backgrounds are written in the file in a way that can only be changed there")]
     Backgrounds,
+    #[error("the style is written in the file in a way that can only be changed there")]
+    Look,
     #[error("{0}")]
     Wrong(String),
 }

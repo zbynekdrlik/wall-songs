@@ -32,6 +32,13 @@ In a passage of the song (`[[part]]`, see [songs](songs.md)) all phrases move as
 
 Each property says which songs have their own. `Rovnaké vo všetkých skladbách` gives them the one of the event, in every phrase. The song files are not touched: turned off again, every song looks as before. A font says which characters of the songs it cannot write.
 
+## The look of one song
+
+`Vzhľad` on the page of a song has the same properties for that song alone, beside the film of the chosen phrase. What is changed there is the song's own from then on; `Ako celá akcia` gives it back to the event. It is written into `[style]` of the song file.
+
+- A property that the event holds in all songs cannot be changed there, and its row says so.
+- A phrase with a look of its own (`lock`) keeps it. The row names such phrases; their look is changed in the file.
+
 ## Saving
 
 After every change the film is drawn again, but only `Uložiť` writes the file, and the wall has the change within seconds, also while the song is on.
@@ -55,6 +62,6 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `PUT /api/prepare/style` | Saves the style |
 | `GET /api/prepare/fonts/<file>` | A font as it is |
 
-The types are in `crates/ws-api/src/prepare.rs`. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` with the phrase, `["main",3]`. The body has to be `application/json`, so a page of a stranger cannot send it.
+The types are in `crates/ws-api/src/prepare.rs`. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` that says what it was: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`. The body has to be `application/json`, so a page of a stranger cannot send it.
 
 There is one film at a time for the whole service: a newer question ends the one before, which is answered with 204. With `?wait=true` it ends nothing and comes after the film that is being drawn; the page asks like that after a 204, so that two people do not end the films of each other for ever. The graphics card gets one small picture at a time, so the wall waits for one of them at most. Opening the card would hold up the wall for 40 to 70 ms; so wall-songs opens it for these pictures at once after the start (`a card is open for pictures` in the log, twice). The service logs `a film was drawn` with `drawn_ms`, the time with the card, and `took_ms`, all of it. Whether the wall noticed is in `/api/status`: `engine.late` and `output.long_gaps` must not grow while films are drawn.

@@ -253,7 +253,7 @@ textarea {
 .motions span { grid-column: 1 / -1; color: var(--quiet); font-size: 14px; }
 .motions em { color: var(--quiet); font-size: 14px; font-style: normal; }
 /* The two sides of a song, and what is chosen by a tap on one of a few words. */
-.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
+.halves { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
 .halves button { min-height: 52px; font-size: 18px; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; color: var(--quiet); }
 .chips button { min-width: 44px; min-height: 44px; padding: 6px 14px; border-radius: 999px; }
@@ -329,7 +329,8 @@ input[type="search"] {
   max-height: 60vh;
 }
 /* Whoever tries loops one after the other sees the film all the time. */
-.behind .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
+/* What is changed below it is seen in it. */
+.behind .film, .work:has(> .looks) > .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
 .behind .add { margin-top: 10px; }
 .behind .chips { gap: 6px; }
 .behind .chips button { padding: 4px 11px; font-size: 14px; }
@@ -414,6 +415,9 @@ input[type="color"] {
   /* The film has its real size, so the timeline is in sight as well. */
   .work { display: grid; grid-template-columns: minmax(0, 480px) minmax(180px, 1fr); column-gap: 20px; align-items: start; }
   .work > :not(.film, .text) { grid-column: 1 / -1; }
+  /* The film stays in sight while somebody goes through the look of its letters. */
+  .work > .looks { grid-column: 2; }
+  .work:has(> .looks) { grid-template-columns: minmax(0, 480px) minmax(300px, 1fr); }
   /* The gallery stands beside the film. */
   .behind { grid-template-columns: minmax(190px, 1fr) 4.2fr; }
   .behind .side { position: sticky; top: 0; }

@@ -1,6 +1,7 @@
 //! The style of the event on its page: what is changed there and not saved yet, and which songs it
 //! reaches.
 
+use std::collections::BTreeSet;
 use ws_api::prepare::{EventStyle, Look, Poster, Posters, Property, Style, StyleDraft, Styled};
 
 /// The style that is worked on.
@@ -21,6 +22,42 @@ pub struct Shown {
     pub title: String,
     /// The phrase has a look of its own.
     pub own: bool,
+}
+
+const ALL: [Property; 8] = [
+    Property::Font,
+    Property::Size,
+    Property::Capitals,
+    Property::Colour,
+    Property::Glow,
+    Property::Accent,
+    Property::Outline,
+    Property::Shadow,
+];
+
+/// Gives a look one property of another one.
+pub fn take(look: &mut Look, from: &Look, property: Property) {
+    let from = from.clone();
+    match property {
+        Property::Font => (look.font, look.weight) = (from.font, from.weight),
+        Property::Size => look.size = from.size,
+        Property::Capitals => look.capitals = from.capitals,
+        Property::Colour => look.colour = from.colour,
+        Property::Glow => look.glow = from.glow,
+        Property::Accent => look.accent = from.accent,
+        Property::Outline => look.outline = from.outline,
+        Property::Shadow => (look.shadow, look.shadow_colour) = (from.shadow, from.shadow_colour),
+    }
+}
+
+/// What is different in two looks.
+pub fn differ(one: &Look, other: &Look) -> BTreeSet<Property> {
+    let differs = |property: &Property| {
+        let mut taken = one.clone();
+        take(&mut taken, other, *property);
+        taken != *one
+    };
+    ALL.into_iter().filter(differs).collect()
 }
 
 impl Styling {
@@ -53,8 +90,8 @@ impl Styling {
         &self.now.look
     }
 
-    pub fn change(&mut self, change: impl FnOnce(&mut Look)) {
-        change(&mut self.now.look);
+    pub fn dress(&mut self, look: Look) {
+        self.now.look = look;
     }
 
     pub fn is_everywhere(&self, property: Property) -> bool {
@@ -164,7 +201,10 @@ mod tests {
     fn what_is_changed_is_not_saved_until_it_is_as_before() {
         let mut styling = Styling::new(told());
         assert!(!styling.unsaved());
-        styling.change(|look| look.size = 0.8);
+        styling.dress(Look {
+            size: 0.8,
+            ..Look::default()
+        });
         assert_eq!((styling.unsaved(), styling.look().size), (true, 0.8));
         let expected = StyleDraft {
             version: "a1".into(),
@@ -178,7 +218,7 @@ mod tests {
             },
         };
         assert_eq!(styling.draft(), expected);
-        styling.change(|look| look.size = 0.0);
+        styling.dress(Look::default());
         assert!(!styling.unsaved());
         styling.hold(Property::Font, true);
         assert!(styling.unsaved() && styling.is_everywhere(Property::Font));
@@ -188,6 +228,40 @@ mod tests {
         // The version before counts only when it is saved.
         let before = Styling::before(told());
         assert!(before.unsaved() && before.is_before() && before.draft().before);
+    }
+
+    #[test]
+    fn a_property_goes_from_one_look_to_another_whole() {
+        let one = Look::default();
+        let text = |text: &str| text.to_string();
+        let other = Look {
+            font: text("Anton"),
+            weight: 400.0,
+            size: 0.5,
+            capitals: true,
+            colour: text("#000001"),
+            glow: text("#000002"),
+            accent: text("#000003"),
+            outline: text("#000004"),
+            shadow: 0.25,
+            shadow_colour: text("#000005"),
+        };
+        assert_eq!(differ(&one, &one), [].into());
+        assert_eq!(differ(&one, &other), ALL.into());
+        let mut all = one.clone();
+        for property in ALL {
+            let mut look = one.clone();
+            take(&mut look, &other, property);
+            assert_eq!(differ(&one, &look), [property].into());
+            take(&mut all, &other, property);
+        }
+        assert_eq!(all, other, "no value is forgotten");
+        // One half of a property is the property.
+        let darker = Look {
+            shadow_colour: text("#000005"),
+            ..one.clone()
+        };
+        assert_eq!(differ(&one, &darker), [Property::Shadow].into());
     }
 
     #[test]

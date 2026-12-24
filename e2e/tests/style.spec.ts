@@ -106,7 +106,7 @@ test("the style of the event is changed once for all songs", async ({ page, idle
     "Platí vo všetkých skladbách, žiadna nemá vlastné.",
   );
   for (const name of ["colour", "glow"]) {
-    await row(page, name).getByTestId("everywhere").click();
+    await row(page, name).getByTestId("turn").click();
   }
   await show(page, ["red", "red", "red"]);
   await expect(row(page, "colour").getByTestId("reach")).toHaveText(
@@ -135,7 +135,7 @@ test("the style of the event is changed once for all songs", async ({ page, idle
 
   // Turned off again, every song has its own look back.
   for (const name of ["colour", "glow"]) {
-    await row(page, name).getByTestId("everywhere").click();
+    await row(page, name).getByTestId("turn").click();
   }
   await show(page, ["red", "blue", "green"]);
   page.once("dialog", (dialog) => dialog.accept());
@@ -179,4 +179,99 @@ test("a style that somebody else has changed is not written over", async ({ page
     `409 ${idle.url}/api/prepare/style`,
     expect.stringContaining("status of 409"),
   ]);
+});
+
+/** The colour that most of the light of the film has. */
+const shines = (page: Page, expected: string) =>
+  expect(async () => {
+    const light = await page.getByTestId("film").evaluate((film: HTMLCanvasElement) => {
+      const { width, height } = film;
+      // The browser complains when the canvas of the page itself is read again and again.
+      const canvas = Object.assign(document.createElement("canvas"), { width, height });
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(film, 0, 0);
+      const { data } = context.getImageData(0, 0, width, height);
+      const light = [0, 0, 0];
+      data.forEach((value, i) => {
+        if (i % 4 < 3) light[i % 4] += value;
+      });
+      const most = Math.max(...light);
+      if (most === 0) return "dark";
+      return ["red", "green", "blue"].filter((_, i) => light[i] > most / 2).join("+");
+    });
+    expect(light).toBe(expected);
+  }).toPass();
+const look = (page: Page) =>
+  page.getByTestId("halves").getByRole("button", { name: "Vzhľad" }).click();
+const reach = (page: Page, name: string) => row(page, name).getByTestId("reach");
+const turn = (page: Page, name: string) => row(page, name).getByTestId("turn");
+
+test("one song gets a look of its own and gives it back", async ({ page, idle }) => {
+  const heard = complaints(page);
+  await start(page, idle);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${idle.url}/prepare/901`);
+  await look(page);
+  await shines(page, "blue");
+  await expect(reach(page, "colour")).toHaveText(
+    "Platí v celej skladbe, len fráza 2 má vlastné.",
+  );
+  await expect(reach(page, "font")).toHaveText("Platí v celej skladbe.");
+  await expect(turn(page, "colour")).toHaveAttribute("aria-pressed", "false");
+  await expect(turn(page, "size")).toHaveAttribute("aria-pressed", "true");
+
+  // A change is seen in the film, also in that of another phrase, if that one has none of its own.
+  for (const name of ["colour", "glow"]) {
+    await row(page, name).locator("input").fill("#ff0000");
+  }
+  await shines(page, "red");
+  const phrases = page.getByTestId("phrases").getByRole("button");
+  await phrases.filter({ hasText: "veseľme sa" }).click();
+  await shines(page, "green");
+  await row(page, "size").locator("input").fill("0.8");
+  await expect(turn(page, "size")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("saved")).toHaveText("Máš neuložené zmeny.");
+  expect(idle.read("songs/901.toml")).toBe(OWN);
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  const red = OWN.replace('colour = "#0000ff"', 'colour = "#ff0000"')
+    .replace('glow = "#0000ff"\n', 'glow = "#ff0000"\nsize = 0.8\n');
+  expect(idle.read("songs/901.toml")).toBe(red);
+
+  // Given back, it is that of the event, and the file does not say it any more.
+  await turn(page, "colour").click();
+  await expect(row(page, "colour").locator("input")).toHaveValue("#fff4dc");
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  const back = idle.read("songs/901.toml");
+  expect(back).not.toContain('colour = "#ff0000"');
+  expect(back).toContain("# the night");
+  await expect(turn(page, "colour")).toHaveAttribute("aria-pressed", "true");
+  expect(heard).toEqual([]);
+});
+
+test("what the event holds cannot be changed in a song", async ({ page, idle }) => {
+  const heard = complaints(page);
+  idle.write(
+    "themes/event.toml",
+    `name = "Vianoce"\neverywhere = ["colour", "glow"]\n[style]\nfont = "Anton"\nweight = 400\nsize = 1\ncapitals = true\ncolour = "#ff0000"\nglow = "#ff0000"\n`,
+  );
+  await start(page, idle);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${idle.url}/prepare/901`);
+  await look(page);
+  await shines(page, "red");
+  await expect(reach(page, "colour")).toHaveText(
+    "Štýl akcie to drží rovnaké vo všetkých skladbách.",
+  );
+  await expect(turn(page, "colour")).toBeDisabled();
+  const held = row(page, "colour").locator("input");
+  expect(await held.evaluate((input) => input.closest("[inert]") !== null)).toBe(true);
+  await expect(turn(page, "font")).toBeEnabled();
+  const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+  expect(await wide(), "nothing is wider than a phone").toBe(390);
+  // Also the last row is changed with the film in sight.
+  await row(page, "capitals").getByRole("button", { name: "Ako je napísané" }).click();
+  await expect(page.getByTestId("film")).toBeInViewport({ ratio: 1 });
+  expect(heard).toEqual([]);
 });

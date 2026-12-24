@@ -1,9 +1,11 @@
 //! A song while somebody works on it: what the service told, what is different by now, and what
 //! has to be sent to look at it or to save it.
 
+use super::look::{differ, take};
+use std::collections::BTreeSet;
 use ws_api::prepare::{
-    Background, Block, Change, Draft, Feel, Kind, Lit, Motion, Over, Phrase, Question, Shape, Song,
-    Track, Used,
+    Background, Block, Change, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook, Phrase,
+    Property, Question, Shape, Song, Track, Used,
 };
 
 /// More loops than this over each other are one grey light.
@@ -19,6 +21,7 @@ pub struct Work {
     phrases: Vec<Phrase>,
     /// The same for what is behind them, by the number.
     backgrounds: Vec<Background>,
+    look: OwnLook,
 }
 
 impl Work {
@@ -30,6 +33,7 @@ impl Work {
             before: false,
             phrases: base.phrases.clone(),
             backgrounds: base.backgrounds.clone(),
+            look: base.look.clone(),
             base,
         }
     }
@@ -86,7 +90,10 @@ impl Work {
 
     /// Somebody would lose something.
     pub fn unsaved(&self) -> bool {
-        self.before || !self.changes().is_empty() || self.backgrounds != self.base.backgrounds
+        self.before
+            || !self.changes().is_empty()
+            || self.backgrounds != self.base.backgrounds
+            || self.look != self.base.look
     }
 
     /// The phrases that are different, and what of them is.
@@ -118,6 +125,7 @@ impl Work {
             changes: self.changes(),
             backgrounds: (self.backgrounds != self.base.backgrounds)
                 .then(|| self.backgrounds.clone()),
+            look: (self.look != self.base.look).then(|| self.look.clone()),
         }
     }
 
@@ -329,6 +337,64 @@ impl Work {
         self.backgrounds.clone_from(&self.base.backgrounds);
     }
 
+    /// How the letters of the song look.
+    pub fn look(&self) -> &Look {
+        &self.look.look
+    }
+
+    /// Gives the song another look. What is different in it is its own from now on.
+    pub fn dress(&mut self, look: Look) {
+        self.look.own.extend(differ(&self.look.look, &look));
+        self.look.look = look;
+    }
+
+    /// The song has no say in a property: it is that of the event.
+    pub fn is_of_event(&self, property: Property) -> bool {
+        !self.look.own.contains(&property)
+    }
+
+    /// Gives a property back to the event, or keeps it as it is for this song.
+    pub fn leave_to_event(&mut self, property: Property, leave: bool) {
+        if leave {
+            self.look.own.remove(&property);
+            take(&mut self.look.look, &self.base.event.look, property);
+        } else {
+            self.look.own.insert(property);
+        }
+    }
+
+    /// The event does not let the song have a say in it.
+    pub fn is_held(&self, property: Property) -> bool {
+        self.base.event.everywhere.contains(&property)
+    }
+
+    /// Where a change of a property is seen.
+    pub fn reach(&self, property: Property) -> String {
+        if self.is_held(property) {
+            return "Štýl akcie to drží rovnaké vo všetkých skladbách.".into();
+        }
+        let own = self
+            .phrases
+            .iter()
+            .filter(|phrase| phrase.own.contains(&property));
+        // The same number can be on both tracks.
+        let own: BTreeSet<u16> = own.map(|phrase| phrase.number).collect();
+        let own: Vec<String> = own.iter().map(u16::to_string).collect();
+        match own.as_slice() {
+            [] => "Platí v celej skladbe.".into(),
+            [one] => format!("Platí v celej skladbe, len fráza {one} má vlastné."),
+            all => format!(
+                "Platí v celej skladbe, len frázy {} majú vlastné.",
+                all.join(", ")
+            ),
+        }
+    }
+
+    /// Puts the look of the song back as it was.
+    pub fn restore_look(&mut self) {
+        self.look.clone_from(&self.base.look);
+    }
+
     fn place(&self, question: &Question) -> Option<usize> {
         let this =
             |phrase: &Phrase| (phrase.track, phrase.number) == (question.track, question.number);
@@ -358,6 +424,7 @@ fn fresh(name: &str) -> Used {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ws_api::prepare::Style;
 
     fn block(to: f64) -> Option<Block> {
         Some(Block {
@@ -388,6 +455,7 @@ mod tests {
                     own: None,
                 },
                 motion,
+                own: BTreeSet::new(),
             }
         };
         Song {
@@ -423,6 +491,7 @@ mod tests {
             before: false,
             changes: vec![],
             backgrounds: None,
+            look: None,
         };
         assert_eq!(work.draft(), nothing);
         // The version before has to be saved, though nothing is changed in it.
@@ -754,5 +823,85 @@ mod tests {
         assert_eq!(work.mistake().unwrap(), "Fráza 3 nemá text.");
         assert_eq!(work.question(1, None), None);
         assert!(work.question(0, None).is_some());
+    }
+
+    /// The font is the song's own, the rest is that of the event, which holds the shadow.
+    fn dressed() -> Song {
+        let event = Look {
+            font: "Anton".into(),
+            weight: 400.0,
+            colour: "#ffffff".into(),
+            ..Look::default()
+        };
+        let mut song = song();
+        song.phrases[0].own = [Property::Colour].into();
+        Song {
+            look: OwnLook {
+                look: Look {
+                    font: "Big Shoulders".into(),
+                    ..event.clone()
+                },
+                own: [Property::Font].into(),
+            },
+            event: Style {
+                look: event,
+                everywhere: [Property::Shadow].into(),
+            },
+            ..song
+        }
+    }
+
+    #[test]
+    fn what_is_changed_in_the_look_is_the_song_s_own() {
+        let mut work = Work::new(dressed());
+        assert!(!work.unsaved() && work.draft().look.is_none());
+        assert!(work.is_of_event(Property::Colour) && !work.is_of_event(Property::Font));
+        let blue = Look {
+            colour: "#0000ff".into(),
+            ..work.look().clone()
+        };
+        work.dress(blue.clone());
+        assert!(work.unsaved() && !work.is_of_event(Property::Colour));
+        let look = OwnLook {
+            look: blue,
+            own: [Property::Font, Property::Colour].into(),
+        };
+        assert_eq!(work.draft().look, Some(look.clone()));
+        // It is seen in the film of every phrase.
+        assert_eq!(work.question(1, None).unwrap().draft.look, Some(look));
+        work.restore_look();
+        assert!(!work.unsaved());
+    }
+
+    #[test]
+    fn a_song_leaves_a_property_to_the_event_and_takes_it_back() {
+        let mut work = Work::new(dressed());
+        work.leave_to_event(Property::Font, true);
+        assert!(work.unsaved() && work.is_of_event(Property::Font));
+        let font = (&*work.look().font, work.look().weight);
+        assert_eq!(font, ("Anton", 400.0));
+        // The same look as that of the event, but it stays when the event changes.
+        work.leave_to_event(Property::Font, false);
+        assert!(!work.is_of_event(Property::Font));
+        assert_eq!(work.look().font, "Anton");
+    }
+
+    #[test]
+    fn a_person_reads_where_a_change_of_the_look_is_seen() {
+        let mut song = dressed();
+        let reach = |song: &Song, property| Work::new(song.clone()).reach(property);
+        assert_eq!(reach(&song, Property::Font), "Platí v celej skladbe.");
+        let number = song.phrases[0].number;
+        let one = format!("Platí v celej skladbe, len fráza {number} má vlastné.");
+        assert_eq!(reach(&song, Property::Colour), one);
+        song.phrases.push(Phrase {
+            number: 40,
+            own: [Property::Colour].into(),
+            ..Phrase::default()
+        });
+        let two = format!("Platí v celej skladbe, len frázy {number}, 40 majú vlastné.");
+        assert_eq!(reach(&song, Property::Colour), two);
+        assert!(reach(&song, Property::Shadow).starts_with("Štýl akcie to drží"));
+        assert!(Work::new(song).is_held(Property::Shadow));
     }
 }

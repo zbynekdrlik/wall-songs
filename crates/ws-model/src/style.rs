@@ -345,6 +345,24 @@ impl Theme {
 }
 
 impl Style {
+    /// A level that says these properties as they are here, and nothing else.
+    pub fn only(self, properties: &BTreeSet<Property>) -> StylePatch {
+        let all = StylePatch {
+            font: Some(self.font),
+            weight: Some(self.weight),
+            size: Some(self.size),
+            capitals: Some(self.capitals),
+            colour: Some(self.colour),
+            glow: Some(self.glow),
+            accent: Some(self.accent),
+            outline: Some(self.outline),
+            shadow: Some(self.shadow),
+            shadow_colour: Some(self.shadow_colour),
+        };
+        let others = all.sets().difference(properties).copied().collect();
+        all.without(&others)
+    }
+
     /// This style with everything the patch sets.
     pub fn with(&self, patch: &StylePatch) -> Style {
         Style {

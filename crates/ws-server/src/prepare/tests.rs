@@ -50,6 +50,7 @@ fn draft(version: &str, changes: Vec<Change>) -> Draft {
         before: false,
         changes,
         backgrounds: None,
+        look: None,
     }
 }
 
@@ -336,6 +337,43 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     };
     let written = changed(&bench, &library, 900, &nothing).unwrap();
     assert_eq!(written, text.replace("beats = 8", "beats = 6"));
+}
+
+#[test]
+fn the_look_of_the_song_is_told_and_changed() {
+    let (root, bench) = root("look");
+    let text = SONG.replace(
+        "beats = 4",
+        "beats = 4\nlock = { colour = \"#00ff00\", shadow = 1 }",
+    );
+    root.write("songs/900.toml", &text);
+    let song = told(&bench, 900, false).unwrap();
+    assert_eq!(song.look.look, song.event.look, "it has nothing of its own");
+    assert_eq!(song.look.own, [].into());
+    assert!(!song.fonts.is_empty(), "there is something to choose from");
+    let own = song.phrases.into_iter().map(|phrase| phrase.own);
+    let green = [api::Property::Colour, api::Property::Shadow];
+    assert_eq!(
+        own.collect::<Vec<_>>(),
+        [[].into(), [].into(), green.into()]
+    );
+
+    // A phrase and the look of the song at once.
+    let mut look = song.look;
+    look.look.colour = "#0000ff".into();
+    look.own.insert(api::Property::Colour);
+    let changes = Draft {
+        look: Some(look),
+        ..draft(&version(&text), beats(3, 6.0))
+    };
+    let library = bench.open().unwrap().1;
+    let written = changed(&bench, &library, 900, &changes).unwrap();
+    let phrase = text.replace("beats = 8", "beats = 6");
+    assert_eq!(
+        written,
+        phrase + "\n[style]\ncolour = \"#0000ff\"\n",
+        "only what is different is written"
+    );
 }
 
 #[tokio::test]

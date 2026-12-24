@@ -1,10 +1,11 @@
-//! The style of the event in the text of its file. Only the values that change are written.
+//! The style of the event in the text of its file, and that of one song in the text of the song.
+//! Only the values that change are written.
 
-use super::{Refused, remarks};
+use super::{Refused, read as song_of, remarks};
 use crate::config::edit::set_written;
 use std::collections::BTreeSet;
 use ws_api::prepare as api;
-use ws_model::{Colour, Property, Style, Theme};
+use ws_model::{Colour, Property, Song, Style, Theme};
 
 /// The text of a theme with this style instead of its own.
 pub fn style(text: &str, now: &api::Style) -> Result<String, Refused> {
@@ -13,7 +14,7 @@ pub fn style(text: &str, now: &api::Style) -> Result<String, Refused> {
     let wanted = with(&before, now)?;
     let (old, new) = (values(&before.style), values(&wanted.style));
     let mut edits = Vec::new();
-    for ((key, old), (_, new)) in old.into_iter().zip(new) {
+    for ((_, key, old), (_, _, new)) in old.into_iter().zip(new) {
         if old != new {
             edits.push((Some("style"), key, Some(new)));
         }
@@ -38,11 +39,65 @@ pub fn style(text: &str, now: &api::Style) -> Result<String, Refused> {
     Ok(done)
 }
 
+/// The text of a song file with this look of the song instead of the one it has. What it takes
+/// from the event is not in its file.
+pub fn song(text: &str, theme: &Theme, now: &api::OwnLook) -> Result<String, Refused> {
+    let before = song_of(text)?;
+    let own: BTreeSet<Property> = now.own.iter().map(|one| property(*one)).collect();
+    let (had, was) = (before.style.sets(), theme.style.with(&before.style));
+    let wanted = theme.style.with(&style_of(&now.look)?.only(&own));
+    let checked = Theme {
+        style: wanted.clone(),
+        ..theme.clone()
+    };
+    checked.check().map_err(|e| e.to_string())?;
+    let file: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+    let written = file.get("style").and_then(toml::Value::as_table);
+    let mut done = text.to_string();
+    for ((of, key, old), (_, _, new)) in values(&was).into_iter().zip(values(&wanted)) {
+        let is_there = written.is_some_and(|written| written.contains_key(key));
+        let new = match own.contains(&of) {
+            true if had.contains(&of) && old == new => continue,
+            true => Some(new),
+            false if is_there => None,
+            false => continue,
+        };
+        done = set_written(&done, Some("style"), key, new)?.ok_or(Refused::Look)?;
+    }
+    let after = song_of(&done)?;
+    let is_it = after.style.sets() == own && theme.style.with(&after.style) == wanted;
+    let rest = Song {
+        style: after.style.clone(),
+        ..before
+    };
+    if !is_it || after != rest || remarks(&done) != remarks(text) {
+        return Err(Refused::Look);
+    }
+    Ok(done)
+}
+
+/// The look of a song for the page.
+pub fn own(theme: &Theme, song: &Song) -> api::OwnLook {
+    api::OwnLook {
+        look: look(&theme.style.with(&song.style)),
+        own: named(&song.style.sets()),
+    }
+}
+
 /// A theme with the style that the page asks for. The rest of it is not on the page.
 pub fn with(theme: &Theme, now: &api::Style) -> Result<Theme, String> {
+    let theme = Theme {
+        style: style_of(&now.look)?,
+        everywhere: now.everywhere.iter().map(|one| property(*one)).collect(),
+        ..theme.clone()
+    };
+    theme.check().map_err(|e| e.to_string())?;
+    Ok(theme)
+}
+
+fn style_of(look: &api::Look) -> Result<Style, String> {
     let colour = |text: &str| Colour::try_from(text.to_string()).map_err(|e| e.to_string());
-    let look = &now.look;
-    let style = Style {
+    Ok(Style {
         font: look.font.clone(),
         weight: look.weight,
         size: look.size,
@@ -53,33 +108,29 @@ pub fn with(theme: &Theme, now: &api::Style) -> Result<Theme, String> {
         outline: colour(&look.outline)?,
         shadow: look.shadow,
         shadow_colour: colour(&look.shadow_colour)?,
-    };
-    let theme = Theme {
-        style,
-        everywhere: now.everywhere.iter().map(|one| property(*one)).collect(),
-        ..theme.clone()
-    };
-    theme.check().map_err(|e| e.to_string())?;
-    Ok(theme)
+    })
 }
 
 /// The style of a theme for the page.
 pub fn told(theme: &Theme) -> api::Style {
-    let style = &theme.style;
     api::Style {
-        look: api::Look {
-            font: style.font.clone(),
-            weight: style.weight,
-            size: style.size,
-            capitals: style.capitals,
-            colour: style.colour.to_string(),
-            glow: style.glow.to_string(),
-            accent: style.accent.to_string(),
-            outline: style.outline.to_string(),
-            shadow: style.shadow,
-            shadow_colour: style.shadow_colour.to_string(),
-        },
+        look: look(&theme.style),
         everywhere: named(&theme.everywhere),
+    }
+}
+
+fn look(style: &Style) -> api::Look {
+    api::Look {
+        font: style.font.clone(),
+        weight: style.weight,
+        size: style.size,
+        capitals: style.capitals,
+        colour: style.colour.to_string(),
+        glow: style.glow.to_string(),
+        accent: style.accent.to_string(),
+        outline: style.outline.to_string(),
+        shadow: style.shadow,
+        shadow_colour: style.shadow_colour.to_string(),
     }
 }
 
@@ -124,23 +175,27 @@ fn name(property: Property) -> &'static str {
     }
 }
 
-/// Every field of a style as it stands in a file.
-fn values(style: &Style) -> [(&'static str, String); 10] {
+/// Every field of a style as it stands in a file, and what it belongs to.
+fn values(style: &Style) -> [(Property, &'static str, String); 10] {
     // The two formats write a text in the same way.
     let text = |text: &str| serde_json::Value::from(text).to_string();
     let colour = |colour: Colour| text(&colour.to_string());
     let number = |number: f32| format!("{number:?}");
     [
-        ("font", text(&style.font)),
-        ("weight", number(style.weight)),
-        ("size", number(style.size)),
-        ("capitals", style.capitals.to_string()),
-        ("colour", colour(style.colour)),
-        ("glow", colour(style.glow)),
-        ("accent", colour(style.accent)),
-        ("outline", colour(style.outline)),
-        ("shadow", number(style.shadow)),
-        ("shadow_colour", colour(style.shadow_colour)),
+        (Property::Font, "font", text(&style.font)),
+        (Property::Font, "weight", number(style.weight)),
+        (Property::Size, "size", number(style.size)),
+        (Property::Capitals, "capitals", style.capitals.to_string()),
+        (Property::Colour, "colour", colour(style.colour)),
+        (Property::Glow, "glow", colour(style.glow)),
+        (Property::Accent, "accent", colour(style.accent)),
+        (Property::Outline, "outline", colour(style.outline)),
+        (Property::Shadow, "shadow", number(style.shadow)),
+        (
+            Property::Shadow,
+            "shadow_colour",
+            colour(style.shadow_colour),
+        ),
     ]
 }
 
@@ -250,5 +305,129 @@ top = 300   # the lower part of the wall
         assert!(refused(|look| look.glow = "red".into()).contains("\"red\""));
         assert!(refused(|look| look.size = 0.0).starts_with("`size`"));
         assert!(refused(|look| look.shadow = f32::NAN).starts_with("`shadow`"));
+    }
+
+    const SONG: &str = r##"# The one with the bells.
+number = 900
+title = "Koleda"
+bpm = 90
+
+[style]   # as on the poster
+font = "Big Shoulders"
+colour = "#0000FF"   # the night
+shadow = 0.5
+
+[[main]]
+number = 1
+text = "Radujme sa!"
+lock = { glow = "#00ff00" }
+"##;
+
+    /// The look of the song after a change on the page, and its file with it.
+    fn changed(text: &str, change: impl FnOnce(&mut api::OwnLook)) -> Result<String, Refused> {
+        let theme = Theme::from_toml(THEME).unwrap();
+        let mut now = own(&theme, &song_of(text).unwrap());
+        change(&mut now);
+        let written = song(text, &theme, &now)?;
+        let after = own(&theme, &song_of(&written).unwrap());
+        assert_eq!(after, now, "the page reads back what it has sent");
+        Ok(written)
+    }
+
+    #[test]
+    fn a_song_says_only_what_it_has_of_its_own() {
+        let theme = Theme::from_toml(THEME).unwrap();
+        let look = own(&theme, &song_of(SONG).unwrap());
+        let expected = [
+            api::Property::Font,
+            api::Property::Colour,
+            api::Property::Shadow,
+        ];
+        assert_eq!(look.own, expected.into());
+        let told = (&*look.look.font, &*look.look.colour, look.look.shadow);
+        assert_eq!(told, ("Big Shoulders", "#0000ff", 0.5));
+        assert_eq!(look.look.glow, "#ff9a2e", "from the event");
+        assert_eq!(changed(SONG, |_| {}).unwrap(), SONG);
+    }
+
+    #[test]
+    fn the_look_of_a_song_is_changed_value_by_value() {
+        let written = changed(SONG, |now| {
+            now.look.colour = "#ffffff".into();
+            now.look.shadow = 0.25;
+            // It was that of the event.
+            now.look.size = 1.2;
+            now.own.insert(api::Property::Size);
+        });
+        let expected = SONG
+            .replace("\"#0000FF\"", "\"#ffffff\"")
+            .replace("shadow = 0.5\n", "shadow = 0.25\nsize = 1.2\n");
+        assert_eq!(written.unwrap(), expected);
+    }
+
+    #[test]
+    fn a_song_takes_something_of_the_event_as_its_own() {
+        // The same values today, but the song keeps them when the event changes.
+        let written = changed(SONG, |now| {
+            now.own.insert(api::Property::Glow);
+        });
+        let expected = SONG.replace("shadow = 0.5\n", "shadow = 0.5\nglow = \"#ff9a2e\"\n");
+        assert_eq!(written.unwrap(), expected);
+    }
+
+    #[test]
+    fn a_song_gives_a_property_back_to_the_event() {
+        let written = changed(SONG, |now| {
+            now.own.remove(&api::Property::Font);
+            (now.look.font, now.look.weight) = ("Anton".into(), 400.0);
+        });
+        let expected = SONG.replace("font = \"Big Shoulders\"\n", "");
+        assert_eq!(written.unwrap(), expected);
+        // What it says of the event does not matter: the event is not in this file.
+        let theme = Theme::from_toml(THEME).unwrap();
+        let mut now = own(&theme, &song_of(SONG).unwrap());
+        now.look.glow = "#123456".into();
+        assert_eq!(song(SONG, &theme, &now).unwrap(), SONG);
+    }
+
+    #[test]
+    fn a_song_without_a_style_gets_one_and_can_lose_it_again() {
+        let plain = SONG.replace("\nlock = { glow = \"#00ff00\" }", "");
+        let (head, rest) = plain.split_at(plain.find("[style]").unwrap());
+        let plain = head.to_string() + &rest[rest.find("[[main]]").unwrap()..];
+        let written = changed(&plain, |now| {
+            now.look.capitals = false;
+            now.own.insert(api::Property::Capitals);
+        });
+        let written = written.unwrap();
+        assert_eq!(written, plain.clone() + "\n[style]\ncapitals = false\n");
+        let back = changed(&written, |now| {
+            now.own.clear();
+            now.look.capitals = true;
+        });
+        let theme = Theme::from_toml(THEME).unwrap();
+        let back = song_of(&back.unwrap()).unwrap();
+        assert_eq!(own(&theme, &back).own, [].into());
+        assert_eq!(back, song_of(&plain).unwrap());
+    }
+
+    #[test]
+    fn a_look_that_is_none_is_refused() {
+        let refused = |change: fn(&mut api::OwnLook)| {
+            let Err(Refused::Wrong(why)) = changed(SONG, change) else {
+                panic!("it was taken")
+            };
+            why
+        };
+        assert!(refused(|now| now.look.colour = "red".into()).contains("\"red\""));
+        assert!(refused(|now| now.look.shadow = 2.0).starts_with("`shadow`"));
+    }
+
+    #[test]
+    fn a_style_in_a_way_of_its_own_is_left_to_its_file() {
+        let braces = SONG.replace("[style]   # as on the poster\nfont = \"Big Shoulders\"\ncolour = \"#0000FF\"   # the night\nshadow = 0.5\n", "style = { colour = \"#0000FF\" }\n");
+        let white = |now: &mut api::OwnLook| now.look.colour = "#ffffff".into();
+        let written = changed(&braces, white).unwrap();
+        assert_eq!(written, braces.replace("#0000FF", "#ffffff"));
     }
 }

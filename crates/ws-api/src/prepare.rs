@@ -14,12 +14,13 @@ pub const LETTERS: usize = 500;
 /// the [`Spot`].
 pub const ELSEWHERE: &str = "x-only-in-the-file";
 
-/// What cannot be changed on the page: `{"phrase":["main",3]}` or `"backgrounds"`.
+/// What cannot be changed on the page: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Spot {
     Phrase(Track, u16),
     Backgrounds,
+    Look,
 }
 
 /// `GET /api/prepare/songs`.
@@ -69,6 +70,10 @@ pub struct Song {
     pub motions: Vec<Motion>,
     /// In the order of the file.
     pub backgrounds: Vec<Background>,
+    pub look: OwnLook,
+    /// The style of the event, which the song takes the rest from.
+    pub event: Style,
+    pub fonts: Vec<Font>,
 }
 
 /// What is behind the texts from the note of Ableton with its number on.
@@ -185,6 +190,9 @@ pub struct Phrase {
     pub usual: bool,
     pub motion: Vec<Used>,
     pub shape: Shape,
+    /// What of its look it says itself, whatever the song has.
+    #[serde(default)]
+    pub own: BTreeSet<Property>,
 }
 
 /// A named motion in the list of a phrase.
@@ -257,6 +265,9 @@ pub struct Draft {
     /// All backgrounds of the song when one of them is different.
     #[serde(default)]
     pub backgrounds: Option<Vec<Background>>,
+    /// The look of the whole song when it is different.
+    #[serde(default)]
+    pub look: Option<OwnLook>,
 }
 
 /// How a phrase would be with changes that are not saved: `POST …/look` and `POST …/film`.
@@ -314,6 +325,15 @@ pub struct Look {
     /// From 0 to 1.
     pub shadow: f32,
     pub shadow_colour: String,
+}
+
+/// The look of one song.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct OwnLook {
+    /// How its letters look, with what it takes from the event.
+    pub look: Look,
+    /// The song says these itself; the others are those of the event.
+    pub own: BTreeSet<Property>,
 }
 
 /// The look that the event gives to its songs.
@@ -419,6 +439,7 @@ mod tests {
                     ..Change::default()
                 }],
                 backgrounds: None,
+                look: None,
             },
             track: Track::Second,
             number: 3,
@@ -427,10 +448,10 @@ mod tests {
         assert_eq!(question, expected);
         let json = serde_json::to_string(&expected).unwrap();
         assert_eq!(serde_json::from_str::<Question>(&json).unwrap(), expected);
-        let spots = [Spot::Phrase(Track::Main, 3), Spot::Backgrounds];
+        let spots = [Spot::Phrase(Track::Main, 3), Spot::Backgrounds, Spot::Look];
         let json = serde_json::to_string(&spots).unwrap();
-        assert_eq!(json, r#"[{"phrase":["main",3]},"backgrounds"]"#);
-        assert_eq!(serde_json::from_str::<[Spot; 2]>(&json).unwrap(), spots);
+        assert_eq!(json, r#"[{"phrase":["main",3]},"backgrounds","look"]"#);
+        assert_eq!(serde_json::from_str::<[Spot; 3]>(&json).unwrap(), spots);
         // Without the version nobody knows what is changed.
         assert!(serde_json::from_str::<Draft>("{\"changes\":[]}").is_err());
     }
