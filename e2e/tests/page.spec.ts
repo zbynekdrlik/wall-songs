@@ -185,6 +185,11 @@ test("the page says how ready every song of the next event is", async ({ page, i
     "054Bez textuNemá text: ani frázy pre noty z Abletonu, ani slajdy v Presenteri.",
   ]);
   await expect(songs.last()).toHaveClass("bad");
+  // From here a song is one tap away from its page.
+  const way = (song: number) => songs.nth(song).getByRole("link");
+  await expect(way(0)).toHaveAttribute("href", "/prepare/900");
+  await expect(way(2)).toHaveAttribute("href", "/prepare");
+  await expect(way(3)).toHaveCount(0);
   // Their slides are prepared before anybody chooses them.
   await expect(row(page, "Pripravené skladby")).toContainText("902 Čas radosti");
   const status = await idle.status();

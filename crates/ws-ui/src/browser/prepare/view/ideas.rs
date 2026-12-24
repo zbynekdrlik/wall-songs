@@ -79,7 +79,10 @@ pub fn Wishes(desk: Desk, act: Callback<Act>) -> impl IntoView {
         <Show when=move || there.get()>
             <form class="wish" data-testid="wish" on:submit=ask>
                 <h2>"Ako to má pôsobiť?"</h2>
-                <div class="chips">{TAPS.map(tap)}</div>
+                <div class="chips">
+                    {about(false, "táto fráza")} {about(true, "celá skladba")}
+                </div>
+                <div class="chips" data-testid="feelings">{TAPS.map(tap)}</div>
                 <div class="words">
                     <input
                         type="text"
@@ -92,9 +95,6 @@ pub fn Wishes(desk: Desk, act: Callback<Act>) -> impl IntoView {
                     <button type="submit" disabled=move || drafts.asking.get() || nothing()>
                         "Navrhnúť"
                     </button>
-                </div>
-                <div class="chips">
-                    {about(false, "táto fráza")} {about(true, "celá skladba")}
                 </div>
                 <p class="remark" role="status" data-testid="wish-state">{state}</p>
                 {move || shown.get().map(|offer| view! { <Offered desk=desk offer=offer/> })}

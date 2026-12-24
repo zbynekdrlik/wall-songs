@@ -131,6 +131,18 @@ pub fn remarks(event: &Event) -> Vec<String> {
     remarks
 }
 
+/// Where a person works on the song: on its own page, or in the list where it begins from its
+/// slides. The rest is not a matter of a page.
+fn way(song: &EventSong) -> Option<String> {
+    match song.readiness {
+        Readiness::Ready { .. } | Readiness::Differs { .. } | Readiness::Deckless => {
+            Some(format!("/prepare/{}", song.number))
+        }
+        Readiness::Slides => Some("/prepare".into()),
+        Readiness::Broken { .. } | Readiness::Textless | Readiness::Unknown => None,
+    }
+}
+
 #[component]
 pub fn EventPart(event: Event) -> impl IntoView {
     let kinds = summary(&event).into_iter();
@@ -138,11 +150,16 @@ pub fn EventPart(event: Event) -> impl IntoView {
     let remarks = remarks(&event).into_iter();
     let remarks = remarks.map(|text| view! { <p class="remark">{text}</p> });
     let songs = event.songs.iter().map(|song| {
+        let title = song.title.clone();
+        let title = match way(song) {
+            Some(way) => view! { <a href=way>{title}</a> }.into_any(),
+            None => title.into_any(),
+        };
         view! {
             <li class=colour(&song.readiness)>
                 <span class="number">{number(song)}</span>
                 <div>
-                    <strong>{song.title.clone()}</strong>
+                    <strong>{title}</strong>
                     <p>{sentence(&song.readiness)}</p>
                 </div>
             </li>
@@ -168,6 +185,20 @@ mod tests {
             title: "Koleda".into(),
             bpm: None,
             readiness,
+        }
+    }
+
+    #[test]
+    fn a_song_leads_to_where_it_is_worked_on() {
+        let way = |readiness| way(&song(54, readiness));
+        let own = Some("/prepare/54".to_string());
+        assert_eq!(way(Readiness::Ready { compared: false }), own);
+        assert_eq!(way(differs(&["dnes"], &[])), own);
+        assert_eq!(way(Readiness::Deckless), own);
+        assert_eq!(way(Readiness::Slides).as_deref(), Some("/prepare"));
+        let broken = Readiness::Broken { why: "x".into() };
+        for nowhere in [broken, Readiness::Textless, Readiness::Unknown] {
+            assert_eq!(way(nowhere), None);
         }
     }
 

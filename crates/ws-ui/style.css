@@ -56,6 +56,10 @@ h2 { margin: 0 0 10px; font-size: 17px; }
   border-radius: 6px;
   background: var(--card);
 }
+/* The whole row leads to the page of the song. */
+.event ol li:has(a) { position: relative; }
+.event ol a { color: inherit; }
+.event ol a::after { position: absolute; inset: 0; content: ""; }
 .number { font-size: 20px; color: var(--shade); font-variant-numeric: tabular-nums; }
 .event ol p { margin: 2px 0 0; color: var(--quiet); overflow-wrap: anywhere; }
 dl { margin: 20px 0; }
@@ -258,7 +262,7 @@ textarea {
 .wish h2 { margin: 0; }
 .wish button { background: var(--page); }
 .wish .words { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-.wish .words input { min-width: 0; min-height: 48px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: inherit; font: inherit; }
+.wish .words input { min-width: 0; min-height: 48px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: inherit; font: inherit; font-size: 16px; }
 .wish .words button { min-height: 48px; padding: 6px 18px; }
 .wish .remark:empty { display: none; }
 .wish .motions em { grid-column: 1 / -1; }
@@ -348,7 +352,7 @@ input[type="search"] {
 .wall-of-loops[data-testid="drawings"] { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); max-height: none; margin-top: 8px; }
 /* Whoever tries loops one after the other sees the film all the time. */
 /* What is changed below it is seen in it. */
-.behind .film, .work:has(> .looks) > .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
+.behind .film, .work:has(> .looks) > .film, .work:has([data-testid="ideas"]) > .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
 .behind .add { margin-top: 10px; }
 .behind .chips { gap: 6px; }
 .behind .chips button { padding: 4px 11px; font-size: 14px; }
@@ -432,7 +436,12 @@ input[type="color"] {
   .phrases { position: sticky; top: 0; max-height: calc(100vh - 130px); }
   /* The film has its real size, so the timeline is in sight as well. */
   .work { display: grid; grid-template-columns: minmax(0, 480px) minmax(180px, 1fr); column-gap: 20px; align-items: start; }
-  .work > :not(.film, .text) { grid-column: 1 / -1; }
+  .work > :not(.film, .text, .wish) { grid-column: 1 / -1; }
+  /* What is said about a phrase stands beside its film. */
+  .work:has(> .wish) { grid-template-rows: auto 1fr; }
+  .work:has(> .wish) > .film { grid-row: 1 / span 2; }
+  .work > .wish { grid-column: 2; }
+  .wish .motions { grid-template-columns: 1fr; }
   /* The film stays in sight while somebody goes through the look of its letters. */
   .work > .looks { grid-column: 2; }
   .work:has(> .looks) { grid-template-columns: minmax(0, 480px) minmax(300px, 1fr); }
