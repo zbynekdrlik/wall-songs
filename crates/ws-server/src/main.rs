@@ -38,12 +38,12 @@ fn main() -> ExitCode {
     let done = match arguments.command {
         Command::Version => print(VERSION),
         Command::Ports => System.names().and_then(|names| print(&names.join("\n"))),
-        Command::CloudflareToken => {
-            let token = Token::read(std::io::stdin().lock());
-            token
-                .and_then(|token| Store::new(&root).keep_token(&token))
-                .and_then(|()| print("the token is kept"))
-        }
+        Command::CloudflareToken => given()
+            .and_then(|token| Store::new(&root).keep_token(&token))
+            .and_then(|()| print("the token is kept")),
+        Command::AiKey => given()
+            .and_then(|key| Store::new(&root).keep_ai_key(&key))
+            .and_then(|()| print("the key is kept")),
         Command::Still {
             at,
             out,
@@ -62,6 +62,11 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What must not be among the arguments, where every user of the computer sees it.
+fn given() -> Result<Token, String> {
+    Token::read(std::io::stdin().lock())
 }
 
 fn print(text: &str) -> Result<(), String> {

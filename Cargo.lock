@@ -5801,6 +5801,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
+name = "ws-ai"
+version = "0.1.10"
+dependencies = [
+ "axum",
+ "http-body-util",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "ws-https",
+]
+
+[[package]]
 name = "ws-api"
 version = "0.1.10"
 dependencies = [
@@ -5959,6 +5971,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "unicode-normalization",
+ "ws-ai",
  "ws-api",
  "ws-engine",
  "ws-https",

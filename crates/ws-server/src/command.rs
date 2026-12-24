@@ -18,6 +18,8 @@ pub enum Command {
     Ports,
     /// Keeps the token of Cloudflare that stands on the standard input.
     CloudflareToken,
+    /// The same with the key of the AI.
+    AiKey,
     /// One picture into a PNG file: of the song that plays by itself, or of a file with notes.
     Still {
         at: f64,
@@ -43,6 +45,7 @@ wall-songs clip (--phrase NUMBER | --second NUMBER | --from SECONDS --to SECONDS
                 [--fps NUMBER] [--width PIXELS] [--root DIR]
 wall-songs ports
 wall-songs cloudflare-token [--root DIR] < TOKEN.txt
+wall-songs ai-key [--root DIR] < KEY.txt
 wall-songs --version";
 
 pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, String> {
@@ -50,7 +53,7 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
     if arguments.next_if(|a| a == "clip").is_some() {
         return Clip::parse(arguments);
     }
-    let words = ["still", "replay", "ports", "cloudflare-token"];
+    let words = ["still", "replay", "ports", "cloudflare-token", "ai-key"];
     let word = arguments.next_if(|a| words.contains(&a.as_str()));
     let word = word.as_deref();
     let still = word == Some("still");
@@ -90,6 +93,7 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
             sound,
         },
         Some("cloudflare-token") => Command::CloudflareToken,
+        Some("ai-key") => Command::AiKey,
         Some(_) => Command::Ports,
         None if version => Command::Version,
         None => Command::Serve,

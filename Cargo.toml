@@ -9,6 +9,7 @@ publish = false
 repository = "https://github.com/zbynekdrlik/wall-songs"
 
 [workspace.dependencies]
+ws-ai = { path = "crates/ws-ai" }
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
 ws-https = { path = "crates/ws-https" }

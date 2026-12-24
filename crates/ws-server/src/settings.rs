@@ -119,6 +119,9 @@ fn allowed(root: &Path, now: &Config, new: &Config) -> Result<(), String> {
         };
         return Err(format!("tls.{key} is read only: this page would go away"));
     }
+    if new.ai.address != now.ai.address {
+        return Err("ai.address is read only: the key goes there".into());
+    }
     if new.ndi.runtime != now.ndi.runtime {
         return Err("ndi.runtime is read only: it is a program that is run".into());
     }

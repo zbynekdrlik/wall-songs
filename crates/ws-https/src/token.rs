@@ -1,6 +1,7 @@
-//! The token with which the records of the name are written at Cloudflare. It can do that for the
-//! whole zone, so it is never in `config.toml`, in a log or among the arguments of a program,
-//! which every user of the computer can see.
+//! What opens a door elsewhere: the token with which the records of the name are written at
+//! Cloudflare, which can do that for the whole zone, and the key of the AI, which costs money. So
+//! none is ever in `config.toml`, in a log or among the arguments of a program, which every user of
+//! the computer can see.
 
 use std::io::BufRead;
 
@@ -23,20 +24,18 @@ impl Token {
         Token::parse(line.trim_start_matches('\u{feff}').trim())
     }
 
-    pub(crate) fn parse(text: &str) -> Result<Token, String> {
+    pub fn parse(text: &str) -> Result<Token, String> {
         let known = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-        // Those of Cloudflare have 40 characters and more.
+        // Those of Cloudflare have 40 characters and more, and the keys of an AI are longer.
         if (20..=256).contains(&text.len()) && text.chars().all(known) {
             Ok(Token(text.into()))
         } else {
-            Err(
-                "a token of Cloudflare is one line of 20 to 256 letters, digits, `_` and `-`"
-                    .into(),
-            )
+            Err("a token is one line of 20 to 256 letters, digits, `_` and `-`".into())
         }
     }
 
-    pub(crate) fn secret(&self) -> &str {
+    /// For the question itself, and for nothing that is written anywhere.
+    pub fn secret(&self) -> &str {
         &self.0
     }
 }

@@ -1,6 +1,7 @@
-//! What outlives a restart: the certificate, the account at Let's Encrypt and the token, all in
-//! the folder `tls` and all sealed ([`crate::sealed`]). Each is one file that is replaced whole,
-//! so a certificate never stands beside the key of another one.
+//! What outlives a restart: the certificate, the account at Let's Encrypt, the token and the key of
+//! the AI, all in the folder `tls`, which only the user of the service can open, and all sealed
+//! ([`crate::sealed`]). Each is one file that is replaced whole, so a certificate never stands
+//! beside the key of another one.
 
 use crate::certificate::Certificate;
 use crate::sealed;
@@ -13,6 +14,7 @@ use ws_wire::file::replace_private;
 const CERTIFICATE: &str = "certificate.sealed";
 const ACCOUNT: &str = "account.sealed";
 const TOKEN: &str = "cloudflare-token.sealed";
+const AI: &str = "ai-key.sealed";
 
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -26,15 +28,27 @@ impl Store {
     }
 
     pub fn token(&self) -> Result<Option<Token>, String> {
-        let Some(text) = self.text(TOKEN)? else {
-            return Ok(None);
-        };
-        let token = Token::parse(&text).map_err(|e| self.told(TOKEN, &e))?;
-        Ok(Some(token))
+        self.kept(TOKEN)
     }
 
     pub fn keep_token(&self, token: &Token) -> Result<(), String> {
         self.write(TOKEN, token.secret())
+    }
+
+    pub fn ai_key(&self) -> Result<Option<Token>, String> {
+        self.kept(AI)
+    }
+
+    pub fn keep_ai_key(&self, key: &Token) -> Result<(), String> {
+        self.write(AI, key.secret())
+    }
+
+    fn kept(&self, name: &str) -> Result<Option<Token>, String> {
+        let Some(text) = self.text(name)? else {
+            return Ok(None);
+        };
+        let token = Token::parse(&text).map_err(|e| self.told(name, &e))?;
+        Ok(Some(token))
     }
 
     /// The certificate for `name`; an error when there is one that cannot be shown for it.
@@ -123,6 +137,11 @@ mod tests {
         store.keep_certificate(&certificate).unwrap();
         let store = Store::new(&root.0);
         assert_eq!(store.token(), Ok(Some(token())));
+        assert_eq!(store.ai_key(), Ok(None), "it is another one");
+        let key = Token::parse(&"k".repeat(24)).unwrap();
+        store.keep_ai_key(&key).unwrap();
+        assert_eq!(store.ai_key(), Ok(Some(key)));
+        assert_eq!(store.token(), Ok(Some(token())));
         let account = store.account().unwrap().unwrap();
         assert_eq!(serde_json::to_string(&account).unwrap(), KEPT);
         let kept = store.certificate(NAME).unwrap().unwrap();
@@ -142,7 +161,7 @@ mod tests {
         store.write(TOKEN, "some thing").unwrap();
         let error = store.token().unwrap_err();
         assert!(
-            error.contains("cloudflare-token.sealed: a token of"),
+            error.contains("cloudflare-token.sealed: a token is"),
             "{error}"
         );
         assert!(!error.contains("some thing"), "{error}");

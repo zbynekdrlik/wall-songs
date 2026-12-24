@@ -363,7 +363,6 @@ impl Work {
         self.backgrounds.clone_from(&self.base.backgrounds);
     }
 
-    /// How the letters of the song look.
     /// The look of the song on the wall: what the event holds in all songs is the one of the event.
     pub fn look(&self) -> Look {
         let mut look = self.look.look.clone();
