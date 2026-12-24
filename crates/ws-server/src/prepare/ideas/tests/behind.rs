@@ -166,3 +166,19 @@ async fn a_background_goes_on_from_what_is_on_the_page() {
     let now = "- 2: [{\"light\":\"aurora\",\"over\":\"add\",\"strength\":0.5}]";
     assert!(told.contains(now), "{told}");
 }
+
+#[tokio::test]
+async fn a_background_that_only_the_file_can_get_is_no_offer() {
+    let (root, bench) = root("ideas-loops-file");
+    let loops = "loops = [\n  { live = \"rays\" }, # as in the video\n]";
+    let text = format!("{SONG}\n[[background]]\nnumber = 2\n{loops}\n");
+    root.write("songs/900.toml", &text);
+    let (shared, _) = shared(bench);
+    let draft = one("Hviezdy", &[light("stars", "add", 1.0)]);
+    answers(&root, 200, &answer(&[draft])).await;
+    // The remark would go with what is there; a new one takes nothing away.
+    let refused = ask_for(&shared, wish(&text, Some(2))).await.unwrap_err();
+    assert_eq!(refused, Refused::Silent(Silent::Nothing));
+    let ideas = ask_for(&shared, wish(&text, None)).await.unwrap();
+    assert_eq!(lights(&ideas[0]).len(), 1);
+}
