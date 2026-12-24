@@ -1,6 +1,7 @@
 //! The fonts that can be named in a style.
 
 use harfrust::{Buffer, ShapeOptions, ShaperFont};
+use skrifa::font::Source;
 use skrifa::font::name::NameId;
 use skrifa::raw::model::glyph::outline::PathElement;
 use skrifa::{DrawMemory, Font, GlyphId, ScalerFont};
@@ -30,6 +31,15 @@ struct FontFile {
 pub struct Face {
     font: Font,
     units: f32,
+}
+
+/// A font as somebody chooses it: a family at one weight.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Offer {
+    pub family: String,
+    pub weight: f32,
+    /// The place of its file, for [`Fonts::data`].
+    pub file: usize,
 }
 
 /// One glyph of a shaped word.
@@ -101,6 +111,36 @@ impl Fonts {
             .filter(|file| file.family.to_lowercase() == family.to_lowercase())
             .min_by(|a, b| distance(a).total_cmp(&distance(b)))
             .map(|file| file.at(weight))
+    }
+
+    /// Every font there is to choose. One that can have any weight is offered in the usual ones.
+    pub fn offers(&self) -> Vec<Offer> {
+        let mut offers = Vec::new();
+        for (file, font) in self.files.iter().enumerate() {
+            let axes = font.font.axes();
+            let range = axes.iter().find(|axis| axis.tag() == "wght");
+            let range = range.map(|axis| axis.min_value()..=axis.max_value());
+            let usual = [400.0, 700.0, 900.0].into_iter();
+            let usual = usual.filter(|weight| range.as_ref().is_some_and(|r| r.contains(weight)));
+            let mut weights: Vec<f32> = usual.collect();
+            if weights.is_empty() {
+                weights.push(font.weight);
+            }
+            offers.extend(weights.into_iter().map(|weight| Offer {
+                family: font.family.clone(),
+                weight,
+                file,
+            }));
+        }
+        offers
+    }
+
+    /// The file of an offer as it is.
+    pub fn data(&self, file: usize) -> Option<&[u8]> {
+        match self.files.get(file)?.font.source() {
+            Source::Blob(data) => Some(data.as_ref()),
+            Source::TableFunction(_) => None,
+        }
     }
 
     pub fn fallback(&self) -> Face {

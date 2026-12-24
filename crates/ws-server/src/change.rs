@@ -5,8 +5,9 @@
 
 mod behind;
 mod list;
+pub mod style;
 
-pub use behind::{backgrounds, loops};
+pub use behind::{backgrounds, lights};
 
 use crate::show;
 use std::ops::Range;
@@ -28,6 +29,8 @@ pub enum Refused {
     Elsewhere(Named, u16),
     #[error("the backgrounds are written in the file in a way that can only be changed there")]
     Backgrounds,
+    #[error("the style is written in the file in a way that can only be changed there")]
+    Look,
     #[error("{0}")]
     Wrong(String),
 }

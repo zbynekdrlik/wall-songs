@@ -4,7 +4,7 @@
 mod prepare;
 
 use crate::live::LivePage;
-use crate::prepare::song_of;
+use crate::prepare::{Page as Prepared, page_of};
 use crate::{Asked, LOST, Page, refusal};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::{JsCast, JsValue};
@@ -47,9 +47,10 @@ pub fn start() {
     console_error_panic_hook::set_once();
     let path = window().location().pathname().unwrap_or_default();
     // These pages follow no state: a page that loads itself again would lose what is not saved.
-    match song_of(&path) {
-        Some(Some(number)) => return prepare::song(number),
-        Some(None) => return prepare::songs(),
+    match page_of(&path) {
+        Some(Prepared::Song(number)) => return prepare::song(number),
+        Some(Prepared::Songs) => return prepare::songs(),
+        Some(Prepared::Style) => return prepare::style::page(),
         None => {}
     }
     let (status, set_status) = signal(None);

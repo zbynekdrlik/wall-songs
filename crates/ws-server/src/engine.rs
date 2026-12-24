@@ -1,7 +1,7 @@
 //! The engine thread: draws a picture when it is due and hands it to the output thread. Neither
 //! ever waits for the other: when the output is slow, pictures are left out and counted.
 
-use crate::behind::{Asked, Asker};
+use crate::behind::{Asked, Asker, Heard, UNKNOWN_TEMPO};
 use crate::board::Board;
 use crate::config::Config;
 use crate::cues::{Cue, Cues, Due as Taken, Effect};
@@ -11,7 +11,7 @@ use crate::library::{Index, Library};
 use crate::live::shown;
 use crate::output::{self, Job};
 use crate::pace::{Due, Every, Pace};
-use crate::show::Show;
+use crate::show::{self, Show};
 use crate::stand::Stand;
 use crate::texts::Texts;
 use crate::times::{Times, milliseconds};
@@ -162,11 +162,19 @@ fn run(
         if changed {
             tell_song(&show, board);
         }
+        let seconds = due.at.as_secs_f64();
+        let sounds = outside.hearing.at(due.instant);
         if let Some(behind) = behind {
             let tempo = show.tempo(cues);
             let tempo = tempo.and_then(|tempo| tempo.tapped.or(tempo.file));
+            let bpm = tempo.unwrap_or(UNKNOWN_TEMPO);
             let (on, black) = (cues.behind(), cues.black());
-            behind.ask(Asked::new(on, show.index(), tempo, black));
+            let heard = Heard {
+                at: due.instant,
+                sound: sounds.map_or_else(|| show::pulse(seconds, bpm), |[now, _]| now),
+                bpm,
+            };
+            behind.ask(Asked::new(on, show.index(), bpm, black), heard);
         }
         // A phrase can be asked for before its song is open.
         for cue in show
@@ -177,9 +185,8 @@ fn run(
                 warn!(%cue, "the song has no such phrase, its track is empty");
             }
         }
-        let seconds = due.at.as_secs_f64();
         let job = show
-            .draw(cues, due.instant, seconds, outside.hearing.at(due.instant))
+            .draw(cues, due.instant, seconds, sounds)
             .map_err(|e| e.to_string())?
             .map(|drawn| Job {
                 drawn,

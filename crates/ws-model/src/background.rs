@@ -1,8 +1,9 @@
-//! What is behind the texts: loops laid over each other.
+//! What is behind the texts: loops and drawings laid over each other.
 
+use crate::live::Drawing;
 use serde::Deserialize;
 
-/// More loops than this over each other are one grey light.
+/// More lights than this over each other are one grey light.
 const MOST: usize = 4;
 
 /// A background of a song. Ableton starts it by its number.
@@ -11,27 +12,62 @@ const MOST: usize = 4;
 pub struct Background {
     pub number: u16,
     /// From the lowest one up.
-    pub loops: Vec<Loop>,
+    pub loops: Vec<Light>,
 }
 
-/// A video that begins again at its end, or a picture.
+/// One of the lights of a background.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Loop {
-    /// The name of its file, wherever it is in the folders of the backgrounds.
-    pub file: String,
-    #[serde(default)]
+#[serde(try_from = "InFile")]
+pub struct Light {
+    pub what: What,
     pub over: Over,
-    /// 1 is the whole light of the loop, 0 is none.
-    #[serde(default = "whole")]
+    /// 1 is the whole of it, 0 is none.
     pub strength: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    /// A video that begins again at its end, or a picture: the name of its file, wherever it is
+    /// in the folders of the backgrounds.
+    File(String),
+    /// It is drawn anew for every picture.
+    Live(Drawing),
+}
+
+/// A light as a song file has it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InFile {
+    file: Option<String>,
+    live: Option<Drawing>,
+    #[serde(default)]
+    over: Over,
+    #[serde(default = "whole")]
+    strength: f32,
+}
+
+impl TryFrom<InFile> for Light {
+    type Error = &'static str;
+
+    fn try_from(one: InFile) -> Result<Light, &'static str> {
+        let what = match (one.file, one.live) {
+            (Some(file), None) => What::File(file),
+            (None, Some(drawing)) => What::Live(drawing),
+            _ => return Err("it needs either `file` or `live`"),
+        };
+        Ok(Light {
+            what,
+            over: one.over,
+            strength: one.strength,
+        })
+    }
 }
 
 fn whole() -> f32 {
     1.0
 }
 
-/// How the light of a loop comes to what is under it. Under the lowest one it is dark.
+/// How a light comes to what is under it. Under the lowest one it is dark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Over {
@@ -52,19 +88,40 @@ impl Background {
         if !(1..=MOST).contains(&self.loops.len()) {
             return Some(format!("it needs one to {MOST} loops"));
         }
-        self.loops.iter().find_map(Loop::problem)
+        self.loops.iter().find_map(Light::problem)
     }
 }
 
-impl Loop {
+impl Light {
+    /// The name of its file, if it comes from one.
+    pub fn file(&self) -> Option<&str> {
+        match &self.what {
+            What::File(file) => Some(file),
+            What::Live(_) => None,
+        }
+    }
+
+    /// What a person reads about it.
+    pub fn name(&self) -> &str {
+        match &self.what {
+            What::File(file) => file,
+            What::Live(drawing) => drawing.label(),
+        }
+    }
+
     fn problem(&self) -> Option<String> {
-        let Loop { file, strength, .. } = self;
         // A song file comes from an AI as well: it must not lead out of the folders.
-        if file.trim().is_empty() || file.contains(['/', '\\', ':']) {
+        if let Some(file) = self.file()
+            && (file.trim().is_empty() || file.contains(['/', '\\', ':']))
+        {
             return Some(format!("{file:?} is not the name of a file"));
         }
-        let is_light = (0.0..=1.0).contains(strength);
-        (!is_light).then(|| format!("the strength {strength} of {file:?} is not from 0 to 1"))
+        let strength = self.strength;
+        let is_light = (0.0..=1.0).contains(&strength);
+        (!is_light).then(|| {
+            let name = self.name();
+            format!("the strength {strength} of {name:?} is not from 0 to 1")
+        })
     }
 }
 

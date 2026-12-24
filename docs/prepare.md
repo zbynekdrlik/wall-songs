@@ -26,6 +26,21 @@ The chosen motion can be made stronger or weaker, replaced by another one, or ta
 
 In a passage of the song (`[[part]]`, see [songs](songs.md)) all phrases move as the passage says. The page shows and changes how they move in the rest of the song; a passage is a matter for an AI.
 
+## The style of the event
+
+`/prepare/style`, `Štýl akcie`, is one look for all songs: the font, the colours, the light, the edge, the shadow and the size. On top is a picture of every song of the event (without an event: of every song file), and of a phrase with a look of its own where a song has one. They are drawn by the same engine as the wall after every change, so what a change does is seen in all songs at once before it is saved.
+
+Each property says which songs have their own. `Rovnaké vo všetkých skladbách` gives them the one of the event, in every phrase. The song files are not touched: turned off again, every song looks as before. A font says which characters of the songs it cannot write.
+
+## The look of one song
+
+`Vzhľad` on the page of a song has the same properties for that song alone, beside the film of the chosen phrase. What is changed there is the song's own from then on; `Ako celá akcia` gives it back to the event. It is written into `[style]` of the song file.
+
+`Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
+
+- A property that the event holds in all songs cannot be changed there, and its row says so.
+- A phrase with a look of its own (`lock`) keeps it. The row names such phrases; their look is changed in the file.
+
 ## Saving
 
 After every change the film is drawn again, but only `Uložiť` writes the file, and the wall has the change within seconds, also while the song is on.
@@ -44,7 +59,14 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
+| `POST /api/prepare/film` | The film of a background alone: its `loops`, the `bpm` and the `colours` for what is drawn live |
+| `GET /api/prepare/loops` | The loops and photos in the folders; the small picture of one is at `GET /api/prepare/loops/<name>` |
+| `GET /api/prepare/drawings/<name>?light=…&second=…&letters=…` | The small picture of a drawing in these colours |
+| `GET /api/prepare/style` | The style of the event, the fonts there are, and what each song says itself. `?before=true` gives the version before |
+| `POST /api/prepare/style/look` | Phrases of songs in a style that is not saved: one JPEG as for a film, one picture for each |
+| `PUT /api/prepare/style` | Saves the style |
+| `GET /api/prepare/fonts/<file>` | A font as it is |
 
-The types are in `crates/ws-api/src/prepare.rs`. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` with the phrase, `["main",3]`. The body has to be `application/json`, so a page of a stranger cannot send it.
+The types are in `crates/ws-api/src/prepare.rs`. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` that says what it was: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`. The body has to be `application/json`, so a page of a stranger cannot send it.
 
 There is one film at a time for the whole service: a newer question ends the one before, which is answered with 204. With `?wait=true` it ends nothing and comes after the film that is being drawn; the page asks like that after a 204, so that two people do not end the films of each other for ever. The graphics card gets one small picture at a time, so the wall waits for one of them at most. Opening the card would hold up the wall for 40 to 70 ms; so wall-songs opens it for these pictures at once after the start (`a card is open for pictures` in the log, twice). The service logs `a film was drawn` with `drawn_ms`, the time with the card, and `took_ms`, all of it. Whether the wall noticed is in `/api/status`: `engine.late` and `output.long_gaps` must not grow while films are drawn.

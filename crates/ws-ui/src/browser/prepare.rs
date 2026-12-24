@@ -1,6 +1,7 @@
 //! The pages for preparation in the browser: what they ask the service, the film on the canvas,
 //! and the warning before something that is not saved is lost.
 
+pub mod style;
 mod view;
 
 use super::{TRY_AGAIN, turn_on, turned_on};
@@ -22,7 +23,7 @@ use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
     RequestInit, Response,
 };
-use ws_api::prepare::{ELSEWHERE, Lit, Looked, Loops, Question, Song, Spot, Track};
+use ws_api::prepare::{Alone, ELSEWHERE, Looked, Loops, Question, Song, Spot, Track};
 
 /// So long nobody types or drags before the film is drawn again.
 const PAUSE: Duration = Duration::from_millis(300);
@@ -63,27 +64,11 @@ pub fn songs() {
 /// The page `/prepare/<number>`.
 pub fn song(number: u16) {
     let desk = Desk::new(!super::stands_still());
-    let leaving = StoredValue::new(false);
     let unsaved = move || {
         let work = desk.work;
         work.with_untracked(|work| work.as_ref().is_some_and(Work::unsaved))
     };
-    let sure = move || !unsaved() || window().confirm_with_message(LOSE).unwrap_or(false);
-    let leave = Callback::new(move |()| {
-        let sure = sure();
-        // The browser would ask the same again.
-        leaving.set_value(sure && unsaved());
-        sure
-    });
-    window_event_listener(beforeunload, move |event| {
-        // A yes counts once: the browser can show this page again as it was.
-        let sure = leaving.try_update_value(std::mem::take).unwrap_or(false);
-        if unsaved() && !sure {
-            event.prevent_default();
-            // Older browsers want this.
-            event.set_return_value("?");
-        }
-    });
+    let (sure, leave) = guard(unsaved);
     let act = Callback::new(move |act| match act {
         Act::Save => save(desk, number),
         Act::Again => {
@@ -98,6 +83,7 @@ pub fn song(number: u16) {
             desk.edit(|work| match spot {
                 Spot::Phrase(track, phrase) => work.restore(track, phrase),
                 Spot::Backgrounds => work.restore_backgrounds(),
+                Spot::Look => work.restore_look(),
             });
             desk.settle();
         }
@@ -117,6 +103,31 @@ pub fn song(number: u16) {
         Effect::new(move |_| draw(desk, film));
         view! { <SongPage number=number desk=desk act=act leave=leave/> }
     });
+}
+
+/// Asks before something that is not saved is lost: the first one for the page itself, the second
+/// one for a link that leads away from it.
+fn guard(
+    unsaved: impl Fn() -> bool + Copy + Send + Sync + 'static,
+) -> (impl Fn() -> bool + Copy + Send + Sync, Callback<(), bool>) {
+    let leaving = StoredValue::new(false);
+    let sure = move || !unsaved() || window().confirm_with_message(LOSE).unwrap_or(false);
+    let leave = Callback::new(move |()| {
+        let sure = sure();
+        // The browser would ask the same again.
+        leaving.set_value(sure && unsaved());
+        sure
+    });
+    window_event_listener(beforeunload, move |event| {
+        // A yes counts once: the browser can show this page again as it was.
+        let sure = leaving.try_update_value(std::mem::take).unwrap_or(false);
+        if unsaved() && !sure {
+            event.prevent_default();
+            // Older browsers want this.
+            event.set_return_value("?");
+        }
+    });
+    (sure, leave)
 }
 
 /// Asks for the loops once somebody works on the backgrounds, and again until each of them has a
@@ -217,8 +228,8 @@ fn show(desk: Desk, work: Work) {
 #[derive(Debug, Clone, PartialEq)]
 enum Subject {
     Phrase(Question),
-    /// A background by its number, with its loops as they are on the page.
-    Behind(u16, Vec<Lit>),
+    /// A background by its number, as it is on the page.
+    Behind(u16, Alone),
 }
 
 impl Subject {
@@ -266,11 +277,10 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
         desk.work.with(|work| {
             let work = work.as_ref()?;
             Some(match desk.side.get() {
-                Side::Texts => Subject::Phrase(work.question(place, desk.behind.get())?),
-                Side::Backgrounds => {
-                    let one = work.background(number)?;
-                    Subject::Behind(number, one.loops.clone())
+                Side::Texts | Side::Look => {
+                    Subject::Phrase(work.question(place, desk.behind.get())?)
                 }
+                Side::Backgrounds => Subject::Behind(number, work.alone(number)?),
             })
         })
     });
@@ -433,7 +443,7 @@ async fn filmed(
     loop {
         let answer = match asked {
             Subject::Phrase(question) => ask("POST", &address, Some(question), Some(signal)).await,
-            Subject::Behind(_, loops) => ask("POST", &address, Some(loops), Some(signal)).await,
+            Subject::Behind(_, alone) => ask("POST", &address, Some(alone), Some(signal)).await,
         };
         if !is_newest() {
             return None;

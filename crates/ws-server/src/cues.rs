@@ -736,6 +736,7 @@ mod tests {
                 key,
                 has_phrases,
                 backgrounds: [4, 2].map(background).into(),
+                colours: ws_model::Colours::default(),
             };
             (number, file)
         };

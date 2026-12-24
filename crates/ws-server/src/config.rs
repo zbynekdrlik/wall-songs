@@ -207,6 +207,12 @@ impl Config {
         Ok(config)
     }
 
+    /// The style of the event: the file that `theme` names, or the one that the page makes.
+    pub fn theme_file(&self, root: &Path) -> PathBuf {
+        let named = self.theme.clone();
+        named.unwrap_or_else(|| root.join("themes").join("event.toml"))
+    }
+
     /// Relative paths are seen from the root directory.
     fn seen_from(mut self, root: &Path) -> Config {
         let paths = [&mut self.song, &mut self.theme, &mut self.ndi.runtime];

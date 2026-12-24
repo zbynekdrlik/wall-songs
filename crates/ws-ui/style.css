@@ -253,7 +253,7 @@ textarea {
 .motions span { grid-column: 1 / -1; color: var(--quiet); font-size: 14px; }
 .motions em { color: var(--quiet); font-size: 14px; font-style: normal; }
 /* The two sides of a song, and what is chosen by a tap on one of a few words. */
-.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
+.halves { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
 .halves button { min-height: 52px; font-size: 18px; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; color: var(--quiet); }
 .chips button { min-width: 44px; min-height: 44px; padding: 6px 14px; border-radius: 999px; }
@@ -328,8 +328,11 @@ input[type="search"] {
   overflow-y: auto;
   max-height: 60vh;
 }
+.gallery h3 { margin: 16px 0 4px; font-size: 16px; }
+.wall-of-loops[data-testid="drawings"] { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); max-height: none; margin-top: 8px; }
 /* Whoever tries loops one after the other sees the film all the time. */
-.behind .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
+/* What is changed below it is seen in it. */
+.behind .film, .work:has(> .looks) > .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
 .behind .add { margin-top: 10px; }
 .behind .chips { gap: 6px; }
 .behind .chips button { padding: 4px 11px; font-size: 14px; }
@@ -338,6 +341,52 @@ input[type="search"] {
 .tile strong { overflow-wrap: anywhere; font-weight: 600; }
 .tile:disabled { opacity: 0.5; }
 .more { grid-column: 1 / -1; min-height: 52px; }
+/* The style of the event: what a change does is in sight while it is made. */
+.way {
+  display: grid;
+  gap: 2px;
+  margin: 20px 0 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: inherit;
+  text-decoration: none;
+}
+.way strong { text-decoration: underline; text-underline-offset: 4px; }
+.way span { color: var(--quiet); }
+/* On a phone the songs are one row that a finger moves. */
+.posters { position: sticky; top: 0; z-index: 3; padding: 16px 0 8px; background: var(--page); }
+.wall { display: flex; gap: 10px; overflow-x: auto; }
+.wall figure { flex: 0 0 150px; margin: 0; }
+.poster { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background-color: #05060a; }
+.poster.old { opacity: 0.55; }
+figcaption { margin-top: 4px; color: var(--quiet); font-size: 14px; overflow-wrap: anywhere; }
+.posters .remark { margin: 8px 0 0; }
+.look { margin: 16px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
+.reach { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 12px 0 0; }
+.reach .remark { flex: 1 1 200px; margin: 0; }
+.reach button { min-height: 48px; padding: 6px 16px; background: var(--page); }
+.reach button[aria-pressed="true"], .font[aria-pressed="true"] {
+  border-color: var(--good);
+  box-shadow: inset 0 0 0 2px var(--good);
+}
+.fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.font { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 10px 12px; background: var(--page); text-align: left; }
+.font .sample { overflow: hidden; font-size: 24px; line-height: 1.3; white-space: nowrap; }
+.font strong { color: var(--quiet); font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
+.font .lack { margin: 0; font-size: 14px; }
+.look .chips button { background: var(--page); }
+.look .strength { grid-template-columns: 70px 1fr 60px; }
+input[type="color"] {
+  width: 100%;
+  height: 52px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  cursor: pointer;
+}
 /* It answers what somebody did further down on the page. */
 .trouble { position: sticky; top: 8px; z-index: 4; }
 .state button { min-height: 48px; margin: 10px 0 0; padding: 6px 16px; }
@@ -368,6 +417,9 @@ input[type="search"] {
   /* The film has its real size, so the timeline is in sight as well. */
   .work { display: grid; grid-template-columns: minmax(0, 480px) minmax(180px, 1fr); column-gap: 20px; align-items: start; }
   .work > :not(.film, .text) { grid-column: 1 / -1; }
+  /* The film stays in sight while somebody goes through the look of its letters. */
+  .work > .looks { grid-column: 2; }
+  .work:has(> .looks) { grid-template-columns: minmax(0, 480px) minmax(300px, 1fr); }
   /* The gallery stands beside the film. */
   .behind { grid-template-columns: minmax(190px, 1fr) 4.2fr; }
   .behind .side { position: sticky; top: 0; }
@@ -381,10 +433,15 @@ input[type="search"] {
     top: 0;
     grid-column: 2;
     grid-row: 1 / span 3;
-    display: flex;
-    flex-direction: column;
+    overflow-y: auto;
     max-height: calc(100vh - 90px);
     margin-top: 16px;
+    padding-top: 0;
   }
-  .behind .wall-of-loops { flex: 1; min-height: 0; max-height: none; }
+  /* It scrolls as one, so a thousand loops leave the drawings their room. */
+  .behind .gallery .top { position: sticky; top: 0; z-index: 2; padding: 14px 0 8px; background: var(--card); }
+  .behind .wall-of-loops { overflow: visible; max-height: none; }
+  .styling { grid-template-columns: 1.3fr 1fr; }
+  .posters { overflow-y: auto; max-height: calc(100vh - 100px); }
+  .wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }

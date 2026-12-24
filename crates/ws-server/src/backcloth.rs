@@ -2,25 +2,48 @@
 //! and from its start.
 
 use crate::films::Known;
+use crate::show;
 use std::sync::mpsc::{Receiver, sync_channel};
-use ws_engine::{GpuError, Laid, Lit, Mixer, Sheet, Still};
+use ws_engine::{GpuError, Laid, Lit, Mixer, Now, Sheet, Source, Still};
 use ws_loops::{Film, Picture};
-use ws_model::Loop;
+use ws_model::{Colours, Drawing, Flow, Light, What};
 
 /// So many pictures of a loop are read ahead.
 const AHEAD: usize = 3;
 
-/// A loop, with its pictures as they come from the disk.
+/// What the drawings follow. The drum is made up, as for the letters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Band {
+    pub bpm: f64,
+    pub colours: Colours,
+}
+
+/// A light of the background.
 struct Hung<'a> {
-    sheet: Sheet,
-    lit: &'a Loop,
-    /// `None` when it is the one before.
-    pictures: Receiver<Result<Option<Picture>, String>>,
+    from: From<'a>,
+    light: &'a Light,
+}
+
+enum From<'a> {
+    Live(Drawing),
+    /// A loop, with its pictures as they come from the disk.
+    File {
+        name: &'a str,
+        sheet: Sheet,
+        /// `None` when it is the one before.
+        pictures: Receiver<Result<Option<Picture>, String>>,
+    },
 }
 
 pub struct Backcloth<'a> {
     mixer: &'a Mixer,
-    loops: Vec<Hung<'a>>,
+    band: Band,
+    lights: Vec<Hung<'a>>,
+    /// The times that are still to come.
+    seconds: std::slice::Iter<'a, f64>,
+    /// The time of the last picture, and how far the drawings had come.
+    before: f64,
+    flow: Flow,
     /// The loops that are missing in it, as on the wall.
     pub notes: Vec<String>,
 }
@@ -31,18 +54,31 @@ impl<'a> Backcloth<'a> {
     pub fn new(
         mixer: &'a Mixer,
         known: &Known,
-        loops: &'a [Loop],
-        seconds: &[f64],
+        lights: &'a [Light],
+        seconds: &'a [f64],
+        band: Band,
     ) -> std::io::Result<Backcloth<'a>> {
         let mut cloth = Backcloth {
             mixer,
-            loops: Vec::new(),
+            band,
+            lights: Vec::new(),
+            seconds: seconds.iter(),
+            before: 0.0,
+            flow: Flow::default(),
             notes: Vec::new(),
         };
-        for lit in loops {
-            let film = match known.find(&lit.file) {
+        for light in lights {
+            let name = match &light.what {
+                What::File(name) => name,
+                What::Live(drawing) => {
+                    let from = From::Live(*drawing);
+                    cloth.lights.push(Hung { from, light });
+                    continue;
+                }
+            };
+            let film = match known.find(name) {
                 Some(path) => Film::open(path),
-                None => Err(format!("{}: it is not in the folders", lit.file)),
+                None => Err(format!("{name}: it is not in the folders")),
             };
             let film = match film {
                 Ok(film) => film,
@@ -53,11 +89,12 @@ impl<'a> Backcloth<'a> {
             };
             let facts = film.facts();
             let numbers = seconds.iter().map(|at| facts.number(*at)).collect();
-            cloth.loops.push(Hung {
+            let from = From::File {
+                name,
                 sheet: mixer.sheet(facts),
-                lit,
                 pictures: read(film, numbers)?,
-            });
+            };
+            cloth.lights.push(Hung { from, light });
         }
         Ok(cloth)
     }
@@ -65,11 +102,19 @@ impl<'a> Backcloth<'a> {
     /// The picture for the next of the times. A picture of a loop that cannot be read leaves the
     /// one before.
     pub fn drawn(&mut self) -> Result<Still, GpuError> {
-        for hung in &self.loops {
-            match hung.pictures.recv() {
-                Ok(Ok(Some(picture))) => self.mixer.put(&hung.sheet, &picture),
+        for hung in &self.lights {
+            let From::File {
+                name,
+                sheet,
+                pictures,
+            } = &hung.from
+            else {
+                continue;
+            };
+            match pictures.recv() {
+                Ok(Ok(Some(picture))) => self.mixer.put(sheet, &picture),
                 Ok(Err(why)) => {
-                    let note = format!("{}: {why}", hung.lit.file);
+                    let note = format!("{name}: {why}");
                     if !self.notes.contains(&note) {
                         self.notes.push(note);
                     }
@@ -77,16 +122,25 @@ impl<'a> Backcloth<'a> {
                 Ok(Ok(None)) | Err(_) => {}
             }
         }
-        let lit = self.loops.iter().map(|hung| Lit {
-            sheet: &hung.sheet,
-            over: hung.lit.over,
-            strength: hung.lit.strength,
+        let lit = self.lights.iter().map(|hung| Lit {
+            from: match &hung.from {
+                From::Live(drawing) => Source::Live(*drawing),
+                From::File { sheet, .. } => Source::Sheet(sheet),
+            },
+            over: hung.light.over,
+            strength: hung.light.strength,
         });
         let laid = Laid {
             loops: lit.collect(),
             there: 1.0,
+            colours: self.band.colours,
         };
-        self.mixer.still(&[laid])
+        let at = self.seconds.next().copied().unwrap_or(self.before);
+        let sound = show::pulse(at, self.band.bpm);
+        self.flow.go_on(at - self.before, self.band.bpm, &sound);
+        self.before = at;
+        let way = self.flow.way();
+        self.mixer.still(&[laid], &Now { sound, way })
     }
 }
 
@@ -123,7 +177,46 @@ mod tests {
     use crate::testing::Folder;
     use ws_loops::Kind;
     use ws_loops::write::{self, alike, plain};
-    use ws_model::Over;
+    use ws_model::{Colour, Over};
+
+    const BAND: Band = Band {
+        bpm: 120.0,
+        colours: Colours {
+            light: Colour { r: 0, g: 0, b: 255 },
+            second: Colour { r: 0, g: 0, b: 255 },
+            letters: Colour { r: 0, g: 0, b: 255 },
+        },
+    };
+
+    #[test]
+    fn a_drawing_goes_on_by_the_times_with_the_made_up_drum() {
+        let mixer = Mixer::new(64, 36).unwrap();
+        let known = Known::read(&[]);
+        let lights = [Light {
+            what: What::Live(Drawing::Rings),
+            over: Over::Add,
+            strength: 1.0,
+        }];
+        let film = |seconds: &[f64], band| {
+            let mut cloth = Backcloth::new(&mixer, &known, &lights, seconds, band).unwrap();
+            let pictures = seconds.iter().map(|_| cloth.drawn().unwrap());
+            pictures.collect::<Vec<_>>()
+        };
+        let seconds = [0.0, 0.1, 0.35, 1.25];
+        let slow = film(&seconds, BAND);
+        let [first, _, third, _] = &slow[..] else {
+            panic!("{}", slow.len());
+        };
+        assert!(first != third);
+        let light = |still: &Still| still.rgba.iter().map(|part| u64::from(*part)).sum::<u64>();
+        // The drum is on the beat, and all the light is blue.
+        assert!(light(&slow[1]) > light(first));
+        assert_eq!(slow[1].pixel(32, 18)[..2], [0, 0]);
+        // The way goes from picture to picture: as many beats at another tempo are the same.
+        let twice = Band { bpm: 240.0, ..BAND };
+        assert!(film(&seconds, twice)[3] != slow[3]);
+        assert!(film(&seconds, BAND) == slow);
+    }
 
     #[test]
     fn a_picture_that_cannot_be_read_leaves_the_one_before_and_is_told_once() {
@@ -136,15 +229,15 @@ mod tests {
         };
         film.save(&folder.0.join("red.mov")).unwrap();
         let known = Known::read(std::slice::from_ref(&folder.0));
-        let loops = [Loop {
-            file: "red.mov".into(),
+        let loops = [Light {
+            what: What::File("red.mov".into()),
             over: Over::Add,
             strength: 1.0,
         }];
         let mixer = Mixer::new(16, 16).unwrap();
         // The second picture comes twice: at another time, and again when the loop goes round.
         let seconds = [0.05, 0.15, 0.25, 0.55, 0.75];
-        let mut cloth = Backcloth::new(&mixer, &known, &loops, &seconds).unwrap();
+        let mut cloth = Backcloth::new(&mixer, &known, &loops, &seconds, BAND).unwrap();
         for _ in seconds {
             let still = cloth.drawn().unwrap();
             assert_eq!(still.pixel(8, 8), [255, 0, 0, 255]);

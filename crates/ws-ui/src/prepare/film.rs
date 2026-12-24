@@ -26,6 +26,23 @@ impl Sheet {
         })
     }
 
+    /// How many pictures the sheet has beside each other and under each other.
+    pub fn shape(&self) -> [u32; 2] {
+        [self.columns, self.count.div_ceil(self.columns)]
+    }
+
+    /// Where a picture is on the sheet, from left and from top in percent, as a style sheet
+    /// counts it: the first one is at 0, the last one at 100.
+    pub fn part(&self, place: usize) -> [f64; 2] {
+        let place = u32::try_from(place).unwrap_or(u32::MAX).min(self.count - 1);
+        let [columns, rows] = self.shape();
+        let part = |at: u32, all: u32| match all {
+            1 => 0.0,
+            all => f64::from(at) / f64::from(all - 1) * 100.0,
+        };
+        [part(place % columns, columns), part(place / columns, rows)]
+    }
+
     pub fn seconds(&self) -> f64 {
         f64::from(self.count) / f64::from(self.rate)
     }
@@ -55,6 +72,22 @@ mod tests {
         height: 72,
         rate: 25,
     };
+
+    #[test]
+    fn a_picture_has_its_part_of_the_sheet() {
+        assert_eq!(SHEET.shape(), [16, 2]);
+        assert_eq!(SHEET.part(0), [0.0, 0.0]);
+        assert_eq!(SHEET.part(15), [100.0, 0.0]);
+        assert_eq!(SHEET.part(19), [20.0, 100.0]);
+        // There is no picture after the last one.
+        assert_eq!(SHEET.part(99), SHEET.part(26));
+        let one = Sheet {
+            count: 1,
+            columns: 1,
+            ..SHEET
+        };
+        assert_eq!((one.shape(), one.part(0)), ([1, 1], [0.0, 0.0]));
+    }
 
     #[test]
     fn a_time_has_its_picture_on_the_sheet() {

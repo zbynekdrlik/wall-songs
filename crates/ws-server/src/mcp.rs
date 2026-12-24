@@ -6,9 +6,10 @@
 //! where they come from (`Origin`), programs do not.
 
 use crate::VERSION;
-use crate::bench::{Behind, Bench, Drawn, OFF, Phrase};
+use crate::bench::{Behind, Bench, Drawn, OFF, Phrase, Written};
 use crate::board::Board;
 use crate::library::SAMPLE_SONG;
+use crate::prepare::looks;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use rmcp::handler::server::wrapper::Parameters;
@@ -19,8 +20,9 @@ use rmcp::{ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
+use ws_api::prepare::Poster;
 use ws_api::{EngineState, EventState, Status};
-use ws_model::Track;
+use ws_model::{Colours, Drawing, Theme, Track};
 use ws_rig::presenter::Presentation;
 
 /// Pictures of loops in one answer.
@@ -32,7 +34,8 @@ const INSTRUCTIONS: &str = "wall-songs draws the animated song texts of a band o
     animated text, or other words than the slides of Presenter. `slides` gives the texts for a \
     new song, `passages` its parts in AbleSet, `guide` says how a song file is written. Work on a draft and look at it with `draw_phrase` and `draw_row`. \
     `loops` names what a background can be made of, `show_loops` and `draw_background` show it. \
-    The owner decides about the texts and the backgrounds: show him the pictures before you save anything, because `write_song` puts it \
+    `style` is the look that the event gives to all songs, `draw_songs` shows all of them in another one. \
+    The owner decides about the texts, the backgrounds and the style: show him the pictures before you save anything, because `write_song` and `write_style` put it \
     on the wall within seconds, also when the song is just being played.";
 
 #[derive(Clone)]
@@ -74,6 +77,25 @@ pub struct ReadSong {
 pub struct WriteSong {
     /// The whole song file (TOML). The number of the song is the one in it.
     toml: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ReadStyle {
+    /// 0 is the style as it is now, 1 the version before it, 2 the one before that.
+    #[serde(default)]
+    back: u32,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct WriteStyle {
+    /// The whole file of the style (TOML).
+    toml: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DrawSongs {
+    /// A whole file of a style (TOML) that is not saved, instead of the saved one.
+    draft: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, schemars::JsonSchema)]
@@ -259,11 +281,7 @@ impl Tools {
         Parameters(WriteSong { toml }): Parameters<WriteSong>,
     ) -> Result<String, String> {
         let written = self.work(move |bench| bench.write(&toml)).await?;
-        let mut text = format!("Saved as {}.", written.file);
-        if let Some(kept) = written.kept {
-            text += &format!(" The version before is {kept}.");
-        }
-        Ok(text + &notes(&written.notes))
+        Ok(saved(&written))
     }
 
     /// One picture of a phrase, as it looks on the black wall with a drum on every beat.
@@ -296,7 +314,8 @@ impl Tools {
 
     /// The loops and photos that a background can be made of (`[[background]]` in the guide): the
     /// name of the file, how fast it is (`subtle`, `slow`, `medium`, `fast`, `hyper`) and the
-    /// colour of most of its light. Look at some of them with `show_loops` before you choose.
+    /// colour of most of its light. The first ones are drawings (`live`): they have the colours of
+    /// the song and move with the band. Look at some of them with `show_loops` before you choose.
     #[tool(annotations(read_only_hint = true))]
     async fn loops(
         &self,
@@ -305,10 +324,16 @@ impl Tools {
         let words = words.to_lowercase();
         let words: Vec<&str> = words.split_whitespace().collect();
         let loops = self.bench.films().loops();
-        let files = loops.files.iter().filter(|file| {
-            let name = file.name.to_lowercase();
+        let fits = |name: &str| {
+            let name = name.to_lowercase();
             words.iter().all(|word| name.contains(word))
+        };
+        let drawings = Drawing::ALL.into_iter();
+        let drawings = drawings.filter(|one| fits(&format!("{} {}", one.name(), one.label())));
+        let drawings = drawings.map(|one| {
+            json!({ "live": one.name(), "label": one.label(), "about": one.about() }).to_string()
         });
+        let files = loops.files.iter().filter(|file| fits(&file.name));
         let files = files.map(|file| {
             let mut told = json!({ "file": file.name, "pace": file.pace, "colour": file.shade });
             if let Some(trouble) = &file.trouble {
@@ -325,12 +350,14 @@ impl Tools {
         Ok([told]
             .into_iter()
             .chain(loops.errors)
+            .chain(drawings)
             .chain(files)
             .collect::<Vec<_>>()
             .join("\n"))
     }
 
-    /// A small picture of each of these loops, to choose by.
+    /// A small picture of each of these loops, to choose by. A drawing is named as after `live`,
+    /// and has the colours of the event here.
     #[tool(annotations(read_only_hint = true))]
     async fn show_loops(
         &self,
@@ -344,6 +371,17 @@ impl Tools {
         }
         let mut all = Vec::new();
         for name in names {
+            if let Some(drawing) = Drawing::named(&name) {
+                let draw = move |bench: &Bench| {
+                    let theme = bench.open()?.1;
+                    let colours = Colours::from(&theme.theme().style);
+                    bench.drawing(drawing, colours)
+                };
+                let jpeg = BASE64_STANDARD.encode(self.work(draw).await?);
+                all.push(ContentBlock::text(name));
+                all.push(ContentBlock::image(jpeg, "image/jpeg"));
+                continue;
+            }
             let seen = self.bench.films().seen(&name);
             match seen.as_deref() {
                 Some(Ok(seen)) => {
@@ -374,6 +412,73 @@ impl Tools {
     ) -> Result<CallToolResult, String> {
         let drawn = self.work(move |bench| bench.background(song, draft, number));
         Ok(shown(drawn.await?))
+    }
+
+    /// The style of the event: the text of its file (`toml`, the guide says what is in it), what
+    /// each song says itself (`own`, so a change of the event does not reach it unless it is in
+    /// `everywhere`), and the fonts with the characters of the songs that they cannot write.
+    #[tool(annotations(read_only_hint = true))]
+    async fn style(
+        &self,
+        Parameters(ReadStyle { back }): Parameters<ReadStyle>,
+    ) -> Result<String, String> {
+        let coming = looks::coming(&self.board);
+        let work = move |bench: &Bench| {
+            let toml = bench.theme(&bench.open()?.1, back)?;
+            Ok((toml, looks::told(bench, &coming, false)?))
+        };
+        let (toml, told) = self.work(work).await?;
+        let songs = told.songs.iter();
+        let songs = songs.map(|song| {
+            json!({ "number": song.number, "title": song.title, "own": song.own }).to_string()
+        });
+        let fonts = told.fonts.iter().map(|font| {
+            json!({ "font": font.family, "weight": font.weight, "missing": font.missing })
+                .to_string()
+        });
+        let [songs, fonts] = [songs.collect::<Vec<_>>(), fonts.collect()].map(|all| all.join("\n"));
+        Ok(format!("{toml}\n# Songs\n{songs}\n\n# Fonts\n{fonts}"))
+    }
+
+    /// Saves the style of the event that the owner has seen as pictures of the songs. It changes
+    /// every song at once, on the wall within seconds. The version before is kept beside it, see
+    /// `back` of `style`.
+    #[tool(annotations(destructive_hint = true))]
+    async fn write_style(
+        &self,
+        Parameters(WriteStyle { toml }): Parameters<WriteStyle>,
+    ) -> Result<String, String> {
+        let written = self.work(move |bench| bench.restyle(|_| Ok::<_, String>(toml)));
+        Ok(saved(&written.await?))
+    }
+
+    /// Every song of the event in one picture: a phrase of each, and one with a look of its own
+    /// where there is one. It shows what a change of the style does before it is saved.
+    #[tool(annotations(read_only_hint = true))]
+    async fn draw_songs(
+        &self,
+        Parameters(DrawSongs { draft }): Parameters<DrawSongs>,
+    ) -> Result<CallToolResult, String> {
+        let coming = looks::coming(&self.board);
+        let work = move |bench: &Bench| {
+            let songs = looks::told(bench, &coming, false)?.songs;
+            let phrases: Vec<Poster> = songs.iter().flat_map(looks::posters).collect();
+            let theme = |theme: &Theme| match &draft {
+                Some(draft) => Theme::from_toml(draft).map_err(|e| e.to_string()),
+                None => Ok(theme.clone()),
+            };
+            let film = looks::drawn(bench, &coming, theme, &phrases, bench.turn(true))?;
+            let film = film.ok_or("somebody else is drawing now, try it again")?;
+            Ok((film.jpeg, phrases))
+        };
+        let (jpeg, phrases) = self.work(work).await?;
+        let names = phrases
+            .iter()
+            .map(|one| format!("{} phrase {} ({:?})", one.song, one.phrase, one.track));
+        let names = names.collect::<Vec<_>>().join(", ").to_lowercase();
+        let picture = ContentBlock::image(BASE64_STANDARD.encode(&jpeg), "image/jpeg");
+        let told = ContentBlock::text(format!("In reading order: {names}."));
+        Ok(CallToolResult::success(vec![picture, told]))
     }
 
     /// Not while it is off or did not start: then it would say that there is no event and nothing
@@ -413,6 +518,14 @@ impl ServerHandler for Tools {
 
 fn pretty(value: &impl serde::Serialize) -> Result<String, String> {
     serde_json::to_string_pretty(value).map_err(|e| e.to_string())
+}
+
+fn saved(written: &Written) -> String {
+    let mut text = format!("Saved as {}.", written.file);
+    if let Some(kept) = &written.kept {
+        text += &format!(" The version before is {kept}.");
+    }
+    text + &notes(&written.notes)
 }
 
 fn shown(drawn: Drawn) -> CallToolResult {
