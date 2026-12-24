@@ -8,8 +8,9 @@ mod view;
 use super::{TRY_AGAIN, turn_on, turned_on};
 use crate::Asked;
 use crate::prepare::film::Sheet;
+use crate::prepare::ideas::{self, Offer};
 use crate::prepare::words::Trouble;
-use crate::prepare::work::Work;
+use crate::prepare::work::{Side, Work};
 use leptos::ev::beforeunload;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -18,12 +19,13 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::time::Duration;
 use view::songs::SongsPage;
-use view::{Act, Desk, Side, SongPage};
+use view::{Act, Desk, SongPage};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
     RequestInit, Response,
 };
+use ws_api::prepare::ideas::{Ideas, SILENT};
 use ws_api::prepare::takes::{LACK, Lack};
 use ws_api::prepare::{Alone, Begin, ELSEWHERE, Looked, Loops, Question, Song, Spot, Track};
 
@@ -117,6 +119,7 @@ pub fn song(number: u16) {
             });
             desk.settle();
         }
+        Act::Wish => wish(desk, number),
         // The film that waits for it comes by itself.
         Act::TurnOn => spawn_local(async move {
             if let Some(why) = turned_on().await {
@@ -254,6 +257,7 @@ fn show(desk: Desk, number: u16, work: Work) {
     sound::find(desk.sound, number, work.is_before());
     desk.motion.set(None);
     desk.trouble.set(None);
+    desk.drafts.forget();
     desk.work.set(Some(work));
     desk.settle();
 }
@@ -299,6 +303,41 @@ fn save(desk: Desk, number: u16) {
             Err(trouble) => desk.trouble.set(Some(trouble)),
         }
         desk.busy.set(false);
+    });
+}
+
+/// Asks an AI for drafts. The page can be used meanwhile.
+fn wish(desk: Desk, number: u16) {
+    let drafts = desk.drafts;
+    let words = drafts.words.get_untracked();
+    let (seen, wide) = untrack(|| (desk.seen(), drafts.is_wide(desk.side.get())));
+    let wish = desk
+        .work
+        .with_untracked(|work| ideas::wish(work.as_ref()?, seen, wide, &words));
+    let Some(wish) = wish.filter(|_| !drafts.asking.get_untracked()) else {
+        return;
+    };
+    // The drafts before stay until there are others: the AI may be silent.
+    drafts.silent.set(None);
+    drafts.asking.set(true);
+    spawn_local(async move {
+        let answer = match ask("POST", &address(number, "/ideas"), Some(&wish), None).await {
+            Ok(answer) => read::<Ideas>(answer).await,
+            Err(e) => Err(e),
+        };
+        let offer = answer.and_then(|ideas| {
+            let old = drafts.offer.get_untracked();
+            let offer = desk.work.with_untracked(|work| {
+                let work = work.as_ref()?;
+                Some(Offer::new(work, &wish, ideas)?.after(old, work))
+            });
+            offer.ok_or(Trouble::Stale)
+        });
+        match offer {
+            Ok(offer) => drafts.offer.set(Some(offer)),
+            Err(why) => drafts.silent.set(Some(why)),
+        }
+        drafts.asking.set(false);
     });
 }
 
@@ -663,6 +702,8 @@ async fn ask<T: Serialize>(
                 Err(Trouble::Elsewhere(spot))
             } else if let Some(lack) = told(&answer, LACK) {
                 Err(Trouble::Unheard(lack))
+            } else if let Some(silent) = told(&answer, SILENT) {
+                Err(Trouble::Silent(silent))
             } else {
                 Err(Trouble::Refused(text(&answer).await?))
             }

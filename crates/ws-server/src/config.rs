@@ -26,6 +26,8 @@ pub struct Config {
     pub presenter: PresenterConfig,
     /// The name of this PC in the rig and its addresses there, for the check of the rig.
     pub machine: Option<Machine>,
+    /// Who makes drafts of motions. It is asked only when somebody has given it a key.
+    pub ai: AiConfig,
     /// The public name of the page. Without it the page is served only over plain HTTP.
     pub tls: Option<TlsConfig>,
     /// The song that plays by itself until the first note.
@@ -121,6 +123,15 @@ pub struct TlsConfig {
     pub port: u16,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AiConfig {
+    /// Where questions go in the way of OpenRouter, and the key with them.
+    pub address: String,
+    /// The name of the model there.
+    pub model: String,
+}
+
 /// The port that a browser takes by itself.
 fn https() -> u16 {
     443
@@ -140,9 +151,19 @@ impl Default for Config {
             ableset: AbleSetConfig::default(),
             presenter: PresenterConfig::default(),
             machine: None,
+            ai: AiConfig::default(),
             tls: None,
             song: None,
             theme: None,
+        }
+    }
+}
+
+impl Default for AiConfig {
+    fn default() -> AiConfig {
+        AiConfig {
+            address: "https://openrouter.ai/api/v1".into(),
+            model: "anthropic/claude-sonnet-5.6".into(),
         }
     }
 }
@@ -244,6 +265,15 @@ impl Config {
         if let Some(machine) = &self.machine {
             check(machine).map_err(|e| format!("machine.{e}"))?;
         }
+        if !is_private(&self.ai.address) {
+            let address = &self.ai.address;
+            return Err(format!(
+                "ai.address: {address:?} does not begin with https://, so others could read the key"
+            ));
+        }
+        if self.ai.model.trim().is_empty() {
+            return Err("ai.model: the model has no name".into());
+        }
         if let Some(tls) = &self.tls {
             if !is_public(&tls.name) {
                 let name = &tls.name;
@@ -286,6 +316,12 @@ fn check(machine: &Machine) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether nobody on the way can read what goes to this address. Within this computer nobody can.
+fn is_private(address: &str) -> bool {
+    let inside = ["http://127.0.0.1:", "http://localhost:"];
+    address.starts_with("https://") || inside.iter().any(|begin| address.starts_with(begin))
+}
+
 /// Whether somebody can own this name and get a certificate for it: at least two parts of letters,
 /// digits and inner hyphens, and no address.
 fn is_public(name: &str) -> bool {
@@ -320,6 +356,8 @@ mod tests {
         assert_eq!(config.midi.port, "Ableton-FOH");
         assert_eq!((config.ableset.url, config.presenter.url), (None, None));
         assert_eq!(config.presenter.library, "NEW LEVEL");
+        assert_eq!(config.ai.address, "https://openrouter.ai/api/v1");
+        assert_eq!(config.ai.model, "anthropic/claude-sonnet-5.6");
         assert_eq!(
             (config.song, config.theme, config.ndi.runtime),
             (None, None, None)
@@ -383,6 +421,16 @@ mod tests {
                 "port = 443\n[tls]\nname = \"a.sk\"",
                 "tls.port: the page over plain HTTP has this port",
             ),
+            ("[ai]\nkey = \"X\"", "key"),
+            (
+                "[ai]\naddress = \"http://ai.example.org\"",
+                "ai.address: \"http://ai.example.org\" does not",
+            ),
+            (
+                "[ai]\naddress = \"http://127.0.0.1.example.org\"",
+                "ai.address: \"http://127.0.0.1.example.org\" does not",
+            ),
+            ("[ai]\nmodel = \" \"", "ai.model: the model has no name"),
             ("[ableset]\nadress = \"X\"", "adress"),
             (
                 "[ableset]\nurl = \"ableset\"",

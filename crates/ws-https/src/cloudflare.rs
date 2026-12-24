@@ -1,11 +1,10 @@
 //! The records of the name at Cloudflare, as far as a certificate needs them.
 
-use crate::http::{Http, client};
-use crate::reason;
+use crate::http::{Http, client, exchange};
 use crate::token::Token;
 use axum::http::{Method, Request, header};
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::Full;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -16,8 +15,6 @@ pub const REMARK: &str = "wall-songs-acme · claude (removed after the check)";
 
 /// For one question with its whole answer.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// No answer of these is nearly as long.
-const LONGEST: usize = 1024 * 1024;
 
 pub struct Cloudflare<'a> {
     http: Http<Full<Bytes>>,
@@ -97,15 +94,7 @@ impl<'a> Cloudflare<'a> {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Full::from(body.map(Value::to_string).unwrap_or_default()))
             .map_err(|e| told(e.to_string()))?;
-        let exchange = async {
-            let answer = self.http.request(request).await.map_err(|e| reason(&e))?;
-            let status = answer.status();
-            let body = Limited::new(answer.into_body(), LONGEST).collect().await;
-            let body = body.map_err(|e| reason(&*e))?.to_bytes();
-            Ok((status, body))
-        };
-        let answered = tokio::time::timeout(PATIENCE, exchange).await;
-        let answered = answered.unwrap_or_else(|_| Err("no answer".into()));
+        let answered = exchange(&self.http, request, PATIENCE).await;
         let (status, body) = answered.map_err(told)?;
         let mut answer: Value = serde_json::from_slice(&body).unwrap_or_default();
         if status.is_success() && answer["success"] == true {

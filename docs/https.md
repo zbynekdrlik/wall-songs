@@ -39,11 +39,12 @@ It is no trouble in `health`: the wall and the page on its own port do not depen
 - After a failure it is tried again after a minute, then after two, and so on up to six hours. While there is no token, every five minutes. A start tries at once.
 - When another program has the port, it is tried again every minute.
 - `/mcp`, the tools for an AI, is not there under the public name, over HTTPS either.
+- wall-songs answers only under names of ours: an address, a name without a dot, one that ends with `.lan` or `.local`, and `name`. Under any other it says 421, so a tunnel has to leave `name` in `Host`. What the pages follow live (`/api/ws`, `/api/live/ws`) is only for our own pages: what a browser sends in `Origin` has to be the name in `Host`, or the answer is 403.
 - `tls` is changed only in the file: `PUT /api/config` refuses it.
 
 ## What is kept
 
-In `tls\` beside `config.toml`: `certificate.sealed` with its key, `account.sealed` for Let's Encrypt and `cloudflare-token.sealed`. Windows seals them for the user who runs wall-songs (DPAPI), so nobody else can open them, and the installer opens the folder only to this user and to administrators. Before wall-songs runs under another user, or with the folder on another PC, delete `tls\` and give the token again. On Linux only the rights of the files keep others away.
+In `tls\` beside `config.toml`: `certificate.sealed` with its key, `account.sealed` for Let's Encrypt and `cloudflare-token.sealed`, and the key of the AI ([preparing](prepare.md#say-how-it-should-feel)), `ai-key.sealed`. Windows seals them for the user who runs wall-songs (DPAPI), so nobody else can open them, and the installer opens the folder only to this user and to administrators. Before wall-songs runs under another user, or with the folder on another PC, delete `tls\` and give the token again. On Linux only the rights of the files keep others away.
 
 An account that cannot be opened is made anew by itself. When Let's Encrypt says that it does not know the account any more, delete `account.sealed`, and the next attempt makes a new one. Nobody is asked for a certificate while `tls\` cannot be written.
 

@@ -33,8 +33,8 @@ pub fn page() {
             }
         }
         Act::Before => open(table, true),
-        // Nothing here is possible only in the file.
-        Act::Restore(_) => {}
+        // Nothing here is possible only in the file, and an AI makes no styles here.
+        Act::Restore(_) | Act::Wish => {}
         // The pictures that wait for it come by themselves.
         Act::TurnOn => spawn_local(async move {
             if let Some(why) = turned_on().await {

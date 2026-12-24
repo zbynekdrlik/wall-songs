@@ -13,7 +13,7 @@ import { AddressInfo } from "net";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 
-const PROGRAM =
+export const PROGRAM =
   process.env.WALL_SONGS ?? resolve(__dirname, "../../target/debug/wall-songs");
 
 /** A port nobody uses, so that the tests of two checkouts on one machine do not get the answers of

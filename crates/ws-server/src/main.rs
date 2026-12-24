@@ -38,12 +38,12 @@ fn main() -> ExitCode {
     let done = match arguments.command {
         Command::Version => print(VERSION),
         Command::Ports => System.names().and_then(|names| print(&names.join("\n"))),
-        Command::CloudflareToken => {
-            let token = Token::read(std::io::stdin().lock());
-            token
-                .and_then(|token| Store::new(&root).keep_token(&token))
-                .and_then(|()| print("the token is kept"))
-        }
+        Command::CloudflareToken => given()
+            .and_then(|token| Store::new(&root).keep_token(&token))
+            .and_then(|()| print("the token is kept")),
+        Command::AiKey => given()
+            .and_then(|key| Store::new(&root).keep_ai_key(&key))
+            .and_then(|()| print("the key is kept")),
         Command::Still {
             at,
             out,
@@ -62,6 +62,11 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What must not be among the arguments, where every user of the computer sees it.
+fn given() -> Result<Token, String> {
+    Token::read(std::io::stdin().lock())
 }
 
 fn print(text: &str) -> Result<(), String> {
@@ -146,6 +151,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
     switch.begin(config).await?;
     let web = web::router(board.clone(), service, switch.inlet(), bench);
     let web = web.merge(contract::router(switch.clone()));
+    let web = web::under_our_names(web, tls.as_ref().map(|tls| tls.name.clone()));
     let public = public(root, tls, web.clone(), board);
     let web = web.into_make_service_with_connect_info::<SocketAddr>();
     info!(port, "the page is served");

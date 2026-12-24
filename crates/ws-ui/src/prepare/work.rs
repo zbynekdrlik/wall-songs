@@ -1,7 +1,6 @@
 //! A song while somebody works on it: what the service told, what is different by now, and what
 //! has to be sent to look at it or to save it.
 
-use super::look::{differ, take};
 use std::collections::BTreeSet;
 use ws_api::prepare::{
     Alone, Background, Block, Change, Colours, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook,
@@ -10,6 +9,14 @@ use ws_api::prepare::{
 
 /// More loops than this over each other are one grey light.
 pub const LOOPS: usize = 4;
+
+/// What of a song is worked on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Texts,
+    Look,
+    Backgrounds,
+}
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Work {
@@ -169,6 +176,37 @@ impl Work {
             } else {
                 now.motion.clone_from(&was.motion);
                 now.shape.blocks.clone_from(&was.shape.blocks);
+            }
+        }
+    }
+
+    /// The motions of every phrase as they are on the page.
+    pub fn motions(&self) -> Vec<Change> {
+        let phrases = self.phrases.iter().map(|phrase| Change {
+            track: phrase.track,
+            number: phrase.number,
+            motion: Some(phrase.motion.clone()),
+            ..Change::default()
+        });
+        phrases.collect()
+    }
+
+    pub fn place_of(&self, track: Track, number: u16) -> Option<usize> {
+        let mut phrases = self.phrases.iter();
+        phrases.position(|phrase| (phrase.track, phrase.number) == (track, number))
+    }
+
+    /// Gives phrases other motions, and nothing else. Where their blocks are the service has to
+    /// say.
+    pub fn moves<'a>(&mut self, changes: impl Iterator<Item = &'a Change>) {
+        for change in changes {
+            let place = self.place_of(change.track, change.number);
+            let phrase = place.and_then(|place| self.phrases.get_mut(place));
+            if let (Some(phrase), Some(motion)) = (phrase, &change.motion)
+                && phrase.motion != *motion
+            {
+                phrase.motion.clone_from(motion);
+                phrase.shape.blocks = vec![None; motion.len()];
             }
         }
     }
@@ -341,10 +379,24 @@ impl Work {
         self.backgrounds.retain(|one| !one.loops.is_empty());
     }
 
+    /// The first number that no background has.
+    pub fn free(&self) -> u16 {
+        let is_free = |number: &u16| self.background(*number).is_none();
+        (1..).find(is_free).unwrap_or(u16::MAX)
+    }
+
+    /// Makes a background of these lights, whether it was there or not; without any it goes.
+    pub fn light(&mut self, number: u16, loops: Vec<Lit>) {
+        self.backgrounds.retain(|one| one.number != number);
+        if !loops.is_empty() {
+            self.backgrounds.push(Background { number, loops });
+            self.backgrounds.sort_by_key(|one| one.number);
+        }
+    }
+
     /// A new background of one light, with the first number that is free. Returns the number.
     pub fn begin(&mut self, what: What) -> u16 {
-        let is_free = |number: &u16| self.background(*number).is_none();
-        let number = (1..).find(is_free).unwrap_or(u16::MAX);
+        let number = self.free();
         self.backgrounds.push(Background {
             number,
             loops: Vec::new(),
@@ -363,21 +415,30 @@ impl Work {
         self.backgrounds.clone_from(&self.base.backgrounds);
     }
 
-    /// How the letters of the song look.
     /// The look of the song on the wall: what the event holds in all songs is the one of the event.
     pub fn look(&self) -> Look {
         let mut look = self.look.look.clone();
         for held in &self.base.event.everywhere {
-            take(&mut look, &self.base.event.look, *held);
+            look.take(&self.base.event.look, *held);
         }
         look
     }
 
+    /// The look with what the song says itself, whatever the event holds.
+    pub fn own_look(&self) -> &OwnLook {
+        &self.look
+    }
+
+    /// Puts on another look as it is.
+    pub fn wear(&mut self, look: OwnLook) {
+        self.look = look;
+    }
+
     /// Gives the song another look. What is different in it is its own from now on.
     pub fn dress(&mut self, look: Look) {
-        for changed in differ(&self.look(), &look) {
+        for changed in self.look().differs(&look) {
             self.look.own.insert(changed);
-            take(&mut self.look.look, &look, changed);
+            self.look.look.take(&look, changed);
         }
     }
 
@@ -390,10 +451,15 @@ impl Work {
     pub fn leave_to_event(&mut self, property: Property, leave: bool) {
         if leave {
             self.look.own.remove(&property);
-            take(&mut self.look.look, &self.base.event.look, property);
+            self.look.look.take(&self.base.event.look, property);
         } else {
             self.look.own.insert(property);
         }
+    }
+
+    /// The event leaves something of the look to its songs.
+    pub fn has_a_say(&self) -> bool {
+        Property::ALL.into_iter().any(|one| !self.is_held(one))
     }
 
     /// The event does not let the song have a say in it.
@@ -836,6 +902,32 @@ mod tests {
     }
 
     #[test]
+    fn motions_of_both_tracks_change_and_come_back() {
+        let mut work = Work::new(song());
+        let before = work.motions();
+        let other = |track| Change {
+            track,
+            number: 1,
+            motion: Some(vec![fresh("pop")]),
+            ..Change::default()
+        };
+        work.moves([other(Track::Main), other(Track::Second)].iter());
+        let names = |work: &Work| {
+            let names =
+                |phrase: &Phrase| phrase.motion.iter().map(|one| one.name.clone()).collect();
+            work.phrases()
+                .iter()
+                .map(names)
+                .collect::<Vec<Vec<String>>>()
+        };
+        assert_eq!(names(&work), [vec!["pop"], vec!["rise"], vec!["pop"]]);
+        work.moves(before.iter());
+        let as_before = names(&Work::new(song()));
+        assert_eq!(names(&work), as_before);
+        assert_eq!(as_before[2], [""; 0]);
+    }
+
+    #[test]
     fn a_background_can_be_seen_alone() {
         let mut work = Work::new(behind());
         work.dim(3, 0, 0.5);
@@ -978,6 +1070,9 @@ mod tests {
         let two = format!("Platí v celej skladbe, len frázy {number}, 40 majú vlastné.");
         assert_eq!(reach(&song, Property::Colour), two);
         assert!(reach(&song, Property::Shadow).starts_with("Štýl akcie to drží"));
-        assert!(Work::new(song).is_held(Property::Shadow));
+        assert!(Work::new(song.clone()).is_held(Property::Shadow));
+        assert!(Work::new(song.clone()).has_a_say(), "in all the others");
+        song.event.everywhere = Property::ALL.into_iter().collect();
+        assert!(!Work::new(song).has_a_say());
     }
 }

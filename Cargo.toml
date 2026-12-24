@@ -3,12 +3,13 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.10"
+version = "0.1.11"
 edition = "2024"
 publish = false
 repository = "https://github.com/zbynekdrlik/wall-songs"
 
 [workspace.dependencies]
+ws-ai = { path = "crates/ws-ai" }
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
 ws-https = { path = "crates/ws-https" }

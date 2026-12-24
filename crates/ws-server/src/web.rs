@@ -47,13 +47,16 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
     // The bench is the same for both, so that a change by hand and one by an AI are written one
     // after another and the version before is kept each time.
     let prepare = prepare::router(board.clone(), bench.clone(), inlet.clone());
+    let told = Router::new()
+        .route("/api/ws", get(follow))
+        .route("/api/live/ws", get(follow_live))
+        .route_layer(from_fn(only_our_pages));
     Router::new()
         .route_service("/mcp", mcp::service(board.clone(), bench))
         // Only what is above.
         .route_layer(from_fn(at_home))
+        .merge(told)
         .route("/api/status", get(status))
-        .route("/api/ws", get(follow))
-        .route("/api/live/ws", get(follow_live))
         .route("/api/live/tap", post(tap))
         .route("/", get(page))
         .route("/live", get(page))
@@ -75,8 +78,7 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
 /// The pages can be read from the internet as well, through a tunnel that asks who comes; it leaves
 /// the public name in `Host`. Under such a name there are no tools here.
 async fn at_home(request: Request, next: Next) -> Response {
-    let host = request.headers().get(header::HOST);
-    let host: Option<Authority> = host.and_then(|host| host.to_str().ok()?.parse().ok());
+    let host = named(&request);
     if host.as_ref().is_some_and(|host| is_near(host.host())) {
         return next.run(request).await;
     }
@@ -85,6 +87,65 @@ async fn at_home(request: Request, next: Next) -> Response {
         "the tools for an AI are only for the network of the site"
     );
     StatusCode::NOT_FOUND.into_response()
+}
+
+/// The service only under names of ours: those of a local network, and the `public` one. A name of
+/// somebody else can lead to this computer too, and the browser of a person in the hall would then
+/// let the pages of that name ask here whatever they like.
+pub fn under_our_names(web: Router, public: Option<String>) -> Router {
+    let public: Option<Arc<str>> = public.map(Arc::from);
+    web.layer(from_fn(move |request: Request, next: Next| {
+        let public = public.clone();
+        async move {
+            // Every browser says a name. Who says none is a program.
+            let is_named = request.headers().contains_key(header::HOST);
+            let host = named(&request);
+            let is_ours = host.as_ref().is_some_and(|host| {
+                let host = host.host();
+                let public = public.as_deref();
+                is_near(host) || public.is_some_and(|public| public.eq_ignore_ascii_case(host))
+            });
+            if is_ours || !is_named {
+                return next.run(request).await;
+            }
+            warn!(
+                ?host,
+                path = request.uri().path(),
+                "asked under a foreign name"
+            );
+            let why = "this is not one of our names; the public one is `tls.name` in config.toml";
+            (StatusCode::MISDIRECTED_REQUEST, why).into_response()
+        }
+    }))
+}
+
+/// What a WebSocket tells is for our own pages and for programs. A browser would let any page that
+/// somebody in the hall has open read it, and only says in `Origin` where that page is from.
+async fn only_our_pages(request: Request, next: Next) -> Response {
+    if is_our_page(&request) {
+        return next.run(request).await;
+    }
+    let from = request.headers().get(header::ORIGIN);
+    let path = request.uri().path();
+    warn!(?from, path, "a foreign page wants to listen");
+    (StatusCode::FORBIDDEN, "only our own pages can listen").into_response()
+}
+
+/// Whether the page is from the name that it asks. A program has no page and says nothing.
+fn is_our_page(request: &Request) -> bool {
+    let header = |name| Some(request.headers().get(name)?.to_str().unwrap_or_default());
+    let Some(origin) = header(header::ORIGIN) else {
+        return true;
+    };
+    let page = origin.split_once("://").map(|(_, page)| page);
+    page.zip(header(header::HOST))
+        .is_some_and(|(page, host)| page.eq_ignore_ascii_case(host))
+}
+
+/// The name that somebody asks for.
+fn named(request: &Request) -> Option<Authority> {
+    let host = request.headers().get(header::HOST)?;
+    host.to_str().ok()?.parse().ok()
 }
 
 /// Whether a name can only be one of a local network: an address, a name without a dot, or one

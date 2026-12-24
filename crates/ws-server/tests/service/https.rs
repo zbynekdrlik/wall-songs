@@ -77,7 +77,7 @@ impl Site {
 }
 
 /// Another one than that of the page, and where no other test looks for one ([`free_port`]).
-fn other_free_port(port: u16) -> u16 {
+pub fn other_free_port(port: u16) -> u16 {
     let free = |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok();
     (port - 10_000..20_000).find(free).expect("a free port")
 }
@@ -107,6 +107,32 @@ fn the_whole_page_is_there_under_the_public_name_and_the_tools_for_an_ai_are_not
         }
         // The guard refuses the name, not the port that it comes over.
         assert_ne!(site.ask(method, "/mcp", "songs.lan", "").0, 404, "{method}");
+    }
+
+    // A foreign name can lead to this computer as well, and whoever owns it would speak for the
+    // person in front of the browser.
+    let foreign = "elsewhere.example.org";
+    for (method, path) in [("GET", "/"), ("GET", "/api/status"), ("PUT", "/api/state")] {
+        assert_eq!(site.ask(method, path, foreign, "{}").0, 421, "{path}");
+    }
+    assert_eq!(site.ask("GET", "/api/status", "songs.lan", "").0, 200);
+
+    // A page of somebody else asks under our name, and says in `Origin` where it comes from. The
+    // browser would let it read what comes over a WebSocket, and nothing else.
+    for (origin, is_ours) in [
+        ("https://elsewhere.example.org", false),
+        ("null", false),
+        ("https://songs.lan:1", false),
+        ("http://Songs.lan", true),
+    ] {
+        let host = format!(
+            "songs.lan\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=="
+        );
+        for path in ["/api/ws", "/api/live/ws"] {
+            let told = site.ask("GET", path, &host, "").0;
+            assert_eq!(told != 403, is_ours, "{origin} {path}: {told}");
+        }
     }
 
     let url = format!("wss://{NAME}/api/ws");

@@ -4,6 +4,7 @@
 //! like, and the finger on them, is in `browser::prepare`.
 
 pub mod film;
+pub mod ideas;
 pub mod look;
 pub mod loops;
 pub mod songs;

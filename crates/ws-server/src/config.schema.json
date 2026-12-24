@@ -218,6 +218,28 @@
         }
       }
     },
+    "ai": {
+      "title": "Umelá inteligencia",
+      "description": "Robí návrhy animácií na stránke prípravy. Pýta sa jej len vtedy, keď má wall-songs jej kľúč.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "title": "Adresa",
+          "description": "Mení sa len v súbore config.toml, lebo na ňu odchádza kľúč.",
+          "type": "string",
+          "readOnly": true,
+          "default": "https://openrouter.ai/api/v1"
+        },
+        "model": {
+          "title": "Model",
+          "description": "Meno, pod ktorým ho pozná OpenRouter.",
+          "type": "string",
+          "minLength": 1,
+          "default": "anthropic/claude-sonnet-5.6"
+        }
+      }
+    },
     "tls": {
       "title": "Verejné meno stránky",
       "description": "Pod ním je stránka cez HTTPS. Mení sa len v súbore config.toml a platí od ďalšieho štartu.",

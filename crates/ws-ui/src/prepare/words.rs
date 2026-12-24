@@ -1,8 +1,10 @@
 //! What the page for a song says in words.
 
+use super::ideas::silent;
 use super::takes::lack;
 use super::work::Work;
 use crate::LOST;
+use ws_api::prepare::ideas::Silent;
 use ws_api::prepare::takes::Lack;
 use ws_api::prepare::{Block, Feel, Kind, Pace, Phrase, Shade, Spot};
 
@@ -24,6 +26,8 @@ pub enum Trouble {
     Elsewhere(Spot),
     /// There is no sound of the place that was asked for.
     Unheard(Lack),
+    /// An AI gives no drafts.
+    Silent(Silent),
     /// The service says why.
     Refused(String),
 }
@@ -54,6 +58,7 @@ impl Trouble {
                     .into()
             }
             Trouble::Unheard(why) => lack(*why).into(),
+            Trouble::Silent(_) => silent(self),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
         }
     }

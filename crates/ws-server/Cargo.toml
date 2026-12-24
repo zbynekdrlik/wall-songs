@@ -11,6 +11,7 @@ name = "wall-songs"
 path = "src/main.rs"
 
 [dependencies]
+ws-ai = { workspace = true }
 ws-api = { workspace = true }
 ws-engine = { workspace = true }
 ws-https = { workspace = true }

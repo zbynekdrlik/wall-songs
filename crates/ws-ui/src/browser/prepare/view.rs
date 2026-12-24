@@ -2,6 +2,7 @@
 //! blocks that a finger moves. What is behind them is on the other side of the page.
 
 pub mod behind;
+pub mod ideas;
 mod rows;
 pub mod songs;
 pub mod sound;
@@ -9,9 +10,11 @@ pub mod style;
 mod timeline;
 
 use crate::prepare::film::Sheet;
+use crate::prepare::ideas::Seen;
 use crate::prepare::words::{self, Trouble};
-use crate::prepare::work::Work;
+use crate::prepare::work::{Side, Work};
 use behind::{Backgrounds, Choosing};
+use ideas::{Drafts, Wishes};
 use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
 use leptos::prelude::*;
@@ -19,14 +22,6 @@ use rows::{Looks, Rows};
 use sound::{Places, Player, Sound};
 use timeline::{Timeline, motion_of};
 use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used};
-
-/// What of a song is worked on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    Texts,
-    Look,
-    Backgrounds,
-}
 
 /// What a person asks for beside the changes themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +35,8 @@ pub enum Act {
     Restore(Spot),
     /// Without it there is no film.
     TurnOn,
+    /// Drafts of an AI for what is written there.
+    Wish,
 }
 
 /// Everything that the page shows and the browser keeps up to date.
@@ -71,6 +68,7 @@ pub struct Desk {
     pub playing: RwSignal<bool>,
     pub canvas: NodeRef<Canvas>,
     pub sound: Sound,
+    pub drafts: Drafts,
 }
 
 impl Desk {
@@ -93,6 +91,7 @@ impl Desk {
             playing: RwSignal::new(playing),
             canvas: NodeRef::new(),
             sound: Sound::new(),
+            drafts: Drafts::new(),
         }
     }
 
@@ -102,6 +101,35 @@ impl Desk {
                 change(work);
             }
         });
+    }
+
+    /// Puts a draft of the AI on the page, or `None` for what was there before.
+    fn take(self, idea: Option<usize>) {
+        let seen = untrack(|| self.seen());
+        let mut shows = seen;
+        self.motion.set(None);
+        self.drafts.offer.update(|offer| {
+            if let Some(offer) = offer {
+                self.edit(|work| shows = offer.take(work, idea, seen));
+            }
+        });
+        if shows.place != seen.place {
+            self.place.set(shows.place);
+        }
+        if shows.number != seen.number {
+            self.number.set(shows.number);
+        }
+        // Without a draft a new background is not there any more.
+        self.settle();
+    }
+
+    /// What is chosen on the page.
+    pub fn seen(self) -> Seen {
+        Seen {
+            side: self.side.get(),
+            place: self.place.get(),
+            number: self.number.get(),
+        }
     }
 
     fn change(self, change: impl FnOnce(&mut Work, usize)) {
@@ -257,7 +285,10 @@ pub fn SongPage(
         <Show when=opening><p class="remark">"Skladba sa otvára…"</p></Show>
         <Show when=move || is_open.get()>
             <Halves desk=desk/>
-            <Show when=move || !behind.get() fallback=move || view! { <Backgrounds desk=desk/> }>
+            <Show
+                when=move || !behind.get()
+                fallback=move || view! { <Backgrounds desk=desk act=act/> }
+            >
                 <Show
                     when=move || there.get()
                     fallback=|| view! { <p class="remark">"Skladba nemá žiadnu frázu."</p> }
@@ -268,9 +299,15 @@ pub fn SongPage(
                             <Film desk=desk/>
                             <Show
                                 when=move || texts.get()
-                                fallback=move || view! { <Looks rows=desk.rows()/> }
+                                fallback=move || {
+                                    view! {
+                                        <Wishes desk=desk act=act/>
+                                        <Looks rows=desk.rows()/>
+                                    }
+                                }
                             >
                                 <Text desk=desk/>
+                                <Wishes desk=desk act=act/>
                                 <Timeline desk=desk/>
                                 <Chosen desk=desk/>
                             </Show>

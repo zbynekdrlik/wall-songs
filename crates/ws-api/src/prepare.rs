@@ -2,7 +2,12 @@
 //! changes that a person makes by hand. A change is looked at first ([`Question`]) and saved later
 //! ([`Draft`]). All times are in beats of the song.
 
+pub mod ideas;
+mod look;
+mod loops;
 pub mod takes;
+
+pub use loops::short;
 
 use crate::{Event, Readiness};
 use serde::{Deserialize, Serialize};
@@ -84,6 +89,9 @@ pub struct Song {
     /// The style of the event, which the song takes the rest from.
     pub event: Style,
     pub fonts: Vec<Font>,
+    /// There is an AI to ask for [`ideas`].
+    #[serde(default)]
+    pub ideas: bool,
 }
 
 /// What is behind the texts from the note of Ableton with its number on.

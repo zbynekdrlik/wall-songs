@@ -6,6 +6,7 @@
 //! from outside leads out of the folder `songs`. A change has to say that it is JSON, which no
 //! other web site can do from the browser of somebody here.
 
+mod ideas;
 pub mod looks;
 
 use crate::backcloth::Band;
@@ -29,6 +30,7 @@ use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::info;
+use ws_api::prepare::ideas::{SILENT, Silent};
 use ws_api::prepare::takes::{LACK, Lack, Takes};
 use ws_api::prepare::{
     self as api, Alone, Begin, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion,
@@ -50,6 +52,8 @@ enum Refused {
     Off,
     /// The place that the question names cannot be heard.
     Unheard(Lack),
+    /// The AI gives no drafts.
+    Silent(Silent),
     Change(change::Refused),
 }
 
@@ -79,6 +83,11 @@ impl IntoResponse for Refused {
                 let why = "there is no sound of this place";
                 (StatusCode::UNPROCESSABLE_ENTITY, unheard(Some(lack)), why).into_response()
             }
+            Refused::Silent(silent) => {
+                let why = serde_json::to_string(&silent).ok();
+                let why = why.map(|why| [(SILENT, why)]);
+                (StatusCode::FAILED_DEPENDENCY, why, "there are no drafts").into_response()
+            }
             Refused::Change(why) => {
                 let text = why.to_string();
                 // The page has words of its own for these.
@@ -101,6 +110,8 @@ struct Shared {
     board: Arc<Board>,
     bench: Arc<Bench>,
     inlet: Inlet,
+    /// Held by whoever waits for the AI.
+    asking: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// `inlet` gets what is taken back of the choices of the operator.
@@ -115,6 +126,7 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
         .route("/api/prepare/songs/{number}/film", post(film))
         .route("/api/prepare/songs/{number}/takes", get(takes))
         .route("/api/prepare/songs/{number}/sound", post(sound))
+        .route("/api/prepare/songs/{number}/ideas", post(ideas::ideas))
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
         .route("/api/prepare/loops/{name}", get(small))
@@ -124,6 +136,7 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
             board,
             bench,
             inlet,
+            asking: Arc::default(),
         })
 }
 
@@ -557,6 +570,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         look: change::style::own(theme, &song),
         event: change::style::told(theme),
         fonts,
+        ideas: bench.ai().is_some(),
     })
 }
 

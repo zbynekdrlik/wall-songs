@@ -56,6 +56,10 @@ h2 { margin: 0 0 10px; font-size: 17px; }
   border-radius: 6px;
   background: var(--card);
 }
+/* The whole row leads to the page of the song. */
+.event ol li:has(a) { position: relative; }
+.event ol a { color: inherit; }
+.event ol a::after { position: absolute; inset: 0; content: ""; }
 .number { font-size: 20px; color: var(--shade); font-variant-numeric: tabular-nums; }
 .event ol p { margin: 2px 0 0; color: var(--quiet); overflow-wrap: anywhere; }
 dl { margin: 20px 0; }
@@ -253,6 +257,18 @@ textarea {
 .motion .switches button { background: var(--page); }
 .strength { display: grid; grid-template-columns: 50px 1fr 60px; align-items: center; gap: 12px; }
 .add { width: 100%; margin: 16px 0 0; }
+/* How it should feel, and the drafts for it. */
+.wish { margin: 20px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
+.wish h2 { margin: 0; }
+.wish button { background: var(--page); }
+.wish .words { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.wish .words input { min-width: 0; min-height: 48px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: inherit; font: inherit; font-size: 16px; }
+.wish .words button { min-height: 48px; padding: 6px 18px; }
+.wish .remark:empty { display: none; }
+.wish .motions em { grid-column: 1 / -1; }
+.colours { display: flex; align-items: center; gap: 6px; }
+.colours i { flex: 0 0 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; }
+.wish .motions button[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
 [data-testid="motions"] h3 { margin: 16px 0 0; font-size: 17px; }
 .motions { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .motions button { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 4px 10px; width: 100%; height: 100%; min-height: 60px; padding: 10px 12px; text-align: left; }
@@ -287,6 +303,7 @@ textarea {
 /* The loops of a background. */
 .strip { display: flex; gap: 4px; }
 .strip img, .strip .dark { flex: 0 1 72px; min-width: 0; }
+.wish .strip img, .wish .strip .dark { flex-basis: 96px; }
 .strip img, .strip .dark, .layer > img, .layer > .dark, .tile img, .tile .dark {
   display: block;
   aspect-ratio: 16 / 9;
@@ -338,7 +355,7 @@ input[type="search"] {
 .wall-of-loops[data-testid="drawings"] { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); max-height: none; margin-top: 8px; }
 /* Whoever tries loops one after the other sees the film all the time. */
 /* What is changed below it is seen in it. */
-.behind .film, .work:has(> .looks) > .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
+.behind .film, .work:has(> .looks) > .film, .work:has([data-testid="ideas"]) > .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
 .behind .add { margin-top: 10px; }
 .behind .chips { gap: 6px; }
 .behind .chips button { padding: 4px 11px; font-size: 14px; }
@@ -422,7 +439,12 @@ input[type="color"] {
   .phrases { position: sticky; top: 0; max-height: calc(100vh - 130px); }
   /* The film has its real size, so the timeline is in sight as well. */
   .work { display: grid; grid-template-columns: minmax(0, 480px) minmax(180px, 1fr); column-gap: 20px; align-items: start; }
-  .work > :not(.film, .text) { grid-column: 1 / -1; }
+  .work > :not(.film, .text, .wish) { grid-column: 1 / -1; }
+  /* What is said about a phrase stands beside its film. */
+  .work:has(> .wish) { grid-template-rows: auto 1fr; }
+  .work:has(> .wish) > .film { grid-row: 1 / span 2; }
+  .work > .wish { grid-column: 2; }
+  .wish .motions { grid-template-columns: 1fr; }
   /* The film stays in sight while somebody goes through the look of its letters. */
   .work > .looks { grid-column: 2; }
   .work:has(> .looks) { grid-template-columns: minmax(0, 480px) minmax(300px, 1fr); }
@@ -434,6 +456,9 @@ input[type="color"] {
   .behind .work { grid-template-columns: minmax(0, 480px) minmax(300px, 1fr); }
   .behind .film { position: static; }
   .behind .work > .layers { grid-column: 1; }
+  .behind .work:has(> .wish) { grid-template-rows: auto; }
+  .behind .work:has(> .wish) > .film { grid-row: auto; }
+  .behind .work > .wish { grid-column: 2; grid-row: 1 / span 3; margin-top: 16px; }
   .behind .work > .gallery {
     position: sticky;
     top: 0;

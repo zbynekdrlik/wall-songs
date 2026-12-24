@@ -14,7 +14,7 @@ mod acme;
 mod certificate;
 mod cloudflare;
 mod door;
-mod http;
+pub mod http;
 mod keeper;
 mod sealed;
 mod state;

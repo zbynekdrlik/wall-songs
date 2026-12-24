@@ -2,13 +2,14 @@
 //! drawings of a background, how strong each of them is, and a gallery to choose another one by
 //! looking.
 
-use super::{Desk, Film};
+use super::ideas::Wishes;
+use super::{Act, Desk, Film};
 use crate::prepare::loops::{self, Search};
 use crate::prepare::words::{self, Trouble};
 use crate::prepare::work::{LOOPS, Work};
 use leptos::ev::Event;
 use leptos::prelude::*;
-use ws_api::prepare::{Lit, LoopFile, Pace, Shade, What};
+use ws_api::prepare::{Lit, LoopFile, Pace, Shade, What, short};
 use ws_model::Drawing;
 
 /// So many loops are in the gallery at first, and so many come with each step.
@@ -26,7 +27,7 @@ pub enum Choosing {
 }
 
 #[component]
-pub fn Backgrounds(desk: Desk) -> impl IntoView {
+pub fn Backgrounds(desk: Desk, act: Callback<Act>) -> impl IntoView {
     let there = Memo::new(move |_| desk.lit().with(|loops| !loops.is_empty()));
     let none = desk.part(|work| work.backgrounds().is_empty());
     view! {
@@ -51,14 +52,20 @@ pub fn Backgrounds(desk: Desk) -> impl IntoView {
                     <Film desk=desk/>
                     <Layers desk=desk/>
                 </Show>
-                <Show when=move || desk.pick.get().is_some()><Gallery desk=desk/></Show>
+                // One either chooses or lets the AI choose.
+                <Show
+                    when=move || desk.pick.get().is_some()
+                    fallback=move || view! { <Wishes desk=desk act=act/> }
+                >
+                    <Gallery desk=desk/>
+                </Show>
             </div>
         </main>
     }
 }
 
 /// The small picture of a loop or a drawing, or a dark place while there is none.
-fn small(desk: Desk, what: What) -> impl IntoView {
+pub fn small(desk: Desk, what: What) -> impl IntoView {
     let colours = desk.part(Work::colours);
     // Nothing is drawn then.
     let is_off = Memo::new(move |_| desk.trouble.with(|trouble| *trouble == Some(Trouble::Off)));
@@ -460,7 +467,7 @@ fn Tile(desk: Desk, file: LoopFile, take: Callback<What>) -> impl IntoView {
             }
         >
             {picture}
-            <strong>{loops::short(&name).to_string()}</strong>
+            <strong>{short(&name).to_string()}</strong>
             <span class="facts">{facts}</span>
         </button>
     }
