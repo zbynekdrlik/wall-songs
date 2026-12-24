@@ -61,6 +61,13 @@ fn one(name: &str, groups: &[Value]) -> Value {
     json!({ "name": name, "why": "Prečo.", "groups": groups })
 }
 
+/// An answer with these drafts.
+fn answer(drafts: &[Value]) -> String {
+    let drafts = DRAFTS.iter().zip(drafts);
+    let drafts = drafts.map(|(name, draft)| ((*name).to_string(), draft.clone()));
+    Value::Object(drafts.collect()).to_string()
+}
+
 const FIRST: Id = (Named::Main, 1);
 const THIRD: Id = (Named::Main, 3);
 const SECOND: Id = (Named::Second, 1);
@@ -124,8 +131,7 @@ async fn a_draft_keeps_what_the_file_knows_and_can_be_saved() {
             group(&["main 1", "second 1"], &[("focus", 1.0)]),
         ],
     );
-    let answer = json!({ "drafts": [quiet] }).to_string();
-    let seen = answers(&root, 200, &answer).await;
+    let seen = answers(&root, 200, &answer(&[quiet])).await;
     let ideas = ask_for(&shared, wish(&[])).await.unwrap();
     let [idea] = &ideas[..] else {
         panic!("{ideas:?}");
@@ -187,7 +193,10 @@ async fn the_ai_gets_the_song_as_it_is_on_the_page_and_the_form_of_an_answer() {
         "{text}"
     );
     let form = &seen[0]["response_format"]["json_schema"]["schema"];
-    let group = &form["properties"]["drafts"]["items"]["properties"]["groups"]["items"];
+    // None of the three can be left out.
+    assert_eq!(form["required"], json!(DRAFTS));
+    assert_eq!(form["properties"]["first"], form["properties"]["third"]);
+    let group = &form["properties"]["second"]["properties"]["groups"]["items"];
     let phrases = &group["properties"]["phrases"]["items"]["enum"];
     assert_eq!(phrases, &json!(["main 3"]));
     let motion = &group["properties"]["motion"]["items"];
@@ -227,8 +236,7 @@ async fn what_the_song_cannot_use_is_left_out_of_a_draft() {
             })],
         ),
     ];
-    let answer = json!({ "drafts": drafts }).to_string();
-    answers(&root, 200, &answer).await;
+    answers(&root, 200, &answer(&drafts)).await;
     let ideas = ask_for(&shared, wish(&[THIRD])).await.unwrap();
     let [idea] = &ideas[..] else {
         panic!("{ideas:?}");
@@ -248,8 +256,7 @@ async fn a_phrase_that_only_the_file_can_change_stays_out() {
     root.write("songs/900.toml", &text);
     let (shared, _) = shared(bench);
     let both = group(&["main 1", "second 1"], &[("focus", 1.0)]);
-    let answer = json!({ "drafts": [one("Jemne", &[both])] }).to_string();
-    answers(&root, 200, &answer).await;
+    answers(&root, 200, &answer(&[one("Jemne", &[both])])).await;
     let mut wish = wish(&[]);
     wish.draft.version = version(&text);
     let ideas = ask_for(&shared, wish).await.unwrap();

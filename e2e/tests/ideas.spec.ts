@@ -49,7 +49,8 @@ class Ai {
     const { authorization } = question.headers;
     this.seen.push({ authorization, body: JSON.parse(text) });
     await this.ready;
-    const content = JSON.stringify({ drafts: DRAFTS });
+    const [first, second] = DRAFTS;
+    const content = JSON.stringify({ first, second });
     answer.writeHead(this.status, { "content-type": "application/json" });
     answer.end(JSON.stringify({ choices: [{ message: { content } }] }));
   });

@@ -9,6 +9,7 @@ use axum::extract::{Path, State};
 use axum::response::Json;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -21,6 +22,8 @@ const RULES: &str = include_str!("ideas/rules.md");
 /// The table of words and motions is there for everybody who writes a song.
 const GUIDE: &str = include_str!("../../../../docs/songs.md");
 const FITS: &str = "| Words | Motions |\n";
+/// The drafts of an answer. Each has a name, because a list may be shorter than what was asked for.
+const DRAFTS: [&str; 3] = ["first", "second", "third"];
 /// What a phrase uses at most. More of them hide each other.
 const MOTIONS: usize = 6;
 /// The page shows a name and a sentence, not an essay.
@@ -201,12 +204,8 @@ fn form(phrases: &[String], motions: &[&str]) -> Value {
         "why": { "type": "string" },
         "groups": list(group),
     }));
-    object(json!({ "drafts": list(draft) }))
-}
-
-#[derive(Deserialize)]
-struct Answer {
-    drafts: Vec<Written>,
+    let drafts = DRAFTS.map(|name| (name.to_string(), draft.clone()));
+    object(Value::Object(drafts.into_iter().collect()))
 }
 
 #[derive(Deserialize)]
@@ -234,7 +233,7 @@ struct Wanted {
 /// What the song can use of an answer.
 fn drafts(bench: &Bench, number: u16, wish: &Wish, answer: Value) -> Result<Ideas, Refused> {
     let nothing = || Refused::Silent(Silent::Nothing);
-    let answer: Answer = serde_json::from_value(answer).map_err(|e| {
+    let answer: BTreeMap<String, Written> = serde_json::from_value(answer).map_err(|e| {
         warn!(error = %e, "the drafts of the AI cannot be read");
         nothing()
     })?;
@@ -242,7 +241,7 @@ fn drafts(bench: &Bench, number: u16, wish: &Wish, answer: Value) -> Result<Idea
     let known = now.library(&theme);
     let about = about(&now, wish);
     let mut ideas = Vec::new();
-    for one in answer.drafts {
+    for one in answer.values() {
         let mut changes: Vec<Change> = Vec::new();
         for group in &one.groups {
             let mut wanted: Vec<&Wanted> = Vec::new();
