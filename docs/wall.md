@@ -7,7 +7,7 @@ Both programs run on the songs PC side by side, and each sends its own NDI sourc
 `wall-songs-switch`, a program of its own beside the service, makes two more NDI sources, `WALL TXT` and `WALL BG`. They have no picture of their own: they tell whoever receives them where to take it (NDI routing). The bridge PC and the lights choose these two once, instead of `Arena - TXT` and `Arena - BG`.
 
 - The picture goes straight from Resolume or from wall-songs to the receiver, never through the switch. So it costs no time, and when the switch ends the receivers keep the picture that they have. After its return they follow it again.
-- At a change the last picture of one and the first of the other are 6 to 25 ms apart, measured on dev1.
+- At a change nothing is lost and nothing is black. On the songs PC, with both programs at work, the longest time between two pictures over eight changes was 46 ms for the texts and 48 ms for what is behind them; without a change it is 17 ms. When the service of wall-songs is killed, the wall has Resolume after about 0.1 s.
 - Before the program knows where to point, it makes no source. A receiver would get an empty picture.
 
 What somebody chose is in `wall.json` and lasts over a restart. The wall gets wall-songs when
@@ -42,7 +42,7 @@ All four have these values without a line, so `[wall]` alone is enough. Without 
 | `wish` | what somebody chose |
 | `waits` | `true`: chosen is wall-songs, but its streams have not gone out for long enough |
 | `shows` | where the two sources point now; `null` while the switch does not run or cannot make them |
-| `receivers` | how many programs take the texts and what is behind them from there. `[0, 0]`: the wall does not use the switch |
+| `receivers` | how many take the texts and what is behind them from there, as NDI counts them: one on the same PC may count as two. `[0, 0]`: the wall does not use the switch |
 | `error` | why there are no sources |
 
 The switch itself speaks with the service over the WebSocket `/api/wall/ws`, which is only for this PC. Its log is `logs\switch.<date>.log`.
