@@ -1,9 +1,12 @@
-//! A change of single phrases in the text of a song file. The files are written by an AI, with
+//! A change of single phrases or of the backgrounds in the text of a song file. The files are written by an AI, with
 //! remarks for whoever comes next, so only the value that changes is replaced: everything else
 //! stays byte for byte. The text is read again at the end, and what it says then has to be the
 //! song before with this change and nothing more, with every remark that was there.
 
+mod behind;
 mod list;
+
+pub use behind::{backgrounds, loops};
 
 use crate::show;
 use std::ops::Range;
@@ -23,6 +26,8 @@ pub enum Refused {
     /// for example a motion that is a table of its own, or a remark inside of what would go.
     #[error("phrase {1} is written in the file in a way that can only be changed there")]
     Elsewhere(Named, u16),
+    #[error("the backgrounds are written in the file in a way that can only be changed there")]
+    Backgrounds,
     #[error("{0}")]
     Wrong(String),
 }

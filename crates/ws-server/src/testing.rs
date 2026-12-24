@@ -34,6 +34,20 @@ impl Drop for Folder {
     }
 }
 
+/// A loop of 25 pictures a second, each of one colour: red, green and blue of 5, 6 and 5 bits.
+pub fn film(path: &Path, size: [u32; 2], colours: &[u16]) {
+    use ws_loops::write::{Loop, alike, plain};
+    let pictures = colours.iter().map(|colour| alike(size, *colour));
+    let film = Loop {
+        size,
+        rate: 25,
+        pictures: pictures
+            .map(|words| plain(ws_loops::Kind::Bc1, &words))
+            .collect(),
+    };
+    film.save(path).unwrap();
+}
+
 fn sound(path: &Path, samples: &[f32]) {
     let spec = hound::WavSpec {
         channels: 1,

@@ -10,8 +10,16 @@ use serde::{Deserialize, Serialize};
 pub const LETTERS: usize = 500;
 
 /// The header of a refusal when a change is possible only in the song file itself. It carries
-/// the track and the number of the phrase: `["main",3]`.
+/// the [`Spot`].
 pub const ELSEWHERE: &str = "x-only-in-the-file";
+
+/// What cannot be changed on the page: `{"phrase":["main",3]}` or `"backgrounds"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Spot {
+    Phrase(Track, u16),
+    Backgrounds,
+}
 
 /// `GET /api/prepare/songs`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -54,6 +62,87 @@ pub struct Song {
     pub phrases: Vec<Phrase>,
     /// What a phrase can use, by the alphabet.
     pub motions: Vec<Motion>,
+    /// In the order of the file.
+    pub backgrounds: Vec<Background>,
+}
+
+/// What is behind the texts from the note of Ableton with its number on.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Background {
+    pub number: u16,
+    /// From the lowest one up.
+    pub loops: Vec<Lit>,
+}
+
+/// A loop in a background.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Lit {
+    pub file: String,
+    pub over: Over,
+    /// From 0 to 1.
+    pub strength: f32,
+}
+
+/// How the light of a loop comes to what is under it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Over {
+    #[default]
+    Add,
+    /// It fills only what is dark.
+    Screen,
+}
+
+/// `GET /api/prepare/loops`: the files that a background can be made of.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Loops {
+    /// By the alphabet.
+    pub files: Vec<LoopFile>,
+    /// So many of them nobody has looked at yet; more is known of them in a moment.
+    pub unseen: usize,
+    /// The folders that cannot be read, or why there are none.
+    pub errors: Vec<String>,
+}
+
+/// A loop or a photo. Its small picture is at `GET /api/prepare/loops/<name>`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct LoopFile {
+    pub name: String,
+    /// Another file with the name has another one. `None` until somebody has looked at it, and
+    /// so long it has no picture.
+    pub version: Option<String>,
+    /// What its name says about it.
+    pub pace: Option<Pace>,
+    pub shade: Option<Shade>,
+    /// Why it cannot be used.
+    pub trouble: Option<String>,
+}
+
+/// How much moves in a loop, as those who make them say it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pace {
+    Subtle,
+    Slow,
+    Medium,
+    Fast,
+    Hyper,
+}
+
+/// The colour that most of the light has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shade {
+    Red,
+    Gold,
+    Green,
+    Blue,
+    Violet,
+    Pink,
+    /// Several of them.
+    Many,
+    /// White or grey.
+    None,
 }
 
 /// A motion with a name.
@@ -160,6 +249,9 @@ pub struct Draft {
     pub before: bool,
     #[serde(default)]
     pub changes: Vec<Change>,
+    /// All backgrounds of the song when one of them is different.
+    #[serde(default)]
+    pub backgrounds: Option<Vec<Background>>,
 }
 
 /// How a phrase would be with changes that are not saved: `POST …/look` and `POST …/film`.
@@ -169,6 +261,10 @@ pub struct Question {
     pub draft: Draft,
     pub track: Track,
     pub number: u16,
+    /// What is behind it in the film; nothing is black. The body of `POST /api/prepare/film`, the
+    /// film of a background alone, is the same list.
+    #[serde(default)]
+    pub behind: Vec<Lit>,
 }
 
 /// The answer to `POST …/look`.
@@ -179,7 +275,7 @@ pub struct Looked {
     pub notes: Vec<String>,
 }
 
-/// The answer to `POST …/film` is one JPEG with all the pictures of a phrase in reading order.
+/// The answer to `POST …/film` is one JPEG with all the pictures of the film in reading order.
 /// These are the names of its headers.
 pub mod film {
     /// How many pictures there are.
@@ -211,13 +307,19 @@ mod tests {
                     beats: Some(6.0),
                     ..Change::default()
                 }],
+                backgrounds: None,
             },
             track: Track::Second,
             number: 3,
+            behind: Vec::new(),
         };
         assert_eq!(question, expected);
         let json = serde_json::to_string(&expected).unwrap();
         assert_eq!(serde_json::from_str::<Question>(&json).unwrap(), expected);
+        let spots = [Spot::Phrase(Track::Main, 3), Spot::Backgrounds];
+        let json = serde_json::to_string(&spots).unwrap();
+        assert_eq!(json, r#"[{"phrase":["main",3]},"backgrounds"]"#);
+        assert_eq!(serde_json::from_str::<[Spot; 2]>(&json).unwrap(), spots);
         // Without the version nobody knows what is changed.
         assert!(serde_json::from_str::<Draft>("{\"changes\":[]}").is_err());
     }

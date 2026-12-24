@@ -2,6 +2,7 @@
 //! are public-domain carols.
 
 use super::*;
+use crate::testing::film;
 
 struct Root(PathBuf);
 
@@ -282,6 +283,7 @@ fn phrase(track: Track, number: u16) -> Phrase {
         track,
         number,
         beat: None,
+        behind: Behind::default(),
     }
 }
 
@@ -584,6 +586,158 @@ fn a_film_shows_the_phrase_as_its_passage_moves_it() {
     };
     assert_eq!(light_at(Some(9.0)), 0);
     assert!(light_at(None) > 0 && light_at(Some(16.0)) > 0);
+}
+
+/// The wall, and loops in a folder that somebody has looked through.
+fn with_loops(name: &str) -> (Root, Bench) {
+    let root = Root::new(name);
+    root.write(
+        "config.toml",
+        &format!("{WALL}\n[backgrounds]\nfolders = [\"loops\"]"),
+    );
+    root.write("songs/900.toml", BEHIND);
+    let folder = root.0.join("loops");
+    std::fs::create_dir(&folder).unwrap();
+    // Half a second red, then half a second green.
+    let colours = [[0xf800; 13], [0x07e0; 13]].concat();
+    film(&folder.join("Red.mov"), [64, 64], &colours);
+    film(&folder.join("Blue.mov"), [64, 64], &[0x001f]);
+    let bench = root.bench();
+    let running = crate::films::start(vec![folder], bench.films().clone()).unwrap();
+    crate::testing::soon(|| bench.films().known());
+    drop(running);
+    (root, bench)
+}
+
+const BEHIND: &str = r#"
+number = 900
+title = "Koleda"
+bpm = 60
+motion = []
+[[main]]
+number = 1
+text = "Radujme sa!"
+beats = 1
+[[background]]
+number = 2
+loops = [{ file = "red.mov" }, { file = "Blue.mov", over = "screen", strength = 0.5 }]
+[[background]]
+number = 3
+loops = [{ file = "Gone.mov" }, { file = "Blue.mov" }]
+"#;
+
+/// The colour of a corner, where no text is.
+fn corner(picture: &Still) -> [u8; 3] {
+    let [red, green, blue, _] = picture.pixel(3, 3);
+    [red, green, blue]
+}
+
+fn close(is: [u8; 3], expected: [u8; 3]) {
+    let far = is.iter().zip(expected).any(|(a, b)| a.abs_diff(b) > 4);
+    assert!(!far, "{is:?} is not {expected:?}");
+}
+
+#[test]
+fn a_background_is_seen_as_on_the_wall() {
+    let (root, bench) = with_loops("behind");
+    let loops = parse(&root.read("songs/900.toml")).unwrap().background;
+    let film = bench.film_behind(&loops[0].loops, bench.turn(false));
+    let film = film.unwrap().unwrap();
+    // Six seconds.
+    assert_eq!((film.count, film.columns, film.rate), (150, 16, 25));
+    close(corner(&picture_of(&film, 2)), [255, 0, 128]);
+    close(corner(&picture_of(&film, 20)), [0, 255, 128]);
+    // It began again after 26 pictures.
+    close(corner(&picture_of(&film, 28)), [255, 0, 128]);
+    // Nothing is black, and one that is not the newest is given up.
+    let nothing = bench.film_behind(&[], bench.turn(false)).unwrap().unwrap();
+    close(corner(&picture_of(&nothing, 2)), [0; 3]);
+    assert_eq!(bench.film_behind(&loops[0].loops, 1), Ok(None));
+
+    // The same for an AI, and what is missing is told.
+    let drawn = bench.background(900, None, 2).unwrap();
+    assert_eq!(drawn.seconds, [0.0, 1.5, 3.0, 4.5]);
+    let row = decoded(&drawn.png);
+    assert_eq!((row.width, row.height), (4 * 480 + 3 * 4, 72));
+    close(corner(&row), [255, 0, 128]);
+    assert_eq!(drawn.notes, Vec::<String>::new());
+    let third = bench.background(900, None, 3).unwrap();
+    close(corner(&decoded(&third.png)), [0, 0, 255]);
+    assert_eq!(third.notes, ["Gone.mov: it is not in the folders"]);
+    let draft = BEHIND.replace("number = 2", "number = 7");
+    assert!(bench.background(900, Some(draft), 7).is_ok());
+    let missing = bench.background(900, None, 7).unwrap_err();
+    assert_eq!(missing, "song 900 has no background 7");
+}
+
+#[test]
+fn a_phrase_is_seen_over_a_background() {
+    let (root, bench) = with_loops("over");
+    let black = phrase(Track::Main, 1);
+    let over = Phrase {
+        behind: Behind::Number(2),
+        ..phrase(Track::Main, 1)
+    };
+    let picture = drawn(&bench, &over, 0.2);
+    close(corner(&picture), [255, 0, 128]);
+    let text = drawn(&bench, &black, 0.2);
+    // Where the text is, nothing of the background is seen.
+    let light = |point: &&[u8; 4]| point.iter().map(|light| u32::from(*light)).sum::<u32>();
+    let points = text
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(picture.rgba.as_chunks::<4>().0);
+    let (alone, over_it) = points.max_by_key(|(alone, _)| light(alone)).unwrap();
+    assert!(light(&alone) > 700, "{alone:?}");
+    assert_eq!(alone, over_it);
+
+    let loops = parse(&root.read("songs/900.toml")).unwrap().background;
+    let from_page = Phrase {
+        behind: Behind::Loops(loops[0].loops.clone()),
+        ..black.clone()
+    };
+    let film = |phrase: &Phrase| bench.film(phrase, bench.turn(false)).unwrap().unwrap();
+    let (film, black) = (film(&from_page), film(&black));
+    assert_eq!((film.count, black.count), (25, 25));
+    close(corner(&picture_of(&film, 2)), [255, 0, 128]);
+    close(corner(&picture_of(&film, 20)), [0, 255, 128]);
+    close(corner(&picture_of(&black, 2)), [0; 3]);
+
+    let unknown = Phrase {
+        behind: Behind::Number(9),
+        ..over
+    };
+    let refused = "song 900 has no background 9";
+    assert_eq!(bench.picture(&unknown, 0.2).unwrap_err(), refused);
+    assert_eq!(
+        bench.film(&unknown, bench.turn(false)).unwrap_err(),
+        refused
+    );
+}
+
+#[test]
+fn a_background_waits_for_the_folders_and_the_switch() {
+    let root = Root::new("unseen");
+    root.write("config.toml", WALL);
+    root.write("songs/900.toml", BEHIND);
+    let bench = root.bench();
+    assert_eq!(bench.background(900, None, 2).unwrap_err(), UNSEEN);
+    // Without folders there is no second card.
+    bench.get_ready().unwrap();
+    assert_eq!(bench.alone().mixers.len(), 0);
+
+    let (_root, bench) = with_loops("ready");
+    bench.get_ready().unwrap();
+    let sizes: Vec<_> = bench.alone().mixers.keys().copied().collect();
+    assert_eq!(sizes, [[480, 72], [1280, 192]]);
+    // The one for the row is the one that is there already.
+    bench.background(900, None, 2).unwrap();
+    assert_eq!(bench.alone().mixers.len(), 2);
+    bench.switch(PowerState::Off);
+    assert_eq!(bench.alone().mixers.len(), 0);
+    assert_eq!(bench.background(900, None, 2).unwrap_err(), OFF);
 }
 
 #[test]

@@ -90,18 +90,20 @@ pub struct Backdrop {
     _films: Running,
 }
 
-/// Starts the second stream; `None` when the configuration has no folders for it.
+/// Starts the second stream; `None` when the configuration has no folders for it. `films` learns
+/// what is in them.
 pub fn start(
     root: &Path,
     config: &Config,
     board: &Arc<Board>,
+    films: Films,
 ) -> std::io::Result<Option<(Asker, Backdrop)>> {
     let folders = &config.backgrounds.folders;
     if folders.is_empty() {
         return Ok(None);
     }
     let folders = folders.iter().map(|folder| root.join(folder)).collect();
-    let (films, looking) = films::start(folders)?;
+    let looking = films::start(folders, films.clone())?;
     let asker = Asker::default();
     let (asked, config) = (asker.clone(), config.clone());
     let (desk, board) = (board.clone(), board.clone());
@@ -143,7 +145,7 @@ fn run(
         let woke = Instant::now();
         let due = pace.take(woke);
         let asked = asker.asked();
-        let known = films::known(films);
+        let known = films.known();
         stage.go_on(&asked, due.at - before, known.as_deref(), &mixer);
         before = due.at;
         let laid = if asked.black {
@@ -224,9 +226,11 @@ impl One {
         }
     }
 
-    /// Whether nobody has to wait for it any more.
+    /// Whether nobody has to wait for it any more. One that was read a moment ago has no room on
+    /// the graphics card yet.
     fn is_settled(&mut self) -> bool {
-        self.failure().is_some() || self.player.as_mut().is_ok_and(Player::is_ready)
+        let is_ready = self.player.as_mut().is_ok_and(Player::is_ready);
+        self.failure().is_some() || (is_ready && self.sheet.is_some())
     }
 
     /// Makes room for it on the graphics card before it is needed.
@@ -543,6 +547,18 @@ mod tests {
         hall.settle(&cut);
         assert_eq!(hall.seen(), [10, 10, 0]);
         assert_eq!(hall.stage.names(), ["red.mov", "green.mov"]);
+    }
+
+    #[test]
+    fn a_loop_without_room_on_the_card_is_waited_for() {
+        let hall = Hall::new("behind-room");
+        let mut red = One::open("red.mov", &hall.known);
+        soon(|| red.player.as_mut().unwrap().is_ready().then_some(()));
+        assert!(!red.is_settled(), "nothing of it could be seen");
+        red.prepare(&hall.mixer);
+        assert!(red.is_settled());
+        let mut gone = One::open("gone.mov", &hall.known);
+        assert!(gone.is_settled(), "nobody waits for one that never comes");
     }
 
     #[test]

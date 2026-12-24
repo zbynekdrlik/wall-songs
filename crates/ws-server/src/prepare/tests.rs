@@ -49,6 +49,7 @@ fn draft(version: &str, changes: Vec<Change>) -> Draft {
         version: version.into(),
         before: false,
         changes,
+        backgrounds: None,
     }
 }
 
@@ -163,6 +164,7 @@ fn a_film_while_it_is_off_is_told_apart_from_a_mistake() {
         track: Track::Main,
         number,
         beat: None,
+        behind: Behind::default(),
     };
     let refused = |number| Refused::from(bench.film(&of(number), bench.turn(false)).unwrap_err());
     assert_eq!(refused(1), Refused::Off);
@@ -214,6 +216,7 @@ fn a_phrase_is_looked_at_with_a_change() {
         draft: draft(&version(SONG), changes),
         track: api::Track::Main,
         number,
+        behind: Vec::new(),
     };
     let looked = |question: &Question| looked(&bench, 900, question);
     let now = looked(&question(3, vec![])).unwrap();
@@ -291,4 +294,66 @@ fn a_film_that_made_room_for_a_newer_one_has_no_content() {
         rate: 25,
     };
     assert_eq!(sheet(Some(film)).status(), StatusCode::OK);
+}
+
+#[test]
+fn the_backgrounds_are_told_and_changed_with_the_song() {
+    let (root, bench) = root("backgrounds");
+    let neon = "[[background]]\nnumber = 2\nloops = [\n    \
+                { file = \"Neon.mov\" },\n    \
+                { file = \"Dots.mov\", over = \"screen\", strength = 0.5 },\n]\n";
+    let text = format!("{SONG}\n{neon}");
+    root.write("songs/900.toml", &text);
+    let song = told(&bench, 900, false).unwrap();
+    let lit = |file: &str, over, strength| Lit {
+        file: file.into(),
+        over,
+        strength,
+    };
+    let mut now = song.backgrounds;
+    let expected = api::Background {
+        number: 2,
+        loops: vec![
+            lit("Neon.mov", api::Over::Add, 1.0),
+            lit("Dots.mov", api::Over::Screen, 0.5),
+        ],
+    };
+    assert_eq!(now, [expected]);
+
+    // A phrase and a background at once.
+    now[0].loops[1].strength = 0.25;
+    let changes = Draft {
+        backgrounds: Some(now),
+        ..draft(&version(&text), beats(3, 6.0))
+    };
+    let library = bench.open().unwrap().1;
+    let written = changed(&bench, &library, 900, &changes).unwrap();
+    let expected = text.replace("strength = 0.5 },\n]", "strength = 0.25 },\n]");
+    assert_eq!(written, expected.replace("beats = 8", "beats = 6"));
+    let nothing = Draft {
+        backgrounds: None,
+        ..changes
+    };
+    let written = changed(&bench, &library, 900, &nothing).unwrap();
+    assert_eq!(written, text.replace("beats = 8", "beats = 6"));
+}
+
+#[test]
+fn what_the_page_shows_behind_is_a_background_or_nothing() {
+    let one = Lit {
+        file: "Neon.mov".into(),
+        strength: 1.0,
+        ..Lit::default()
+    };
+    assert_eq!(lit(&[]), Ok(vec![]));
+    assert_eq!(lit(&vec![one.clone(); 4]).map(|loops| loops.len()), Ok(4));
+    let refused = |loops: &[Lit]| lit(loops).unwrap_err();
+    let too_many = "it needs one to 4 loops".to_string();
+    assert_eq!(refused(&vec![one.clone(); 5]), too_many.into());
+    let path = Lit {
+        file: "../config.toml".into(),
+        ..one
+    };
+    let no_name = "\"../config.toml\" is not the name of a file".to_string();
+    assert_eq!(refused(&[path]), no_name.into());
 }

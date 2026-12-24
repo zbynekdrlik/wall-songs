@@ -6,6 +6,7 @@
 use crate::card::Card;
 use crate::glow::{begin_on_black, go_on};
 use crate::ring::{Drawn, GpuError, Ring, target};
+use crate::still::Still;
 use wgpu::util::DeviceExt;
 use ws_loops::{Facts, Kind, Picture};
 use ws_model::Over;
@@ -305,6 +306,13 @@ impl Mixer {
             whole(&mut pass, &self.lay, &self.one_group);
         }
         self.ring.send(encoder, room).map(Some)
+    }
+
+    /// The same as a picture for a file: this waits for it.
+    pub fn still(&self, backgrounds: &[Laid]) -> Result<Still, GpuError> {
+        let drawn = self.draw(backgrounds)?;
+        let drawn = drawn.ok_or_else(|| GpuError::NoPicture("every buffer is in use".into()))?;
+        drawn.try_into()
     }
 }
 

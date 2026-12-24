@@ -8,6 +8,7 @@ use crate::choices::Choices;
 use crate::config::Config;
 use crate::ears::{self, Ears};
 use crate::engine::{self, Outside, Running};
+use crate::films::Films;
 use crate::hearing::{Hearing, Source as Sound};
 use crate::input::{Arrived, Inlet, Input};
 use crate::notes::{self, Notes, Source};
@@ -40,12 +41,14 @@ pub struct Work {
 }
 
 impl Work {
-    /// Reads files and may take a moment. The followers run on the runtime of the caller.
+    /// Reads files and may take a moment. The followers run on the runtime of the caller. `films`
+    /// learns which loops there are.
     pub fn start(
         root: &Path,
         config: Config,
         files: Option<&Files>,
         board: &Arc<Board>,
+        films: Films,
     ) -> Result<Work, String> {
         let choices = Choices::left(root);
         let (source, sound, ears) = match files {
@@ -81,7 +84,7 @@ impl Work {
         };
         let (notes, arriving) = notes::start(source, root, choices, board)?;
         let outside = Outside::new(arriving, before, texts, Hearing::new(sound));
-        let behind = behind::start(root, &config, board).map_err(|e| e.to_string())?;
+        let behind = behind::start(root, &config, board, films).map_err(|e| e.to_string())?;
         let (asker, behind) = behind.unzip();
         let running = engine::start(root.into(), board.clone(), outside, asker);
         let running = running.map_err(|e| e.to_string())?;
@@ -169,7 +172,14 @@ mod tests {
             sound: None,
         };
         let board = Arc::new(Board::default());
-        let work = Work::start(&root.0, Config::default(), Some(&files), &board).unwrap();
+        let work = Work::start(
+            &root.0,
+            Config::default(),
+            Some(&files),
+            &board,
+            Films::default(),
+        )
+        .unwrap();
         // The follower of the event has begun.
         tokio::task::yield_now().await;
         assert!(Arc::strong_count(&board) > 1);

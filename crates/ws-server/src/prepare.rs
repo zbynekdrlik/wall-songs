@@ -6,7 +6,7 @@
 //! from outside leads out of the folder `songs`. A change has to say that it is JSON, which no
 //! other web site can do from the browser of somebody here.
 
-use crate::bench::{Bench, Film, OFF, Phrase, alone, parse};
+use crate::bench::{Behind, Bench, Film, OFF, Phrase, alone, parse};
 use crate::board::Board;
 use crate::change::{self, apply, track};
 use crate::library::{Library, Listed};
@@ -22,10 +22,10 @@ use std::sync::Arc;
 use tracing::info;
 use ws_api::Readiness;
 use ws_api::prepare::{
-    self as api, Draft, ELSEWHERE, Feel, File, Kind, Looked, Motion, Question, Shape, Songs, Used,
-    film as names,
+    self as api, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion, Question, Shape,
+    Songs, Spot, Used, film as names,
 };
-use ws_model::{Block, Blocks, Song, Theme, Track};
+use ws_model::{Background, Block, Blocks, Loop, Over, Song, Theme, Track};
 
 /// Why something is not done.
 #[derive(Debug, PartialEq, Eq)]
@@ -63,14 +63,14 @@ impl IntoResponse for Refused {
             Refused::Off => (StatusCode::SERVICE_UNAVAILABLE, OFF).into_response(),
             Refused::Change(why) => {
                 let text = why.to_string();
-                // The page has words of its own for this one.
-                let elsewhere = match why {
-                    change::Refused::Elsewhere(track, number) => {
-                        let phrase = serde_json::to_string(&(track, number)).ok();
-                        phrase.map(|phrase| [(ELSEWHERE, phrase)])
-                    }
+                // The page has words of its own for these.
+                let spot = match why {
+                    change::Refused::Elsewhere(track, number) => Some(Spot::Phrase(track, number)),
+                    change::Refused::Backgrounds => Some(Spot::Backgrounds),
                     change::Refused::Wrong(_) => None,
                 };
+                let spot = spot.and_then(|spot| serde_json::to_string(&spot).ok());
+                let elsewhere = spot.map(|spot| [(ELSEWHERE, spot)]);
                 (StatusCode::UNPROCESSABLE_ENTITY, elsewhere, text).into_response()
             }
         }
@@ -89,6 +89,9 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>) -> Router {
         .route("/api/prepare/songs/{number}", get(song).put(save))
         .route("/api/prepare/songs/{number}/look", post(look))
         .route("/api/prepare/songs/{number}/film", post(film))
+        .route("/api/prepare/film", post(film_behind))
+        .route("/api/prepare/loops", get(loops))
+        .route("/api/prepare/loops/{name}", get(small))
         .with_state(Shared { board, bench })
 }
 
@@ -159,10 +162,59 @@ async fn film(
             track: track(question.track),
             number: question.number,
             beat: None,
+            behind: Behind::Loops(lit(&question.behind)?),
         };
         Ok(bench.film(&phrase, turn)?)
     });
     Ok(sheet(film.await?))
+}
+
+/// The film of a background that need not be in any song.
+async fn film_behind(
+    State(shared): State<Shared>,
+    Query(Turn { wait }): Query<Turn>,
+    Json(behind): Json<Vec<Lit>>,
+) -> Result<Response, Refused> {
+    let turn = shared.bench.turn(wait);
+    let film = work(shared.bench, move |bench| {
+        Ok(bench.film_behind(&lit(&behind)?, turn)?)
+    });
+    Ok(sheet(film.await?))
+}
+
+/// Loops as the page wants to see them; none at all is black.
+fn lit(loops: &[Lit]) -> Result<Vec<Loop>, Refused> {
+    let one = Background {
+        number: 1,
+        loops: change::loops(loops),
+    };
+    match one.problem().filter(|_| !one.loops.is_empty()) {
+        Some(why) => Err(why.into()),
+        None => Ok(one.loops),
+    }
+}
+
+async fn loops(State(shared): State<Shared>) -> Json<Loops> {
+    Json(shared.bench.films().loops())
+}
+
+/// The small picture of a loop. The page asks for it with the version of the file, so the browser
+/// can keep it as long as it likes.
+async fn small(State(shared): State<Shared>, Path(name): Path<String>) -> Response {
+    let seen = shared.bench.films().seen(&name);
+    match seen.as_deref() {
+        Some(Ok(seen)) => {
+            let kind = [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (
+                    header::CACHE_CONTROL,
+                    "private, max-age=31536000, immutable",
+                ),
+            ];
+            (kind, seen.jpeg.clone()).into_response()
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn save(
@@ -239,7 +291,10 @@ fn changed(
     if draft.before {
         text = bench.read_of(library, number, 1)?;
     }
-    let text = apply(&text, library.theme(), &draft.changes)?;
+    let mut text = apply(&text, library.theme(), &draft.changes)?;
+    if let Some(backgrounds) = &draft.backgrounds {
+        text = change::backgrounds(&text, backgrounds)?;
+    }
     if parse(&text)?.number != number {
         return Err(format!("this is not song {number}").into());
     }
@@ -302,7 +357,24 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         has_before,
         phrases,
         motions: motions.collect(),
+        backgrounds: backgrounds(&song),
     })
+}
+
+fn backgrounds(song: &Song) -> Vec<api::Background> {
+    let lit = |one: &ws_model::Loop| Lit {
+        file: one.file.clone(),
+        over: match one.over {
+            Over::Add => api::Over::Add,
+            Over::Screen => api::Over::Screen,
+        },
+        strength: one.strength,
+    };
+    let all = song.background.iter().map(|one| api::Background {
+        number: one.number,
+        loops: one.loops.iter().map(lit).collect(),
+    });
+    all.collect()
 }
 
 /// The text, or the other one when it is empty.

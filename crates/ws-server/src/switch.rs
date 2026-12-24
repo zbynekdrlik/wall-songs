@@ -229,7 +229,9 @@ impl Switch {
     async fn start(&self, work: &mut Option<Work>, config: Config) -> Result<(), String> {
         self.board.clear(PowerState::On);
         let (root, files, board) = (self.root.clone(), self.files.clone(), self.board.clone());
-        let started = spawn_blocking(move || Work::start(&root, config, files.as_ref(), &board));
+        let films = self.bench.films().clone();
+        let start = move || Work::start(&root, config, files.as_ref(), &board, films);
+        let started = spawn_blocking(start);
         let started = started.await.map_err(|e| e.to_string()).flatten();
         let started = started.map_err(|e| self.broken(e))?;
         *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(started.inlet());

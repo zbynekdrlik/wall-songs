@@ -44,7 +44,7 @@ pub enum Over {
 
 impl Background {
     /// Without a number: what is wrong with this one.
-    fn problem(&self) -> Option<String> {
+    pub fn problem(&self) -> Option<String> {
         if self.number == 0 {
             // The first note asks for 1.
             return Some("the numbers begin with 1".into());
