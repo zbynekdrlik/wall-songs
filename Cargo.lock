@@ -5904,6 +5904,8 @@ name = "ws-midi"
 version = "0.1.16"
 dependencies = [
  "midir",
+ "tracing",
+ "windows 0.62.2",
 ]
 
 [[package]]
