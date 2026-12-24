@@ -498,6 +498,8 @@ mod tests {
         /// How many times it was asked where it is, and how long it takes to answer that.
         asked: u32,
         slow: Duration,
+        /// When it last said where it is.
+        answered: Option<Instant>,
         /// It gives no mark with its answers.
         markless: bool,
         /// The answers so far: how many whole ones, how many "nothing new".
@@ -578,6 +580,7 @@ mod tests {
         let Some((time, tempo, playing)) = transport else {
             return StatusCode::NOT_FOUND.into_response();
         };
+        ableset.set(|desk| desk.answered = Some(Instant::now()));
         let more = json!({ "sessionLength": 94202.6, "globalQuantization": "q_no_q" });
         let mut answer = json!({ "songTime": time, "tempo": tempo, "isPlaying": playing });
         answer
@@ -684,11 +687,11 @@ mod tests {
         ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
         ableset.until(|desk| desk.asked >= asked + 5).await;
         assert!(told.try_recv().is_err(), "it goes on over a gap");
-        // No answer for longer: nobody knows.
-        let since = Instant::now();
+        // No answer for longer: nobody knows. The last one counts, not when this test gets its turn.
         ableset.set(|desk| desk.transport = None);
         assert_eq!(place(&mut told).await, None);
-        assert!(since.elapsed() >= Duration::from_millis(140));
+        let answered = ableset.0.lock().unwrap().answered.unwrap();
+        assert!(answered.elapsed() >= Duration::from_millis(150));
         ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
         assert!(place(&mut told).await.is_some());
         ableset.set(|desk| desk.transport = Some((1300.0, slow, true)));
