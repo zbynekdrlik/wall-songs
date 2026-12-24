@@ -29,7 +29,11 @@ impl Net for Ndi {
         self.sight.insert(sight).here().map_err(|e| e.to_string())
     }
 
-    fn moves(&mut self, sources: [Option<&Seen>; 2]) -> [Option<bool>; 2] {
+    fn moves(
+        &mut self,
+        sources: [Option<&Seen>; 2],
+        _ours: [Option<&Seen>; 2],
+    ) -> [Option<bool>; 2] {
         let Some(sight) = &mut self.sight else {
             return [None; 2];
         };
