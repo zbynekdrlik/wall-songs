@@ -185,12 +185,23 @@ test("a phrase is seen and heard as the band played it", async ({ page, idle }) 
   await expect(state(page)).toHaveText(REAL);
   await plays(page);
 
+  // The look of the song is judged with the same sound.
+  await page.getByTestId("halves").getByRole("button", { name: "Vzhľad" }).click();
+  await expect(place(page)).toHaveText("V piesni 0:15 (2. z 3)");
+  await plays(page);
+  const film = page.waitForResponse("**/film");
+  await page.getByTestId("colour").locator("input").fill("#ff0000");
+  expect((await film).request().postDataJSON().take).toBeGreaterThan(0);
+  await expect(state(page)).toHaveText(REAL);
+  await expect(sound(page)).toHaveText("Vypnúť zvuk");
+  await plays(page);
+
   // Without the sound the film goes on.
   await sound(page).click();
   await expect(sound(page)).toHaveText("Pustiť zvuk");
-  const { paused, film } = await player(page);
-  expect(paused).toBe(true);
-  await expect.poll(async () => (await player(page)).film).not.toBe(film);
+  const silent = await player(page);
+  expect(silent.paused).toBe(true);
+  await expect.poll(async () => (await player(page)).film).not.toBe(silent.film);
   expect(heard).toEqual([]);
 });
 
