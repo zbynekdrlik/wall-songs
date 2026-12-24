@@ -7,6 +7,7 @@
 use crate::engine::Running;
 use crate::gallery::{self, Seen};
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -191,24 +192,31 @@ impl Films {
     }
 }
 
+impl Films {
+    /// Finds the files and looks at every one that nobody has looked at yet, unless it has to stop.
+    /// Returns how many there were.
+    pub fn look_through(&self, folders: &[PathBuf], stop: &AtomicBool) -> Option<NonZeroU32> {
+        self.find(folders);
+        let mut count = None;
+        loop {
+            let before = Instant::now();
+            if stop.load(Ordering::Relaxed) || !self.look() {
+                return count;
+            }
+            count = NonZeroU32::MIN.checked_add(count.map_or(0, NonZeroU32::get));
+            // The disk is free for the wall half of the time.
+            std::thread::park_timeout(before.elapsed());
+        }
+    }
+}
+
 /// Looks through the folders again and again, on a thread of its own: a slow disk must not hold
 /// up the pictures.
 pub fn start(folders: Vec<PathBuf>, films: Films) -> std::io::Result<Running> {
     let work = move |stop: &AtomicBool| {
         while !stop.load(Ordering::Relaxed) {
-            films.find(&folders);
             let start = Instant::now();
-            let mut count = 0;
-            loop {
-                let before = Instant::now();
-                if stop.load(Ordering::Relaxed) || !films.look() {
-                    break;
-                }
-                count += 1;
-                // The disk is free for the wall half of the time.
-                std::thread::park_timeout(before.elapsed());
-            }
-            if count > 0 {
+            if let Some(count) = films.look_through(&folders, stop) {
                 let took_ms = start.elapsed().as_millis();
                 info!(count, took_ms, "the backgrounds were looked at");
             }
@@ -240,6 +248,22 @@ mod tests {
             panic!("{:?}", known.errors);
         };
         assert!(error.contains("nowhere: "), "{error}");
+    }
+
+    #[test]
+    fn all_files_are_looked_at_unless_somebody_stops_it() {
+        let folder = Folder::new("films-all");
+        let films = Films::default();
+        let look = |stop| {
+            let count = films.look_through(std::slice::from_ref(&folder.0), &AtomicBool::new(stop));
+            count.map(NonZeroU32::get)
+        };
+        assert_eq!(look(false), None);
+        for name in ["a.mov", "b.mov", "c.mov"] {
+            save(&folder, name, 0xf800);
+        }
+        assert_eq!((look(true), films.loops().unseen), (None, 3));
+        assert_eq!((look(false), films.loops().unseen), (Some(3), 0));
     }
 
     fn save(folder: &Folder, name: &str, colour: u16) {

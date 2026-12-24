@@ -345,6 +345,40 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     assert_eq!(written, text.replace("beats = 8", "beats = 6"));
 }
 
+#[tokio::test]
+async fn the_page_is_told_whether_it_is_off() {
+    let (_root, bench) = root("off");
+    let (board, bench) = (Arc::new(Board::default()), Arc::new(bench));
+    let shared = State(Shared { board, bench });
+    for (state, off) in [(PowerState::Off, true), (PowerState::On, false)] {
+        shared.board.clear(state);
+        let Json(told) = songs(shared.clone()).await.unwrap();
+        assert_eq!((told.off, told.files.len()), (off, 1));
+    }
+}
+
+#[tokio::test]
+async fn the_small_picture_and_the_film_of_a_loop_are_pictures() {
+    let (root, bench) = root("small");
+    let path = root.0.join("red.mov");
+    crate::testing::film(&path, [16, 16], &[0xf800]);
+    let films = bench.films().clone();
+    films.look_through(std::slice::from_ref(&root.0), &Default::default());
+    let (board, bench) = (Arc::new(Board::default()), Arc::new(bench));
+    let shared = State(Shared { board, bench });
+    let jpeg = async |answer: Response| {
+        let headers = answer.headers();
+        assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg");
+        let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+        assert!(bytes.unwrap().starts_with(&[0xff, 0xd8]));
+    };
+    jpeg(small(shared.clone(), Path("red.mov".into())).await).await;
+    let none = small(shared.clone(), Path("blue.mov".into())).await;
+    assert_eq!(none.status(), StatusCode::NOT_FOUND);
+    let turn = Query(Turn { wait: false });
+    jpeg(film_behind(shared, turn, Json(vec![])).await.unwrap()).await;
+}
+
 #[test]
 fn what_the_page_shows_behind_is_a_background_or_nothing() {
     let one = Lit {

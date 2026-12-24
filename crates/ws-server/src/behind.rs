@@ -146,7 +146,8 @@ fn run(
         let due = pace.take(woke);
         let asked = asker.asked();
         let known = films.known();
-        stage.go_on(&asked, due.at - before, known.as_deref(), &mixer);
+        let time = due.at.saturating_sub(before);
+        stage.go_on(&asked, time, known.as_deref(), &mixer);
         before = due.at;
         let laid = if asked.black {
             Vec::new()
@@ -171,11 +172,7 @@ fn run(
             let notes = stage.notes(&asked, known.as_deref());
             let missed = stage.missed();
             board.backgrounds(|told| {
-                if told.notes != notes {
-                    for note in &notes {
-                        warn!(note, "a background");
-                    }
-                }
+                log_notes(&told.notes, &notes);
                 told.notes = notes;
                 told.song = asked.on.map(|on| on.song);
                 told.number = asked.on.map(|on| on.number);
@@ -189,6 +186,14 @@ fn run(
     }
     info!("backgrounds stopped");
     Ok(())
+}
+
+fn log_notes(before: &[String], notes: &[String]) {
+    if before != notes {
+        for note in notes {
+            warn!(note, "a background");
+        }
+    }
 }
 
 /// A loop that is ready or plays.
@@ -612,6 +617,66 @@ mod tests {
             (hall.seen(), names(&hall)),
             ([0, 10, 0], vec!["green.mov".into()])
         );
+    }
+
+    #[test]
+    fn a_loop_that_cannot_keep_up_is_told() {
+        let mut hall = Hall::new("behind-late");
+        let red = hall.asked(1);
+        hall.settle(&red);
+        assert_eq!(hall.stage.missed(), 0);
+        // A jump over more than what is read ahead.
+        let mut jump = || {
+            let (stage, known) = (&mut hall.stage, Some(&hall.known));
+            stage.go_on(&red, Duration::from_secs(9), known, &hall.mixer);
+            stage.missed()
+        };
+        assert!(jump() > 0);
+    }
+
+    #[test]
+    fn the_second_stream_follows_what_is_asked_for() {
+        let hall = Hall::new("behind-stream");
+        let (root, board, films) = (&hall.folder.0, Arc::default(), Films::default());
+        let mut config = Config::default();
+        (config.width, config.height, config.fps) = (16, 16, 30);
+        config.ndi.runtime = Some("no-ndi-here".into());
+        let none = start(root, &config, &board, films.clone()).unwrap();
+        assert!(none.is_none() && board.status().backgrounds.is_none());
+
+        config.backgrounds.folders = vec![".".into()];
+        let started = start(root, &config, &board, films).unwrap();
+        let (asker, backdrop) = started.unwrap();
+        let told = |when: &dyn Fn(&ws_api::Backgrounds) -> bool| {
+            soon(|| board.status().backgrounds.filter(when))
+        };
+        let dark = told(&|told| told.state == EngineState::Drawing && told.pictures > 0);
+        assert_eq!((dark.song, dark.number, dark.error), (None, None, None));
+        assert_eq!(dark.output.name, config.backgrounds.name);
+
+        // Whatever is new is told with the next picture, not only with the next second.
+        let begun = Instant::now();
+        for number in [1, 2, 1, 2, 1, 2, 1] {
+            asker.ask(hall.asked(number));
+            let on = told(&|told| told.number == Some(number));
+            assert_eq!(on.song, Some(900));
+        }
+        assert!(begun.elapsed() < Duration::from_secs(4));
+
+        let on = told(&|told| told.loops == ["red.mov"]);
+        assert_eq!((on.notes, on.output.error.is_some()), (vec![], true));
+        // It plays by the time: hardly any picture of the loop comes too late.
+        let late = told(&|told| told.pictures > dark.pictures + 60);
+        assert!(late.missed < late.pictures / 2, "{late:?}");
+        asker.ask(hall.asked(9));
+        let notes = told(&|told| told.number == Some(9)).notes;
+        assert_eq!(notes, ["skladba 900 nemá pozadie 9"]);
+
+        // It ends with the last who holds it.
+        drop(backdrop);
+        let end = board.status().backgrounds.unwrap().pictures;
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(board.status().backgrounds.unwrap().pictures, end);
     }
 
     #[test]

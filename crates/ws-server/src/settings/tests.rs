@@ -313,6 +313,28 @@ fn a_slip_in_the_file_keeps_no_other_change_away() {
 }
 
 #[test]
+fn only_a_name_that_somebody_writes_has_to_be_one() {
+    for part in ["ndi", "backgrounds"] {
+        // It stood so in the file already.
+        let mut now = full();
+        let name = match part {
+            "ndi" => &mut now.ndi.name,
+            _ => &mut now.backgrounds.name,
+        };
+        *name = " ".into();
+        let ask = |body: &Value| asked(Path::new("/root"), &now, body.clone());
+        let mut body = json_of(&now);
+        body["fps"] = json!(25);
+        assert_eq!(ask(&body).unwrap().fps, 25, "{part}");
+        body[part]["name"] = json!("Another");
+        assert!(ask(&body).is_ok(), "{part}");
+        body[part]["name"] = json!("");
+        let refused = ask(&body).unwrap_err();
+        assert!(refused.starts_with(&format!("{part}.name: ")), "{refused}");
+    }
+}
+
+#[test]
 fn channels_that_are_recorded_have_names_of_their_own() {
     let record = |names: &[&str]| {
         let path = ["sound", "record"].map(String::from);

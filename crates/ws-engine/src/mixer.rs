@@ -248,17 +248,17 @@ impl Mixer {
 
     /// The next picture of this loop.
     pub fn put(&self, sheet: &Sheet, picture: &Picture) {
-        let [width, height] = sheet.facts.stored();
+        let facts = &sheet.facts;
         // In blocks of 4 x 4 points, or in points.
-        let side = sheet.facts.kind.side();
-        let row = width / side * sheet.facts.kind.words() as u32 * 4;
+        let row = facts.stored()[0] / facts.kind.side() * facts.kind.words() as u32 * 4;
         self.card.queue.write_texture(
             sheet.texture.as_image_copy(),
             bytemuck::cast_slice(&picture.words),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(row),
-                rows_per_image: Some(height / side),
+                // There is only one.
+                rows_per_image: None,
             },
             sheet.texture.size(),
         );
@@ -330,6 +330,24 @@ mod tests {
             count: 1,
             seconds: 1.0,
         }
+    }
+
+    #[test]
+    fn only_the_picture_in_the_stored_blocks_is_shown() {
+        // 24 x 20 points are stored as 32 x 32.
+        let small = uniform(facts([24, 20], Kind::Bc1), [1920, 1080]);
+        assert_eq!(small.part, [24.0 / 32.0, 20.0 / 32.0]);
+        // The middle of the last point: between it and the next one is what nobody drew.
+        assert_eq!(small.last, [23.5 / 32.0, 19.5 / 32.0]);
+        // It is higher than the wall, so a part of its height is cut off.
+        assert_eq!(small.cover, [1.0, 1.2 / (16.0 / 9.0)]);
+    }
+
+    #[test]
+    fn the_graphics_card_is_named() {
+        let mixer = Mixer::new(16, 16).unwrap();
+        assert_eq!(mixer.adapter(), mixer.card.name);
+        assert!(mixer.adapter().ends_with(')'), "{}", mixer.adapter());
     }
 
     /// Red, green and blue of 5, 6 and 5 bits.

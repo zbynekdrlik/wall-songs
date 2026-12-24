@@ -1098,6 +1098,12 @@ mod tests {
         run.push_input(300, Input::Slide(slide_of(163, "c")));
         run.advance(300);
         assert_eq!(run.cues.behind(), on(163, 4));
+        // What was behind another song does not stay behind one of Presenter alone.
+        let mut run = Run::silent();
+        run.cues.behind = on(900, 4);
+        run.push_input(0, Input::Slide(slide_of(163, "b")));
+        run.advance(0);
+        assert_eq!(run.cues.behind(), on(163, 2));
     }
 
     #[test]
