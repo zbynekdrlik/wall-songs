@@ -96,11 +96,11 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 .choice button[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
 .switches .off[aria-pressed="true"] { border-color: var(--bad); background: var(--bad); color: var(--page); font-weight: 700; }
 /* Whose picture the wall has. */
-.wall { margin: 16px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
-.wall h2 { margin: 0; }
-.wall .choice { margin: 10px 0 0; }
-.wall .choice button { background: var(--page); }
-.wall .remark { margin: 10px 0 0; }
+.on-the-wall { margin: 16px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
+.on-the-wall h2 { margin: 0; }
+.on-the-wall .choice { margin: 10px 0 0; }
+.on-the-wall .choice button { background: var(--page); }
+.on-the-wall .remark { margin: 10px 0 0; }
 .lines {
   position: relative;
   max-height: 56vh;

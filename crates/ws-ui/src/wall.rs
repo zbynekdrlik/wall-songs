@@ -42,7 +42,7 @@ pub fn OnTheWall(
     move || {
         there.get().then(|| {
             view! {
-                <section class="wall" data-testid="wall">
+                <section class="on-the-wall" data-testid="wall">
                     <h2>"Na stene"</h2>
                     <div class="choice" role="group" aria-label="Čo je na stene">
                         {button("Resolume", Show::Resolume)}
