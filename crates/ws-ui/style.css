@@ -328,6 +328,8 @@ input[type="search"] {
   overflow-y: auto;
   max-height: 60vh;
 }
+.gallery h3 { margin: 16px 0 4px; font-size: 16px; }
+.wall-of-loops[data-testid="drawings"] { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); max-height: none; margin-top: 8px; }
 /* Whoever tries loops one after the other sees the film all the time. */
 /* What is changed below it is seen in it. */
 .behind .film, .work:has(> .looks) > .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }

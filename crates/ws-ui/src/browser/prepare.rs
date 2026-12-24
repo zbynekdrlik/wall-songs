@@ -23,7 +23,7 @@ use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
     RequestInit, Response,
 };
-use ws_api::prepare::{ELSEWHERE, Lit, Looked, Loops, Question, Song, Spot, Track};
+use ws_api::prepare::{Alone, ELSEWHERE, Looked, Loops, Question, Song, Spot, Track};
 
 /// So long nobody types or drags before the film is drawn again.
 const PAUSE: Duration = Duration::from_millis(300);
@@ -228,8 +228,8 @@ fn show(desk: Desk, work: Work) {
 #[derive(Debug, Clone, PartialEq)]
 enum Subject {
     Phrase(Question),
-    /// A background by its number, with its loops as they are on the page.
-    Behind(u16, Vec<Lit>),
+    /// A background by its number, as it is on the page.
+    Behind(u16, Alone),
 }
 
 impl Subject {
@@ -280,10 +280,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 Side::Texts | Side::Look => {
                     Subject::Phrase(work.question(place, desk.behind.get())?)
                 }
-                Side::Backgrounds => {
-                    let one = work.background(number)?;
-                    Subject::Behind(number, one.loops.clone())
-                }
+                Side::Backgrounds => Subject::Behind(number, work.alone(number)?),
             })
         })
     });
@@ -446,7 +443,7 @@ async fn filmed(
     loop {
         let answer = match asked {
             Subject::Phrase(question) => ask("POST", &address, Some(question), Some(signal)).await,
-            Subject::Behind(_, loops) => ask("POST", &address, Some(loops), Some(signal)).await,
+            Subject::Behind(_, alone) => ask("POST", &address, Some(alone), Some(signal)).await,
         };
         if !is_newest() {
             return None;

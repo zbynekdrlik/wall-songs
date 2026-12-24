@@ -344,7 +344,21 @@ async fn a_phrase_can_be_looked_at() {
 async fn an_ai_finds_loops_and_looks_at_a_background() {
     let site = Site::new("loops").await;
     let none = site.told("loops", json!({})).await;
-    assert_eq!(none, "0 of 0");
+    let (count, drawings) = none.split_once('\n').unwrap();
+    assert_eq!((count, drawings.lines().count()), ("0 of 0", 6));
+    let rays = site.told("loops", json!({ "words": "lúče" })).await;
+    let start = "0 of 0\n{\"about\":";
+    assert!(
+        rays.starts_with(start) && rays.ends_with("\"label\":\"Lúče\",\"live\":\"rays\"}"),
+        "{rays}"
+    );
+    let shown = site
+        .call("show_loops", json!({ "names": ["rays"] }))
+        .await
+        .unwrap();
+    assert_eq!((shown.len(), text(&shown[0])), (2, "rays"));
+    let jpeg = BASE64_STANDARD.decode(&shown[1].as_image().unwrap().data);
+    assert!(jpeg.unwrap().starts_with(&[0xff, 0xd8]));
     let folder = site.root.join("loops");
     std::fs::create_dir(&folder).unwrap();
     film(
@@ -375,8 +389,9 @@ async fn an_ai_finds_loops_and_looks_at_a_background() {
     assert_eq!(gold, format!("1 of 3\n{line}"));
     let all = site.told("loops", json!({})).await;
     let lines: Vec<&str> = all.lines().collect();
-    assert_eq!((lines.len(), lines[0]), (4, "3 of 3"));
-    assert!(lines[1].contains("trouble"), "{all}");
+    assert_eq!((lines.len(), lines[0]), (10, "3 of 3"));
+    assert!(lines[1].contains("\"live\":\"aurora\""), "{all}");
+    assert!(lines[7].contains("trouble"), "{all}");
 
     let names = json!({ "names": ["glitter blue - fast.mov", "broken.mov", "gone.mov"] });
     let shown = site.call("show_loops", names).await.unwrap();

@@ -8,7 +8,8 @@
 //! renderer.draw(scene) / renderer.still     the same drawing for the stream and for a file
 //! ```
 //!
-//! What is behind the texts is a picture of its own: [`Mixer`] lays loops over each other.
+//! What is behind the texts is a picture of its own: [`Mixer`] lays loops over each other, and
+//! what it draws itself by the sound of the band.
 
 mod atlas;
 mod card;
@@ -30,7 +31,7 @@ pub use content::{Content, PrepareError};
 pub use fonts::{Fonts, Offer};
 pub use gpu::Renderer;
 pub use letters::{Letters, Loader};
-pub use mixer::{Laid, Lit, Mixer, Sheet};
+pub use mixer::{Laid, Lit, Mixer, Now, Sheet, Source};
 pub use ring::{Drawn, GpuError, Picture, RING};
 pub use scene::{Glyph, SHUTTER, Scene, Spark};
 pub use still::Still;

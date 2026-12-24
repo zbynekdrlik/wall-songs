@@ -177,6 +177,16 @@ pub fn loops(count: usize) -> String {
     format!("{count} {name}")
 }
 
+/// 1 obraz, 2 obrazy, 5 obrazov.
+pub fn lights(count: usize) -> String {
+    let name = match count {
+        1 => "obraz",
+        2..=4 => "obrazy",
+        _ => "obrazov",
+    };
+    format!("{count} {name}")
+}
+
 /// When a motion works, in a word.
 pub fn kind(kind: Option<Kind>) -> &'static str {
     match kind {

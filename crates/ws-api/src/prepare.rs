@@ -84,16 +84,52 @@ pub struct Background {
     pub loops: Vec<Lit>,
 }
 
-/// A loop in a background.
+/// One of the lights of a background.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Lit {
-    pub file: String,
+    #[serde(flatten)]
+    pub what: What,
     pub over: Over,
     /// From 0 to 1.
     pub strength: f32,
 }
 
-/// How the light of a loop comes to what is under it.
+/// Where a light comes from: `"file": "Neon.mov"` or `"live": "rays"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum What {
+    /// The name of a loop or a photo.
+    File(String),
+    /// The name of a drawing that moves with the band. Its small picture is at
+    /// `GET /api/prepare/drawings/<name>` in the colours of [`Colours`].
+    Live(String),
+}
+
+impl Default for What {
+    fn default() -> What {
+        What::File(String::new())
+    }
+}
+
+/// The colours of the drawings. Each is written as `#rrggbb`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Colours {
+    /// The light around the letters.
+    pub light: String,
+    /// The second colour.
+    pub second: String,
+    pub letters: String,
+}
+
+/// `POST /api/prepare/film`: the film of a background alone, which need not be in any song.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Alone {
+    pub loops: Vec<Lit>,
+    pub bpm: f64,
+    pub colours: Colours,
+}
+
+/// How a light comes to what is under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Over {
@@ -277,8 +313,7 @@ pub struct Question {
     pub draft: Draft,
     pub track: Track,
     pub number: u16,
-    /// What is behind it in the film; nothing is black. The body of `POST /api/prepare/film`, the
-    /// film of a background alone, is the same list.
+    /// What is behind it in the film; nothing is black.
     #[serde(default)]
     pub behind: Vec<Lit>,
 }

@@ -9,7 +9,7 @@ use crate::ring::{Drawn, GpuError, Ring, target};
 use crate::still::Still;
 use wgpu::util::DeviceExt;
 use ws_loops::{Facts, Kind, Picture};
-use ws_model::Over;
+use ws_model::{Colour, Colours, Drawing, Hit, Hits, Over, Sound};
 
 const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -21,9 +21,16 @@ pub struct Sheet {
     _card: Card,
 }
 
-/// A loop in a background.
+/// What a light of a background comes from.
+pub enum Source<'a> {
+    Sheet(&'a Sheet),
+    /// It is drawn for this picture.
+    Live(Drawing),
+}
+
+/// A light in a background.
 pub struct Lit<'a> {
-    pub sheet: &'a Sheet,
+    pub from: Source<'a>,
     pub over: Over,
     pub strength: f32,
 }
@@ -32,6 +39,76 @@ pub struct Lit<'a> {
 pub struct Laid<'a> {
     pub loops: Vec<Lit<'a>>,
     pub there: f32,
+    /// Those of its drawings.
+    pub colours: Colours,
+}
+
+/// What the drawings follow in this picture.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Now {
+    pub sound: Sound,
+    /// How far they have come, [`ws_model::Flow::way`].
+    pub way: f64,
+}
+
+/// The same as the shader reads it.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Live {
+    size: [f32; 2],
+    which: u32,
+    way: f32,
+    bands: [f32; 4],
+    light: [f32; 4],
+    second: [f32; 4],
+    letters: [f32; 4],
+    hits: [[f32; 4]; 4],
+    mood: f32,
+    _rest: [f32; 3],
+}
+
+fn live(size: [u32; 2], drawing: Drawing, colours: &Colours, now: &Now) -> Live {
+    let colour = |Colour { r, g, b }| [r, g, b, 255].map(|part| f32::from(part) / 255.0);
+    let Sound {
+        low,
+        mid,
+        high,
+        level,
+        mood,
+        kick,
+        snare,
+    } = now.sound;
+    // A hit that never was has no strength.
+    let hits = |Hits(hits): Hits| {
+        hits.map(|hit| {
+            hit.map_or([0.0; 2], |Hit { seconds, strength }| {
+                [seconds as f32, strength]
+            })
+        })
+    };
+    let (kick, snare) = (hits(kick), hits(snare));
+    Live {
+        size: size.map(|side| side as f32),
+        which: match drawing {
+            Drawing::Aurora => 0,
+            Drawing::Waves => 1,
+            Drawing::Stars => 2,
+            Drawing::Rings => 3,
+            Drawing::Rays => 4,
+            Drawing::Flight => 5,
+        },
+        way: now.way as f32,
+        bands: [low, mid, high, level],
+        light: colour(colours.light),
+        second: colour(colours.second),
+        letters: colour(colours.letters),
+        hits: std::array::from_fn(|i| {
+            let ([since, strong], [then, strength]) = (kick[i], snare[i]);
+            [since, strong, then, strength]
+        }),
+        mood,
+        _rest: [0.0; 3],
+    }
 }
 
 /// As the shader reads it.
@@ -59,8 +136,11 @@ pub struct Mixer {
     size: [u32; 2],
     add: wgpu::RenderPipeline,
     screen: wgpu::RenderPipeline,
+    /// The same two for what is drawn here.
+    live: [wgpu::RenderPipeline; 2],
     lay: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    of_live: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// One background, before it is laid over the others.
     one: wgpu::TextureView,
@@ -74,12 +154,18 @@ impl Mixer {
         let card = Card::with(wgpu::Features::TEXTURE_COMPRESSION_BC)?;
         let device = &card.device;
         let ring = Ring::new(&card, OUT, width, height);
-        let module = device.create_shader_module(wgpu::include_wgsl!("loops.wgsl"));
+        let loops = device.create_shader_module(wgpu::include_wgsl!("loops.wgsl"));
+        let drawings = device.create_shader_module(wgpu::include_wgsl!("live.wgsl"));
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty,
             count: None,
+        };
+        let uniform = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("loop"),
@@ -96,26 +182,25 @@ impl Mixer {
                     1,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
-                entry(
-                    2,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
+                entry(2, uniform),
             ],
         });
-        let of_loops = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            bind_group_layouts: &[Some(&layout)],
-            ..Default::default()
+        let of_live = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("a drawing"),
+            entries: &[entry(0, uniform)],
+        });
+        let [of_loops, of_drawings] = [&layout, &of_live].map(|group| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                bind_group_layouts: &[Some(group)],
+                ..Default::default()
+            })
         });
         let strength = wgpu::VertexBufferLayout {
             array_stride: size_of::<f32>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![0 => Float32],
         };
-        let pipeline = |fragment, layout, under, over| {
+        let pipeline = |module: &wgpu::ShaderModule, fragment, layout, under, over| {
             // What goes out is never transparent.
             let kept = wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::Zero,
@@ -131,7 +216,7 @@ impl Mixer {
                 label: Some(fragment),
                 layout,
                 vertex: wgpu::VertexState {
-                    module: &module,
+                    module,
                     entry_point: Some("whole"),
                     compilation_options: Default::default(),
                     buffers: &[Some(strength.clone())],
@@ -140,7 +225,7 @@ impl Mixer {
                 depth_stencil: None,
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
-                    module: &module,
+                    module,
                     entry_point: Some(fragment),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
@@ -154,7 +239,9 @@ impl Mixer {
             })
         };
         use wgpu::BlendFactor::{One, OneMinusSrc, OneMinusSrcAlpha};
-        let lay = pipeline("lay", None, OneMinusSrcAlpha, One);
+        let lay = pipeline(&loops, "lay", None, OneMinusSrcAlpha, One);
+        let lit = |under| pipeline(&loops, "lit", Some(&of_loops), under, One);
+        let drawn = |under| pipeline(&drawings, "lit", Some(&of_drawings), under, One);
         let usage = wgpu::TextureUsages::TEXTURE_BINDING;
         let one = target(&card, "one background", OUT, [width, height], usage);
         let one = one.create_view(&Default::default());
@@ -168,10 +255,12 @@ impl Mixer {
         });
         let mixer = Mixer {
             size: [width, height],
-            add: pipeline("lit", Some(&of_loops), One, One),
-            screen: pipeline("lit", Some(&of_loops), OneMinusSrc, One),
+            add: lit(One),
+            screen: lit(OneMinusSrc),
+            live: [drawn(One), drawn(OneMinusSrc)],
             lay,
             layout,
+            of_live,
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
@@ -266,7 +355,7 @@ impl Mixer {
 
     /// Starts drawing these backgrounds, the later ones over those before, and returns at once.
     /// `None` when every buffer of the ring still carries an earlier picture.
-    pub fn draw(&self, backgrounds: &[Laid]) -> Result<Option<Drawn>, GpuError> {
+    pub fn draw(&self, backgrounds: &[Laid], now: &Now) -> Result<Option<Drawn>, GpuError> {
         let Some(room) = self.ring.room()? else {
             return Ok(None);
         };
@@ -283,7 +372,9 @@ impl Mixer {
             usage: wgpu::BufferUsages::VERTEX,
         });
         let mut numbers = 0..;
-        let mut whole = |pass: &mut wgpu::RenderPass, pipeline, group| {
+        let mut whole = |pass: &mut wgpu::RenderPass,
+                         pipeline: &wgpu::RenderPipeline,
+                         group: &wgpu::BindGroup| {
             let number: u32 = numbers.next().expect("they never end");
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
@@ -295,11 +386,18 @@ impl Mixer {
         for background in backgrounds {
             let mut pass = begin_on_black(&mut encoder, &self.one);
             for lit in &background.loops {
-                let pipeline = match lit.over {
-                    Over::Add => &self.add,
-                    Over::Screen => &self.screen,
-                };
-                whole(&mut pass, pipeline, &lit.sheet.group);
+                let [add, screen] = &self.live;
+                match (&lit.from, lit.over) {
+                    (Source::Sheet(sheet), Over::Add) => whole(&mut pass, &self.add, &sheet.group),
+                    (Source::Sheet(sheet), Over::Screen) => {
+                        whole(&mut pass, &self.screen, &sheet.group);
+                    }
+                    (Source::Live(drawing), over) => {
+                        let group = self.follow(*drawing, &background.colours, now);
+                        let pipeline = if over == Over::Add { add } else { screen };
+                        whole(&mut pass, pipeline, &group);
+                    }
+                }
             }
             drop(pass);
             let mut pass = go_on(&mut encoder, &self.ring.view);
@@ -308,9 +406,27 @@ impl Mixer {
         self.ring.send(encoder, room).map(Some)
     }
 
+    /// What a drawing needs to know for one picture.
+    fn follow(&self, drawing: Drawing, colours: &Colours, now: &Now) -> wgpu::BindGroup {
+        let device = &self.card.device;
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("a drawing"),
+            contents: bytemuck::bytes_of(&live(self.size, drawing, colours, now)),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("a drawing"),
+            layout: &self.of_live,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            }],
+        })
+    }
+
     /// The same as a picture for a file: this waits for it.
-    pub fn still(&self, backgrounds: &[Laid]) -> Result<Still, GpuError> {
-        let drawn = self.draw(backgrounds)?;
+    pub fn still(&self, backgrounds: &[Laid], now: &Now) -> Result<Still, GpuError> {
+        let drawn = self.draw(backgrounds, now)?;
         let drawn = drawn.ok_or_else(|| GpuError::NoPicture("every buffer is in use".into()))?;
         drawn.try_into()
     }
@@ -372,9 +488,28 @@ mod tests {
         blocks(mixer, [16, 16], |_, _| colour)
     }
 
+    /// A song with a blue light, a red second colour and white letters.
+    const COLOURS: Colours = Colours {
+        light: Colour { r: 0, g: 0, b: 255 },
+        second: Colour { r: 255, g: 0, b: 0 },
+        letters: Colour {
+            r: 255,
+            g: 255,
+            b: 255,
+        },
+    };
+
+    fn laid(loops: Vec<Lit<'_>>, there: f32) -> Laid<'_> {
+        Laid {
+            loops,
+            there,
+            colours: COLOURS,
+        }
+    }
+
     fn lit(sheet: &Sheet, over: Over, strength: f32) -> Lit<'_> {
         Lit {
-            sheet,
+            from: Source::Sheet(sheet),
             over,
             strength,
         }
@@ -382,7 +517,7 @@ mod tests {
 
     fn drawn(mixer: &Mixer, backgrounds: &[Laid]) -> Still {
         mixer
-            .draw(backgrounds)
+            .draw(backgrounds, &Now::default())
             .unwrap()
             .unwrap()
             .try_into()
@@ -405,8 +540,7 @@ mod tests {
         // 16 of 31 and 32 of 63 are 132 and 130 of 255.
         let (half, red) = (one(&mixer, rgb(16, 32, 0)), one(&mixer, rgb(31, 0, 0)));
         let picture = |loops| {
-            let laid = Laid { loops, there: 1.0 };
-            let picture = drawn(&mixer, &[laid]);
+            let picture = drawn(&mixer, &[laid(loops, 1.0)]);
             let same = picture.rgba.as_chunks::<4>().0;
             assert!(same.iter().all(|point| *point == same[0]), "one colour");
             same[0]
@@ -434,10 +568,7 @@ mod tests {
     fn a_background_comes_over_the_one_before() {
         let mixer = Mixer::new(16, 16).unwrap();
         let (red, blue) = (one(&mixer, rgb(31, 0, 0)), one(&mixer, rgb(0, 0, 31)));
-        let laid = |sheet, there| Laid {
-            loops: vec![lit(sheet, Over::Add, 1.0)],
-            there,
-        };
+        let laid = |sheet, there| laid(vec![lit(sheet, Over::Add, 1.0)], there);
         let point = |backgrounds: &[Laid]| drawn(&mixer, backgrounds).pixel(8, 8);
         near(point(&[laid(&red, 0.2)]), [51, 0, 0, 255]);
         let both = |there| point(&[laid(&red, 1.0), laid(&blue, there)]);
@@ -451,10 +582,7 @@ mod tests {
     fn a_loop_can_be_in_two_backgrounds_at_once() {
         let mixer = Mixer::new(16, 16).unwrap();
         let red = one(&mixer, rgb(31, 0, 0));
-        let laid = |strength, there| Laid {
-            loops: vec![lit(&red, Over::Add, strength)],
-            there,
-        };
+        let laid = |strength, there| laid(vec![lit(&red, Over::Add, strength)], there);
         let point = |backgrounds: &[Laid]| drawn(&mixer, backgrounds).pixel(8, 8);
         near(point(&[laid(1.0, 1.0), laid(1.0, 0.5)]), [255, 0, 0, 255]);
         near(point(&[laid(1.0, 1.0), laid(0.2, 0.5)]), [153, 0, 0, 255]);
@@ -467,7 +595,7 @@ mod tests {
         let [red, green, blue] = [rgb(31, 0, 0), rgb(0, 63, 0), rgb(0, 0, 31)];
         let picture = |sheet: &Sheet| {
             let loops = vec![lit(sheet, Over::Add, 1.0)];
-            drawn(&mixer, &[Laid { loops, there: 1.0 }])
+            drawn(&mixer, &[laid(loops, 1.0)])
         };
         // Twice as wide as high: a quarter is cut off on the left and on the right.
         let wide = blocks(&mixer, [64, 32], |column, _| match column {
@@ -498,7 +626,7 @@ mod tests {
         let mixer = Mixer::new(16, 16).unwrap();
         let point = |sheet: &Sheet| {
             let loops = vec![lit(sheet, Over::Add, 1.0)];
-            drawn(&mixer, &[Laid { loops, there: 1.0 }]).pixel(8, 8)
+            drawn(&mixer, &[laid(loops, 1.0)]).pixel(8, 8)
         };
         // Half transparent and white, as points and in blocks.
         let photo = mixer.sheet(facts([3, 2], Kind::Plain));
@@ -514,11 +642,150 @@ mod tests {
     #[test]
     fn a_picture_is_left_out_when_all_are_on_their_way() {
         let mixer = Mixer::new(16, 16).unwrap();
-        let mut away: Vec<_> = (0..crate::RING)
-            .map(|_| mixer.draw(&[]).unwrap().unwrap())
-            .collect();
-        assert!(mixer.draw(&[]).unwrap().is_none());
+        let draw = || mixer.draw(&[], &Now::default()).unwrap();
+        let mut away: Vec<_> = (0..crate::RING).map(|_| draw().unwrap()).collect();
+        assert!(draw().is_none());
         away.pop().unwrap().wait().unwrap();
-        assert!(mixer.draw(&[]).unwrap().is_some());
+        assert!(draw().is_some());
+    }
+
+    /// A drawing alone, at this moment.
+    fn live_at(mixer: &Mixer, drawing: Drawing, over: Over, strength: f32, now: &Now) -> Still {
+        let lit = Lit {
+            from: Source::Live(drawing),
+            over,
+            strength,
+        };
+        mixer.still(&[laid(vec![lit], 1.0)], now).unwrap()
+    }
+
+    /// Red, green and blue of the whole picture together, in steps of its points.
+    fn light(still: &Still) -> [f64; 3] {
+        let points = still.rgba.as_chunks::<4>().0;
+        let sum = |part: usize| {
+            points
+                .iter()
+                .map(|point| f64::from(point[part]))
+                .sum::<f64>()
+        };
+        [0, 1, 2].map(|part| sum(part) / points.len() as f64)
+    }
+
+    #[test]
+    fn every_drawing_has_the_colours_of_the_song_and_goes_on() {
+        let mixer = Mixer::new(192, 108).unwrap();
+        for drawing in Drawing::ALL {
+            let at = |way| {
+                let now = Now {
+                    way,
+                    ..Now::default()
+                };
+                live_at(&mixer, drawing, Over::Add, 1.0, &now)
+            };
+            let (still, later) = (at(20.0), at(21.0));
+            let [red, green, blue] = light(&still);
+            // Green is only in what is almost white.
+            assert!(red > 0.5 && blue > 0.5, "{drawing:?} {:?}", light(&still));
+            assert!(
+                green < red.max(blue) * 0.6,
+                "{drawing:?} {:?}",
+                light(&still)
+            );
+            assert!(still.rgba != later.rgba, "{drawing:?} stands still");
+            assert!(still.rgba == at(20.0).rgba, "{drawing:?} is not the same");
+        }
+    }
+
+    #[test]
+    fn a_drawing_answers_the_drums_and_a_full_sound() {
+        let mixer = Mixer::new(192, 108).unwrap();
+        let sum = |drawing, sound| {
+            let now = Now { sound, way: 20.0 };
+            let still = live_at(&mixer, drawing, Over::Add, 1.0, &now);
+            light(&still).iter().sum::<f64>()
+        };
+        let hit = Hits([
+            Some(Hit {
+                seconds: 0.15,
+                strength: 1.0,
+            }),
+            None,
+            None,
+            None,
+        ]);
+        let silence = Sound::SILENCE;
+        for drawing in Drawing::ALL {
+            let calm = sum(drawing, silence);
+            let full = Sound {
+                mood: 1.0,
+                ..silence
+            };
+            assert!(sum(drawing, full) > calm * 1.1, "{drawing:?} and the mood");
+            let drums = Sound {
+                kick: hit,
+                snare: hit,
+                ..silence
+            };
+            assert!(
+                sum(drawing, drums) > calm * 1.02,
+                "{drawing:?} and the drums"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wave_of_points_runs_out_from_the_middle() {
+        let mixer = Mixer::new(192, 108).unwrap();
+        // The light in a ring around the middle, by its distance in heights of the picture.
+        let ring = |seconds, from: f32, to: f32| {
+            let mut sound = Sound::SILENCE;
+            sound.kick.0[0] = Some(Hit {
+                seconds,
+                strength: 1.0,
+            });
+            let now = Now { sound, way: 20.0 };
+            let still = live_at(&mixer, Drawing::Rings, Over::Add, 1.0, &now);
+            let points = (0..192).flat_map(|x| (0..108).map(move |y| (x, y)));
+            let inside = points.filter(|(x, y)| {
+                let [x, y] = [*x as f32 - 95.5, *y as f32 - 53.5].map(|side| side / 108.0);
+                (from..to).contains(&x.hypot(y))
+            });
+            let lights =
+                inside.map(|(x, y)| still.pixel(x, y)[..3].iter().map(|p| u32::from(*p)).sum());
+            let lights: Vec<u32> = lights.collect();
+            lights.iter().sum::<u32>() / lights.len() as u32
+        };
+        let (near, far) = ((0.0, 0.2), (0.45, 0.65));
+        assert!(ring(0.05, near.0, near.1) > 3 * ring(0.05, far.0, far.1));
+        assert!(ring(0.4, far.0, far.1) > 3 * ring(0.4, near.0, near.1) / 2);
+    }
+
+    #[test]
+    fn a_drawing_is_laid_over_others_as_a_loop_is() {
+        let mixer = Mixer::new(64, 36).unwrap();
+        let now = Now {
+            way: 20.0,
+            ..Now::default()
+        };
+        let of = |over, strength| live_at(&mixer, Drawing::Aurora, over, strength, &now);
+        let whole = light(&of(Over::Add, 1.0));
+        // On black both ways are the same.
+        for (got, whole) in light(&of(Over::Screen, 0.5)).iter().zip(whole) {
+            assert!(
+                (got - whole / 2.0).abs() < 1.0,
+                "{got} is not half of {whole}"
+            );
+        }
+        assert_eq!(light(&of(Over::Add, 0.0)), [0.0; 3]);
+        // Over a loop which is all white nothing can be added.
+        let white = one(&mixer, rgb(31, 63, 31));
+        let aurora = Lit {
+            from: Source::Live(Drawing::Aurora),
+            over: Over::Screen,
+            strength: 1.0,
+        };
+        let both = laid(vec![lit(&white, Over::Add, 1.0), aurora], 1.0);
+        let both = mixer.still(&[both], &now).unwrap();
+        near(both.pixel(8, 8), [255; 4]);
     }
 }

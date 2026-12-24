@@ -7,7 +7,7 @@ mod behind;
 mod list;
 pub mod style;
 
-pub use behind::{backgrounds, loops};
+pub use behind::{backgrounds, lights};
 
 use crate::show;
 use std::ops::Range;

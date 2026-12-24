@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::testing::Folder;
+use serde_json::json;
 use ws_api::prepare::{Block, Change};
 
 const SONG: &str = r#"
@@ -307,7 +308,7 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     root.write("songs/900.toml", &text);
     let song = told(&bench, 900, false).unwrap();
     let lit = |file: &str, over, strength| Lit {
-        file: file.into(),
+        what: api::What::File(file.into()),
         over,
         strength,
     };
@@ -320,6 +321,13 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
         ],
     };
     assert_eq!(now, [expected]);
+
+    // What the page sends is what a song file says.
+    let json = serde_json::to_value(&now[0].loops[1]).unwrap();
+    assert_eq!(json["file"], "Dots.mov");
+    let rays = json!({ "live": "rays", "over": "add", "strength": 1.0 });
+    let rays: Lit = serde_json::from_value(rays).unwrap();
+    assert_eq!(rays.what, api::What::Live("rays".into()));
 
     // A phrase and a background at once.
     now[0].loops[1].strength = 0.25;
@@ -337,6 +345,18 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     };
     let written = changed(&bench, &library, 900, &nothing).unwrap();
     assert_eq!(written, text.replace("beats = 8", "beats = 6"));
+
+    // A drawing instead of a loop.
+    let mut drawn = told(&bench, 900, false).unwrap().backgrounds;
+    drawn[0].loops[0] = rays;
+    let changes = Draft {
+        backgrounds: Some(drawn.clone()),
+        ..nothing
+    };
+    let written = changed(&bench, &library, 900, &changes).unwrap();
+    assert!(written.contains("    { live = \"rays\" },\n"), "{written}");
+    root.write("songs/900.toml", &written);
+    assert_eq!(told(&bench, 900, false).unwrap().backgrounds, drawn);
 }
 
 #[test]
@@ -406,26 +426,65 @@ async fn the_small_picture_and_the_film_of_a_loop_are_pictures() {
     jpeg(small(shared.clone(), Path("red.mov".into())).await).await;
     let none = small(shared.clone(), Path("blue.mov".into())).await;
     assert_eq!(none.status(), StatusCode::NOT_FOUND);
-    let turn = Query(Turn { wait: false });
-    jpeg(film_behind(shared, turn, Json(vec![])).await.unwrap()).await;
+    let turn = Turn { wait: false };
+    let alone = Alone {
+        bpm: 90.0,
+        colours: named(),
+        ..Alone::default()
+    };
+    let film = async |alone| film_behind(shared.clone(), Query(Turn { ..turn }), Json(alone)).await;
+    jpeg(film(alone.clone()).await.unwrap()).await;
+    let no_tempo = Alone {
+        bpm: 0.0,
+        ..alone.clone()
+    };
+    let refused = film(no_tempo).await.unwrap_err();
+    assert_eq!(refused, "the tempo is 0 beats a minute".to_string().into());
+    let no_colour = Alone {
+        colours: api::Colours::default(),
+        ..alone
+    };
+    let refused = film(no_colour).await.unwrap_err();
+    let why = "a colour is written as #rrggbb, not \"\"".to_string();
+    assert_eq!(refused, why.into());
+
+    let of = async |name: &str| drawing(shared.clone(), Path(name.into()), Query(named())).await;
+    jpeg(of("waves").await.unwrap()).await;
+    assert_eq!(of("nothing").await.unwrap().status(), StatusCode::NOT_FOUND);
 }
 
 #[test]
 fn what_the_page_shows_behind_is_a_background_or_nothing() {
     let one = Lit {
-        file: "Neon.mov".into(),
+        what: api::What::File("Neon.mov".into()),
         strength: 1.0,
         ..Lit::default()
     };
-    assert_eq!(lit(&[]), Ok(vec![]));
-    assert_eq!(lit(&vec![one.clone(); 4]).map(|loops| loops.len()), Ok(4));
-    let refused = |loops: &[Lit]| lit(loops).unwrap_err();
+    assert_eq!(lights(&[]), Ok(vec![]));
+    assert_eq!(lights(&vec![one.clone(); 4]).map(|all| all.len()), Ok(4));
+    let refused = |all: &[Lit]| lights(all).unwrap_err();
     let too_many = "it needs one to 4 loops".to_string();
     assert_eq!(refused(&vec![one.clone(); 5]), too_many.into());
     let path = Lit {
-        file: "../config.toml".into(),
-        ..one
+        what: api::What::File("../config.toml".into()),
+        ..one.clone()
     };
     let no_name = "\"../config.toml\" is not the name of a file".to_string();
     assert_eq!(refused(&[path]), no_name.into());
+    let nobody = Lit {
+        what: api::What::Live("ray".into()),
+        ..one
+    };
+    let unknown = "there is no drawing \"ray\"".to_string();
+    assert_eq!(refused(&[nobody]), unknown.into());
+}
+
+/// Colours as the page sends them.
+fn named() -> api::Colours {
+    let [light, second, letters] = ["#ff8000", "#00ff00", "#ffffff"].map(String::from);
+    api::Colours {
+        light,
+        second,
+        letters,
+    }
 }

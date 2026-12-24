@@ -98,6 +98,7 @@ mod tests {
                     key,
                     has_phrases,
                     backgrounds: Arc::default(),
+                    colours: ws_model::Colours::default(),
                 },
             )
         };

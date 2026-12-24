@@ -22,7 +22,7 @@ use serde_json::json;
 use std::sync::Arc;
 use ws_api::prepare::Poster;
 use ws_api::{EngineState, EventState, Status};
-use ws_model::{Theme, Track};
+use ws_model::{Colours, Drawing, Theme, Track};
 use ws_rig::presenter::Presentation;
 
 /// Pictures of loops in one answer.
@@ -314,7 +314,8 @@ impl Tools {
 
     /// The loops and photos that a background can be made of (`[[background]]` in the guide): the
     /// name of the file, how fast it is (`subtle`, `slow`, `medium`, `fast`, `hyper`) and the
-    /// colour of most of its light. Look at some of them with `show_loops` before you choose.
+    /// colour of most of its light. The first ones are drawings (`live`): they have the colours of
+    /// the song and move with the band. Look at some of them with `show_loops` before you choose.
     #[tool(annotations(read_only_hint = true))]
     async fn loops(
         &self,
@@ -323,10 +324,16 @@ impl Tools {
         let words = words.to_lowercase();
         let words: Vec<&str> = words.split_whitespace().collect();
         let loops = self.bench.films().loops();
-        let files = loops.files.iter().filter(|file| {
-            let name = file.name.to_lowercase();
+        let fits = |name: &str| {
+            let name = name.to_lowercase();
             words.iter().all(|word| name.contains(word))
+        };
+        let drawings = Drawing::ALL.into_iter();
+        let drawings = drawings.filter(|one| fits(&format!("{} {}", one.name(), one.label())));
+        let drawings = drawings.map(|one| {
+            json!({ "live": one.name(), "label": one.label(), "about": one.about() }).to_string()
         });
+        let files = loops.files.iter().filter(|file| fits(&file.name));
         let files = files.map(|file| {
             let mut told = json!({ "file": file.name, "pace": file.pace, "colour": file.shade });
             if let Some(trouble) = &file.trouble {
@@ -343,12 +350,14 @@ impl Tools {
         Ok([told]
             .into_iter()
             .chain(loops.errors)
+            .chain(drawings)
             .chain(files)
             .collect::<Vec<_>>()
             .join("\n"))
     }
 
-    /// A small picture of each of these loops, to choose by.
+    /// A small picture of each of these loops, to choose by. A drawing is named as after `live`,
+    /// and has the colours of the event here.
     #[tool(annotations(read_only_hint = true))]
     async fn show_loops(
         &self,
@@ -362,6 +371,17 @@ impl Tools {
         }
         let mut all = Vec::new();
         for name in names {
+            if let Some(drawing) = Drawing::named(&name) {
+                let draw = move |bench: &Bench| {
+                    let theme = bench.open()?.1;
+                    let colours = Colours::from(&theme.theme().style);
+                    bench.drawing(drawing, colours)
+                };
+                let jpeg = BASE64_STANDARD.encode(self.work(draw).await?);
+                all.push(ContentBlock::text(name));
+                all.push(ContentBlock::image(jpeg, "image/jpeg"));
+                continue;
+            }
             let seen = self.bench.films().seen(&name);
             match seen.as_deref() {
                 Some(Ok(seen)) => {

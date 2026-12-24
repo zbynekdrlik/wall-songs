@@ -4,8 +4,8 @@
 use super::look::{differ, take};
 use std::collections::BTreeSet;
 use ws_api::prepare::{
-    Background, Block, Change, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook, Phrase,
-    Property, Question, Shape, Song, Track, Used,
+    Alone, Background, Block, Change, Colours, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook,
+    Phrase, Property, Question, Shape, Song, Track, Used, What,
 };
 
 /// More loops than this over each other are one grey light.
@@ -269,27 +269,51 @@ impl Work {
         self.backgrounds.iter().find(|one| one.number == number)
     }
 
+    /// The colours of the drawings behind the song.
+    pub fn colours(&self) -> Colours {
+        let Look {
+            glow,
+            accent,
+            colour,
+            ..
+        } = self.look();
+        Colours {
+            light: glow.clone(),
+            second: accent.clone(),
+            letters: colour.clone(),
+        }
+    }
+
+    /// The question for the film of a background without a text.
+    pub fn alone(&self, number: u16) -> Option<Alone> {
+        Some(Alone {
+            loops: self.background(number)?.loops.clone(),
+            bpm: self.song().bpm,
+            colours: self.colours(),
+        })
+    }
+
     fn loops(&mut self, number: u16) -> Option<&mut Vec<Lit>> {
         let one = self.backgrounds.iter_mut().find(|one| one.number == number);
         one.map(|one| &mut one.loops)
     }
 
-    /// Another loop at a place of a background, with the light of the one before; without a place
-    /// it comes over the others. A new one fills only what is dark, and the first one is whole.
-    pub fn hang(&mut self, number: u16, place: Option<usize>, file: String) {
+    /// Something else at a place of a background, as strong as the one before; without a place it
+    /// comes over the others. A new one fills only what is dark, and the first one is whole.
+    pub fn hang(&mut self, number: u16, place: Option<usize>, what: What) {
         let Some(loops) = self.loops(number) else {
             return;
         };
         match place {
             Some(place) => {
                 if let Some(lit) = loops.get_mut(place) {
-                    lit.file = file;
+                    lit.what = what;
                 }
             }
             None if loops.len() < LOOPS => {
                 let is_first = loops.is_empty();
                 loops.push(Lit {
-                    file,
+                    what,
                     over: if is_first { Over::Add } else { Over::Screen },
                     strength: if is_first { 1.0 } else { 0.5 },
                 });
@@ -298,14 +322,14 @@ impl Work {
         }
     }
 
-    /// How strong a loop is, from 0 to 1.
+    /// How strong a light is, from 0 to 1.
     pub fn dim(&mut self, number: u16, place: usize, strength: f32) {
         if let Some(lit) = self.loops(number).and_then(|loops| loops.get_mut(place)) {
             lit.strength = strength;
         }
     }
 
-    /// Takes a loop away; a background without one goes as a whole.
+    /// Takes a light away; a background without one goes as a whole.
     pub fn take_down(&mut self, number: u16, place: usize) {
         if let Some(loops) = self.loops(number)
             && place < loops.len()
@@ -315,8 +339,8 @@ impl Work {
         self.backgrounds.retain(|one| !one.loops.is_empty());
     }
 
-    /// A new background of one loop, with the first number that is free. Returns the number.
-    pub fn begin(&mut self, file: String) -> u16 {
+    /// A new background of one light, with the first number that is free. Returns the number.
+    pub fn begin(&mut self, what: What) -> u16 {
         let is_free = |number: &u16| self.background(*number).is_none();
         let number = (1..).find(is_free).unwrap_or(u16::MAX);
         self.backgrounds.push(Background {
@@ -324,7 +348,7 @@ impl Work {
             loops: Vec::new(),
         });
         self.backgrounds.sort_by_key(|one| one.number);
-        self.hang(number, None, file);
+        self.hang(number, None, what);
         number
     }
 
@@ -721,9 +745,13 @@ mod tests {
         assert_eq!(work, before);
     }
 
-    fn lit(file: &str, over: Over, strength: f32) -> Lit {
+    fn file(name: &str) -> What {
+        What::File(name.into())
+    }
+
+    fn lit(name: &str, over: Over, strength: f32) -> Lit {
         Lit {
-            file: file.into(),
+            what: file(name),
             over,
             strength,
         }
@@ -746,9 +774,9 @@ mod tests {
         let mut work = Work::new(behind());
         assert!(!work.unsaved(), "another order is no change");
         assert_eq!(work.draft().backgrounds, None);
-        work.hang(3, None, "Dots.mov".into());
+        work.hang(3, None, file("Dots.mov"));
         work.dim(3, 1, 0.25);
-        work.hang(3, Some(0), "Fire.mov".into());
+        work.hang(3, Some(0), file("Fire.mov"));
         let fire = vec![
             lit("Fire.mov", Over::Add, 1.0),
             lit("Dots.mov", Over::Screen, 0.25),
@@ -759,17 +787,19 @@ mod tests {
         assert!(work.draft().changes.is_empty());
 
         // The first number that is free.
-        assert_eq!(work.begin("Sea.mov".into()), 2);
-        assert_eq!(work.begin("Sky.mov".into()), 4);
+        assert_eq!(work.begin(file("Sea.mov")), 2);
+        assert_eq!(work.begin(What::Live("rays".into())), 4);
         let numbers = |work: &Work| {
             let all = work.backgrounds().iter();
             all.map(|one| one.number).collect::<Vec<_>>()
         };
         assert_eq!(numbers(&work), [1, 2, 3, 4]);
+        let rays = &work.background(4).unwrap().loops;
+        assert_eq!(rays[0].what, What::Live("rays".into()));
         let sea = &work.background(2).unwrap().loops;
         assert_eq!(*sea, [lit("Sea.mov", Over::Add, 1.0)]);
         for _ in 0..LOOPS {
-            work.hang(2, None, "Dots.mov".into());
+            work.hang(2, None, file("Dots.mov"));
         }
         assert_eq!(work.background(2).unwrap().loops.len(), LOOPS);
 
@@ -781,8 +811,8 @@ mod tests {
         assert_eq!(work.background(3).unwrap().loops, fire[1..]);
         // Nobody changes what is not there.
         let before = work.clone();
-        work.hang(9, None, "x".into());
-        work.hang(1, Some(5), "x".into());
+        work.hang(9, None, file("x"));
+        work.hang(1, Some(5), file("x"));
         work.dim(1, 5, 0.0);
         work.take_down(1, 5);
         let behind_the_last = work.background(1).unwrap().loops.len();

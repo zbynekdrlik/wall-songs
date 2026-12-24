@@ -8,6 +8,7 @@
 
 pub mod looks;
 
+use crate::backcloth::Band;
 use crate::bench::{Behind, Bench, Film, OFF, Phrase, alone, parse};
 use crate::board::Board;
 use crate::change::{self, apply, track};
@@ -23,11 +24,13 @@ use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
 use tracing::info;
 use ws_api::prepare::{
-    self as api, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion, Question, Shape,
-    Songs, Spot, Used, film as names,
+    self as api, Alone, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion, Question,
+    Shape, Songs, Spot, Used, film as names,
 };
 use ws_api::{PowerState, Readiness};
-use ws_model::{Background, Block, Blocks, Loop, Over, Song, Theme, Track};
+use ws_model::{
+    Background, Block, Blocks, Colour, Colours, Drawing, Light, Over, Song, Theme, Track, What,
+};
 
 /// Why something is not done.
 #[derive(Debug, PartialEq, Eq)]
@@ -95,6 +98,7 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>) -> Router {
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
         .route("/api/prepare/loops/{name}", get(small))
+        .route("/api/prepare/drawings/{name}", get(drawing))
         .merge(looks::router())
         .with_state(Shared { board, bench })
 }
@@ -168,7 +172,7 @@ async fn film(
             track: track(question.track),
             number: question.number,
             beat: None,
-            behind: Behind::Loops(lit(&question.behind)?),
+            behind: Behind::Lights(lights(&question.behind)?),
         };
         Ok(bench.film(&phrase, turn)?)
     });
@@ -179,20 +183,35 @@ async fn film(
 async fn film_behind(
     State(shared): State<Shared>,
     Query(Turn { wait }): Query<Turn>,
-    Json(behind): Json<Vec<Lit>>,
+    Json(alone): Json<Alone>,
 ) -> Result<Response, Refused> {
     let turn = shared.bench.turn(wait);
     let film = work(shared.bench, move |bench| {
-        Ok(bench.film_behind(&lit(&behind)?, turn)?)
+        let bpm = alone.bpm;
+        if !(bpm.is_finite() && bpm > 0.0) {
+            return Err(format!("the tempo is {bpm} beats a minute").into());
+        }
+        let colours = colours(&alone.colours)?;
+        let band = Band { bpm, colours };
+        Ok(bench.film_behind(&lights(&alone.loops)?, band, turn)?)
     });
     Ok(sheet(film.await?))
 }
 
-/// Loops as the page wants to see them; none at all is black.
-fn lit(loops: &[Lit]) -> Result<Vec<Loop>, Refused> {
+fn colours(named: &api::Colours) -> Result<Colours, Refused> {
+    let colour = |text: &str| Colour::try_from(text.to_string()).map_err(|e| e.to_string());
+    Ok(Colours {
+        light: colour(&named.light)?,
+        second: colour(&named.second)?,
+        letters: colour(&named.letters)?,
+    })
+}
+
+/// Lights as the page wants to see them; none at all is black.
+fn lights(lights: &[Lit]) -> Result<Vec<Light>, Refused> {
     let one = Background {
         number: 1,
-        loops: change::loops(loops),
+        loops: change::lights(lights)?,
     };
     match one.problem().filter(|_| !one.loops.is_empty()) {
         Some(why) => Err(why.into()),
@@ -209,18 +228,37 @@ async fn loops(State(shared): State<Shared>) -> Json<Loops> {
 async fn small(State(shared): State<Shared>, Path(name): Path<String>) -> Response {
     let seen = shared.bench.films().seen(&name);
     match seen.as_deref() {
-        Some(Ok(seen)) => {
-            let kind = [
-                (header::CONTENT_TYPE, "image/jpeg"),
-                (
-                    header::CACHE_CONTROL,
-                    "private, max-age=31536000, immutable",
-                ),
-            ];
-            (kind, seen.jpeg.clone()).into_response()
-        }
+        Some(Ok(seen)) => jpeg(seen.jpeg.clone()),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+fn jpeg(jpeg: Vec<u8>) -> Response {
+    let kind = [
+        (header::CONTENT_TYPE, "image/jpeg"),
+        (
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        ),
+    ];
+    (kind, jpeg).into_response()
+}
+
+/// The small picture of a drawing in the colours of a song. The page asks for it with its own
+/// version: another one can draw it in another way.
+async fn drawing(
+    State(shared): State<Shared>,
+    Path(name): Path<String>,
+    Query(named): Query<api::Colours>,
+) -> Result<Response, Refused> {
+    let Some(drawing) = Drawing::named(&name) else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
+    let colours = colours(&named)?;
+    let drawn = work(shared.bench, move |bench| {
+        Ok(bench.drawing(drawing, colours)?)
+    });
+    Ok(jpeg(drawn.await?))
 }
 
 async fn save(
@@ -376,8 +414,11 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
 }
 
 fn backgrounds(song: &Song) -> Vec<api::Background> {
-    let lit = |one: &ws_model::Loop| Lit {
-        file: one.file.clone(),
+    let lit = |one: &Light| Lit {
+        what: match &one.what {
+            What::File(file) => api::What::File(file.clone()),
+            What::Live(drawing) => api::What::Live(drawing.name().into()),
+        },
         over: match one.over {
             Over::Add => api::Over::Add,
             Over::Screen => api::Over::Screen,
