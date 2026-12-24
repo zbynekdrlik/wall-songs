@@ -53,6 +53,7 @@ impl Status {
             self.of_the_stream_behind(),
             self.of_the_backgrounds(),
             self.of_the_port(),
+            self.of_the_wall(),
             self.of_the_computer_with_ableton(),
             self.of_presenter(),
             // A text that is missing is worse than one that moves without the band.
@@ -107,6 +108,22 @@ impl Status {
             what: "Pozadie skladby chýba",
             why: Some(notes.join(", ")),
         })
+    }
+
+    /// Whoever wants wall-songs on the wall does not get it, or could not.
+    fn of_the_wall(&self) -> Option<Trouble> {
+        let wall = self.wall.as_ref()?;
+        let (what, why) = match (&wall.error, wall.shows) {
+            (Some(error), _) => ("Prepínač steny nefunguje", Some(error.clone())),
+            (None, None) => ("Prepínač steny nebeží", None),
+            (None, Some(_)) if wall.waits => {
+                let why = "wall-songs sa ukáže, keď bude 10 sekúnd vysielať bez prerušenia";
+                ("Na stene je Resolume", Some(why.into()))
+            }
+            (None, Some(_)) => return None,
+        };
+        let health = Health::Warn;
+        Some(Trouble { health, what, why })
     }
 
     fn slow(&self, rate: f32) -> String {

@@ -1,0 +1,86 @@
+//! How the small programs beside the service begin: `NAME [--root DIR]` and `NAME --version`.
+
+use crate::default_root;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Debug, PartialEq)]
+enum Asked {
+    Work(PathBuf),
+    Version,
+}
+
+/// `None` when it is not known what is asked.
+fn asked(arguments: &[&str]) -> Option<Asked> {
+    Some(match arguments {
+        [] => Asked::Work(default_root()),
+        ["--root", root] => Asked::Work(root.into()),
+        ["--version"] => Asked::Version,
+        _ => return None,
+    })
+}
+
+/// The whole program. `work` gets the root folder and says why it ended.
+pub fn main(name: &str, work: impl FnOnce(&Path) -> Result<(), String>) -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let done = match asked(&words) {
+        Some(Asked::Work(root)) => work(&root),
+        Some(Asked::Version) => writeln!(std::io::stdout(), "{VERSION}").map_err(|e| e.to_string()),
+        None => {
+            eprintln!("{name} [--root DIR]\n{name} --version");
+            return ExitCode::from(2);
+        }
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Holds the file until it is dropped or the program `name` ends; `Err` while another one has it.
+pub fn alone(name: &str, path: &Path) -> Result<File, String> {
+    let file = File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    file.try_lock().map_err(|e| {
+        let path = path.display();
+        format!("{name} is running already, or {path} cannot be locked: {e}")
+    })?;
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_arguments_it_works_in_the_usual_folder() {
+        assert_eq!(asked(&[]), Some(Asked::Work(default_root())));
+        let root = asked(&["--root", "/x"]);
+        assert_eq!(root, Some(Asked::Work("/x".into())));
+        assert_eq!(asked(&["--version"]), Some(Asked::Version));
+        assert_eq!((asked(&["--root"]), asked(&["x"])), (None, None));
+    }
+
+    #[test]
+    fn only_one_can_have_the_file() {
+        let path = std::env::temp_dir().join(format!("ws-alone-{}", std::process::id()));
+        let first = alone("x", &path).unwrap();
+        let second = alone("x", &path).unwrap_err();
+        assert!(second.contains("x is running already"), "{second}");
+        drop(first);
+        assert!(alone("x", &path).is_ok(), "the first one has ended");
+        std::fs::remove_file(&path).unwrap();
+        let nowhere = alone("x", &path.join("file")).unwrap_err();
+        assert!(
+            nowhere.starts_with(&path.display().to_string()),
+            "{nowhere}"
+        );
+    }
+}

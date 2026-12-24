@@ -18,6 +18,11 @@ pub enum NdiError {
         name: String,
         source: grafton_ndi::Error,
     },
+    #[error("the NDI stream {name:?} cannot be pointed to: {source}")]
+    Point {
+        name: String,
+        source: grafton_ndi::Error,
+    },
     #[error("NDI refused a picture: {0}")]
     Send(#[source] grafton_ndi::Error),
 }
@@ -32,6 +37,18 @@ pub struct Frame<'a> {
     pub rgba: &'a [u8],
 }
 
+/// Loads the runtime: `library` when given, otherwise the installed one (next to the exe,
+/// `NDI_RUNTIME_DIR_V6`, system). Returns the text of its version too.
+pub(crate) fn start(library: Option<&Path>) -> Result<(Ndi, String), NdiError> {
+    let options = match library {
+        Some(path) => RuntimeOptions::new().library_path(path),
+        None => RuntimeOptions::new(),
+    };
+    let runtime = Runtime::select(&options).map_err(NdiError::NoRuntime)?;
+    let ndi = runtime.initialize().map_err(NdiError::NoRuntime)?;
+    Ok((ndi, runtime.info().raw_version().to_string()))
+}
+
 pub struct Stream {
     sender: Sender,
     runtime: String,
@@ -40,14 +57,9 @@ pub struct Stream {
 
 impl Stream {
     /// Opens the source `name` with `fps` pictures a second. The runtime is `library` when given,
-    /// otherwise the installed one (next to the exe, `NDI_RUNTIME_DIR_V6`, system).
+    /// otherwise the installed one.
     pub fn open(name: &str, fps: u32, library: Option<&Path>) -> Result<Stream, NdiError> {
-        let options = match library {
-            Some(path) => RuntimeOptions::new().library_path(path),
-            None => RuntimeOptions::new(),
-        };
-        let runtime = Runtime::select(&options).map_err(NdiError::NoRuntime)?;
-        let ndi: Ndi = runtime.initialize().map_err(NdiError::NoRuntime)?;
+        let (ndi, runtime) = start(library)?;
         let open = |source| NdiError::Open {
             name: name.into(),
             source,
@@ -60,7 +72,7 @@ impl Stream {
         let sender = Sender::new(&ndi, &options).map_err(open)?;
         Ok(Stream {
             sender,
-            runtime: runtime.info().raw_version().to_string(),
+            runtime,
             rate,
         })
     }

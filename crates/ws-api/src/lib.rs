@@ -1,16 +1,18 @@
 //! What wall-songs says about itself: `GET /api/status` and every message of `GET /api/ws`.
 //! The service fills it; the page and the tray read it. What the page `/live` shows and what is
-//! tapped there is in [`live`], what is wrong in [`troubles`], and what the pages for preparation
-//! say and hear in [`prepare`].
+//! tapped there is in [`live`], which program is on the wall in [`wall`], what is wrong in
+//! [`troubles`], and what the pages for preparation say and hear in [`prepare`].
 
 mod live;
 pub mod prepare;
 mod troubles;
+mod wall;
 
 pub use live::{ChosenBy, Line, Live, Place, Source, Tap};
 pub use rig_service::PowerState;
 use serde::{Deserialize, Serialize};
 pub use troubles::{Health, Trouble};
+pub use wall::{Show, Wall};
 
 /// The port of the service unless its configuration says otherwise.
 pub const DEFAULT_PORT: u16 = 8940;
@@ -19,7 +21,7 @@ pub const DEFAULT_PORT: u16 = 8940;
 pub struct Status {
     pub version: String,
     pub uptime_s: u64,
-    /// Off: nothing is drawn, sent or listened to, and all but `https` says nothing.
+    /// Off: nothing is drawn, sent or listened to, and all but `https` and `wall` says nothing.
     #[serde(default)]
     pub state: PowerState,
     pub engine: Engine,
@@ -38,6 +40,9 @@ pub struct Status {
     /// `None` when the configuration has no public name.
     #[serde(default)]
     pub https: Option<Https>,
+    /// `None` when the configuration has no sources for the wall.
+    #[serde(default)]
+    pub wall: Option<Wall>,
 }
 
 impl Status {
@@ -483,6 +488,7 @@ mod tests {
             songs: Songs::default(),
             event: Event::default(),
             https: None,
+            wall: None,
         }
     }
 

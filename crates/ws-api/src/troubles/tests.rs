@@ -1,7 +1,8 @@
 use super::*;
 use crate::SoundState;
 use crate::{
-    Backgrounds, Engine, Event, Link, Midi, Output, PowerState, Presenter, Recording, Sound,
+    Backgrounds, Engine, Event, Link, Midi, Output, PowerState, Presenter, Recording, Show, Sound,
+    Wall,
 };
 
 /// Everything as it should be.
@@ -97,7 +98,7 @@ fn a_wall_without_its_background_still_has_its_texts() {
             status.backgrounds = Some(behind);
         })
     };
-    let warn = |sentence| one(Health::Warn, sentence);
+    let warn = |sentence: &str| one(Health::Warn, sentence);
     assert_eq!(with(|_| {}), []);
     assert_eq!(with(|b| b.output.rate = None), [], "it is just beginning");
     assert_eq!(with(|b| b.state = EngineState::Starting), []);
@@ -328,6 +329,40 @@ fn a_recording_that_somebody_wants_and_does_not_get_is_told() {
             expected("no room")
         );
     }
+}
+
+#[test]
+fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
+    let on = |wall: Wall| after(|status| status.wall = Some(wall));
+    let warn = |sentence: &str| one(Health::Warn, sentence);
+    for (wish, shows) in [
+        (Show::Resolume, Show::Resolume),
+        (Show::WallSongs, Show::WallSongs),
+        // The tap has just come.
+        (Show::WallSongs, Show::Resolume),
+    ] {
+        let wall = Wall {
+            wish,
+            shows: Some(shows),
+            ..Wall::default()
+        };
+        assert_eq!(on(wall), []);
+    }
+    let waits = Wall {
+        wish: Show::WallSongs,
+        waits: true,
+        shows: Some(Show::Resolume),
+        ..Wall::default()
+    };
+    let why = "wall-songs sa ukáže, keď bude 10 sekúnd vysielať bez prerušenia";
+    assert_eq!(on(waits), warn(&format!("Na stene je Resolume: {why}")));
+    let nobody = Wall::default();
+    assert_eq!(on(nobody), warn("Prepínač steny nebeží"));
+    let broken = Wall {
+        error: Some("no NDI".into()),
+        ..Wall::default()
+    };
+    assert_eq!(on(broken), warn("Prepínač steny nefunguje: no NDI"));
 }
 
 #[test]

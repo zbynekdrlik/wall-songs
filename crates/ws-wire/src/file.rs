@@ -1,5 +1,6 @@
 //! Files that one program writes and others read at any time.
 
+use serde::de::DeserializeOwned;
 use std::fs::File;
 use std::io::{ErrorKind, Result, Write};
 use std::path::Path;
@@ -52,6 +53,17 @@ fn fill(mut file: File, text: &[u8]) -> Result<()> {
     file.sync_all()
 }
 
+/// The part of `config.toml` that a program needs; a missing file is an empty one. The rest of it
+/// belongs to the service, which may be newer and have keys that are not known here.
+pub fn config<T: DeserializeOwned>(root: &Path) -> std::result::Result<T, String> {
+    let text = match std::fs::read_to_string(root.join("config.toml")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("config.toml: {e}")),
+    };
+    toml::from_str(&text).map_err(|e| format!("config.toml: {}", e.message()))
+}
+
 /// A time that can stand in the name of a file on every system; a later one is sorted after it.
 pub fn stamp(at: OffsetDateTime) -> String {
     let (hour, minute, second, micro) = at.time().as_hms_micro();
@@ -84,6 +96,29 @@ mod tests {
             "2001-09-09T01-46-99.000042Z",
         ] {
             assert_eq!(stamped(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_missing_configuration_is_an_empty_one_and_a_broken_one_is_told() {
+        #[derive(Debug, PartialEq, serde::Deserialize)]
+        struct Part {
+            port: Option<u16>,
+        }
+        let root = std::env::temp_dir().join(format!("ws-file-config-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(config(&root), Ok(Part { port: None }));
+        let file = root.join("config.toml");
+        std::fs::write(&file, "port = 9000\nfps = 50").unwrap();
+        assert_eq!(config(&root), Ok(Part { port: Some(9000) }));
+        std::fs::write(&file, "port = \"x\"").unwrap();
+        let broken = config::<Part>(&root).unwrap_err();
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let folder = config::<Part>(&root).unwrap_err();
+        std::fs::remove_dir_all(&root).unwrap();
+        for error in [broken, folder] {
+            assert!(error.starts_with("config.toml: "), "{error}");
         }
     }
 
