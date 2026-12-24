@@ -280,7 +280,7 @@ textarea {
 .shade.none { --shade: #c9ccd6; }
 /* The loops of a background. */
 .strip { display: flex; gap: 4px; }
-.strip img, .strip .dark { width: 72px; }
+.strip img, .strip .dark { flex: 0 1 72px; min-width: 0; }
 .strip img, .strip .dark, .layer > img, .layer > .dark, .tile img, .tile .dark {
   display: block;
   aspect-ratio: 16 / 9;
@@ -371,6 +371,7 @@ input[type="search"] {
   /* The gallery stands beside the film. */
   .behind { grid-template-columns: minmax(190px, 1fr) 4.2fr; }
   .behind .side { position: sticky; top: 0; }
+  .behind .line { grid-template-columns: 24px minmax(0, 1fr); }
   .behind .phrases { position: static; max-height: calc(100vh - 200px); }
   .behind .work { grid-template-columns: minmax(0, 480px) minmax(300px, 1fr); }
   .behind .film { position: static; }
