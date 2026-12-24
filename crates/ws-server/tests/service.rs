@@ -752,6 +752,11 @@ fn an_ai_changes_the_song_on_the_wall_and_a_page_of_a_stranger_does_not() {
 #[test]
 fn under_a_public_name_there_are_pages_but_no_tools_for_an_ai() {
     let root = Root::new("public");
+    let config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    // Nobody can show a certificate here, and the tunnel does not need one.
+    let port = https::other_free_port(root.port);
+    let tls = format!("[tls]\nname = \"songs.example.com\"\nport = {port}");
+    root.write("config.toml", &format!("{config}\n{tls}"));
     let mut service = root.start();
     service.until(|s| s.engine.pictures > 0);
     let ask = |method: &str, path: &str, host: &str| {
@@ -773,6 +778,7 @@ fn under_a_public_name_there_are_pages_but_no_tools_for_an_ai() {
     }
     for page in ["/", "/prepare", "/api/status"] {
         assert_eq!(ask("GET", page, "songs.example.com"), "200", "{page}");
+        assert_eq!(ask("GET", page, "songs.example.org"), "421", "{page}");
     }
 }
 

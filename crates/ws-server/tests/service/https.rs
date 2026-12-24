@@ -77,7 +77,7 @@ impl Site {
 }
 
 /// Another one than that of the page, and where no other test looks for one ([`free_port`]).
-fn other_free_port(port: u16) -> u16 {
+pub fn other_free_port(port: u16) -> u16 {
     let free = |port: &u16| TcpListener::bind(("127.0.0.1", *port)).is_ok();
     (port - 10_000..20_000).find(free).expect("a free port")
 }
