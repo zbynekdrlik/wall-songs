@@ -304,6 +304,10 @@ Describe 'Wait-WallSongs' {
             $global:answers.Count | Should -Be 0
         }
     }
+    It 'does not wait for the switch while the wall takes Resolume itself' {
+        Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null; direct = $true }
+        Get-WallText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be 'takes Resolume itself'
+    }
     It 'does not ask a version from before the ears about them' {
         Add-Answer ''
         Get-SoundText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be ''

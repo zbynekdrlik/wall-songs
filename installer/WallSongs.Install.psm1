@@ -333,6 +333,7 @@ function Get-WallText($Status) {
     foreach ($text in $Status.wall.shows, $Status.wall.error) {
         if ($text) { return "$text" }
     }
+    if ($Status.wall.PSObject.Properties['direct'] -and $Status.wall.direct) { return 'takes Resolume itself' }
     'missing'
 }
 

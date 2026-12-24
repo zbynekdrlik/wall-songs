@@ -6,6 +6,7 @@ use ws_api::{Show, Status, Wall};
 /// What the operator has to know before a tap.
 pub fn said(wall: &Wall) -> &'static str {
     match wall.shows {
+        None if wall.direct => "Stena berie Resolume priamo. Prepnúť sa zatiaľ nedá.",
         None if wall.error.is_some() => "Prepnúť sa teraz nedá. Na stene ostáva to, čo tam je.",
         None => "Prepínač nebeží. Na stene ostáva to, čo tam bolo naposledy.",
         // The lights may take what is behind the texts from there on their own.
@@ -43,6 +44,8 @@ pub fn OnTheWall(
     let there = Memo::new(move |_| wall.with(Option::is_some));
     let wish = Memo::new(move |_| wall.with(|wall| wall.as_ref().map(|wall| wall.wish)));
     let said = move || wall.with(|wall| wall.as_ref().map(said));
+    // A tap would only count later, when nobody thinks of it any more.
+    let direct = Memo::new(move |_| wall.with(|wall| wall.as_ref().is_some_and(|w| w.direct)));
     let button = move |name: &'static str, one: Show| {
         let sends = Memo::new(move |_| wall.with(|wall| sends(wall.as_ref()?, one)));
         let class = move || match sends.get() {
@@ -51,6 +54,7 @@ pub fn OnTheWall(
         };
         view! {
             <button
+                disabled=direct
                 aria-pressed=move || if wish.get() == Some(one) { "true" } else { "false" }
                 on:click=move |_| show.run(one)
             >
@@ -90,6 +94,13 @@ mod tests {
         let (resolume, ours) = (Some(Show::Resolume), Some(Show::WallSongs));
         for (wall, begin) in [
             (wall(None, [0, 0], false), "Prepínač nebeží."),
+            (
+                Wall {
+                    direct: true,
+                    ..Wall::default()
+                },
+                "Stena berie Resolume priamo.",
+            ),
             (
                 Wall {
                     error: Some("no NDI".into()),

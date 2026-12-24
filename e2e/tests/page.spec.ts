@@ -350,7 +350,7 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   await beside.goto(idle.url);
   await beside.evaluate(() => {
     const socket = new WebSocket(`ws://${location.host}/api/wall/ws`);
-    const told = { shows: "resolume", receivers: [1, 1], resolume: true, error: null };
+    const told = { shows: "resolume", receivers: [1, 1], resolume: true, direct: false, error: null };
     socket.onmessage = (message) => {
       told.shows = JSON.parse(message.data).show;
       socket.send(JSON.stringify(told));
@@ -382,9 +382,19 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   await resolume.click();
   await expect(resolume).toHaveAttribute("aria-pressed", "true");
 
+  // Resolume still has the names of the wall.
+  await beside.evaluate(() => {
+    const { socket, told } = window as unknown as { socket: WebSocket; told: object };
+    Object.assign(told, { shows: null, direct: true });
+    socket.onmessage = () => socket.send(JSON.stringify(told));
+  });
+  await expect(wall).toContainText("Stena berie Resolume priamo");
+  await expect(ours).toBeDisabled();
+
   // Nobody takes the picture from there.
   await beside.evaluate(() => {
-    (window as unknown as { told: { receivers: number[] } }).told.receivers = [0, 0];
+    const { told } = window as unknown as { told: object };
+    Object.assign(told, { shows: "resolume", direct: false, receivers: [0, 0] });
   });
   await expect(wall).toContainText("Stena si tento obraz ešte neberie");
   await beside.close();

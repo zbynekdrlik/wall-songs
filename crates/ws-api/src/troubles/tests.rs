@@ -373,6 +373,14 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
         let sentence = format!("Resolume neposiela obraz: {why}");
         assert_eq!(on(wall), warn(&sentence));
     }
+    let direct = Wall {
+        direct: true,
+        resolume: Some(true),
+        ..Wall::default()
+    };
+    let why = "prepínač čaká, kým sa jeho výstupy premenujú na Resolume TXT a Resolume BG";
+    let sentence = format!("Stena berie Resolume priamo: {why}");
+    assert_eq!(on(direct), warn(&sentence));
     let nobody = Wall::default();
     assert_eq!(on(nobody), warn("Prepínač steny nebeží"));
     let broken = Wall {

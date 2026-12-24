@@ -116,6 +116,11 @@ impl Status {
         let wall = self.wall.as_ref()?;
         let (what, why) = match (&wall.error, wall.shows) {
             (Some(error), _) => ("Prepínač steny nefunguje", Some(error.clone())),
+            (None, None) if wall.direct => {
+                let why =
+                    "prepínač čaká, kým sa jeho výstupy premenujú na Resolume TXT a Resolume BG";
+                ("Stena berie Resolume priamo", Some(why.into()))
+            }
             (None, None) => ("Prepínač steny nebeží", None),
             (None, Some(shows)) if wall.resolume == Some(false) => {
                 let why = match shows {

@@ -114,6 +114,8 @@ pub struct Wall<N: Net> {
     sources: Option<(N::Pair, Show, [String; 2])>,
     /// Whether both streams of Resolume are there.
     resolume: Option<bool>,
+    /// Somebody else sends under the names of the wall, and that can only be Resolume.
+    direct: bool,
     error: Option<String>,
 }
 
@@ -126,6 +128,7 @@ impl<N: Net> Wall<N> {
             names: None,
             sources: None,
             resolume: None,
+            direct: false,
             error: None,
         }
     }
@@ -190,7 +193,7 @@ impl<N: Net> Wall<N> {
     /// Points both sources there, and makes them when there are none.
     pub fn show(&mut self, show: Show) {
         let Some(names) = &self.names else {
-            self.resolume = None;
+            (self.resolume, self.direct) = (None, false);
             return;
         };
         let here = self.net.here(names);
@@ -203,14 +206,18 @@ impl<N: Net> Wall<N> {
             (None, Err(e)) => Err(e),
             // They are not needed in a hurry: whoever receives a picture keeps it.
             (None, Ok(None)) => return,
-            (None, Ok(Some(here))) => match names.wall.iter().find(|name| here.contains(name)) {
-                Some(taken) => Err(format!(
-                    "another program sends {taken:?} already. In Resolume the screens of the \
-                     Advanced Output have to be called as [wall] says: {}",
-                    names.resolume.join(", ")
-                )),
-                None => self.net.open(names, to),
-            },
+            (None, Ok(Some(here))) => {
+                let direct = names.wall.iter().any(|name| here.contains(name));
+                if direct != self.direct {
+                    info!(direct, "whether Resolume sends under the names of the wall");
+                    self.direct = direct;
+                }
+                if direct {
+                    self.resolume = Some(true);
+                    return self.fails(None);
+                }
+                self.net.open(names, to)
+            }
         };
         match done {
             Ok(sources) => {
@@ -240,6 +247,7 @@ impl<N: Net> Wall<N> {
             shows: self.shows(),
             receivers: sources.map_or([0; 2], |(sources, ..)| sources.receivers()),
             resolume: self.resolume,
+            direct: self.direct,
             error: self.error.clone(),
         }
     }
@@ -384,6 +392,7 @@ pub mod tests {
                 shows: Some(show),
                 receivers: [2, 1],
                 resolume: Some(true),
+                direct: false,
                 error: None,
             };
             assert_eq!(wall.told(), expected);
@@ -414,10 +423,12 @@ pub mod tests {
             sent(&["TXT", old]);
             wall.show(Show::WallSongs);
             let told = wall.told();
-            assert_eq!((told.shows, told.resolume), (None, Some(false)), "{old}");
-            let error = told.error.unwrap();
-            assert!(error.contains(old), "{error}");
-            assert!(error.contains("Arena - Resolume TXT, Arena"), "{error}");
+            let expected = Told {
+                resolume: Some(true),
+                direct: true,
+                ..Told::default()
+            };
+            assert_eq!(told, expected, "{old}");
         }
         assert!(log().is_empty());
         // Its screens have the new names, one after the other.
@@ -425,8 +436,8 @@ pub mod tests {
         wall.show(Show::Resolume);
         let told = wall.told();
         assert_eq!(
-            (told.shows, told.resolume),
-            (Some(Show::Resolume), Some(false))
+            (told.shows, told.resolume, told.direct),
+            (Some(Show::Resolume), Some(false), false)
         );
         // What NDI says of the sources that the switch has made is no reason to give them up.
         sent(&[

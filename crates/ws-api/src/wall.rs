@@ -26,6 +26,9 @@ pub struct Wall {
     /// when nobody can say.
     pub resolume: Option<bool>,
     pub ours: Option<bool>,
+    /// The wall takes Resolume itself and not the switch, because Resolume still has the names
+    /// that the switch needs.
+    pub direct: bool,
     /// How many programs take the texts and what is behind them from there.
     pub receivers: [u32; 2],
     /// Why there are no sources.

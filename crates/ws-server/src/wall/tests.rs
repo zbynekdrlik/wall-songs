@@ -12,6 +12,7 @@ fn told(shows: Show) -> Option<Told> {
         shows: Some(shows),
         receivers: [2, 1],
         resolume: Some(true),
+        direct: false,
         error: None,
     })
 }

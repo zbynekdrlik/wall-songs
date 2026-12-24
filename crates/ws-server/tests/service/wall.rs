@@ -60,6 +60,7 @@ fn at_its_end_the_wall_leaves_before_the_streams_stop() {
             shows: Some(show),
             receivers: [1, 1],
             resolume: None,
+            direct: false,
             error: None,
         };
         Message::text(serde_json::to_string(&told).unwrap())
