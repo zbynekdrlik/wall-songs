@@ -166,7 +166,13 @@ fn a_film_while_it_is_off_is_told_apart_from_a_mistake() {
         beat: None,
         behind: Behind::default(),
     };
-    let refused = |number| Refused::from(bench.film(&of(number), bench.turn(false)).unwrap_err());
+    let refused = |number| {
+        Refused::from(
+            bench
+                .film(&of(number), None, bench.turn(false))
+                .unwrap_err(),
+        )
+    };
     assert_eq!(refused(1), Refused::Off);
     assert!(matches!(refused(2), Refused::Change(_)));
     let answer = Refused::Off.into_response();
@@ -217,6 +223,7 @@ fn a_phrase_is_looked_at_with_a_change() {
         track: api::Track::Main,
         number,
         behind: Vec::new(),
+        take: None,
     };
     let looked = |question: &Question| looked(&bench, 900, question);
     let now = looked(&question(3, vec![])).unwrap();

@@ -43,6 +43,7 @@ pub mod settings;
 pub mod show;
 pub mod stand;
 pub mod switch;
+pub mod takes;
 pub mod tempo;
 #[cfg(test)]
 mod testing;
