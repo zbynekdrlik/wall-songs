@@ -4,12 +4,13 @@
 use super::{Refused, read, remarks};
 use toml_edit::{Document, Item, Table};
 use ws_api::prepare as api;
-use ws_model::{Background, Loop, Over};
+use ws_model::{Background, Drawing, Light, Over, What};
 
 /// The text of a song file with these backgrounds instead of its own.
 pub fn backgrounds(text: &str, now: &[api::Background]) -> Result<String, Refused> {
     let song = read(text)?;
-    let now: Vec<Background> = now.iter().map(background).collect();
+    let now = now.iter().map(background);
+    let now = now.collect::<Result<Vec<_>, _>>()?;
     let mut wanted = song.clone();
     let of = |list: &[Background], number| list.iter().find(|one| one.number == number).cloned();
     // Those that were there keep their order.
@@ -67,37 +68,50 @@ pub fn backgrounds(text: &str, now: &[api::Background]) -> Result<String, Refuse
     Ok(done)
 }
 
-fn background(one: &api::Background) -> Background {
-    Background {
+fn background(one: &api::Background) -> Result<Background, Refused> {
+    Ok(Background {
         number: one.number,
-        loops: loops(&one.loops),
-    }
+        loops: lights(&one.loops)?,
+    })
 }
 
-/// Loops as the page names them.
-pub fn loops(loops: &[api::Lit]) -> Vec<Loop> {
-    let lit = |lit: &api::Lit| Loop {
-        file: lit.file.clone(),
-        over: match lit.over {
-            api::Over::Add => Over::Add,
-            api::Over::Screen => Over::Screen,
-        },
-        strength: lit.strength,
+/// Lights as the page names them.
+pub fn lights(lights: &[api::Lit]) -> Result<Vec<Light>, Refused> {
+    let light = |lit: &api::Lit| {
+        let what = match &lit.what {
+            api::What::File(file) => What::File(file.clone()),
+            api::What::Live(name) => {
+                let drawing = Drawing::named(name);
+                What::Live(drawing.ok_or_else(|| format!("there is no drawing {name:?}"))?)
+            }
+        };
+        Ok(Light {
+            what,
+            over: match lit.over {
+                api::Over::Add => Over::Add,
+                api::Over::Screen => Over::Screen,
+            },
+            strength: lit.strength,
+        })
     };
-    loops.iter().map(lit).collect()
+    lights.iter().map(light).collect()
 }
 
-/// A loop on each line, with what is not usual about it.
-fn written(loops: &[Loop], end: &str) -> String {
+/// A light on each line, with what is not usual about it.
+fn written(lights: &[Light], end: &str) -> String {
     let mut text = format!("[{end}");
-    for Loop {
-        file,
+    for Light {
+        what,
         over,
         strength,
-    } in loops
+    } in lights
     {
+        let (key, name) = match what {
+            What::File(file) => ("file", file.as_str()),
+            What::Live(drawing) => ("live", drawing.name()),
+        };
         // The two formats write a text in the same way.
-        text += &format!("    {{ file = {}", serde_json::Value::from(file.as_str()));
+        text += &format!("    {{ {key} = {}", serde_json::Value::from(name));
         if *over == Over::Screen {
             text += ", over = \"screen\"";
         }
@@ -157,7 +171,7 @@ loops = [
 
     fn lit(file: &str, over: api::Over, strength: f32) -> api::Lit {
         api::Lit {
-            file: file.into(),
+            what: api::What::File(file.into()),
             over,
             strength,
         }

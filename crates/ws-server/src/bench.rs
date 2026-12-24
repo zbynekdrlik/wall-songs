@@ -5,7 +5,9 @@
 //! folder `songs`. Every step opens the library again: it sees the files, the theme and the fonts
 //! as they are now, and it cannot disturb the one that is drawn.
 
-use crate::backcloth::Backcloth;
+mod style;
+
+use crate::backcloth::{Backcloth, Band};
 use crate::config::Config;
 use crate::films::Films;
 use crate::library::{Library, Listed, Prepared, SAMPLE_SONG};
@@ -15,14 +17,14 @@ use jpeg_encoder::ColorType;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use time::OffsetDateTime;
 use tracing::info;
 use ws_api::PowerState;
 use ws_api::prepare::LETTERS;
-use ws_engine::{GpuError, Mixer, Renderer, Still};
-use ws_model::{Loop, Playing, Song, Track};
+use ws_engine::{GpuError, Mixer, Now, Renderer, Still};
+use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Track, What};
 use ws_wire::file;
 
 /// The width of one picture alone, and of one in a row.
@@ -42,6 +44,10 @@ const QUALITY: u8 = 82;
 const BEHIND_SECONDS: u32 = 6;
 /// A background alone as pictures: this far one from the other.
 const BEHIND_STEP: f64 = 1.5;
+/// A small picture of a drawing: its points, and the moment it is from. The made-up drum has hit
+/// a while ago, so that one sees what it does.
+const SMALL: [u32; 2] = [320, 180];
+const SMALL_AT: f64 = 9.3;
 /// No phrase is on for so long.
 const LONGEST: f64 = 3600.0;
 /// Bytes of a song file: far more than a song has (30 kB).
@@ -131,16 +137,16 @@ pub struct Phrase {
 /// A background for a phrase.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Behind {
-    /// Its loops, from the lowest one up.
-    Loops(Vec<Loop>),
+    /// Its lights, from the lowest one up.
+    Lights(Vec<Light>),
     /// One of the song by its number.
     Number(u16),
 }
 
 impl Behind {
-    fn loops(&self, song: &Song) -> Result<Vec<Loop>, String> {
+    fn lights(&self, song: &Song) -> Result<Vec<Light>, String> {
         let number = match self {
-            Behind::Loops(loops) => return Ok(loops.clone()),
+            Behind::Lights(lights) => return Ok(lights.clone()),
             Behind::Number(number) => *number,
         };
         let found = song.background.iter().find(|one| one.number == number);
@@ -151,7 +157,7 @@ impl Behind {
 
 impl Default for Behind {
     fn default() -> Behind {
-        Behind::Loops(Vec::new())
+        Behind::Lights(Vec::new())
     }
 }
 
@@ -236,13 +242,13 @@ impl Bench {
             let scene = show::phrase(&song, Track::Main, Playing::new(0, 1.0), None);
             with_card(&mut cards, size, &song, |card| card.still(&scene))?;
         }
+        let sizes = sizes.into_iter().chain([SMALL]).collect::<Vec<_>>();
         cards.mixers.retain(|size, _| sizes.contains(size));
-        if !config.backgrounds.folders.is_empty() {
-            for size in sizes {
-                let mixer = cards.mixer(size)?;
-                mixer.still(&[]).map_err(|e| e.to_string())?;
-                cards.mixers.insert(size, mixer);
-            }
+        for size in sizes {
+            let mixer = cards.mixer(size)?;
+            let still = mixer.still(&[], &Now::default());
+            still.map_err(|e| e.to_string())?;
+            cards.mixers.insert(size, mixer);
         }
         Ok(())
     }
@@ -268,21 +274,28 @@ impl Bench {
         let path = library.path_of(song).ok_or_else(|| no_file(song))?;
         let path = match back.checked_sub(1) {
             None => path,
-            Some(older) => {
-                let mut versions = versions(&path).map_err(|e| self.told(&path, &e))?;
-                let count = versions.len();
-                versions.sort_unstable();
-                let version = versions.into_iter().rev().nth(older as usize);
-                version.ok_or_else(|| format!("song {song} has {count} older versions"))?
-            }
+            Some(older) => self.version(&path, older)?,
         };
         std::fs::read_to_string(&path).map_err(|e| self.told(&path, &e))
+    }
+
+    /// An older version of a file, the newest of them first.
+    fn version(&self, path: &Path, older: u32) -> Result<PathBuf, String> {
+        let mut versions = versions(path).map_err(|e| self.told(path, &e))?;
+        let count = versions.len();
+        versions.sort_unstable();
+        let version = versions.into_iter().rev().nth(older as usize);
+        version.ok_or_else(|| format!("{} has {count} older versions", self.name(path)))
+    }
+
+    fn alone_with_files(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Saves a song that can be drawn, over its file when it has one; the version before is kept
     /// beside it. The number is the one in the text.
     pub fn write(&self, text: &str) -> Result<Written, String> {
-        let _alone = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let _alone = self.alone_with_files();
         self.save(&self.open()?.1, text)
     }
 
@@ -292,7 +305,7 @@ impl Bench {
         &self,
         change: impl FnOnce(&Library) -> Result<String, E>,
     ) -> Result<Written, E> {
-        let _alone = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let _alone = self.alone_with_files();
         let library = self.open()?.1;
         let text = change(&library)?;
         Ok(self.save(&library, &text)?)
@@ -381,8 +394,9 @@ impl Bench {
         let start = Instant::now();
         let (config, library) = self.open()?;
         let song = self.song(&library, phrase)?;
-        let behind = phrase.behind.loops(&song)?;
+        let behind = phrase.behind.lights(&song)?;
         let index = show::place(&song, phrase.track, phrase.number)?;
+        let band = band(&library, &song);
         let song = alone(song, phrase.track, index);
         let alone = song.track(phrase.track)[0].seconds_alone(song.bpm);
         let length = played.map_or(alone, |played| played.length);
@@ -411,7 +425,7 @@ impl Bench {
                 Ok(true)
             })
         };
-        let (whole, _) = self.with_text(&mut cards, size, &behind, &seconds, draw)?;
+        let (whole, _) = self.with_text(&mut cards, size, (&behind, band), &seconds, draw)?;
         // The card is free for the next one, the rest is work for the processor.
         drop(cards);
         let drawn_ms = start.elapsed().as_millis();
@@ -431,7 +445,12 @@ impl Bench {
     }
 
     /// A background alone, from its start. `None` as with [`Bench::film`].
-    pub fn film_behind(&self, loops: &[Loop], turn: u64) -> Result<Option<Film>, String> {
+    pub fn film_behind(
+        &self,
+        lights: &[Light],
+        band: Band,
+        turn: u64,
+    ) -> Result<Option<Film>, String> {
         let mut cards = self.alone();
         if !self.is_newest(turn) {
             return Ok(None);
@@ -450,7 +469,7 @@ impl Bench {
             }
             Ok(true)
         };
-        let (whole, notes) = self.with_cloth(&mut cards, size, loops, &seconds, draw)?;
+        let (whole, notes) = self.with_cloth(&mut cards, size, (lights, band), &seconds, draw)?;
         drop(cards);
         if !whole {
             info!(turn, "a film was given up for a newer one");
@@ -472,7 +491,8 @@ impl Bench {
         let mut cards = self.alone();
         let (config, library) = self.open()?;
         let song = self.song_of(&library, song, draft)?;
-        let loops = Behind::Number(number).loops(&song)?;
+        let lights = Behind::Number(number).lights(&song)?;
+        let band = band(&library, &song);
         let seconds: Vec<f64> = (0..COLUMNS).map(|i| i as f64 * BEHIND_STEP).collect();
         let size = [WIDTH[1], height(&config, WIDTH[1])];
         let mut sheet = Sheet::new(seconds.len(), COLUMNS, size, GAP);
@@ -482,12 +502,31 @@ impl Bench {
             }
             Ok(())
         };
-        let ((), notes) = self.with_cloth(&mut cards, size, &loops, &seconds, draw)?;
+        let ((), notes) = self.with_cloth(&mut cards, size, (&lights, band), &seconds, draw)?;
         Ok(Drawn {
             png: png(&sheet.still)?,
             seconds,
             notes,
         })
+    }
+
+    /// A small picture of a drawing, to choose by.
+    pub fn drawing(&self, drawing: Drawing, colours: Colours) -> Result<Vec<u8>, String> {
+        let light = Light {
+            what: What::Live(drawing),
+            over: Over::Add,
+            strength: 1.0,
+        };
+        let band = Band {
+            bpm: 120.0,
+            colours,
+        };
+        let draw = |_: &mut Cards, cloth: &mut Backcloth| cloth.drawn().map_err(|e| e.to_string());
+        let lights = std::slice::from_ref(&light);
+        let mut cards = self.alone();
+        let (still, _) = self.with_cloth(&mut cards, SMALL, (lights, band), &[SMALL_AT], draw)?;
+        drop(cards);
+        jpeg(&still)
     }
 
     /// `times` gets the length of the phrase in seconds.
@@ -502,7 +541,8 @@ impl Bench {
         let (config, library) = self.open()?;
         let prepared = library.check(self.song(&library, phrase)?)?;
         let song = prepared.song();
-        let behind = phrase.behind.loops(song)?;
+        let behind = phrase.behind.lights(song)?;
+        let band = band(&library, song);
         let index = show::place(song, phrase.track, phrase.number)?;
         let seconds = times(song.track(phrase.track)[index].seconds_alone(song.bpm))?;
         let part = phrase.beat.and_then(|beat| song.part_at(beat));
@@ -522,7 +562,7 @@ impl Bench {
                 Ok(())
             })
         };
-        let ((), of_loops) = self.with_text(&mut cards, size, &behind, &seconds, draw)?;
+        let ((), of_loops) = self.with_text(&mut cards, size, (&behind, band), &seconds, draw)?;
         let png = png(&sheet.still)?;
         let took_ms = start.elapsed().as_millis();
         info!(song = prepared.title(), ?phrase.track, phrase.number, took_ms, "a phrase was drawn");
@@ -538,13 +578,17 @@ impl Bench {
         &self,
         cards: &mut Cards,
         size: [u32; 2],
-        loops: &[Loop],
+        (lights, band): (&[Light], Band),
         seconds: &[f64],
         draw: impl FnOnce(&mut Cards, &mut Backcloth) -> Result<T, String>,
     ) -> Result<(T, Vec<String>), String> {
-        let known = self.films.known().ok_or(UNSEEN)?;
+        let known = match self.films.known() {
+            Some(known) => known,
+            None if lights.iter().all(|light| light.file().is_none()) => Arc::default(),
+            None => return Err(UNSEEN.into()),
+        };
         let mixer = cards.mixer(size)?;
-        let cloth = Backcloth::new(&mixer, &known, loops, seconds);
+        let cloth = Backcloth::new(&mixer, &known, lights, seconds, band);
         let mut cloth = cloth.map_err(|e| e.to_string())?;
         let drawn = draw(cards, &mut cloth)?;
         let notes = cloth.notes;
@@ -557,14 +601,14 @@ impl Bench {
         &self,
         cards: &mut Cards,
         size: [u32; 2],
-        loops: &[Loop],
+        (lights, band): (&[Light], Band),
         seconds: &[f64],
         draw: impl FnOnce(&mut Cards, Option<&mut Backcloth>) -> Result<T, String>,
     ) -> Result<(T, Vec<String>), String> {
-        if loops.is_empty() {
+        if lights.is_empty() {
             return Ok((draw(cards, None)?, Vec::new()));
         }
-        self.with_cloth(cards, size, loops, seconds, |cards, cloth| {
+        self.with_cloth(cards, size, (lights, band), seconds, |cards, cloth| {
             draw(cards, Some(cloth))
         })
     }
@@ -623,6 +667,14 @@ fn on_wall(text: Still, cloth: &mut Option<&mut Backcloth>) -> Result<Still, Gpu
         Some(cloth) => text.over(&cloth.drawn()?),
         None => text.on_black(),
     })
+}
+
+/// What the drawings behind a song follow.
+fn band(library: &Library, song: &Song) -> Band {
+    Band {
+        bpm: song.bpm,
+        colours: Colours::of(library.theme(), &song.style),
+    }
 }
 
 /// The time of each picture of a film.

@@ -48,21 +48,44 @@ impl Trouble {
                  popros o to AI."
                     .into()
             }
+            Trouble::Elsewhere(Spot::Look) => {
+                "Toto sa na vzhľade dá zmeniť len priamo v súbore skladby. Vráť to späť a \
+                 popros o to AI."
+                    .into()
+            }
             Trouble::Unheard(why) => lack(*why).into(),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
         }
     }
 }
 
+/// The same on the page for the style of the event.
+pub fn of_style(trouble: &Trouble) -> String {
+    match trouble {
+        Trouble::Stale => "Štýl medzitým zmenil niekto iný. Tvoje zmeny sa už nedajú uložiť. \
+                           Načítaj ho znova a urob ich ešte raz."
+            .into(),
+        trouble => trouble.text(),
+    }
+}
+
 /// What the page says about what is saved.
 pub fn saved(work: &Work, busy: bool) -> String {
-    match (work.mistake(), work.unsaved(), work.is_before()) {
-        _ if busy => "Pracuje sa…".into(),
-        (Some(mistake), ..) => format!("Nedá sa uložiť: {mistake}"),
-        (None, false, _) => "Všetko je uložené.".into(),
-        (None, true, false) => "Máš neuložené zmeny.".into(),
-        (None, true, true) => "Toto je predošlá verzia. Platiť bude, až keď ju uložíš.".into(),
+    match work.mistake().filter(|_| !busy) {
+        Some(mistake) => format!("Nedá sa uložiť: {mistake}"),
+        None => state(busy, work.unsaved(), work.is_before()),
     }
+}
+
+/// The same for something that has no mistakes.
+pub fn state(busy: bool, unsaved: bool, is_before: bool) -> String {
+    let text = match (unsaved, is_before) {
+        _ if busy => "Pracuje sa…",
+        (false, _) => "Všetko je uložené.",
+        (true, false) => "Máš neuložené zmeny.",
+        (true, true) => "Toto je predošlá verzia. Platiť bude, až keď ju uložíš.",
+    };
+    text.into()
 }
 
 /// A number with a decimal comma and no more digits than it needs.
@@ -119,6 +142,22 @@ pub fn pace(pace: Pace) -> &'static str {
     }
 }
 
+/// How fat a font is; the usual weight is not worth a word.
+pub fn weight(weight: f32) -> Option<&'static str> {
+    match weight {
+        weight if weight >= 850.0 => Some("najhrubšie"),
+        weight if weight >= 600.0 => Some("hrubé"),
+        weight if weight < 350.0 => Some("tenké"),
+        _ => None,
+    }
+}
+
+/// Characters with a space between them, so that each can be seen.
+pub fn spaced(characters: &str) -> String {
+    let all = characters.chars().map(String::from);
+    all.collect::<Vec<_>>().join(" ")
+}
+
 /// The colour of a loop.
 pub fn shade(shade: Shade) -> &'static str {
     match shade {
@@ -139,6 +178,16 @@ pub fn loops(count: usize) -> String {
         1 => "slučka",
         2..=4 => "slučky",
         _ => "slučiek",
+    };
+    format!("{count} {name}")
+}
+
+/// 1 obraz, 2 obrazy, 5 obrazov.
+pub fn lights(count: usize) -> String {
+    let name = match count {
+        1 => "obraz",
+        2..=4 => "obrazy",
+        _ => "obrazov",
     };
     format!("{count} {name}")
 }
@@ -230,6 +279,17 @@ mod tests {
     }
 
     #[test]
+    fn a_font_is_told_in_words() {
+        let all = [349.0, 350.0, 599.0, 600.0, 849.0, 850.0].map(weight);
+        let [thin, fat, fattest] = [Some("tenké"), Some("hrubé"), Some("najhrubšie")];
+        assert_eq!(all, [thin, None, None, fat, fat, fattest]);
+        assert_eq!(spaced("ľť"), "ľ ť");
+        let [stale, off] = [Trouble::Stale, Trouble::Off];
+        assert!(of_style(&stale).starts_with("Štýl medzitým"));
+        assert_eq!(of_style(&off), off.text());
+    }
+
+    #[test]
     fn the_page_says_what_is_not_saved() {
         let song = Song {
             phrases: vec![Phrase {
@@ -264,6 +324,8 @@ mod tests {
         assert!(elsewhere.contains("popros o to AI"), "{elsewhere}");
         let elsewhere = Trouble::Elsewhere(Spot::Backgrounds).text();
         assert!(elsewhere.contains("na pozadiach"), "{elsewhere}");
+        let elsewhere = Trouble::Elsewhere(Spot::Look).text();
+        assert!(elsewhere.contains("na vzhľade"), "{elsewhere}");
         let unheard = Trouble::Unheard(Lack::End);
         assert_eq!(unheard.text(), lack(Lack::End));
         let refused = Trouble::Refused("the text is empty".into());

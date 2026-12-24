@@ -84,6 +84,12 @@ pub fn SongsPage(
     };
     view! {
         <Head title="Príprava skladieb"/>
-        <main class="all-songs">{body}</main>
+        <main class="all-songs">
+            <a class="way" href="/prepare/style">
+                <strong>"Štýl akcie"</strong>
+                <span>"Písmo a farby pre všetky skladby naraz"</span>
+            </a>
+            {body}
+        </main>
     }
 }

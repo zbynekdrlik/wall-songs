@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::testing::film;
+use ws_model::Colour;
 
 struct Root(PathBuf);
 
@@ -85,7 +86,7 @@ fn a_song_is_saved_and_the_versions_before_it_are_kept() {
     let versions = [2, 1, 0].map(|back| bench.read(9, back).unwrap());
     assert_eq!(versions, texts);
     let too_far = bench.read(9, 3).unwrap_err();
-    assert_eq!(too_far, "song 9 has 2 older versions");
+    assert_eq!(too_far, "songs/009.toml has 2 older versions");
 
     let list = bench.list().unwrap();
     let only = Listed {
@@ -493,7 +494,7 @@ keys = [{ second = 0, to = 0 }, { second = 1, to = 1 }]
 "#;
 
 /// The picture at a place of a film.
-fn picture_of(film: &Film, place: u32) -> Still {
+pub(super) fn picture_of(film: &Film, place: u32) -> Still {
     use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options};
     let options = options::DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&film.jpeg), options);
@@ -632,6 +633,82 @@ number = 3
 loops = [{ file = "Gone.mov" }, { file = "Blue.mov" }]
 "#;
 
+/// Something red for the drawings.
+const BAND: Band = Band {
+    bpm: 60.0,
+    colours: Colours {
+        light: Colour { r: 255, g: 0, b: 0 },
+        second: Colour { r: 255, g: 0, b: 0 },
+        letters: Colour { r: 255, g: 0, b: 0 },
+    },
+};
+
+/// Red, green and blue of a whole picture, all its points together.
+fn colours_in(still: &Still) -> [u64; 3] {
+    let points = still.rgba.as_chunks::<4>().0;
+    [0, 1, 2].map(|part| points.iter().map(|point| u64::from(point[part])).sum())
+}
+
+#[test]
+fn a_drawing_needs_no_folder_and_has_the_colours_of_the_song() {
+    let root = Root::new("drawn");
+    root.write("config.toml", WALL);
+    let song = BEHIND.replace("{ file = \"red.mov\" }", "{ live = \"aurora\" }");
+    let song = song.replace(
+        ", { file = \"Blue.mov\", over = \"screen\", strength = 0.5 }",
+        "",
+    );
+    root.write(
+        "songs/900.toml",
+        &format!("{song}\n[style]\nglow = \"#ff0000\"\naccent = \"#ff0000\""),
+    );
+    let bench = root.bench();
+    let of_song = bench.background(900, None, 2).unwrap();
+    let [red, green, blue] = colours_in(&decoded(&of_song.png));
+    // What is very bright gets a little white.
+    assert!(
+        red > 100_000 && red > 50 * green.max(blue),
+        "{red} {green} {blue}"
+    );
+    assert_eq!(of_song.notes, Vec::<String>::new());
+    // Another tempo is another picture, and so are other colours of a draft.
+    let draft = |from, to| {
+        let text = root.read("songs/900.toml").replace(from, to);
+        bench.background(900, Some(text), 2).unwrap().png
+    };
+    assert!(draft("bpm = 60", "bpm = 90") != of_song.png);
+    let [red, _, blue] = colours_in(&decoded(&draft("#ff0000", "#0000ff")));
+    assert!(blue > 100_000 && blue > 50 * red, "{red} {blue}");
+    // Behind a text, and alone for the page.
+    let over = Phrase {
+        behind: Behind::Number(2),
+        ..phrase(Track::Main, 1)
+    };
+    let black = drawn(&bench, &phrase(Track::Main, 1), 0.2);
+    assert!(colours_in(&drawn(&bench, &over, 0.2))[0] > colours_in(&black)[0]);
+    let lights = parse(&root.read("songs/900.toml")).unwrap().background;
+    let film = bench.film_behind(&lights[0].loops, BAND, bench.turn(false));
+    let film = film.unwrap().unwrap();
+    assert!(picture_of(&film, 2).rgba != picture_of(&film, 100).rgba);
+    // One with a file still waits for the folders.
+    assert_eq!(bench.background(900, None, 3).unwrap_err(), UNSEEN);
+}
+
+#[test]
+fn a_drawing_has_a_small_picture() {
+    let root = Root::new("small");
+    root.write("config.toml", WALL);
+    let bench = root.bench();
+    let of = |drawing| bench.drawing(drawing, BAND.colours).unwrap();
+    let rays = of(Drawing::Rays);
+    assert!(rays.starts_with(&[0xff, 0xd8]) && rays.len() > 1000);
+    assert!(rays != of(Drawing::Waves));
+    let sizes: Vec<_> = bench.alone().mixers.keys().copied().collect();
+    assert_eq!(sizes, [SMALL]);
+    bench.switch(PowerState::Off);
+    assert_eq!(bench.drawing(Drawing::Rays, BAND.colours), Err(OFF.into()));
+}
+
 /// The colour of a corner, where no text is.
 fn corner(picture: &Still) -> [u8; 3] {
     let [red, green, blue, _] = picture.pixel(3, 3);
@@ -647,7 +724,7 @@ fn close(is: [u8; 3], expected: [u8; 3]) {
 fn a_background_is_seen_as_on_the_wall() {
     let (root, bench) = with_loops("behind");
     let loops = parse(&root.read("songs/900.toml")).unwrap().background;
-    let film = bench.film_behind(&loops[0].loops, bench.turn(false));
+    let film = bench.film_behind(&loops[0].loops, BAND, bench.turn(false));
     let film = film.unwrap().unwrap();
     // Six seconds.
     assert_eq!((film.count, film.columns, film.rate), (150, 16, 25));
@@ -656,9 +733,12 @@ fn a_background_is_seen_as_on_the_wall() {
     // It began again after 26 pictures.
     close(corner(&picture_of(&film, 28)), [255, 0, 128]);
     // Nothing is black, and one that is not the newest is given up.
-    let nothing = bench.film_behind(&[], bench.turn(false)).unwrap().unwrap();
+    let nothing = bench
+        .film_behind(&[], BAND, bench.turn(false))
+        .unwrap()
+        .unwrap();
     close(corner(&picture_of(&nothing, 2)), [0; 3]);
-    assert_eq!(bench.film_behind(&loops[0].loops, 1), Ok(None));
+    assert_eq!(bench.film_behind(&loops[0].loops, BAND, 1), Ok(None));
 
     // The same for an AI, and what is missing is told.
     let drawn = bench.background(900, None, 2).unwrap();
@@ -701,7 +781,7 @@ fn a_phrase_is_seen_over_a_background() {
 
     let loops = parse(&root.read("songs/900.toml")).unwrap().background;
     let from_page = Phrase {
-        behind: Behind::Loops(loops[0].loops.clone()),
+        behind: Behind::Lights(loops[0].loops.clone()),
         ..black.clone()
     };
     let film = |phrase: &Phrase| {
@@ -791,7 +871,7 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
     let passages: Vec<_> = places.iter().map(|take| take.passage).collect();
     assert_eq!(passages, [false, true]);
     let its = Phrase {
-        behind: Behind::Loops(parse(BEHIND).unwrap().background[0].loops.clone()),
+        behind: Behind::Lights(parse(BEHIND).unwrap().background[0].loops.clone()),
         ..phrase(Track::Main, 1)
     };
     let film = |place: Option<usize>| {
@@ -861,17 +941,14 @@ fn a_background_waits_for_the_folders_and_the_switch() {
     root.write("songs/900.toml", BEHIND);
     let bench = root.bench();
     assert_eq!(bench.background(900, None, 2).unwrap_err(), UNSEEN);
-    // Without folders there is no second card.
-    bench.get_ready().unwrap();
-    assert_eq!(bench.alone().mixers.len(), 0);
 
     let (_root, bench) = with_loops("ready");
     bench.get_ready().unwrap();
     let sizes: Vec<_> = bench.alone().mixers.keys().copied().collect();
-    assert_eq!(sizes, [[480, 72], [1280, 192]]);
+    assert_eq!(sizes, [SMALL, [480, 72], [1280, 192]]);
     // The one for the row is the one that is there already.
     bench.background(900, None, 2).unwrap();
-    assert_eq!(bench.alone().mixers.len(), 2);
+    assert_eq!(bench.alone().mixers.len(), 3);
     bench.switch(PowerState::Off);
     assert_eq!(bench.alone().mixers.len(), 0);
     assert_eq!(bench.background(900, None, 2).unwrap_err(), OFF);
