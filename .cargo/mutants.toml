@@ -40,6 +40,8 @@ exclude_re = [
   "behind.rs.* replace < with <= in Stage::follow",
   # The same for the end of a wait.
   "ports.rs.* replace > with >= in turn_at",
+  # Only whether it is written into the log that an old file is still there.
+  "ws-switch/src/wall.rs.* in forget$",
   # Only how often a trouble is written into the log.
   "log_notes",
   "player.rs.* delete ! in read",

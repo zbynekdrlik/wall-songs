@@ -773,6 +773,9 @@ pub mod tests {
         assert_eq!(news(), [""; 0], "it stays for as long as it is chosen");
         wall.show_at(Show::Resolume, at(60_001));
         assert_eq!(news(), FREE);
+        // The network did not name ours for a while, and does so after their end.
+        sent(&["TXT", own[0], own[1]]);
+        wall.show_at(Show::Resolume, at(60_500));
         assert_eq!(state(&wall), (None, Some(false), false));
         // It is there again, under the old names.
         sent(&["TXT", "Arena - TXT", "Arena - BG"]);
@@ -812,6 +815,23 @@ pub mod tests {
         assert_eq!(start(&BOTH), None);
         root.config("[wall]");
         assert_eq!(start(&["TXT"]), None);
+    }
+
+    #[test]
+    fn resolume_has_to_be_seen_beside_other_names_again() {
+        let root = Folder::new("beside");
+        root.config("[wall]");
+        let mut wall = Wall::new(root.0.clone(), net());
+        wall.look();
+        wall.obey(order(Show::WallSongs, Sources::default(), "TXT"));
+        assert_eq!(wall.shows(), Some(Show::WallSongs));
+        sent(&["TXT"]);
+        let other = Sources {
+            texts: "A".into(),
+            ..Sources::default()
+        };
+        wall.obey(order(Show::WallSongs, other, "TXT"));
+        assert_eq!(wall.shows(), None, "it may have this name as well");
     }
 
     #[test]
