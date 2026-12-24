@@ -92,7 +92,14 @@ mod tests {
     fn index() -> Index {
         let file = |number: u16| {
             let (key, has_phrases) = (Key::File(number.to_string().into()), true);
-            (number, InFile { key, has_phrases })
+            (
+                number,
+                InFile {
+                    key,
+                    has_phrases,
+                    backgrounds: Arc::default(),
+                },
+            )
         };
         Index {
             decks: Decks::parse("6 = 900\n7 = 901").unwrap(),

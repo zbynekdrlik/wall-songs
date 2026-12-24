@@ -7,6 +7,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+ws-loops = { workspace = true }
 ws-model = { workspace = true }
 bytemuck = { version = "1", features = ["derive"] }
 glam = "0.34"

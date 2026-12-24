@@ -8,7 +8,8 @@ exclude_globs = [
   "crates/ws-ui/src/browser.rs",
   "crates/ws-ui/src/browser/**",
   "crates/ws-ui/src/live.rs",
-  # The clock and the connections of Windows: tested there, but this gate runs on Linux.
+  # The clock, the connections and the seal of Windows: tested there, but this gate runs on Linux.
+  "crates/ws-https/src/sealed/dpapi.rs",
   "crates/ws-wire/src/clock/counter.rs",
   "crates/ws-rig/src/link/windows.rs",
   # Needs the NDI runtime, which CI does not have; checked with `watch`.
@@ -16,16 +17,22 @@ exclude_globs = [
   "crates/ws-ndi/src/stream.rs",
   # Needs a MIDI port, which CI does not have; `wall-songs ports` shows it on the songs PC.
   "crates/ws-midi/src/system.rs",
+  # Writes loops for the tests of all the crates.
+  "crates/ws-loops/src/write.rs",
 ]
 exclude_re = [
   # Whether there is an address depends on the network of the machine that runs the test.
   "of_this_pc",
   # Flags that have no bit in common: `|` and `^` are the same.
-  "(gpu|letters).rs.* replace \\| with \\^",
+  "(gpu|letters|mixer|ring).rs.* replace \\| with \\^",
+  "replace \\| with \\^ in (points_of|average)",
   # At a tie both parabolas give the same distance.
   "replace <= with < in Scan::run",
   # Two strengths that filters made are never equal to the last bit.
   "drums.rs.* replace > with >= in Drums::step",
   # Only two sizes that are equal to the last bit would tell them apart.
   "layout.rs.* replace > with >= in lay$",
+  # Only how often a trouble is written into the log.
+  "log_notes",
+  "player.rs.* delete ! in read",
 ]

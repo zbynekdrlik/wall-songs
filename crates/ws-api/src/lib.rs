@@ -19,11 +19,14 @@ pub const DEFAULT_PORT: u16 = 8940;
 pub struct Status {
     pub version: String,
     pub uptime_s: u64,
-    /// Off: nothing is drawn, sent or listened to, and the rest says nothing.
+    /// Off: nothing is drawn, sent or listened to, and all but `https` says nothing.
     #[serde(default)]
     pub state: PowerState,
     pub engine: Engine,
     pub output: Output,
+    /// `None` when the configuration has no folders for them.
+    #[serde(default)]
+    pub backgrounds: Option<Backgrounds>,
     pub midi: Midi,
     #[serde(default)]
     pub sound: Sound,
@@ -32,6 +35,9 @@ pub struct Status {
     pub songs: Songs,
     #[serde(default)]
     pub event: Event,
+    /// `None` when the configuration has no public name.
+    #[serde(default)]
+    pub https: Option<Https>,
 }
 
 impl Status {
@@ -94,6 +100,29 @@ pub struct Engine {
     pub dropped: u64,
     /// The work of the drawing thread on one picture.
     pub draw: Spread,
+}
+
+/// What is behind the texts, and its own stream. Counters are since it last started.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Backgrounds {
+    pub state: EngineState,
+    /// Why it does not draw.
+    pub error: Option<String>,
+    /// The background that was asked for last: the number of its song, and its own there.
+    pub song: Option<u16>,
+    pub number: Option<u16>,
+    /// The files that are on.
+    pub loops: Vec<String>,
+    /// What is missing of the backgrounds of this song.
+    pub notes: Vec<String>,
+    pub pictures: u64,
+    /// Pictures left out because the drawing itself came late.
+    pub late: u64,
+    /// Pictures left out because the output still held all the earlier ones.
+    pub dropped: u64,
+    /// Pictures of the loops that the disk did not give in time.
+    pub missed: u64,
+    pub output: Output,
 }
 
 /// Beats a minute.
@@ -226,6 +255,8 @@ pub enum Asks {
     Main(u16),
     /// This phrase of the second track.
     Second(u16),
+    /// This background.
+    Background(u16),
 }
 
 /// How the listening to the band goes.
@@ -406,6 +437,17 @@ impl Readiness {
     }
 }
 
+/// The page over HTTPS under its public name.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Https {
+    pub name: String,
+    /// Until when the certificate is good, in seconds since 1970. While there is none, nobody gets
+    /// in.
+    pub until: Option<u64>,
+    /// Why nobody gets in, or why there is no newer certificate.
+    pub error: Option<String>,
+}
+
 /// How a time is spread over many pictures, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Spread {
@@ -436,9 +478,11 @@ mod tests {
                 ..Default::default()
             },
             sound: Sound::default(),
+            backgrounds: None,
             presenter: Presenter::default(),
             songs: Songs::default(),
             event: Event::default(),
+            https: None,
         }
     }
 
@@ -488,6 +532,11 @@ mod tests {
             ],
             unknown: vec![],
         };
+        status.https = Some(Https {
+            name: "songs.example.org".into(),
+            until: Some(1_800_000_000),
+            error: None,
+        });
         let json: serde_json::Value = serde_json::to_value(&status).unwrap();
         assert_eq!(json["version"], "1.2.3");
         assert_eq!(json["state"], "on");
@@ -504,17 +553,22 @@ mod tests {
         assert_eq!(event["songs"][0]["readiness"]["state"], "broken");
         assert_eq!(event["songs"][0]["readiness"]["why"], "a");
         assert_eq!(event["songs"][1]["readiness"]["state"], "slides");
+        let https = &json["https"];
+        assert_eq!(https["name"], "songs.example.org");
+        assert_eq!(https["until"], 1_800_000_000);
+        assert!(https["error"].is_null());
         assert_eq!(serde_json::from_value::<Status>(json).unwrap(), status);
 
         // A page or an icon that is newer than the service: it says nothing about these yet.
         let mut older = serde_json::to_value(&status).unwrap();
-        for part in ["state", "sound", "presenter", "event"] {
+        for part in ["state", "sound", "presenter", "event", "https"] {
             older.as_object_mut().unwrap().remove(part);
         }
         let older: Status = serde_json::from_value(older).unwrap();
         assert_eq!(older.state, PowerState::On);
         assert_eq!(older.sound, Sound::default());
         assert_eq!(older.event, Event::default());
+        assert_eq!(older.https, None);
         assert_eq!(older.songs, status.songs);
     }
 }

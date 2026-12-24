@@ -8,7 +8,8 @@ fn full() -> Config {
                 [midi]\nfrom = \"foh:37000\"\n\
                 [sound]\ndevice = \"wall\"\ninterface = \"Dante\"\nslot = 3\n\
                 [ableset]\nurl = \"http://ableset\"\n[presenter]\nurl = \"http://presenter\"\n\
-                [machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]";
+                [machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]\n\
+                [tls]\nname = \"songs.example.org\"";
     Config::parse(text).unwrap()
 }
 
@@ -74,7 +75,7 @@ fn the_schema_has_the_keys_and_the_defaults_of_the_configuration() {
 
     // The values without a file, and those of a part that is not there at first.
     let mut usual = json_of(&Config::default());
-    for part in ["sound", "machine"] {
+    for part in ["sound", "machine", "tls"] {
         assert_eq!(schema["properties"][part]["default"], usual[part]);
         assert_eq!(usual[part], Value::Null, "{part}");
         assert_eq!(
@@ -85,6 +86,7 @@ fn the_schema_has_the_keys_and_the_defaults_of_the_configuration() {
     let least = json!({ "device": "wall", "interface": "Dante" });
     let sound: ws_wire::Settings = serde_json::from_value(least.clone()).unwrap();
     usual["sound"] = serde_json::to_value(sound).unwrap();
+    usual["tls"] = json_of(&full())["tls"].clone();
     for (path, leaf) in &leaves {
         match leaf.get("default") {
             Some(default) => assert_eq!(default, at(&mut usual, path), "{path:?}"),
@@ -115,8 +117,9 @@ fn the_limits_of_the_schema_are_those_of_the_configuration() {
             assert_eq!(*at(&mut json_of(&config), path), value, "{name}");
         };
         if leaf["readOnly"] == true {
-            refused(match path[0].as_str() {
-                "ndi" => json!("other.dll"),
+            refused(match name.as_str() {
+                "ndi.runtime" | "tls.name" => json!("other.example.org"),
+                "backgrounds.folders" => json!(["elsewhere"]),
                 _ => json!(2),
             });
             continue;
@@ -244,6 +247,21 @@ fn only_a_whole_configuration_of_this_shape_is_taken() {
 }
 
 #[test]
+fn the_public_name_neither_comes_nor_goes_from_outside() {
+    let named = full();
+    let plain = Config {
+        tls: None,
+        ..named.clone()
+    };
+    for (now, new) in [(&named, &plain), (&plain, &named)] {
+        let error = asked(Path::new("/root"), now, json_of(new)).unwrap_err();
+        assert!(error.starts_with("tls.port is read only"), "{error}");
+    }
+    let same = asked(Path::new("/root"), &named, json_of(&named));
+    assert_eq!(same.unwrap(), named);
+}
+
+#[test]
 fn only_files_of_its_folder_can_be_named_from_outside() {
     let root = Folder::new("named");
     root.write("themes/good.toml", crate::library::SAMPLE_THEME);
@@ -292,6 +310,28 @@ fn a_slip_in_the_file_keeps_no_other_change_away() {
     body["sound"]["device"] = json!("another");
     let refused = ask(&body).unwrap_err();
     assert!(refused.starts_with("sound.rate = 32000 "), "{refused}");
+}
+
+#[test]
+fn only_a_name_that_somebody_writes_has_to_be_one() {
+    for part in ["ndi", "backgrounds"] {
+        // It stood so in the file already.
+        let mut now = full();
+        let name = match part {
+            "ndi" => &mut now.ndi.name,
+            _ => &mut now.backgrounds.name,
+        };
+        *name = " ".into();
+        let ask = |body: &Value| asked(Path::new("/root"), &now, body.clone());
+        let mut body = json_of(&now);
+        body["fps"] = json!(25);
+        assert_eq!(ask(&body).unwrap().fps, 25, "{part}");
+        body[part]["name"] = json!("Another");
+        assert!(ask(&body).is_ok(), "{part}");
+        body[part]["name"] = json!("");
+        let refused = ask(&body).unwrap_err();
+        assert!(refused.starts_with(&format!("{part}.name: ")), "{refused}");
+    }
 }
 
 #[test]

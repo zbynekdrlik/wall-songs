@@ -11,7 +11,7 @@
 use crate::atlas::Atlas;
 use crate::card::Card;
 use crate::content::Content;
-use crate::gpu::{GpuError, PATIENCE};
+use crate::ring::{GpuError, PATIENCE};
 use crate::scene::{Glyph, SPARKS, Spark};
 use wgpu::util::DeviceExt;
 

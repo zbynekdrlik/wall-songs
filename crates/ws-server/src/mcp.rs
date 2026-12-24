@@ -6,7 +6,7 @@
 //! where they come from (`Origin`), programs do not.
 
 use crate::VERSION;
-use crate::bench::{Bench, Drawn, OFF, Phrase};
+use crate::bench::{Behind, Bench, Drawn, OFF, Phrase};
 use crate::board::Board;
 use crate::library::SAMPLE_SONG;
 use base64::Engine;
@@ -23,13 +23,16 @@ use ws_api::{EngineState, EventState, Status};
 use ws_model::Track;
 use ws_rig::presenter::Presentation;
 
+/// Pictures of loops in one answer.
+const MOST_LOOPS: usize = 12;
 const GUIDE: &str = include_str!("../../../docs/songs.md");
 const MOTIONS: &str = include_str!("../../../assets/motions.toml");
 const INSTRUCTIONS: &str = "wall-songs draws the animated song texts of a band on an LED wall. \
     Start with `event`: it says which songs the band plays next and which of them have no \
     animated text, or other words than the slides of Presenter. `slides` gives the texts for a \
-    new song, `passages` its parts in AbleSet, `guide` says how a song file is written. Work on a draft and look at it with `draw_phrase` and `draw_row`. The owner decides \
-    about the texts: show him the pictures before you save anything, because `write_song` puts it \
+    new song, `passages` its parts in AbleSet, `guide` says how a song file is written. Work on a draft and look at it with `draw_phrase` and `draw_row`. \
+    `loops` names what a background can be made of, `show_loops` and `draw_background` show it. \
+    The owner decides about the texts and the backgrounds: show him the pictures before you save anything, because `write_song` puts it \
     on the wall within seconds, also when the song is just being played.";
 
 #[derive(Clone)]
@@ -95,6 +98,8 @@ pub struct Which {
     /// The beat of the song at which the phrase starts, for a song file with passages
     /// (`[[part]]`). Without it the phrase is as in the rest of the song.
     beat: Option<f64>,
+    /// The number of a background of the song to draw behind it. Without it the wall is black.
+    behind: Option<u16>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -103,6 +108,29 @@ pub struct DrawPhrase {
     which: Which,
     /// Seconds since the start of the phrase.
     second: f64,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DrawBackground {
+    /// The number of the song.
+    song: u16,
+    /// The number of the background.
+    number: u16,
+    /// A whole song file (TOML) that is not saved, to draw this instead of the saved one.
+    draft: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct FindLoops {
+    /// Words that the name has, in any order: `glitter gold`. Without them it is every loop.
+    #[serde(default)]
+    words: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ShowLoops {
+    /// The names of the files, up to 12.
+    names: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -134,6 +162,7 @@ impl From<Which> for Phrase {
             },
             number: which.phrase,
             beat: which.beat,
+            behind: which.behind.map(Behind::Number).unwrap_or_default(),
         }
     }
 }
@@ -262,6 +291,88 @@ impl Tools {
     ) -> Result<CallToolResult, String> {
         let phrase = which.into();
         let drawn = self.work(move |bench| bench.row(&phrase, from, to, count));
+        Ok(shown(drawn.await?))
+    }
+
+    /// The loops and photos that a background can be made of (`[[background]]` in the guide): the
+    /// name of the file, how fast it is (`subtle`, `slow`, `medium`, `fast`, `hyper`) and the
+    /// colour of most of its light. Look at some of them with `show_loops` before you choose.
+    #[tool(annotations(read_only_hint = true))]
+    async fn loops(
+        &self,
+        Parameters(FindLoops { words }): Parameters<FindLoops>,
+    ) -> Result<String, String> {
+        let words = words.to_lowercase();
+        let words: Vec<&str> = words.split_whitespace().collect();
+        let loops = self.bench.films().loops();
+        let files = loops.files.iter().filter(|file| {
+            let name = file.name.to_lowercase();
+            words.iter().all(|word| name.contains(word))
+        });
+        let files = files.map(|file| {
+            let mut told = json!({ "file": file.name, "pace": file.pace, "colour": file.shade });
+            if let Some(trouble) = &file.trouble {
+                told["trouble"] = trouble.as_str().into();
+            }
+            told.to_string()
+        });
+        // A line for each: there are a thousand of them.
+        let files: Vec<String> = files.collect();
+        let mut told = format!("{} of {}", files.len(), loops.files.len());
+        if loops.unseen > 0 {
+            told += &format!(", nobody has looked at {} yet", loops.unseen);
+        }
+        Ok([told]
+            .into_iter()
+            .chain(loops.errors)
+            .chain(files)
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+
+    /// A small picture of each of these loops, to choose by.
+    #[tool(annotations(read_only_hint = true))]
+    async fn show_loops(
+        &self,
+        Parameters(ShowLoops { names }): Parameters<ShowLoops>,
+    ) -> Result<CallToolResult, String> {
+        if names.len() > MOST_LOOPS {
+            return Err(format!(
+                "{} loops: up to {MOST_LOOPS} at a time",
+                names.len()
+            ));
+        }
+        let mut all = Vec::new();
+        for name in names {
+            let seen = self.bench.films().seen(&name);
+            match seen.as_deref() {
+                Some(Ok(seen)) => {
+                    all.push(ContentBlock::text(name));
+                    let jpeg = BASE64_STANDARD.encode(&seen.jpeg);
+                    all.push(ContentBlock::image(jpeg, "image/jpeg"));
+                }
+                Some(Err(why)) => all.push(ContentBlock::text(format!("{name}: {why}"))),
+                None => {
+                    let why = "there is no such file, or nobody has looked at it yet";
+                    all.push(ContentBlock::text(format!("{name}: {why}")));
+                }
+            }
+        }
+        Ok(CallToolResult::success(all))
+    }
+
+    /// A background of a song, as pictures of its first seconds next to each other. With a text
+    /// over it: `behind` of `draw_phrase` and `draw_row`.
+    #[tool(annotations(read_only_hint = true))]
+    async fn draw_background(
+        &self,
+        Parameters(DrawBackground {
+            song,
+            number,
+            draft,
+        }): Parameters<DrawBackground>,
+    ) -> Result<CallToolResult, String> {
+        let drawn = self.work(move |bench| bench.background(song, draft, number));
         Ok(shown(drawn.await?))
     }
 

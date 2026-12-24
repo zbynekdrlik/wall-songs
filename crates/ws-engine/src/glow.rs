@@ -141,6 +141,14 @@ pub fn begin<'a>(
     pass(encoder, target, EMPTY)
 }
 
+/// A pass that draws over what is there.
+pub fn go_on<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+) -> wgpu::RenderPass<'a> {
+    pass(encoder, target, wgpu::LoadOp::Load)
+}
+
 fn pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,

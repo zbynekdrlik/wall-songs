@@ -25,6 +25,8 @@ use ws_wire::{State, clock};
 
 #[path = "service/contract.rs"]
 mod contract;
+#[path = "service/https.rs"]
+mod https;
 #[path = "service/prepare.rs"]
 mod prepare;
 

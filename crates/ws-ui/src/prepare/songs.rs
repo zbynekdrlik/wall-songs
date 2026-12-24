@@ -63,6 +63,7 @@ mod tests {
             readiness: readiness.clone(),
         };
         let songs = Songs {
+            off: false,
             event: Event {
                 songs: vec![
                     song(900, &ready),

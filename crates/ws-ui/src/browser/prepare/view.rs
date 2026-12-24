@@ -1,17 +1,26 @@
 //! The page `/prepare/<number>`: the phrases of a song, a film of one of them, and its motions as
-//! blocks that a finger moves.
+//! blocks that a finger moves. What is behind them is on the other side of the page.
 
+pub mod behind;
 pub mod songs;
 mod timeline;
 
 use crate::prepare::film::Sheet;
 use crate::prepare::words::{self, Trouble};
 use crate::prepare::work::Work;
+use behind::{Backgrounds, Choosing};
 use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
 use leptos::prelude::*;
 use timeline::{Timeline, motion_of};
-use ws_api::prepare::{Feel, LETTERS, Motion, Phrase, Track, Used};
+use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used};
+
+/// What of a song is worked on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Texts,
+    Backgrounds,
+}
 
 /// What a person asks for beside the changes themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,18 +30,28 @@ pub enum Act {
     Again,
     /// The version before the one that is saved.
     Before,
-    /// The change of one phrase that is not possible here.
-    Restore(Track, u16),
+    /// The change that is not possible here.
+    Restore(Spot),
+    /// Without it there is no film.
+    TurnOn,
 }
 
 /// Everything that the page shows and the browser keeps up to date.
 #[derive(Clone, Copy)]
 pub struct Desk {
     pub work: RwSignal<Option<Work>>,
+    pub side: RwSignal<Side>,
     /// The phrase that is chosen, by its place.
     pub place: RwSignal<usize>,
     /// The motion of it that is chosen.
     pub motion: RwSignal<Option<usize>>,
+    /// The number of the background that is seen behind it.
+    pub behind: RwSignal<Option<u16>>,
+    /// The number of the background that is worked on.
+    pub number: RwSignal<u16>,
+    pub pick: RwSignal<Option<Choosing>>,
+    /// The loops there are, once somebody wants to see them.
+    pub loops: RwSignal<Option<Loops>>,
     pub trouble: RwSignal<Option<Trouble>>,
     /// What the service does differently than the phrase asks.
     pub notes: RwSignal<Vec<String>>,
@@ -51,8 +70,13 @@ impl Desk {
     pub fn new(playing: bool) -> Desk {
         Desk {
             work: RwSignal::new(None),
+            side: RwSignal::new(Side::Texts),
             place: RwSignal::new(0),
             motion: RwSignal::new(None),
+            behind: RwSignal::new(None),
+            number: RwSignal::new(0),
+            pick: RwSignal::new(None),
+            loops: RwSignal::new(None),
             trouble: RwSignal::new(None),
             notes: RwSignal::new(Vec::new()),
             busy: RwSignal::new(true),
@@ -64,11 +88,31 @@ impl Desk {
         }
     }
 
-    fn change(self, change: impl FnOnce(&mut Work, usize)) {
-        let place = self.place.get_untracked();
+    pub fn edit(self, change: impl FnOnce(&mut Work)) {
         self.work.update(|work| {
             if let Some(work) = work {
-                change(work, place);
+                change(work);
+            }
+        });
+    }
+
+    fn change(self, change: impl FnOnce(&mut Work, usize)) {
+        let place = self.place.get_untracked();
+        self.edit(|work| change(work, place));
+    }
+
+    /// Goes to the first background when the one that was worked on is not there any more.
+    pub fn settle(self) {
+        let (number, behind) = (self.number, self.behind);
+        self.work.with_untracked(|work| {
+            let Some(work) = work else { return };
+            if work.background(number.get_untracked()).is_none() {
+                let first = work.backgrounds().first();
+                number.set(first.map_or(0, |one| one.number));
+            }
+            let is_gone = |number| work.background(number).is_none();
+            if behind.get_untracked().is_some_and(is_gone) {
+                behind.set(None);
             }
         });
     }
@@ -80,6 +124,14 @@ impl Desk {
         Memo::new(move |_| {
             self.work
                 .with(|work| work.as_ref().map(&get).unwrap_or_default())
+        })
+    }
+
+    /// The loops of the background that is worked on.
+    fn lit(self) -> Memo<Vec<Lit>> {
+        self.part(move |work| {
+            let one = work.background(self.number.get());
+            one.map(|one| one.loops.clone()).unwrap_or_default()
         })
     }
 
@@ -130,16 +182,16 @@ pub fn SongPage(
 ) -> impl IntoView {
     let title = desk.part(|work| work.song().title.clone());
     let title = Signal::derive(move || format!("{number:03} {}", title.get()));
+    let is_open = Memo::new(move |_| desk.work.with(Option::is_some));
     let there = desk.part(|work| !work.phrases().is_empty());
-    let empty = desk.part(|work| work.phrases().is_empty());
+    let texts = Memo::new(move |_| desk.side.get() == Side::Texts);
     let opening = move || desk.work.with(Option::is_none) && desk.trouble.with(Option::is_none);
     let trouble = move || {
         desk.trouble.get().map(|trouble| {
             let way = match trouble {
                 Trouble::Stale => Some((Act::Again, "Načítať znova")),
-                Trouble::Elsewhere(track, phrase) => {
-                    Some((Act::Restore(track, phrase), "Vrátiť späť"))
-                }
+                Trouble::Elsewhere(spot) => Some((Act::Restore(spot), "Vrátiť späť")),
+                Trouble::Off => Some((Act::TurnOn, "Zapnúť")),
                 _ => None,
             };
             let way = way.map(|(way, name)| {
@@ -157,20 +209,76 @@ pub fn SongPage(
         <Head title=title link=("/prepare", "všetky skladby") leave=leave/>
         {trouble}
         <Show when=opening><p class="remark">"Skladba sa otvára…"</p></Show>
-        <Show when=move || empty.get()>
-            <p class="remark">"Skladba nemá žiadnu frázu."</p>
-        </Show>
-        <Show when=move || there.get()>
-            <main class="desk" prop:inert=move || desk.busy.get()>
-                <Phrases desk=desk/>
-                <div class="work">
-                    <Film desk=desk/>
-                    <Text desk=desk/>
-                    <Timeline desk=desk/>
-                    <Chosen desk=desk/>
-                </div>
-            </main>
+        <Show when=move || is_open.get()>
+            <Halves desk=desk/>
+            <Show when=move || texts.get() fallback=move || view! { <Backgrounds desk=desk/> }>
+                <Show
+                    when=move || there.get()
+                    fallback=|| view! { <p class="remark">"Skladba nemá žiadnu frázu."</p> }
+                >
+                    <main class="desk" prop:inert=move || desk.busy.get()>
+                        <Phrases desk=desk/>
+                        <div class="work">
+                            <Film desk=desk/>
+                            <Text desk=desk/>
+                            <Timeline desk=desk/>
+                            <Chosen desk=desk/>
+                        </div>
+                    </main>
+                </Show>
+            </Show>
             <Saving desk=desk act=act/>
+        </Show>
+    }
+}
+
+/// The two sides of a song.
+#[component]
+fn Halves(desk: Desk) -> impl IntoView {
+    let one = move |side, name| {
+        let is_on = move || desk.side.get() == side;
+        view! {
+            <button aria-pressed=move || is_on().to_string() on:click=move |_| desk.side.set(side)>
+                {name}
+            </button>
+        }
+    };
+    view! {
+        <nav class="halves" data-testid="halves">
+            {one(Side::Texts, "Texty")} {one(Side::Backgrounds, "Pozadia")}
+        </nav>
+    }
+}
+
+/// What is seen behind a phrase in its film.
+#[component]
+fn Behind(desk: Desk) -> impl IntoView {
+    let numbers = desk.part(|work| {
+        let all = work.backgrounds().iter();
+        all.map(|one| one.number).collect::<Vec<_>>()
+    });
+    let one = move |behind: Option<u16>| {
+        let is_on = move || desk.behind.get() == behind;
+        let name = behind.map_or("žiadne".to_string(), |number| number.to_string());
+        view! {
+            <button
+                aria-pressed=move || is_on().to_string()
+                on:click=move |_| desk.behind.set(behind)
+            >
+                {name}
+            </button>
+        }
+    };
+    let all = move || {
+        let numbers = numbers.get().into_iter().map(Some);
+        [None].into_iter().chain(numbers).map(one).collect_view()
+    };
+    view! {
+        <Show when=move || numbers.with(|numbers| !numbers.is_empty())>
+            <div class="chips" data-testid="behind">
+                <span>"Pozadie v ukážke"</span>
+                {all}
+            </div>
         </Show>
     }
 }
@@ -248,10 +356,12 @@ fn Film(desk: Desk) -> impl IntoView {
             desk.time.set(time);
         }
     };
+    let texts = move || desk.side.get() == Side::Texts;
     let state = move || match (desk.waiting.get(), desk.sheet.with(Option::is_none)) {
         (true, _) => "Kreslí sa…",
         (false, true) => "Obraz tu zatiaľ nie je.",
-        (false, false) => "Bubon v ukážke je vymyslený.",
+        (false, false) if texts() => "Bubon v ukážke je vymyslený.",
+        (false, false) => "Prvé sekundy pozadia.",
     };
     view! {
         <section class="film">
@@ -282,6 +392,7 @@ fn Film(desk: Desk) -> impl IntoView {
                 <output>{move || words::seconds(desk.time.get())}</output>
             </div>
             <p class="remark" data-testid="film-state">{state}</p>
+            <Show when=texts><Behind desk=desk/></Show>
             <Show when=move || desk.notes.with(|notes| !notes.is_empty())>
                 <p class="remark" data-testid="lack">{words::LETTERS_LACK}</p>
             </Show>

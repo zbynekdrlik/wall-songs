@@ -100,6 +100,7 @@ fn beats(version: &str, beats: f64) -> Draft {
         version: version.into(),
         before: false,
         changes: vec![change],
+        backgrounds: None,
     }
 }
 
@@ -109,6 +110,7 @@ fn question(draft: Draft) -> Question {
         draft,
         track: Track::Main,
         number: 1,
+        behind: Vec::new(),
     }
 }
 
@@ -169,6 +171,7 @@ fn a_song_is_changed_by_hand_and_everything_else_stays() {
         version: before.version,
         before: true,
         changes: vec![],
+        backgrounds: None,
     };
     let again: Song = save(&back).read();
     assert_eq!(file(), WORKED);
@@ -302,7 +305,7 @@ fn what_is_no_change_of_a_song_is_refused() {
     away.changes[0].motion = Some(vec![]);
     let away = ask(&service, "PUT", "/903", JSON, &json(&away));
     assert!(away.is(422), "{}", away.head);
-    let phrase = format!("{ELSEWHERE}: [\"main\",1]");
+    let phrase = format!("{ELSEWHERE}: {{\"phrase\":[\"main\",1]}}");
     assert!(away.head.contains(&phrase), "{}", away.head);
     assert!(away.text().contains("only be changed there"));
     let file = std::fs::read_to_string(root.path.join("songs/902.toml")).unwrap();

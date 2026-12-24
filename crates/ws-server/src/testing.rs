@@ -34,6 +34,20 @@ impl Drop for Folder {
     }
 }
 
+/// A loop of 25 pictures a second, each of one colour: red, green and blue of 5, 6 and 5 bits.
+pub fn film(path: &Path, size: [u32; 2], colours: &[u16]) {
+    use ws_loops::write::{Loop, alike, plain};
+    let pictures = colours.iter().map(|colour| alike(size, *colour));
+    let film = Loop {
+        size,
+        rate: 25,
+        pictures: pictures
+            .map(|words| plain(ws_loops::Kind::Bc1, &words))
+            .collect(),
+    };
+    film.save(path).unwrap();
+}
+
 fn sound(path: &Path, samples: &[f32]) {
     let spec = hound::WavSpec {
         channels: 1,
@@ -57,4 +71,15 @@ pub fn tone(from: f64, to: f64) -> Vec<f32> {
         if seconds < from { 0.0 } else { 0.5 * wave }
     };
     samples.map(sample).collect()
+}
+
+/// Waits for something that another thread does, but not for ever.
+pub fn soon<T>(mut look: impl FnMut() -> Option<T>) -> T {
+    for _ in 0..2000 {
+        if let Some(found) = look() {
+            return found;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("it did not come in ten seconds");
 }

@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
 use ws_model::motion::Uses;
-use ws_model::{LedBy, Phrase, Score, Song, Theme};
+use ws_model::{Background, LedBy, Phrase, Score, Song, Theme};
 use ws_rig::presenter::Presentation;
 
 pub(crate) const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
@@ -87,7 +87,7 @@ pub enum Key {
 }
 
 /// What there is, and what is meant by a wish.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Index {
     pub keys: BTreeSet<Key>,
     pub alone: Option<Key>,
@@ -102,6 +102,8 @@ pub struct Index {
     pub types: Vec<String>,
     /// The type of a text nobody says anything else about.
     pub usual: (String, ChosenBy),
+    /// So many beats a background takes to come over the one before.
+    pub background_fade: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,12 +114,13 @@ pub struct InPresenter {
     pub chosen_by: ChosenBy,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct InFile {
     pub key: Key,
     /// Phrases that notes start. Without them a file only says how the text of Presenter looks
     /// and moves.
     pub has_phrases: bool,
+    pub backgrounds: Arc<[Background]>,
 }
 
 impl Index {
@@ -520,6 +523,7 @@ impl Library {
                     key: Key::File(path.clone()),
                     has_phrases: song.led_by == LedBy::Notes
                         && !(song.main.is_empty() && song.second.is_empty()),
+                    backgrounds: song.background.as_slice().into(),
                 });
             }
         }
@@ -544,6 +548,7 @@ impl Library {
                     (id.clone(), text)
                 })
                 .collect(),
+            background_fade: self.theme.background_fade,
             theme: self.theme_text.clone(),
             types: self.theme.types.iter().map(|t| t.name.clone()).collect(),
             usual: match self.choices.all().and_then(|name| self.theme.type_of(name)) {

@@ -64,6 +64,29 @@
         }
       }
     },
+    "backgrounds": {
+      "title": "Pozadia",
+      "description": "Slučky za textami, vo vlastnom výstupe NDI.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Meno zdroja",
+          "description": "Iné ako meno zdroja s textami.",
+          "type": "string",
+          "minLength": 1,
+          "default": "BG"
+        },
+        "folders": {
+          "title": "Priečinky so slučkami",
+          "description": "Menia sa len v súbore config.toml. Bez priečinka sa pozadia nevysielajú.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "readOnly": true,
+          "default": []
+        }
+      }
+    },
     "midi": {
       "title": "Noty z Abletonu",
       "type": "object",
@@ -192,6 +215,28 @@
           "description": "Všetky jeho adresy IPv4 v sieťach techniky, napríklad 10.0.0.7.",
           "type": "array",
           "items": { "type": "string", "format": "ipv4" }
+        }
+      }
+    },
+    "tls": {
+      "title": "Verejné meno stránky",
+      "description": "Pod ním je stránka cez HTTPS. Mení sa len v súbore config.toml a platí od ďalšieho štartu.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name"],
+      "default": null,
+      "properties": {
+        "name": {
+          "title": "Meno",
+          "description": "Meno v internete, na ktoré je certifikát.",
+          "type": "string",
+          "readOnly": true
+        },
+        "port": {
+          "title": "Port",
+          "type": "integer",
+          "readOnly": true,
+          "default": 443
         }
       }
     },

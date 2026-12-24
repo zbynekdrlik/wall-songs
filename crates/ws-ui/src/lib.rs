@@ -122,7 +122,7 @@ pub fn Page(
 /// The way back for whoever stands at the wall. Off is only for dcontroller: a wrong tap here
 /// would cost the picture in the middle of an event.
 #[component]
-fn TurnOn(asked: RwSignal<Asked>, on: Callback<()>) -> impl IntoView {
+pub(crate) fn TurnOn(asked: RwSignal<Asked>, on: Callback<()>) -> impl IntoView {
     // What was refused the last time it was off is over.
     asked.set(Asked::Nothing);
     let refused = move || match asked.get() {

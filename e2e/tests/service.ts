@@ -54,7 +54,7 @@ export class Service {
   }
 
   /** Writes a file of the root directory. */
-  write(name: string, text: string) {
+  write(name: string, text: string | Buffer) {
     const path = join(this.root, name);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);

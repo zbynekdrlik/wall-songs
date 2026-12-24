@@ -2,8 +2,12 @@
 //! has to be sent to look at it or to save it.
 
 use ws_api::prepare::{
-    Block, Change, Draft, Feel, Kind, Motion, Phrase, Question, Shape, Song, Track, Used,
+    Background, Block, Change, Draft, Feel, Kind, Lit, Motion, Over, Phrase, Question, Shape, Song,
+    Track, Used,
 };
+
+/// More loops than this over each other are one grey light.
+pub const LOOPS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Work {
@@ -13,16 +17,20 @@ pub struct Work {
     before: bool,
     /// The phrases as they are on the page.
     phrases: Vec<Phrase>,
+    /// The same for what is behind them, by the number.
+    backgrounds: Vec<Background>,
 }
 
 impl Work {
     /// The song as it is saved.
     pub fn new(base: Song) -> Work {
-        let phrases = base.phrases.clone();
+        let mut base = base;
+        base.backgrounds.sort_by_key(|one| one.number);
         Work {
-            base,
             before: false,
-            phrases,
+            phrases: base.phrases.clone(),
+            backgrounds: base.backgrounds.clone(),
+            base,
         }
     }
 
@@ -78,7 +86,7 @@ impl Work {
 
     /// Somebody would lose something.
     pub fn unsaved(&self) -> bool {
-        self.before || !self.changes().is_empty()
+        self.before || !self.changes().is_empty() || self.backgrounds != self.base.backgrounds
     }
 
     /// The phrases that are different, and what of them is.
@@ -108,20 +116,29 @@ impl Work {
             version: self.base.version.clone(),
             before: self.before,
             changes: self.changes(),
+            backgrounds: (self.backgrounds != self.base.backgrounds)
+                .then(|| self.backgrounds.clone()),
         }
     }
 
     /// How a phrase would be. The changes of the others do not matter for it, so its film is not
-    /// drawn again because of them. There is nothing to ask about a phrase without a text.
-    pub fn question(&self, place: usize) -> Option<Question> {
+    /// drawn again because of them, and of the backgrounds only the one that is seen `behind` it.
+    /// There is nothing to ask about a phrase without a text.
+    pub fn question(&self, place: usize, behind: Option<u16>) -> Option<Question> {
         let phrase = self.phrases.get(place).filter(|phrase| has_text(phrase))?;
         let mut draft = self.draft();
         let this = |change: &Change| (change.track, change.number) == (phrase.track, phrase.number);
         draft.changes.retain(this);
+        draft.backgrounds = None;
+        let behind = self
+            .backgrounds
+            .iter()
+            .find(|one| Some(one.number) == behind);
         Some(Question {
             draft,
             track: phrase.track,
             number: phrase.number,
+            behind: behind.map(|one| one.loops.clone()).unwrap_or_default(),
         })
     }
 
@@ -225,7 +242,10 @@ impl Work {
     /// more does not count.
     pub fn looked(&mut self, question: &Question, shape: Shape) {
         let place = self.place(question);
-        if place.and_then(|place| self.question(place)).as_ref() != Some(question) {
+        let now = place.and_then(|place| self.question(place, None));
+        // What is behind a phrase does not change it.
+        let same = |now: Question| (now.track, now.number, &now.draft) == of(question);
+        if !now.is_some_and(same) {
             return;
         }
         if let Some(phrase) = place.and_then(|place| self.phrases.get_mut(place)) {
@@ -233,11 +253,91 @@ impl Work {
         }
     }
 
+    pub fn backgrounds(&self) -> &[Background] {
+        &self.backgrounds
+    }
+
+    pub fn background(&self, number: u16) -> Option<&Background> {
+        self.backgrounds.iter().find(|one| one.number == number)
+    }
+
+    fn loops(&mut self, number: u16) -> Option<&mut Vec<Lit>> {
+        let one = self.backgrounds.iter_mut().find(|one| one.number == number);
+        one.map(|one| &mut one.loops)
+    }
+
+    /// Another loop at a place of a background, with the light of the one before; without a place
+    /// it comes over the others. A new one fills only what is dark, and the first one is whole.
+    pub fn hang(&mut self, number: u16, place: Option<usize>, file: String) {
+        let Some(loops) = self.loops(number) else {
+            return;
+        };
+        match place {
+            Some(place) => {
+                if let Some(lit) = loops.get_mut(place) {
+                    lit.file = file;
+                }
+            }
+            None if loops.len() < LOOPS => {
+                let is_first = loops.is_empty();
+                loops.push(Lit {
+                    file,
+                    over: if is_first { Over::Add } else { Over::Screen },
+                    strength: if is_first { 1.0 } else { 0.5 },
+                });
+            }
+            None => {}
+        }
+    }
+
+    /// How strong a loop is, from 0 to 1.
+    pub fn dim(&mut self, number: u16, place: usize, strength: f32) {
+        if let Some(lit) = self.loops(number).and_then(|loops| loops.get_mut(place)) {
+            lit.strength = strength;
+        }
+    }
+
+    /// Takes a loop away; a background without one goes as a whole.
+    pub fn take_down(&mut self, number: u16, place: usize) {
+        if let Some(loops) = self.loops(number)
+            && place < loops.len()
+        {
+            loops.remove(place);
+        }
+        self.backgrounds.retain(|one| !one.loops.is_empty());
+    }
+
+    /// A new background of one loop, with the first number that is free. Returns the number.
+    pub fn begin(&mut self, file: String) -> u16 {
+        let is_free = |number: &u16| self.background(*number).is_none();
+        let number = (1..).find(is_free).unwrap_or(u16::MAX);
+        self.backgrounds.push(Background {
+            number,
+            loops: Vec::new(),
+        });
+        self.backgrounds.sort_by_key(|one| one.number);
+        self.hang(number, None, file);
+        number
+    }
+
+    pub fn drop_background(&mut self, number: u16) {
+        self.backgrounds.retain(|one| one.number != number);
+    }
+
+    /// Puts all backgrounds back as they were.
+    pub fn restore_backgrounds(&mut self) {
+        self.backgrounds.clone_from(&self.base.backgrounds);
+    }
+
     fn place(&self, question: &Question) -> Option<usize> {
         let this =
             |phrase: &Phrase| (phrase.track, phrase.number) == (question.track, question.number);
         self.phrases.iter().position(this)
     }
+}
+
+fn of(question: &Question) -> (Track, u16, &Draft) {
+    (question.track, question.number, &question.draft)
 }
 
 fn has_text(phrase: &Phrase) -> bool {
@@ -322,6 +422,7 @@ mod tests {
             version: "a1".into(),
             before: false,
             changes: vec![],
+            backgrounds: None,
         };
         assert_eq!(work.draft(), nothing);
         // The version before has to be saved, though nothing is changed in it.
@@ -518,7 +619,7 @@ mod tests {
     #[test]
     fn a_question_is_about_one_phrase() {
         let mut work = Work::new(song());
-        let question = |work: &Work, place| work.question(place).unwrap();
+        let question = |work: &Work, place| work.question(place, None).unwrap();
         let first = question(&work, 0);
         assert_eq!((first.track, first.number), (Track::Main, 1));
         assert_eq!(first.draft, work.draft());
@@ -527,7 +628,7 @@ mod tests {
         let last = question(&work, 2);
         assert_eq!((last.track, last.number), (Track::Second, 1));
         assert_eq!(last.draft.changes, work.changes());
-        assert_eq!(work.question(3), None);
+        assert_eq!(work.question(3, None), None);
     }
 
     #[test]
@@ -537,11 +638,11 @@ mod tests {
             length,
             ..Shape::default()
         };
-        let old = work.question(2).unwrap();
+        let old = work.question(2, None).unwrap();
         work.stretch(2, 6.0);
         work.looked(&old, shape(5.0));
         assert_eq!(work.phrases()[2].shape.length, 6.0);
-        let new = work.question(2).unwrap();
+        let new = work.question(2, None).unwrap();
         work.looked(&new, shape(7.0));
         assert_eq!(work.phrases()[2].shape, shape(7.0));
         assert_eq!(work.phrases()[0], song().phrases[0]);
@@ -551,13 +652,107 @@ mod tests {
         assert_eq!(work, before);
     }
 
+    fn lit(file: &str, over: Over, strength: f32) -> Lit {
+        Lit {
+            file: file.into(),
+            over,
+            strength,
+        }
+    }
+
+    /// The song with two backgrounds, the later one first in the file.
+    fn behind() -> Song {
+        let one = |number, file| Background {
+            number,
+            loops: vec![lit(file, Over::Add, 1.0)],
+        };
+        Song {
+            backgrounds: vec![one(3, "Neon.mov"), one(1, "Snow.mov")],
+            ..song()
+        }
+    }
+
+    #[test]
+    fn a_background_is_put_together_from_loops() {
+        let mut work = Work::new(behind());
+        assert!(!work.unsaved(), "another order is no change");
+        assert_eq!(work.draft().backgrounds, None);
+        work.hang(3, None, "Dots.mov".into());
+        work.dim(3, 1, 0.25);
+        work.hang(3, Some(0), "Fire.mov".into());
+        let fire = vec![
+            lit("Fire.mov", Over::Add, 1.0),
+            lit("Dots.mov", Over::Screen, 0.25),
+        ];
+        assert_eq!(work.background(3).unwrap().loops, fire);
+        assert!(work.unsaved());
+        assert_eq!(work.draft().backgrounds.unwrap(), work.backgrounds());
+        assert!(work.draft().changes.is_empty());
+
+        // The first number that is free.
+        assert_eq!(work.begin("Sea.mov".into()), 2);
+        assert_eq!(work.begin("Sky.mov".into()), 4);
+        let numbers = |work: &Work| {
+            let all = work.backgrounds().iter();
+            all.map(|one| one.number).collect::<Vec<_>>()
+        };
+        assert_eq!(numbers(&work), [1, 2, 3, 4]);
+        let sea = &work.background(2).unwrap().loops;
+        assert_eq!(*sea, [lit("Sea.mov", Over::Add, 1.0)]);
+        for _ in 0..LOOPS {
+            work.hang(2, None, "Dots.mov".into());
+        }
+        assert_eq!(work.background(2).unwrap().loops.len(), LOOPS);
+
+        // Without its last loop it goes, and so it does when somebody takes it away.
+        work.take_down(4, 0);
+        work.drop_background(2);
+        work.take_down(3, 0);
+        assert_eq!(numbers(&work), [1, 3]);
+        assert_eq!(work.background(3).unwrap().loops, fire[1..]);
+        // Nobody changes what is not there.
+        let before = work.clone();
+        work.hang(9, None, "x".into());
+        work.hang(1, Some(5), "x".into());
+        work.dim(1, 5, 0.0);
+        work.take_down(1, 5);
+        let behind_the_last = work.background(1).unwrap().loops.len();
+        work.take_down(1, behind_the_last);
+        work.drop_background(9);
+        assert_eq!(work, before);
+        work.write(0, "Nám".into());
+        work.restore_backgrounds();
+        assert_eq!(work.draft().backgrounds, None);
+        assert!(work.unsaved(), "the text is still another one");
+    }
+
+    #[test]
+    fn a_phrase_can_be_seen_over_a_background() {
+        let mut work = Work::new(behind());
+        let black = work.question(0, None).unwrap();
+        assert_eq!(black.behind, []);
+        assert_eq!(work.question(0, Some(9)).unwrap(), black);
+        work.dim(3, 0, 0.5);
+        assert_eq!(work.question(0, None).unwrap(), black, "it is not seen");
+        let over = work.question(0, Some(3)).unwrap();
+        assert_eq!(over.behind, [lit("Neon.mov", Over::Add, 0.5)]);
+        assert_eq!(over.draft, black.draft);
+        // What was looked at counts, whatever is behind it now.
+        let shape = Shape {
+            length: 9.0,
+            ..Shape::default()
+        };
+        work.looked(&over, shape.clone());
+        assert_eq!(work.phrases()[0].shape, shape);
+    }
+
     #[test]
     fn a_phrase_without_a_text_cannot_be_saved() {
         let mut work = Work::new(song());
         assert_eq!(work.mistake(), None);
         work.write(1, " \n".into());
         assert_eq!(work.mistake().unwrap(), "Fráza 3 nemá text.");
-        assert_eq!(work.question(1), None);
-        assert!(work.question(0).is_some());
+        assert_eq!(work.question(1, None), None);
+        assert!(work.question(0, None).is_some());
     }
 }

@@ -50,6 +50,8 @@ impl Status {
         }
         let all = [
             self.of_the_picture(),
+            self.of_the_stream_behind(),
+            self.of_the_backgrounds(),
             self.of_the_port(),
             self.of_the_computer_with_ableton(),
             self.of_presenter(),
@@ -77,6 +79,42 @@ impl Status {
         worst.unwrap_or("Obraz sa vysiela")
     }
 
+    /// What is behind the texts does not go out. The texts do, so the wall is not dark.
+    fn of_the_stream_behind(&self) -> Option<Trouble> {
+        let behind = self.backgrounds.as_ref()?;
+        let output = &behind.output;
+        let (what, why) = match (behind.state, output.state, output.rate) {
+            (EngineState::Drawing, OutputState::Unavailable, _) => {
+                ("Pozadia sa nevysielajú", output.error.clone())
+            }
+            (EngineState::Drawing, _, Some(rate)) if rate < ENOUGH * self.engine.fps as f32 => {
+                ("Pozadia sa vysielajú pomaly", Some(self.slow(rate)))
+            }
+            (EngineState::Drawing, ..) => return None,
+            // It is just starting for the first time.
+            (EngineState::Starting, ..) if behind.error.is_none() => return None,
+            _ => ("Pozadia sa nekreslia", behind.error.clone()),
+        };
+        let health = Health::Warn;
+        Some(Trouble { health, what, why })
+    }
+
+    /// The song has a background that would stay dark.
+    fn of_the_backgrounds(&self) -> Option<Trouble> {
+        let notes = &self.backgrounds.as_ref()?.notes;
+        (!notes.is_empty()).then(|| Trouble {
+            health: Health::Warn,
+            what: "Pozadie skladby chýba",
+            why: Some(notes.join(", ")),
+        })
+    }
+
+    fn slow(&self, rate: f32) -> String {
+        let rate = format!("{rate:.1}").replace('.', ",");
+        let fps = self.engine.fps;
+        format!("za sekundu odíde {rate} obrázkov namiesto {fps}")
+    }
+
     fn of_the_picture(&self) -> Option<Trouble> {
         let (engine, output) = (&self.engine, &self.output);
         let (health, what, why) = match (engine.state, output.state) {
@@ -95,9 +133,11 @@ impl Status {
                     if rate >= ENOUGH * engine.fps as f32 {
                         return None;
                     }
-                    let rate = format!("{rate:.1}").replace('.', ",");
-                    let why = format!("za sekundu odíde {rate} obrázkov namiesto {}", engine.fps);
-                    (Health::Bad, "Obraz sa vysiela pomaly", Some(why))
+                    (
+                        Health::Bad,
+                        "Obraz sa vysiela pomaly",
+                        Some(self.slow(rate)),
+                    )
                 }
                 // Without a rate nobody knows yet whether the pictures really go out.
                 _ => (Health::Warn, "Obraz sa kreslí, vysielanie sa spúšťa", None),

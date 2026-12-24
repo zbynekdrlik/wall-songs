@@ -40,7 +40,14 @@ fn the_examples_are_read() {
     let main = Some(Cue::Phrase(Track::Main, 1));
     let second = Some(Cue::Phrase(Track::Second, 2));
     let song = Some(Cue::Deck(6));
-    assert_eq!(cues(by_hand), [(0, song), (4_500, main), (67_500, second)]);
+    let background = Some(Cue::Background(3));
+    let expected = [
+        (0, song),
+        (4_500, main),
+        (67_500, second),
+        (70_000, background),
+    ];
+    assert_eq!(cues(by_hand), expected);
     assert_eq!(cues(recorded), [(0, song), (3_500, main), (3_800, None)]);
 
     let texts = Recording::parse(by_hand).unwrap().list.into_iter();
@@ -120,6 +127,7 @@ fn the_configuration_of_the_installer_shows_the_defaults() {
     assert!(shown.song.take().is_some() && shown.theme.take().is_some());
     assert!(shown.ableset.url.take().is_some() && shown.presenter.url.take().is_some());
     assert!(shown.midi.from.take().is_some() && shown.machine.take().is_some());
+    assert!(shown.tls.take().is_some());
     assert_eq!(shown, Config::default());
     let written: Config = toml::from_str(text).unwrap();
     assert_eq!(written, Config::default(), "all of it is a remark");

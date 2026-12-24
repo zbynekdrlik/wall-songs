@@ -148,6 +148,13 @@ pub struct Theme {
     /// The types of animation for the texts of Presenter; the first one is the usual one.
     #[serde(default = "shipped_types")]
     pub types: Vec<Type>,
+    /// How many beats a background needs to take the place of the one before.
+    #[serde(default = "two")]
+    pub background_fade: f64,
+}
+
+fn two() -> f64 {
+    2.0
 }
 
 /// One type of animation for a whole text.
@@ -187,6 +194,8 @@ pub enum ThemeError {
         .0.top, .0.bottom, .0.left, .0.right
     )]
     Area(Area),
+    #[error("`background_fade` is not a number of beats: {0}")]
+    Fade(f64),
     #[error("`types` is empty: without a type no text of Presenter can be shown")]
     NoType,
 }
@@ -215,6 +224,9 @@ impl Theme {
         }
         if self.types.is_empty() {
             return Err(ThemeError::NoType);
+        }
+        if !(self.background_fade.is_finite() && self.background_fade >= 0.0) {
+            return Err(ThemeError::Fade(self.background_fade));
         }
         for (i, one) in self.types.iter().enumerate() {
             let frame = Frame {
@@ -492,6 +504,16 @@ mod tests {
         }
         let none = Theme::from_toml(&format!("types = []\n{HEAD}")).unwrap_err();
         assert!(matches!(none, ThemeError::NoType), "{none}");
+        let fade = |text: &str| Theme::from_toml(&format!("{text}\n{HEAD}"));
+        assert_eq!(fade("").unwrap().background_fade, 2.0);
+        assert_eq!(fade("background_fade = 0").unwrap().background_fade, 0.0);
+        for wrong in ["-1", "inf", "nan"] {
+            let told = fade(&format!("background_fade = {wrong}")).unwrap_err();
+            assert!(
+                told.to_string()
+                    .contains("`background_fade` is not a number of beats")
+            );
+        }
     }
 
     #[test]

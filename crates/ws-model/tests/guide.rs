@@ -25,7 +25,7 @@ fn every_example_can_be_read() {
         .collect();
     let (themes, songs): (Vec<&str>, Vec<&str>) =
         examples.iter().partition(|text| text.starts_with("[area]"));
-    assert_eq!((songs.len(), themes.len()), (5, 1));
+    assert_eq!((songs.len(), themes.len()), (6, 1));
     for example in songs {
         assert_eq!(check(example), Ok(()), "{example}");
     }

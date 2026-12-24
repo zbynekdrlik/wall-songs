@@ -97,6 +97,11 @@ function Get-DefaultConfig {
 # [machine]
 # name = "songs"
 # addresses = ["10.0.0.7"]
+
+# The name of the page in the internet. Under it the page is served over HTTPS too, on port 443,
+# with a certificate that renews itself. It needs a token of Cloudflare: docs/https.md.
+# [tls]
+# name = "songs.example.org"
 '@
 }
 
@@ -172,6 +177,14 @@ function Grant-UserAccess([string]$Folder) {
 # songs there; the files that are there already inherit the right.
 function Grant-WriteAccess([string]$Root) {
     foreach ($name in 'logs', 'songs') { Grant-UserAccess (Join-Path $Root $name) }
+}
+
+# The certificate of the public name with its key, and the token for it. They are sealed for the
+# user who runs the engine; nobody but this user and administrators opens the folder. The installer
+# makes it, because what an administrator puts there would belong to administrators, and the engine
+# is none.
+function Grant-OwnAccess([string]$Folder, [string]$User) {
+    Set-Access $Folder '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${User}:(OI)(CI)M"
 }
 
 # The engine and the ears. In the session of the desktop user, because the graphics card belongs
@@ -309,6 +322,7 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
     $previous = Get-CurrentVersion $Root
     Write-InstallLog $Root "installing $version for $User, before it: '$previous'"
     Grant-WriteAccess $Root
+    Grant-OwnAccess (Join-Path $Root 'tls') $User
     try {
         Stop-WallSongs $Root
         Install-AppFiles -Source $Source -Root $Root -Version $version | Out-Null

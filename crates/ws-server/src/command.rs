@@ -16,6 +16,8 @@ pub enum Command {
     },
     /// The names of the MIDI inputs of this computer.
     Ports,
+    /// Keeps the token of Cloudflare that stands on the standard input.
+    CloudflareToken,
     /// One picture into a PNG file: of the song that plays by itself, or of a file with notes.
     Still {
         at: f64,
@@ -40,6 +42,7 @@ wall-songs clip (--phrase NUMBER | --second NUMBER | --from SECONDS --to SECONDS
                 --out (FOLDER | -) [--song FILE] [--notes NOTES.txt] [--sound SOUND.wav]
                 [--fps NUMBER] [--width PIXELS] [--root DIR]
 wall-songs ports
+wall-songs cloudflare-token [--root DIR] < TOKEN.txt
 wall-songs --version";
 
 pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, String> {
@@ -47,7 +50,7 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
     if arguments.next_if(|a| a == "clip").is_some() {
         return Clip::parse(arguments);
     }
-    let words = ["still", "replay", "ports"];
+    let words = ["still", "replay", "ports", "cloudflare-token"];
     let word = arguments.next_if(|a| words.contains(&a.as_str()));
     let word = word.as_deref();
     let still = word == Some("still");
@@ -86,6 +89,7 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
             notes: notes.ok_or("replay needs a file with notes")?,
             sound,
         },
+        Some("cloudflare-token") => Command::CloudflareToken,
         Some(_) => Command::Ports,
         None if version => Command::Version,
         None => Command::Serve,
@@ -175,6 +179,15 @@ mod tests {
             let error = read(line).unwrap_err();
             assert!(error.contains(reason), "{line}: {error}");
         }
+    }
+
+    #[test]
+    fn a_token_is_never_an_argument() {
+        let kept = read("cloudflare-token --root /x").unwrap();
+        assert_eq!(kept.command, Command::CloudflareToken);
+        assert_eq!(kept.root, Some("/x".into()));
+        assert!(read("cloudflare-token abc").is_err());
+        assert!(read("cloudflare-token --token abc").is_err());
     }
 
     #[test]

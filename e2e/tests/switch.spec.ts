@@ -78,6 +78,40 @@ test("while it is off, the page of the operator has nothing to tap", async ({ pa
   expect(heard).toEqual([]);
 });
 
+test("while it is off, the pages for preparation say so and turn it on", async ({
+  page,
+  idle,
+  site,
+}) => {
+  const heard = complaints(page);
+  site.setlist = ["MODE GO LIVE 1 !!!", "900 Koleda {A 120 4/4}", "MODE REC STOP"];
+  const song = 'number = 900\ntitle = "Koleda"\nbpm = 120\n[[main]]\nnumber = 1\ntext = "Radujme sa!"\n';
+  idle.write("songs/900.toml", song);
+  idle.write("decks.toml", "6 = 900\n");
+  idle.start();
+  await drawing(idle);
+  await put(idle, "/api/state", { state: "off" });
+
+  await page.goto(`${idle.url}/prepare`);
+  await expect(page.getByTestId("off")).toContainText("Vypnuté");
+  await expect(page.getByRole("link", { name: /900 ?Koleda/ })).toBeVisible();
+  // Neither the setlist nor the songs are what is wrong.
+  await expect(page.locator("main")).not.toContainText("chýba");
+  await expect(page.locator("main")).not.toContainText("Nemá");
+  await page.getByTestId("off").getByRole("button", { name: "Zapnúť" }).click();
+  const event = page.getByTestId("event").locator("li");
+  await expect(event).toHaveText([/Pripravená/]);
+  await expect(page.getByTestId("off")).toHaveCount(0);
+
+  await put(idle, "/api/state", { state: "off" });
+  await event.getByRole("link").click();
+  await page.getByTestId("trouble").getByRole("button", { name: "Zapnúť" }).click();
+  await expect(page.getByTestId("film-state")).toHaveText("Bubon v ukážke je vymyslený.");
+  await expect(page.getByTestId("trouble")).toHaveCount(0);
+  // Chrome writes a line for the film that is refused while it is off, and `complaints` one too.
+  expect(heard.filter((line) => !/503|Service Unavailable/.test(line))).toEqual([]);
+});
+
 test("another size of the picture is taken over and seen on the page", async ({ page, service }) => {
   const heard = complaints(page);
   await page.goto(service.url);

@@ -17,6 +17,7 @@ pub struct Config {
     pub height: u32,
     pub fps: u32,
     pub ndi: NdiConfig,
+    pub backgrounds: BackgroundsConfig,
     pub midi: MidiConfig,
     /// The Dante device that receives the band. It belongs to the program that listens, the
     /// service only has to know whether there is one.
@@ -25,6 +26,8 @@ pub struct Config {
     pub presenter: PresenterConfig,
     /// The name of this PC in the rig and its addresses there, for the check of the rig.
     pub machine: Option<Machine>,
+    /// The public name of the page. Without it the page is served only over plain HTTP.
+    pub tls: Option<TlsConfig>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it that of the built-in sample.
@@ -38,6 +41,17 @@ pub struct NdiConfig {
     pub name: String,
     /// The library of the NDI runtime when it is not where its installer puts it.
     pub runtime: Option<PathBuf>,
+}
+
+/// What is behind the texts goes out as a stream of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct BackgroundsConfig {
+    /// The name of its NDI source.
+    pub name: String,
+    /// Where the loops and photos are, with everything inside. Without a folder there is no
+    /// second stream.
+    pub folders: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -96,6 +110,21 @@ pub struct PresenterConfig {
     pub library: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TlsConfig {
+    /// The certificate is for this name.
+    pub name: String,
+    /// Where the page is served over HTTPS, beside its own port.
+    #[serde(default = "https")]
+    pub port: u16,
+}
+
+/// The port that a browser takes by itself.
+fn https() -> u16 {
+    443
+}
+
 impl Default for Config {
     fn default() -> Config {
         Config {
@@ -104,11 +133,13 @@ impl Default for Config {
             height: 1080,
             fps: 60,
             ndi: NdiConfig::default(),
+            backgrounds: BackgroundsConfig::default(),
             midi: MidiConfig::default(),
             sound: None,
             ableset: AbleSetConfig::default(),
             presenter: PresenterConfig::default(),
             machine: None,
+            tls: None,
             song: None,
             theme: None,
         }
@@ -120,6 +151,15 @@ impl Default for NdiConfig {
         NdiConfig {
             name: "TXT".into(),
             runtime: None,
+        }
+    }
+}
+
+impl Default for BackgroundsConfig {
+    fn default() -> BackgroundsConfig {
+        BackgroundsConfig {
+            name: "BG".into(),
+            folders: Vec::new(),
         }
     }
 }
@@ -170,7 +210,8 @@ impl Config {
     /// Relative paths are seen from the root directory.
     fn seen_from(mut self, root: &Path) -> Config {
         let paths = [&mut self.song, &mut self.theme, &mut self.ndi.runtime];
-        for path in paths.into_iter().flatten() {
+        let folders = &mut self.backgrounds.folders;
+        for path in paths.into_iter().flatten().chain(folders) {
             *path = root.join(&path);
         }
         self
@@ -186,12 +227,26 @@ impl Config {
                 return Err(format!("{key} = {value} is not between {least} and {most}"));
             }
         }
+        if self.backgrounds.name == self.ndi.name {
+            return Err("backgrounds.name: the stream of the texts has this name".into());
+        }
         if self.midi.port.trim().is_empty() {
             // Every name begins with nothing: it would listen to any port.
             return Err("midi.port: the port has no name".into());
         }
         if let Some(machine) = &self.machine {
             check(machine).map_err(|e| format!("machine.{e}"))?;
+        }
+        if let Some(tls) = &self.tls {
+            if !is_public(&tls.name) {
+                let name = &tls.name;
+                return Err(format!(
+                    "tls.name: {name:?} is no name of the internet, like songs.example.org"
+                ));
+            }
+            if tls.port == self.port {
+                return Err("tls.port: the page over plain HTTP has this port".into());
+            }
         }
         let addresses = [
             ("ableset.url", &self.ableset.url),
@@ -224,6 +279,22 @@ fn check(machine: &Machine) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether somebody can own this name and get a certificate for it: at least two parts of letters,
+/// digits and inner hyphens, and no address.
+fn is_public(name: &str) -> bool {
+    let good = |part: &str| {
+        let known = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        (1..=63).contains(&part.len())
+            && part.chars().all(known)
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+    };
+    let last = name.rsplit_once('.').map(|(_, last)| last);
+    name.len() <= 253
+        && name.split('.').all(good)
+        && last.is_some_and(|last| last.contains(|c: char| c.is_ascii_alphabetic()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +308,8 @@ mod tests {
         let config = parse("").unwrap();
         assert_eq!((config.width, config.height, config.fps), (1920, 1080, 60));
         assert_eq!((config.port, config.ndi.name.as_str()), (8940, "TXT"));
+        assert_eq!(config.backgrounds.name, "BG");
+        assert!(config.backgrounds.folders.is_empty(), "no second stream");
         assert_eq!(config.midi.port, "Ableton-FOH");
         assert_eq!((config.ableset.url, config.presenter.url), (None, None));
         assert_eq!(config.presenter.library, "NEW LEVEL");
@@ -254,11 +327,14 @@ mod tests {
             "/opt/ndi.so"
         };
         let config = parse(&format!(
-            "song = \"songs/900.toml\"\n[ndi]\nname = \"TEST\"\nruntime = \"{absolute}\""
+            "song = \"songs/900.toml\"\n[ndi]\nname = \"TEST\"\nruntime = \"{absolute}\"\n\
+             [backgrounds]\nfolders = [\"loops\", \"{absolute}\"]"
         ))
         .unwrap();
         assert_eq!(config.song, Some(Path::new("/root").join("songs/900.toml")));
         assert_eq!(config.ndi.runtime, Some(PathBuf::from(absolute)));
+        let folders = [Path::new("/root").join("loops"), PathBuf::from(absolute)];
+        assert_eq!(config.backgrounds.folders, folders);
         assert_eq!(config.ndi.name, "TEST");
     }
 
@@ -273,6 +349,11 @@ mod tests {
             ("height = 15", "height = 15"),
             ("height = 8193", "height = 8193"),
             ("[ndi]\nnme = \"X\"", "nme"),
+            ("[backgrounds]\nfolder = \"X\"", "folder"),
+            (
+                "[backgrounds]\nname = \"TXT\"",
+                "backgrounds.name: the stream of the texts",
+            ),
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "midi.port: the port has no name"),
             ("[midi]\nfrom = \"foh\"", "\"foh\" is not"),
@@ -288,6 +369,12 @@ mod tests {
             (
                 "[machine]\nname = \" \"\naddresses = []",
                 "machine.name: the name",
+            ),
+            ("[tls]", "missing field `name`"),
+            ("[tls]\nname = \"a.sk\"\nmail = \"x\"", "mail"),
+            (
+                "port = 443\n[tls]\nname = \"a.sk\"",
+                "tls.port: the page over plain HTTP has this port",
             ),
             ("[ableset]\nadress = \"X\"", "adress"),
             (
@@ -328,6 +415,44 @@ mod tests {
             (machine.name.as_str(), machine.addresses.len()),
             ("songs", 1)
         );
+    }
+
+    #[test]
+    fn the_page_has_a_public_name_only_when_it_is_written_there() {
+        assert_eq!(parse("").unwrap().tls, None);
+        let read = |name: &str| {
+            let config = parse(&format!("[tls]\nname = {name:?}"))?;
+            Ok::<_, String>(config.tls.unwrap())
+        };
+        let (label, part) = ("a".repeat(63), "b".repeat(49));
+        let longest = format!("{label}.{label}.{label}.{part}.example.org");
+        assert_eq!(longest.len(), 253);
+        for name in ["songs.example.org", "a-1.xn--p1ai", "0.a1", &longest] {
+            let tls = read(name).unwrap();
+            assert_eq!((tls.name.as_str(), tls.port), (name, 443));
+        }
+        for name in [
+            "",
+            "songs",
+            "songs.",
+            ".example.org",
+            "a..org",
+            "10.0.0.7",
+            "-a.org",
+            "a-.org",
+            "a_b.org",
+            "https://a.org",
+            "a.org:443",
+            "*.a.org",
+            &format!("{label}a.org"),
+            &format!("b{longest}"),
+        ] {
+            let error = read(name).unwrap_err();
+            let expected = format!("tls.name: {name:?} is no name of the internet");
+            assert!(error.starts_with(&expected), "{error}");
+        }
+        let other = parse("[tls]\nname = \"a.sk\"\nport = 8443").unwrap();
+        assert_eq!(other.tls.unwrap().port, 8443);
     }
 
     #[test]

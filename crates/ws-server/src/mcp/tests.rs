@@ -4,6 +4,7 @@ use super::*;
 use crate::decks::Decks;
 use crate::event::{File, Files};
 use crate::report::Service;
+use crate::testing::{film, soon};
 use crate::web;
 use rmcp::model::CallToolRequestParams;
 use rmcp::service::RunningService;
@@ -21,6 +22,7 @@ const SONG: &str = "number = 900\ntitle = \"Koleda\"\nbpm = 60\n\
 struct Site {
     root: PathBuf,
     board: Arc<Board>,
+    bench: Arc<Bench>,
     client: RunningService<RoleClient, ()>,
 }
 
@@ -29,11 +31,12 @@ impl Site {
         let root = std::env::temp_dir().join(format!("ws-mcp-{name}-{}", std::process::id()));
         std::fs::create_dir_all(root.join("songs")).unwrap();
         let board = Arc::new(Board::default());
+        let bench = Arc::new(Bench::new(root.clone()));
         let router = web::router(
             board.clone(),
             Arc::new(Service::new(None)),
             Arc::new(|_| {}),
-            Arc::new(Bench::new(root.clone())),
+            bench.clone(),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -43,6 +46,7 @@ impl Site {
         Site {
             root,
             board,
+            bench,
             client,
         }
     }
@@ -107,12 +111,15 @@ async fn an_ai_reads_what_it_can_do_here() {
     tools.sort_by(|a, b| a.name.cmp(&b.name));
     let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
     let expected = [
+        "draw_background",
         "draw_phrase",
         "draw_row",
         "event",
         "guide",
+        "loops",
         "passages",
         "read_song",
+        "show_loops",
         "slides",
         "songs",
         "write_song",
@@ -327,4 +334,78 @@ async fn a_phrase_can_be_looked_at() {
     let row = json!({ "song": 900, "phrase": 1, "from": 1, "to": 2, "count": 3 });
     let (_, told) = site.drawn("draw_row", row).await;
     assert_eq!(told, "Seconds: 1.00, 1.50, 2.00.");
+}
+
+#[tokio::test]
+async fn an_ai_finds_loops_and_looks_at_a_background() {
+    let site = Site::new("loops").await;
+    let none = site.told("loops", json!({})).await;
+    assert_eq!(none, "0 of 0");
+    let folder = site.root.join("loops");
+    std::fs::create_dir(&folder).unwrap();
+    film(
+        &folder.join("Glitter Gold 02 - Slow.mov"),
+        [16, 16],
+        &[0xfd00],
+    );
+    film(&folder.join("Glitter Blue - Fast.mov"), [16, 16], &[0x001f]);
+    std::fs::write(folder.join("broken.mov"), "nothing").unwrap();
+    let films = site.bench.films().clone();
+    // The folder was found and nobody has looked at the files yet.
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    films.look_through(std::slice::from_ref(&folder), &stop);
+    let unseen = site.told("loops", json!({})).await;
+    assert!(
+        unseen.starts_with("3 of 3, nobody has looked at 3 yet\n"),
+        "{unseen}"
+    );
+    let running = crate::films::start(vec![folder], films.clone()).unwrap();
+    soon(|| {
+        let loops = films.loops();
+        (loops.files.len() == 3 && loops.unseen == 0).then_some(())
+    });
+    drop(running);
+
+    let gold = site.told("loops", json!({ "words": "GOLD glitter" })).await;
+    let line = r#"{"colour":"gold","file":"Glitter Gold 02 - Slow.mov","pace":"slow"}"#;
+    assert_eq!(gold, format!("1 of 3\n{line}"));
+    let all = site.told("loops", json!({})).await;
+    let lines: Vec<&str> = all.lines().collect();
+    assert_eq!((lines.len(), lines[0]), (4, "3 of 3"));
+    assert!(lines[1].contains("trouble"), "{all}");
+
+    let names = json!({ "names": ["glitter blue - fast.mov", "broken.mov", "gone.mov"] });
+    let shown = site.call("show_loops", names).await.unwrap();
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    assert_eq!(text(&shown[0]), "glitter blue - fast.mov");
+    let image = shown[1].as_image().unwrap();
+    assert_eq!(image.mime_type, "image/jpeg");
+    let jpeg = BASE64_STANDARD.decode(&image.data).unwrap();
+    assert!(jpeg.starts_with(&[0xff, 0xd8]));
+    assert!(text(&shown[2]).starts_with("broken.mov: "));
+    assert!(text(&shown[3]).contains("gone.mov: there is no such file"));
+    let many = json!({ "names": vec!["x"; MOST_LOOPS] });
+    let shown = site.call("show_loops", many).await.unwrap();
+    assert_eq!(shown.len(), MOST_LOOPS);
+    let too_many = json!({ "names": vec!["x"; MOST_LOOPS + 1] });
+    let refused = site.call("show_loops", too_many).await.unwrap_err();
+    assert_eq!(refused, "13 loops: up to 12 at a time");
+
+    let behind = "[[background]]\nnumber = 2\nloops = [{ file = \"Glitter Blue - Fast.mov\" }]\n";
+    std::fs::write(site.root.join("songs/900.toml"), format!("{SONG}{behind}")).unwrap();
+    let wall = "width = 1920\nheight = 288";
+    std::fs::write(site.root.join("config.toml"), wall).unwrap();
+    let background = json!({ "song": 900, "number": 2 });
+    let (saved, told) = site.drawn("draw_background", background).await;
+    assert_eq!(told, "Seconds: 0.00, 1.50, 3.00, 4.50.");
+    let draft = behind.replace("Glitter Blue - Fast", "Glitter Gold 02 - Slow");
+    let draft = json!({ "song": 900, "number": 2, "draft": format!("{SONG}{draft}") });
+    assert!(site.drawn("draw_background", draft).await.0 != saved);
+    let phrase =
+        |behind: Value| json!({ "song": 900, "phrase": 1, "second": 0.5, "behind": behind });
+    let (black, _) = site.drawn("draw_phrase", phrase(json!(null))).await;
+    let (blue, _) = site.drawn("draw_phrase", phrase(json!(2))).await;
+    assert!(black != blue);
+    let refused = site.call("draw_phrase", phrase(json!(3))).await;
+    assert_eq!(refused.unwrap_err(), "song 900 has no background 3");
 }

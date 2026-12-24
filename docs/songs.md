@@ -1,6 +1,6 @@
 # How a song is written
 
-A song is a file: its phrases, and what each of them does on the wall. An AI writes it and a person can read it. The complete example is [`assets/sample/song.toml`](../assets/sample/song.toml). A picture depends only on the file, the time and the sound, so the same moment always looks the same.
+A song is a file: its phrases, what each of them does on the wall, and what is behind them. An AI writes it and a person can read it. The complete example is [`assets/sample/song.toml`](../assets/sample/song.toml). A picture depends only on the file, the time and the sound, so the same moment always looks the same.
 
 ```toml
 number = 900
@@ -215,3 +215,31 @@ right = 1766
 ```
 
 Texts stand inside of it, as large as they fit; motions and light may go over its edges. A second text with `second_place = "below"` takes the lowest part of it.
+
+## Backgrounds
+
+What is behind the texts goes out as a picture of its own. A background is one to four loops over each other, and Ableton starts it by its number: the first note of its channel is background 1.
+
+```toml
+number = 900
+title = "Narodil sa Kristus Pán"
+bpm = 120
+
+[[main]]
+number = 1
+text = "Radujme sa!"
+
+[[background]]
+number = 1
+loops = [
+    { file = "Gentle Snow - Slow.mov" },
+    { file = "Gold Dust - Subtle.mov", over = "screen", strength = 0.5 },
+]
+```
+
+- `file` is the name of a loop or a photo, wherever it is in the folders. The tool `loops` finds them by words, with their pace and colour, `show_loops` shows them, `draw_background` shows the whole background, and `behind = 1` in `draw_phrase` puts it behind a text. Always look: the name says little.
+- The first loop fills the picture. The ones after it lie over it with a `strength` from 0 to 1. `over = "screen"` fills only what is dark, so bright places stay as they are. Without it the light is added, which is harder and soon white.
+- One background goes over to the next one within the beats that `background_fade` in the theme says; 0 is a cut. A loop that two of them have goes on without a break.
+- A background stays until the next one, also over a new song that has none of its own. A song that Presenter leads (`led_by`) begins with its first one.
+
+The texts have to be read over it. White letters need a background that is dark or calm where they stand, so take a loop of the pace of the passage and lower the `strength` of bright ones before you change the text.

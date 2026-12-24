@@ -3,7 +3,8 @@
 
 mod view;
 
-use super::TRY_AGAIN;
+use super::{TRY_AGAIN, turn_on, turned_on};
+use crate::Asked;
 use crate::prepare::film::Sheet;
 use crate::prepare::words::Trouble;
 use crate::prepare::work::Work;
@@ -15,42 +16,47 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::time::Duration;
 use view::songs::SongsPage;
-use view::{Act, Desk, SongPage};
+use view::{Act, Desk, Side, SongPage};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
     RequestInit, Response,
 };
-use ws_api::prepare::{ELSEWHERE, Looked, Question, Song};
+use ws_api::prepare::{ELSEWHERE, Lit, Looked, Loops, Question, Song, Spot, Track};
 
 /// So long nobody types or drags before the film is drawn again.
 const PAUSE: Duration = Duration::from_millis(300);
 /// Somebody else has asked for a film at the same time: this long until the next question.
 const TURN: Duration = Duration::from_secs(1);
 
+/// So often is asked for the pictures of the loops that nobody has looked at yet.
+const LOOK: Duration = Duration::from_secs(2);
+
 const LOSE: &str = "Máš neuložené zmeny. Naozaj ich chceš zahodiť?";
 
-/// The page `/prepare`.
+/// The page `/prepare`. It keeps up with AbleSet, with the files, and with what is turned on.
 pub fn songs() {
-    let (songs, set) = signal(None);
+    let songs = RwSignal::new(None);
     let asking = async move {
         loop {
             let answer = match ask::<()>("GET", "/api/prepare/songs", None, None).await {
                 Ok(answer) => read(answer).await,
                 Err(e) => Err(e),
             };
-            let done = answer.is_ok();
-            set.set(Some(answer));
-            if done {
-                return;
+            // The same list is not made again: somebody may be about to tap on it.
+            let answer = Some(answer);
+            if songs.with_untracked(|now| *now != answer) {
+                songs.set(answer);
             }
             sleep(TRY_AGAIN).await;
         }
     };
+    let asked = RwSignal::new(Asked::default());
+    let on = Callback::new(move |()| turn_on(asked));
     mount_to_body(move || {
         // Only a page that is there can wait for something.
         spawn_local(asking);
-        view! { <SongsPage songs=songs/> }
+        view! { <SongsPage songs=songs asked=asked on=on/> }
     });
 }
 
@@ -86,23 +92,71 @@ pub fn song(number: u16) {
             }
         }
         Act::Before => open(desk, number, true),
-        Act::Restore(track, phrase) => {
+        Act::Restore(spot) => {
             desk.motion.set(None);
             desk.trouble.set(None);
-            desk.work.update(|work| {
-                if let Some(work) = work {
-                    work.restore(track, phrase);
-                }
+            desk.edit(|work| match spot {
+                Spot::Phrase(track, phrase) => work.restore(track, phrase),
+                Spot::Backgrounds => work.restore_backgrounds(),
             });
+            desk.settle();
         }
+        // The film that waits for it comes by itself.
+        Act::TurnOn => spawn_local(async move {
+            if let Some(why) = turned_on().await {
+                desk.trouble.set(Some(Trouble::Refused(why)));
+            }
+        }),
     });
     mount_to_body(move || {
         open(desk, number, false);
         play(desk);
         let film = StoredValue::new_local(None::<ImageBitmap>);
         follow(desk, number, film);
+        gallery(desk);
         Effect::new(move |_| draw(desk, film));
         view! { <SongPage number=number desk=desk act=act leave=leave/> }
+    });
+}
+
+/// Asks for the loops once somebody works on the backgrounds, and again until each of them has a
+/// picture.
+fn gallery(desk: Desk) {
+    let asking = StoredValue::new(false);
+    Effect::new(move |_| {
+        // While it is off, and before the folders were looked through, there are none.
+        let done = |loops: &Option<Loops>| {
+            let all = |loops: &Loops| loops.unseen == 0 && !loops.files.is_empty();
+            loops.as_ref().is_some_and(all)
+        };
+        let is_there = move || desk.side.get_untracked() == Side::Backgrounds;
+        if desk.side.get() != Side::Backgrounds
+            || asking.get_value()
+            || desk.loops.with_untracked(done)
+        {
+            return;
+        }
+        asking.set_value(true);
+        spawn_local(async move {
+            while is_there() {
+                let answer = match ask::<()>("GET", "/api/prepare/loops", None, None).await {
+                    Ok(answer) => read::<Loops>(answer).await,
+                    Err(e) => Err(e),
+                };
+                if let Ok(loops) = answer
+                    && desk
+                        .loops
+                        .with_untracked(|now| now.as_ref() != Some(&loops))
+                {
+                    desk.loops.set(Some(loops));
+                }
+                if desk.loops.with_untracked(done) {
+                    break;
+                }
+                sleep(LOOK).await;
+            }
+            asking.set_value(false);
+        });
     });
 }
 
@@ -156,6 +210,25 @@ fn show(desk: Desk, work: Work) {
     desk.motion.set(None);
     desk.trouble.set(None);
     desk.work.set(Some(work));
+    desk.settle();
+}
+
+/// What the film on the page is about.
+#[derive(Debug, Clone, PartialEq)]
+enum Subject {
+    Phrase(Question),
+    /// A background by its number, with its loops as they are on the page.
+    Behind(u16, Vec<Lit>),
+}
+
+impl Subject {
+    /// The same for the same phrase and for the same background, whatever is changed in them.
+    fn about(&self) -> (Option<(Track, u16)>, u16) {
+        match self {
+            Subject::Phrase(question) => (Some((question.track, question.number)), 0),
+            Subject::Behind(number, _) => (None, *number),
+        }
+    }
 }
 
 fn save(desk: Desk, number: u16) {
@@ -189,14 +262,23 @@ fn save(desk: Desk, number: u16) {
 /// would refuse the version that is not the newest any more. What it has refused is not asked again.
 fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalStorage>) {
     let question = Memo::new(move |_| {
-        let place = desk.place.get();
-        desk.work.with(|work| work.as_ref()?.question(place))
+        let (place, number) = (desk.place.get(), desk.number.get());
+        desk.work.with(|work| {
+            let work = work.as_ref()?;
+            Some(match desk.side.get() {
+                Side::Texts => Subject::Phrase(work.question(place, desk.behind.get())?),
+                Side::Backgrounds => {
+                    let one = work.background(number)?;
+                    Subject::Behind(number, one.loops.clone())
+                }
+            })
+        })
     });
     // Counts the questions, so that an answer to an old one is not taken for the newest.
     let newest = StoredValue::new(0_u32);
     let running = StoredValue::new_local(None::<AbortController>);
-    let refused = StoredValue::new(None::<Question>);
-    Effect::new(move |before: Option<Option<Question>>| {
+    let refused = StoredValue::new(None::<Subject>);
+    Effect::new(move |before: Option<Option<Subject>>| {
         let (before, question) = (before.flatten(), question.get());
         let turn = newest.with_value(|turn| turn + 1);
         newest.set_value(turn);
@@ -208,10 +290,9 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
         if desk.busy.get() {
             return before;
         }
-        let of = |question: &Question| (question.track, question.number);
-        let known = before.as_ref().map(of);
-        if known != question.as_ref().map(of) {
-            // Another phrase: the film of the one before says nothing about it.
+        let known = before.as_ref().map(Subject::about);
+        if known != question.as_ref().map(Subject::about) {
+            // Another one: the film of the one before says nothing about it.
             desk.sheet.set(None);
             desk.time.set(0.0);
             desk.notes.set(Vec::new());
@@ -247,11 +328,13 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 if !is_newest() {
                     return;
                 }
-                let looked = (asked.clone(), signal.clone());
-                spawn_local(async move {
-                    let taken = look(desk, number, &looked.0, &looked.1, is_newest).await;
-                    refused.set_value((!taken).then_some(looked.0));
-                });
+                if let Subject::Phrase(question) = &asked {
+                    let (question, signal) = (question.clone(), signal.clone());
+                    spawn_local(async move {
+                        let taken = look(desk, number, &question, &signal, is_newest).await;
+                        refused.set_value((!taken).then_some(Subject::Phrase(question)));
+                    });
+                }
                 spawn_local(async move {
                     if let Some((sheet, picture)) =
                         filmed(desk, number, &asked, &signal, is_newest).await
@@ -332,20 +415,26 @@ async fn look(
     }
 }
 
-/// The film of a phrase; what is wrong with it is told by [`look`].
+/// The film of a phrase or of a background. What is wrong with a phrase is told by [`look`].
 async fn filmed(
     desk: Desk,
     number: u16,
-    question: &Question,
+    asked: &Subject,
     signal: &AbortSignal,
     is_newest: impl Fn() -> bool,
 ) -> Option<(Sheet, ImageBitmap)> {
     // The first question ends the film of somebody else. To do that again and again would leave
     // both without one.
-    let mut address = address(number, "/film");
+    let mut address = match asked {
+        Subject::Phrase(_) => address(number, "/film"),
+        Subject::Behind(..) => "/api/prepare/film".into(),
+    };
     let wait = format!("{address}?wait=true");
     loop {
-        let answer = ask("POST", &address, Some(question), Some(signal)).await;
+        let answer = match asked {
+            Subject::Phrase(question) => ask("POST", &address, Some(question), Some(signal)).await,
+            Subject::Behind(_, loops) => ask("POST", &address, Some(loops), Some(signal)).await,
+        };
         if !is_newest() {
             return None;
         }
@@ -356,7 +445,12 @@ async fn filmed(
                 TURN
             }
             Ok(answer) => {
-                if desk.trouble.get_untracked() == Some(Trouble::Off) {
+                let is_over = match desk.trouble.get_untracked() {
+                    Some(Trouble::Off) => true,
+                    Some(Trouble::Lost) => matches!(asked, Subject::Behind(..)),
+                    _ => false,
+                };
+                if is_over {
                     desk.trouble.set(None);
                 }
                 let film = picture(&answer).await;
@@ -375,7 +469,12 @@ async fn filmed(
                     }
                 };
             }
-            Err(Trouble::Lost) => TRY_AGAIN,
+            Err(Trouble::Lost) => {
+                if matches!(asked, Subject::Behind(..)) {
+                    desk.trouble.set(Some(Trouble::Lost));
+                }
+                TRY_AGAIN
+            }
             // The film comes as soon as somebody has turned it on.
             Err(Trouble::Off) => {
                 desk.trouble.set(Some(Trouble::Off));
@@ -494,9 +593,9 @@ async fn ask<T: Serialize>(
         409 => Err(Trouble::Stale),
         503 => Err(Trouble::Off),
         _ => {
-            let phrase = answer.headers().get(ELSEWHERE).ok().flatten();
-            match phrase.and_then(|phrase| serde_json::from_str(&phrase).ok()) {
-                Some((track, number)) => Err(Trouble::Elsewhere(track, number)),
+            let spot = answer.headers().get(ELSEWHERE).ok().flatten();
+            match spot.and_then(|spot| serde_json::from_str(&spot).ok()) {
+                Some(spot) => Err(Trouble::Elsewhere(spot)),
                 None => Err(Trouble::Refused(text(&answer).await?)),
             }
         }

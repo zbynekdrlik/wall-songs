@@ -151,6 +151,30 @@ Describe 'Grant-WriteAccess' {
     }
 }
 
+Describe 'Grant-OwnAccess' {
+    It 'leaves the certificate and the token to one user' {
+        $root = Join-Path $TestDrive 'own'
+        # As a folder in ProgramData is: its rights go on to everything in it.
+        Grant-UserAccess $root
+        $folder = Join-Path $root 'tls'
+        New-Item -ItemType Directory $folder | Out-Null
+        $token = Join-Path $folder 'cloudflare-token.sealed'
+        Set-Content $token 'sealed'
+        Grant-OwnAccess $folder $env:USERNAME
+        $user = [Security.Principal.NTAccount]::new($env:USERNAME).Translate([Security.Principal.SecurityIdentifier])
+        $expected = @(
+            'S-1-5-18 FullControl'
+            'S-1-5-32-544 FullControl'
+            "$user Modify, Synchronize"
+        )
+        foreach ($path in $folder, $token) {
+            $rules = (Get-Acl $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+            $rights = $rules | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" } | Sort-Object -Unique
+            $rights | Should -Be ($expected | Sort-Object -Unique)
+        }
+    }
+}
+
 Describe 'Tasks and firewall' {
     BeforeAll {
         $root = Join-Path $TestDrive 'tasks'
@@ -287,7 +311,8 @@ Describe 'Install-WallSongs' {
         Mock -ModuleName WallSongs.Install Start-WallSongs {}
         Mock -ModuleName WallSongs.Install Register-Version {}
         Mock -ModuleName WallSongs.Install Wait-WallSongs { throw 'it does not draw' }
-        { Install-WallSongs -Source $source -Root $root -User 'x' } | Should -Throw 'it does not draw'
+        # A user of this machine: the folder of the certificate is opened to them.
+        { Install-WallSongs -Source $source -Root $root -User $env:USERNAME } | Should -Throw 'it does not draw'
         Should -Invoke -ModuleName WallSongs.Install Start-WallSongs -Times 2 -Exactly
         Should -Invoke -ModuleName WallSongs.Install Register-Version -Times 1 -Exactly -ParameterFilter { $Version -eq '0.1.0' }
         Get-CurrentVersion $root | Should -Be '0.1.0'

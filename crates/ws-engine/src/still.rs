@@ -18,11 +18,21 @@ impl Still {
     }
 
     /// The same picture on a wall that is black where nothing is drawn.
-    pub fn on_black(mut self) -> Still {
-        for pixel in self.rgba.as_chunks_mut::<4>().0 {
+    pub fn on_black(self) -> Still {
+        self.laid(std::iter::repeat(&[0, 0, 0, 255]))
+    }
+
+    /// The same picture over another one of its size that is not transparent.
+    pub fn over(self, under: &Still) -> Still {
+        self.laid(under.rgba.as_chunks().0.iter())
+    }
+
+    fn laid<'a>(mut self, under: impl Iterator<Item = &'a [u8; 4]>) -> Still {
+        for (pixel, under) in self.rgba.as_chunks_mut::<4>().0.iter_mut().zip(under) {
             let alpha = u16::from(pixel[3]);
-            for channel in &mut pixel[..3] {
-                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            for (channel, under) in pixel[..3].iter_mut().zip(under) {
+                let light = u16::from(*channel) * alpha + u16::from(*under) * (255 - alpha);
+                *channel = ((light + 127) / 255) as u8;
             }
             pixel[3] = 255;
         }
@@ -51,6 +61,9 @@ mod tests {
         };
         let drawn = still(&[255, 100, 3, 255, 255, 100, 3, 128, 255, 100, 3, 0]);
         let black = still(&[255, 100, 3, 255, 128, 50, 2, 255, 0, 0, 0, 255]);
-        assert_eq!(drawn.on_black(), black);
+        assert_eq!(drawn.clone().on_black(), black);
+        let blue = still(&[0, 0, 200, 255].repeat(3));
+        let both = still(&[255, 100, 3, 255, 128, 50, 101, 255, 0, 0, 200, 255]);
+        assert_eq!(drawn.over(&blue), both);
     }
 }

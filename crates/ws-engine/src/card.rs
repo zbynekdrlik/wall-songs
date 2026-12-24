@@ -10,7 +10,7 @@
 //! wgpu closes a card when the last thing that came from it is gone. Whoever keeps such things
 //! therefore keeps the [`Card`] too, as its last field, so that it is dropped after them.
 
-use crate::gpu::GpuError;
+use crate::ring::GpuError;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -60,13 +60,18 @@ fn asked() -> wgpu::InstanceDescriptor {
 
 impl Card {
     pub fn open() -> Result<Card, GpuError> {
+        Card::with(wgpu::Features::empty())
+    }
+
+    /// A card that can do more than every card does.
+    pub fn with(features: wgpu::Features) -> Result<Card, GpuError> {
         let _door = door();
-        pollster::block_on(Open::new()).map(|open| Card(Arc::new(Closing(Some(open)))))
+        pollster::block_on(Open::new(features)).map(|open| Card(Arc::new(Closing(Some(open)))))
     }
 }
 
 impl Open {
-    async fn new() -> Result<Open, GpuError> {
+    async fn new(features: wgpu::Features) -> Result<Open, GpuError> {
         // For a diagnosis: WGPU_DEBUG, WGPU_VALIDATION, WGPU_BACKEND and the like.
         let instance = wgpu::Instance::new(asked().with_env());
         let options = wgpu::RequestAdapterOptions {
@@ -81,7 +86,10 @@ impl Open {
             .map_err(|e| GpuError::NoCard(e.to_string()))?;
         let info = adapter.get_info();
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
+            .request_device(&wgpu::DeviceDescriptor {
+                required_features: features,
+                ..Default::default()
+            })
             .await
             .map_err(|e| GpuError::NoCard(format!("{}: {e}", info.name)))?;
         Ok(Open {

@@ -146,7 +146,8 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 /* The pages for preparation. */
 .all-songs h2 { margin-top: 28px; }
 .songs { margin: 0; padding: 0; list-style: none; }
-.song.good, .song.attention, .song.bad {
+.song.off { --shade: var(--quiet); }
+.song.good, .song.attention, .song.bad, .song.off {
   display: grid;
   grid-template-columns: 52px 1fr;
   gap: 8px;
@@ -251,6 +252,92 @@ textarea {
 .motions button { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 4px 10px; width: 100%; height: 100%; min-height: 60px; padding: 10px 12px; text-align: left; }
 .motions span { grid-column: 1 / -1; color: var(--quiet); font-size: 14px; }
 .motions em { color: var(--quiet); font-size: 14px; font-style: normal; }
+/* The two sides of a song, and what is chosen by a tap on one of a few words. */
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0; }
+.halves button { min-height: 52px; font-size: 18px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; color: var(--quiet); }
+.chips button { min-width: 44px; min-height: 44px; padding: 6px 14px; border-radius: 999px; }
+.halves button[aria-pressed="true"], .chips button[aria-pressed="true"], .tile[aria-pressed="true"] {
+  border-color: var(--good);
+  box-shadow: inset 0 0 0 2px var(--good);
+}
+.shade::before {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--shade);
+  content: "";
+}
+.shade.red { --shade: #e2453c; }
+.shade.gold { --shade: #e0a83a; }
+.shade.green { --shade: #4fb35f; }
+.shade.blue { --shade: #4a86e8; }
+.shade.violet { --shade: #8f63e0; }
+.shade.pink { --shade: #e36bb4; }
+.shade.many { --shade: conic-gradient(#e2453c, #e0a83a, #4fb35f, #4a86e8, #8f63e0, #e2453c); }
+.shade.none { --shade: #c9ccd6; }
+/* The loops of a background. */
+.strip { display: flex; gap: 4px; }
+.strip img, .strip .dark { flex: 0 1 72px; min-width: 0; }
+.strip img, .strip .dark, .layer > img, .layer > .dark, .tile img, .tile .dark {
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  background: #05060a;
+  object-fit: cover;
+}
+.names { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.layers ol { margin: 0; padding: 0; list-style: none; }
+.layer {
+  display: grid;
+  grid-template-columns: minmax(90px, 160px) 1fr;
+  gap: 14px;
+  align-items: start;
+  margin: 0 0 8px;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--card);
+}
+.layer.on { box-shadow: inset 0 0 0 2px var(--good); }
+.layer > img, .layer > .dark { width: 100%; }
+.layer strong { overflow-wrap: anywhere; }
+.layer .switches { margin: 4px 0 0; }
+.layer .switches button { min-height: 48px; background: var(--page); font-size: 16px; }
+.lack { margin: 4px 0 0; color: var(--bad); }
+.gallery { margin: 20px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
+.gallery .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.gallery .top h2 { margin: 0; overflow-wrap: anywhere; }
+.gallery .top button { min-height: 48px; padding: 6px 18px; background: var(--page); }
+input[type="search"] {
+  width: 100%;
+  min-height: 48px;
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+}
+.wall-of-loops {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+  max-height: 60vh;
+}
+/* Whoever tries loops one after the other sees the film all the time. */
+.behind .film { position: sticky; top: 0; z-index: 3; padding-bottom: 1px; background: var(--page); }
+.behind .add { margin-top: 10px; }
+.behind .chips { gap: 6px; }
+.behind .chips button { padding: 4px 11px; font-size: 14px; }
+.tile { display: grid; align-content: start; gap: 4px; padding: 6px; background: var(--page); font-size: 14px; text-align: left; }
+.tile img, .tile .dark { width: 100%; }
+.tile strong { overflow-wrap: anywhere; font-weight: 600; }
+.tile:disabled { opacity: 0.5; }
+.more { grid-column: 1 / -1; min-height: 52px; }
 /* It answers what somebody did further down on the page. */
 .trouble { position: sticky; top: 8px; z-index: 4; }
 .state button { min-height: 48px; margin: 10px 0 0; padding: 6px 16px; }
@@ -281,4 +368,23 @@ textarea {
   /* The film has its real size, so the timeline is in sight as well. */
   .work { display: grid; grid-template-columns: minmax(0, 480px) minmax(180px, 1fr); column-gap: 20px; align-items: start; }
   .work > :not(.film, .text) { grid-column: 1 / -1; }
+  /* The gallery stands beside the film. */
+  .behind { grid-template-columns: minmax(190px, 1fr) 4.2fr; }
+  .behind .side { position: sticky; top: 0; }
+  .behind .line { grid-template-columns: 24px minmax(0, 1fr); }
+  .behind .phrases { position: static; max-height: calc(100vh - 200px); }
+  .behind .work { grid-template-columns: minmax(0, 480px) minmax(300px, 1fr); }
+  .behind .film { position: static; }
+  .behind .work > .layers { grid-column: 1; }
+  .behind .work > .gallery {
+    position: sticky;
+    top: 0;
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 90px);
+    margin-top: 16px;
+  }
+  .behind .wall-of-loops { flex: 1; min-height: 0; max-height: none; }
 }

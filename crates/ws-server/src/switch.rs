@@ -229,7 +229,9 @@ impl Switch {
     async fn start(&self, work: &mut Option<Work>, config: Config) -> Result<(), String> {
         self.board.clear(PowerState::On);
         let (root, files, board) = (self.root.clone(), self.files.clone(), self.board.clone());
-        let started = spawn_blocking(move || Work::start(&root, config, files.as_ref(), &board));
+        let films = self.bench.films().clone();
+        let start = move || Work::start(&root, config, files.as_ref(), &board, films);
+        let started = spawn_blocking(start);
         let started = started.await.map_err(|e| e.to_string()).flatten();
         let started = started.map_err(|e| self.broken(e))?;
         *self.way.lock().unwrap_or_else(PoisonError::into_inner) = Some(started.inlet());
@@ -321,11 +323,12 @@ fn change(
 }
 
 /// Whether the work has to start again. The program that listens reads its part itself, and how
-/// this computer is called has nothing to do with the picture.
+/// this computer and its page are called has nothing to do with the picture.
 fn differs(now: &Config, new: &Config) -> bool {
     let same = Config {
         sound: now.sound.clone(),
         machine: now.machine.clone(),
+        tls: now.tls.clone(),
         ..new.clone()
     };
     same != *now

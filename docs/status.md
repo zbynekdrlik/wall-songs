@@ -11,7 +11,7 @@
 | `health` | the weight of the worst trouble, `ok` without one |
 | `problems` | every trouble in one Slovak sentence, the worst first |
 
-The same comes every second over the websocket `/api/ws`. All other keys are its own state (`engine`, `output`, `midi`, `sound`, `presenter`, `songs`, `event`). How the settings are read and changed is in [`settings.md`](settings.md).
+The same comes every second over the websocket `/api/ws`. All other keys are its own state (`engine`, `output`, `backgrounds`, `midi`, `sound`, `presenter`, `songs`, `event`, and `https` for the page under its public name, [`https.md`](https.md)). How the settings are read and changed is in [`settings.md`](settings.md).
 
 ## Troubles
 

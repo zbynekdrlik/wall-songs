@@ -259,7 +259,7 @@ fn note(written: &str) -> Result<Note, String> {
         let written = words.join(" ");
         format!(
             "{written:?} is not a note; it is `deck 6`, `main 1`, `second 2`, \
-             `channel number velocity` or `text 20 …`"
+             `background 1`, `channel number velocity` or `text 20 …`"
         )
     };
     let number = |text: &str, range: std::ops::RangeInclusive<u8>| {
@@ -273,6 +273,7 @@ fn note(written: &str) -> Result<Note, String> {
                 "deck" => Cue::Deck(which),
                 "main" => Cue::Phrase(Track::Main, which),
                 "second" => Cue::Phrase(Track::Second, which),
+                "background" => Cue::Background(which),
                 _ => return Err(wrong()),
             };
             cue.note()
@@ -461,7 +462,7 @@ mod tests {
             note(14, 0, 1),
             note(14, 0, 0),
             note(9, 127, 127),
-            note(13, 5, 64),
+            note(15, 5, 64),
         ];
         let first = start + MS(7);
         let mut text = String::new();
@@ -474,7 +475,7 @@ mod tests {
         let expected: Vec<_> = times.into_iter().zip(notes.map(Input::Note)).collect();
         assert_eq!(Recording::parse(&text).unwrap().list, expected, "{text}");
         assert!(text.contains(" 12 4 100  # deck 6\n"), "{text}");
-        assert!(text.ends_with(" 13 5 64\n"), "it means nothing: {text}");
+        assert!(text.ends_with(" 15 5 64\n"), "it means nothing: {text}");
     }
 
     #[test]

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 publish = false
 repository = "https://github.com/zbynekdrlik/wall-songs"
@@ -11,6 +11,8 @@ repository = "https://github.com/zbynekdrlik/wall-songs"
 [workspace.dependencies]
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
+ws-https = { path = "crates/ws-https" }
+ws-loops = { path = "crates/ws-loops" }
 ws-logs = { path = "crates/ws-logs" }
 ws-midi = { path = "crates/ws-midi" }
 ws-model = { path = "crates/ws-model" }
