@@ -6,12 +6,12 @@ use crate::show;
 use std::sync::mpsc::{Receiver, sync_channel};
 use ws_engine::{GpuError, Laid, Lit, Mixer, Now, Sheet, Source, Still};
 use ws_loops::{Film, Picture};
-use ws_model::{Colours, Drawing, Flow, Light, What};
+use ws_model::{Colours, Drawing, Flow, Light, Sound, What};
 
 /// So many pictures of a loop are read ahead.
 const AHEAD: usize = 3;
 
-/// What the drawings follow. The drum is made up, as for the letters.
+/// What the drawings follow, beside the sound.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Band {
     pub bpm: f64,
@@ -99,9 +99,10 @@ impl<'a> Backcloth<'a> {
         Ok(cloth)
     }
 
-    /// The picture for the next of the times. A picture of a loop that cannot be read leaves the
-    /// one before.
-    pub fn drawn(&mut self) -> Result<Still, GpuError> {
+    /// The picture for the next of the times, with what is heard then. Without a sound the
+    /// drawings follow a made-up drum, as the letters do. A picture of a loop that cannot be read
+    /// leaves the one before.
+    pub fn drawn(&mut self, sound: Option<Sound>) -> Result<Still, GpuError> {
         for hung in &self.lights {
             let From::File {
                 name,
@@ -136,7 +137,7 @@ impl<'a> Backcloth<'a> {
             colours: self.band.colours,
         };
         let at = self.seconds.next().copied().unwrap_or(self.before);
-        let sound = show::pulse(at, self.band.bpm);
+        let sound = sound.unwrap_or_else(|| show::pulse(at, self.band.bpm));
         self.flow.go_on(at - self.before, self.band.bpm, &sound);
         self.before = at;
         let way = self.flow.way();
@@ -199,7 +200,7 @@ mod tests {
         }];
         let film = |seconds: &[f64], band| {
             let mut cloth = Backcloth::new(&mixer, &known, &lights, seconds, band).unwrap();
-            let pictures = seconds.iter().map(|_| cloth.drawn().unwrap());
+            let pictures = seconds.iter().map(|_| cloth.drawn(None).unwrap());
             pictures.collect::<Vec<_>>()
         };
         let seconds = [0.0, 0.1, 0.35, 1.25];
@@ -216,6 +217,27 @@ mod tests {
         let twice = Band { bpm: 240.0, ..BAND };
         assert!(film(&seconds, twice)[3] != slow[3]);
         assert!(film(&seconds, BAND) == slow);
+    }
+
+    #[test]
+    fn a_drawing_follows_the_sound_that_was_heard() {
+        let mixer = Mixer::new(64, 36).unwrap();
+        let known = Known::read(&[]);
+        let lights = [Light {
+            what: What::Live(Drawing::Rings),
+            over: Over::Add,
+            strength: 1.0,
+        }];
+        let film = |sound: &dyn Fn(f64) -> Option<Sound>| {
+            let seconds = [0.0, 0.1, 0.35, 1.25];
+            let mut cloth = Backcloth::new(&mixer, &known, &lights, &seconds, BAND).unwrap();
+            let pictures = seconds.map(|at| cloth.drawn(sound(at)).unwrap());
+            pictures.to_vec()
+        };
+        let made_up = film(&|_| None);
+        assert!(film(&|at| Some(show::pulse(at, BAND.bpm))) == made_up);
+        let silent = film(&|_| Some(Sound::SILENCE));
+        assert!(silent[1] != made_up[1] && silent[3] != made_up[3]);
     }
 
     #[test]
@@ -239,7 +261,7 @@ mod tests {
         let seconds = [0.05, 0.15, 0.25, 0.55, 0.75];
         let mut cloth = Backcloth::new(&mixer, &known, &loops, &seconds, BAND).unwrap();
         for _ in seconds {
-            let still = cloth.drawn().unwrap();
+            let still = cloth.drawn(None).unwrap();
             assert_eq!(still.pixel(8, 8), [255, 0, 0, 255]);
         }
         let path = folder.0.join("red.mov");

@@ -28,7 +28,7 @@ In a passage of the song (`[[part]]`, see [songs](songs.md)) all phrases move as
 
 ## The sound of a phrase
 
-Whether a motion fits can only be judged with what the band plays there. When the song is in a [recording](sound.md#the-real-sound-of-the-songs), the film is what the wall would have shown then: it moves by that sound, in the tempo of that time, and a phrase without a length of its own lasts until the next one came. Under the film stands which place in the song it is, `V piesni 4:17 (3. z 6)`, with a way to the others: the same phrase often comes back with less of the band or with all of it.
+Whether a motion fits can only be judged with what the band plays there. When the song is in a [recording](sound.md#the-real-sound-of-the-songs), the film is what the wall would have shown then: it moves by that sound, in the tempo of that time, together with what is drawn live behind the text, and a phrase without a length of its own lasts until the next one came. Under the film stands which place in the song it is, `V piesni 4:17 (3. z 6)`, with a way to the others: the same phrase often comes back with less of the band or with all of it.
 
 `Pustiť zvuk` plays what the hall heard at that place. A browser plays nothing before a tap, so the film begins silent. The sound is loaded only then, and from then on the film goes by it.
 
@@ -53,7 +53,7 @@ Each property says which songs have their own. `Rovnaké vo všetkých skladbác
 
 `Vzhľad` on the page of a song has the same properties for that song alone, beside the film of the chosen phrase. What is changed there is the song's own from then on; `Ako celá akcia` gives it back to the event. It is written into `[style]` of the song file.
 
-`Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
+`Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film of the background alone with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
 
 - A property that the event holds in all songs cannot be changed there, and its row says so.
 - A phrase with a look of its own (`lock`) keeps it. The row names such phrases; their look is changed in the file.

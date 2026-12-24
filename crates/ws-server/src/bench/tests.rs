@@ -874,14 +874,14 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
         behind: Behind::Lights(parse(BEHIND).unwrap().background[0].loops.clone()),
         ..phrase(Track::Main, 1)
     };
+    let hear = |place: usize| {
+        let phrase = (Track::Main, &song.main[0]);
+        let played = bench
+            .takes()
+            .hear(&library, &song, phrase, places[place].at, || true);
+        played.unwrap().unwrap()
+    };
     let film = |place: Option<usize>| {
-        let hear = |place: usize| {
-            let phrase = (Track::Main, &song.main[0]);
-            let played = bench
-                .takes()
-                .hear(&library, &song, phrase, places[place].at, || true);
-            played.unwrap().unwrap()
-        };
         let played = place.map(hear);
         let film = bench.film(&its, played.as_ref(), bench.turn(false));
         film.unwrap().unwrap()
@@ -892,6 +892,15 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
             "keys = [{ beat = 0, to = 0 }, { beat = 1, to = 0,",
         )),
         ..its.clone()
+    };
+    let rings = Light {
+        what: What::Live(Drawing::Rings),
+        over: Over::Add,
+        strength: 1.0,
+    };
+    let over_rings = Phrase {
+        behind: Behind::Lights(vec![rings.clone()]),
+        ..nothing.clone()
     };
     let nothing = bench
         .film(&nothing, None, bench.turn(false))
@@ -912,6 +921,29 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
     );
     close(corner(&picture_of(&first, 2)), [255, 0, 128]);
     close(corner(&picture_of(&first, 20)), [0, 255, 128]);
+    // What is drawn live behind it follows the same sound, in the tempo of that time.
+    let played = hear(0);
+    let live = bench.film(&over_rings, Some(&played), bench.turn(false));
+    let live = live.unwrap().unwrap();
+    let (seconds, lights) = (times(live.count), [rings]);
+    let [width, height] = live.size;
+    let mixer = Mixer::new(width, height).unwrap();
+    let expected = |bpm| {
+        let known = crate::films::Known::default();
+        let band = Band {
+            bpm,
+            ..band(&library, &song)
+        };
+        let mut cloth = Backcloth::new(&mixer, &known, &lights, &seconds, band).unwrap();
+        let mut sheet = Sheet::new(seconds.len(), FILM_COLUMNS, live.size, 0);
+        for (i, at) in seconds.iter().enumerate() {
+            let [now, _] = played.sounds(*at);
+            sheet.put(i, &cloth.drawn(Some(now)).unwrap());
+        }
+        Film::of(&sheet, seconds.len()).unwrap()
+    };
+    assert!(live.jpeg == expected(75.0).jpeg);
+    assert!(live.jpeg != expected(60.0).jpeg);
     // The same phrase in the passage.
     let second = film(Some(1));
     assert_eq!(second.count, 50);

@@ -24,7 +24,7 @@ use tracing::info;
 use ws_api::PowerState;
 use ws_api::prepare::LETTERS;
 use ws_engine::{GpuError, Mixer, Now, Renderer, Still};
-use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Track, What};
+use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Sound, Track, What};
 use ws_wire::file;
 
 /// The width of one picture alone, and of one in a row.
@@ -396,7 +396,7 @@ impl Bench {
         let song = self.song(&library, phrase)?;
         let behind = phrase.behind.lights(&song)?;
         let index = show::place(&song, phrase.track, phrase.number)?;
-        let band = band(&library, &song);
+        let mut band = band(&library, &song);
         let song = alone(song, phrase.track, index);
         let alone = song.track(phrase.track)[0].seconds_alone(song.bpm);
         let length = played.map_or(alone, |played| played.length);
@@ -404,6 +404,7 @@ impl Bench {
         let part = beat.and_then(|beat| song.part_at(beat));
         // The motions go with the band, the pictures and the sound with the clock.
         let faster = played.map_or(1.0, |played| played.faster);
+        band.bpm *= faster;
         let prepared = library.check(song)?;
         let seconds = times(pictures_in(length));
         let size = [WIDTH[1], height(&config, WIDTH[1])];
@@ -420,7 +421,8 @@ impl Bench {
                     };
                     let sounds = played.map(|played| played.sounds(*at));
                     let scene = show::phrase(&prepared, phrase.track, playing, sounds);
-                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth)?);
+                    let heard = sounds.map(|[now, _]| now);
+                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth, heard)?);
                 }
                 Ok(true)
             })
@@ -465,7 +467,7 @@ impl Bench {
                 if !self.is_newest(turn) {
                     return Ok(false);
                 }
-                sheet.put(i, &cloth.drawn().map_err(|e| e.to_string())?);
+                sheet.put(i, &cloth.drawn(None).map_err(|e| e.to_string())?);
             }
             Ok(true)
         };
@@ -498,7 +500,7 @@ impl Bench {
         let mut sheet = Sheet::new(seconds.len(), COLUMNS, size, GAP);
         let draw = |_: &mut Cards, cloth: &mut Backcloth| {
             for i in 0..seconds.len() {
-                sheet.put(i, &cloth.drawn().map_err(|e| e.to_string())?);
+                sheet.put(i, &cloth.drawn(None).map_err(|e| e.to_string())?);
             }
             Ok(())
         };
@@ -521,7 +523,8 @@ impl Bench {
             bpm: 120.0,
             colours,
         };
-        let draw = |_: &mut Cards, cloth: &mut Backcloth| cloth.drawn().map_err(|e| e.to_string());
+        let draw =
+            |_: &mut Cards, cloth: &mut Backcloth| cloth.drawn(None).map_err(|e| e.to_string());
         let lights = std::slice::from_ref(&light);
         let mut cards = self.alone();
         let (still, _) = self.with_cloth(&mut cards, SMALL, (lights, band), &[SMALL_AT], draw)?;
@@ -557,7 +560,7 @@ impl Bench {
                         ..Playing::new(index, *at)
                     };
                     let scene = show::phrase(&prepared, phrase.track, playing, None);
-                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth)?);
+                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth, None)?);
                 }
                 Ok(())
             })
@@ -661,10 +664,15 @@ pub fn alone(mut song: Song, track: Track, index: usize) -> Song {
     song
 }
 
-/// A text as it looks on the wall: over the next picture of its background, or on black.
-fn on_wall(text: Still, cloth: &mut Option<&mut Backcloth>) -> Result<Still, GpuError> {
+/// A text as it looks on the wall: over the next picture of its background, or on black. What is
+/// drawn live in the background follows the sound.
+fn on_wall(
+    text: Still,
+    cloth: &mut Option<&mut Backcloth>,
+    sound: Option<Sound>,
+) -> Result<Still, GpuError> {
     Ok(match cloth {
-        Some(cloth) => text.over(&cloth.drawn()?),
+        Some(cloth) => text.over(&cloth.drawn(sound)?),
         None => text.on_black(),
     })
 }
