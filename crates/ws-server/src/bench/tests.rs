@@ -85,7 +85,7 @@ fn a_song_is_saved_and_the_versions_before_it_are_kept() {
     let versions = [2, 1, 0].map(|back| bench.read(9, back).unwrap());
     assert_eq!(versions, texts);
     let too_far = bench.read(9, 3).unwrap_err();
-    assert_eq!(too_far, "song 9 has 2 older versions");
+    assert_eq!(too_far, "songs/009.toml has 2 older versions");
 
     let list = bench.list().unwrap();
     let only = Listed {

@@ -49,15 +49,33 @@ impl Trouble {
     }
 }
 
+/// The same on the page for the style of the event.
+pub fn of_style(trouble: &Trouble) -> String {
+    match trouble {
+        Trouble::Stale => "Štýl medzitým zmenil niekto iný. Tvoje zmeny sa už nedajú uložiť. \
+                           Načítaj ho znova a urob ich ešte raz."
+            .into(),
+        trouble => trouble.text(),
+    }
+}
+
 /// What the page says about what is saved.
 pub fn saved(work: &Work, busy: bool) -> String {
-    match (work.mistake(), work.unsaved(), work.is_before()) {
-        _ if busy => "Pracuje sa…".into(),
-        (Some(mistake), ..) => format!("Nedá sa uložiť: {mistake}"),
-        (None, false, _) => "Všetko je uložené.".into(),
-        (None, true, false) => "Máš neuložené zmeny.".into(),
-        (None, true, true) => "Toto je predošlá verzia. Platiť bude, až keď ju uložíš.".into(),
+    match work.mistake().filter(|_| !busy) {
+        Some(mistake) => format!("Nedá sa uložiť: {mistake}"),
+        None => state(busy, work.unsaved(), work.is_before()),
     }
+}
+
+/// The same for something that has no mistakes.
+pub fn state(busy: bool, unsaved: bool, is_before: bool) -> String {
+    let text = match (unsaved, is_before) {
+        _ if busy => "Pracuje sa…",
+        (false, _) => "Všetko je uložené.",
+        (true, false) => "Máš neuložené zmeny.",
+        (true, true) => "Toto je predošlá verzia. Platiť bude, až keď ju uložíš.",
+    };
+    text.into()
 }
 
 /// A number with a decimal comma and no more digits than it needs.
@@ -112,6 +130,22 @@ pub fn pace(pace: Pace) -> &'static str {
         Pace::Fast => "Rýchle",
         Pace::Hyper => "Divoké",
     }
+}
+
+/// How fat a font is; the usual weight is not worth a word.
+pub fn weight(weight: f32) -> Option<&'static str> {
+    match weight {
+        weight if weight >= 850.0 => Some("najhrubšie"),
+        weight if weight >= 600.0 => Some("hrubé"),
+        weight if weight < 350.0 => Some("tenké"),
+        _ => None,
+    }
+}
+
+/// Characters with a space between them, so that each can be seen.
+pub fn spaced(characters: &str) -> String {
+    let all = characters.chars().map(String::from);
+    all.collect::<Vec<_>>().join(" ")
 }
 
 /// The colour of a loop.
@@ -222,6 +256,17 @@ mod tests {
         let counts = [0, 1, 2, 4, 5].map(loops);
         let said = ["0 slučiek", "1 slučka", "2 slučky", "4 slučky", "5 slučiek"];
         assert_eq!(counts, said);
+    }
+
+    #[test]
+    fn a_font_is_told_in_words() {
+        let all = [349.0, 350.0, 599.0, 600.0, 849.0, 850.0].map(weight);
+        let [thin, fat, fattest] = [Some("tenké"), Some("hrubé"), Some("najhrubšie")];
+        assert_eq!(all, [thin, None, None, fat, fat, fattest]);
+        assert_eq!(spaced("ľť"), "ľ ť");
+        let [stale, off] = [Trouble::Stale, Trouble::Off];
+        assert!(of_style(&stale).starts_with("Štýl medzitým"));
+        assert_eq!(of_style(&off), off.text());
     }
 
     #[test]

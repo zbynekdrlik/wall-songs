@@ -25,7 +25,7 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
     "AbortController", "AbortSignal", "BeforeUnloadEvent", "Blob", "CanvasRenderingContext2d", "DomRect",
     "Element", "Headers", "HtmlCanvasElement", "ImageBitmap", "Location", "MediaQueryList", "MessageEvent", "Performance",
-    "RequestInit", "Response", "WebSocket", "Window",
+    "RequestInit", "Response", "Url", "WebSocket", "Window",
 ] }
 
 [dev-dependencies]

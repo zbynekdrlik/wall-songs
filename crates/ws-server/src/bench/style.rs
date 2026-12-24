@@ -2,15 +2,18 @@
 
 use super::{Bench, COLUMNS, Film, Sheet, WIDTH, Written, alone, height, replace, with_card};
 use crate::config::Config;
-use crate::library::{Library, SAMPLE_THEME};
+use crate::library::{Library, Prepared, SAMPLE_THEME};
 use crate::show;
 use std::path::PathBuf;
 use std::time::Instant;
 use tracing::info;
+use ws_engine::Scene;
 use ws_model::{Playing, Song, Theme, Track};
 
-/// At this part of its time a phrase has come whole and does not leave yet.
-const MOMENT: f64 = 0.6;
+/// Between these parts of its time a phrase has come and does not leave yet.
+const THERE: [f64; 2] = [0.3, 0.8];
+/// So many moments of it are looked at.
+const MOMENTS: u32 = 24;
 /// So many of them can be asked for at a time.
 const MOST: usize = 64;
 
@@ -98,9 +101,9 @@ impl Bench {
                 return Ok(None);
             }
             let song = alone(song, track, place);
-            let seconds = song.track(track)[0].seconds_alone(song.bpm) * MOMENT;
+            let length = song.track(track)[0].seconds_alone(song.bpm);
             let prepared = library.check(song)?;
-            let scene = show::phrase(&prepared, track, Playing::new(0, seconds), None);
+            let scene = brightest(&prepared, track, length);
             let still = with_card(&mut cards, size, &prepared, |card| card.still(&scene))?;
             sheet.put(i, &still.on_black());
         }
@@ -110,6 +113,28 @@ impl Bench {
         info!(count, took_ms, "songs were drawn in a style");
         Ok(Some(film))
     }
+}
+
+/// The phrase at the moment when its letters shine the most of those when all of them are there:
+/// how strong the light is, is up to the motion, and for most of the time there may be none.
+fn brightest(song: &Prepared, track: Track, length: f64) -> Scene {
+    let [from, to] = THERE;
+    let moments = (0..=MOMENTS).map(|i| {
+        let part = from + (to - from) * f64::from(i) / f64::from(MOMENTS);
+        show::phrase(song, track, Playing::new(0, length * part), None)
+    });
+    let opacity = |scene: &Scene| scene.glyphs.iter().map(|one| one.view[0]).sum::<f32>();
+    let light = |scene: &Scene| {
+        let glyphs = scene.glyphs.iter();
+        glyphs.map(|one| one.view[0] * one.glow[3]).sum::<f32>()
+    };
+    let scenes: Vec<Scene> = moments.collect();
+    let most = scenes.iter().map(opacity).fold(0.0, f32::max);
+    let whole = scenes
+        .into_iter()
+        .filter(|scene| opacity(scene) >= 0.95 * most);
+    let best = whole.max_by(|one, other| light(one).total_cmp(&light(other)));
+    best.unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -171,6 +196,36 @@ mod tests {
         let theme = bench.open().unwrap().1.theme().style.colour.to_string();
         assert_eq!(theme, "#0000ff");
         assert!(!root.0.join("themes/event.toml").exists());
+    }
+
+    #[test]
+    fn a_song_is_seen_when_its_letters_shine() {
+        let root = Folder::new("bench-moment");
+        let bench = Bench::new(root.0.clone());
+        let library = bench.open().unwrap().1;
+        let song = |keys: &str| {
+            let head = "number = 900\ntitle = \"Koleda\"\nbpm = 60\nmotion = []\n[[main]]\n\
+                        number = 1\ntext = \"Pokoj\"\nbeats = 10\n";
+            let song = Song::from_toml(&format!("{head}{keys}")).unwrap();
+            let scene = brightest(&library.check(song).unwrap(), Track::Main, 10.0);
+            let first = scene.glyphs[0];
+            [first.view[0], first.glow[3]]
+        };
+        let light = "[[main.whole]]\nset = \"glow\"\nkeys = [{ beat = 5, to = 0 }, \
+                     { beat = 6, to = 2 }, { beat = 7, to = 0 }, { beat = 8, to = 0 }, { beat = 9, to = 9 }]\n";
+        let [opacity, glow] = song(light);
+        // Not at the end, when it may leave.
+        assert!(
+            opacity > 0.99 && (1.6..=2.0).contains(&glow),
+            "{opacity} {glow}"
+        );
+        // A letter that is hardly seen does not count, however it shines.
+        let gone = "[[main.whole]]\nset = \"opacity\"\n\
+                    keys = [{ beat = 5, to = 1 }, { beat = 5.5, to = 0.5 }, { beat = 6.5, to = 0.5 }, \
+                    { beat = 7, to = 1 }]\n";
+        let [opacity, glow] = song(&format!("{light}{gone}"));
+        assert!(opacity > 0.9 && glow < 0.5, "{opacity} {glow}");
+        assert_eq!(song(""), [1.0, 0.0]);
     }
 
     /// The light of a picture on the sheet: red, green and blue. A JPEG mixes them a little.

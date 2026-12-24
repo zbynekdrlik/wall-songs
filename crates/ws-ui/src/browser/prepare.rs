@@ -1,6 +1,7 @@
 //! The pages for preparation in the browser: what they ask the service, the film on the canvas,
 //! and the warning before something that is not saved is lost.
 
+pub mod style;
 mod view;
 
 use super::{TRY_AGAIN, turn_on, turned_on};
@@ -63,27 +64,11 @@ pub fn songs() {
 /// The page `/prepare/<number>`.
 pub fn song(number: u16) {
     let desk = Desk::new(!super::stands_still());
-    let leaving = StoredValue::new(false);
     let unsaved = move || {
         let work = desk.work;
         work.with_untracked(|work| work.as_ref().is_some_and(Work::unsaved))
     };
-    let sure = move || !unsaved() || window().confirm_with_message(LOSE).unwrap_or(false);
-    let leave = Callback::new(move |()| {
-        let sure = sure();
-        // The browser would ask the same again.
-        leaving.set_value(sure && unsaved());
-        sure
-    });
-    window_event_listener(beforeunload, move |event| {
-        // A yes counts once: the browser can show this page again as it was.
-        let sure = leaving.try_update_value(std::mem::take).unwrap_or(false);
-        if unsaved() && !sure {
-            event.prevent_default();
-            // Older browsers want this.
-            event.set_return_value("?");
-        }
-    });
+    let (sure, leave) = guard(unsaved);
     let act = Callback::new(move |act| match act {
         Act::Save => save(desk, number),
         Act::Again => {
@@ -117,6 +102,31 @@ pub fn song(number: u16) {
         Effect::new(move |_| draw(desk, film));
         view! { <SongPage number=number desk=desk act=act leave=leave/> }
     });
+}
+
+/// Asks before something that is not saved is lost: the first one for the page itself, the second
+/// one for a link that leads away from it.
+fn guard(
+    unsaved: impl Fn() -> bool + Copy + Send + Sync + 'static,
+) -> (impl Fn() -> bool + Copy + Send + Sync, Callback<(), bool>) {
+    let leaving = StoredValue::new(false);
+    let sure = move || !unsaved() || window().confirm_with_message(LOSE).unwrap_or(false);
+    let leave = Callback::new(move |()| {
+        let sure = sure();
+        // The browser would ask the same again.
+        leaving.set_value(sure && unsaved());
+        sure
+    });
+    window_event_listener(beforeunload, move |event| {
+        // A yes counts once: the browser can show this page again as it was.
+        let sure = leaving.try_update_value(std::mem::take).unwrap_or(false);
+        if unsaved() && !sure {
+            event.prevent_default();
+            // Older browsers want this.
+            event.set_return_value("?");
+        }
+    });
+    (sure, leave)
 }
 
 /// Asks for the loops once somebody works on the backgrounds, and again until each of them has a
