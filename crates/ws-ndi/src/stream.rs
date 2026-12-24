@@ -28,6 +28,8 @@ pub enum NdiError {
     },
     #[error("NDI does not say which streams there are: {0}")]
     Look(#[source] grafton_ndi::Error),
+    #[error("nothing can listen whether pictures come: {0}")]
+    Thread(#[source] std::io::Error),
     #[error("NDI refused a picture: {0}")]
     Send(#[source] grafton_ndi::Error),
 }

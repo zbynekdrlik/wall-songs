@@ -24,7 +24,7 @@ pub struct Sight {
     finder: Finder,
     computer: String,
     since: Instant,
-    pulses: Vec<Pulse>,
+    pulses: [Option<Pulse>; 2],
 }
 
 impl Sight {
@@ -37,7 +37,7 @@ impl Sight {
             finder,
             computer: computer(),
             since: Instant::now(),
-            pulses: Vec::new(),
+            pulses: [None, None],
         })
     }
 
@@ -59,24 +59,19 @@ impl Sight {
         Some(Seen { name, address })
     }
 
-    /// Whether pictures of these come, `None` where that is not known yet. Each has a receiver from
-    /// here for as long as it is asked for, the others of before have none any more.
-    pub fn moves<const N: usize>(
-        &mut self,
-        sources: [Option<&Seen>; N],
-    ) -> Result<[Option<bool>; N], NdiError> {
-        let mut before = std::mem::take(&mut self.pulses);
-        let mut moves = [None; N];
-        for (moves, of) in moves.iter_mut().zip(sources) {
+    /// Whether pictures of these two come, `None` where that is not known yet. Nobody receives the
+    /// ones of before any more.
+    pub fn moves(&mut self, sources: [Option<&Seen>; 2]) -> Result<[Option<bool>; 2], NdiError> {
+        let mut moves = [None; 2];
+        for (i, of) in sources.into_iter().enumerate() {
+            let pulse = self.pulses[i].take();
             let Some(of) = of else { continue };
-            let pulse = match before.iter().position(|pulse| pulse.is_of(of)) {
-                Some(at) => Some(before.swap_remove(at)),
+            let pulse = match pulse.filter(|pulse| pulse.is_of(of)) {
+                Some(pulse) => Some(pulse),
                 None => self.pulse(of)?,
             };
-            if let Some(mut pulse) = pulse {
-                *moves = pulse.moves();
-                self.pulses.push(pulse);
-            }
+            self.pulses[i] = pulse;
+            moves[i] = self.pulses[i].as_ref().and_then(Pulse::moves);
         }
         Ok(moves)
     }
