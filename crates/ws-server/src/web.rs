@@ -77,7 +77,7 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
 /// The tools for an AI write songs and have no login, so they are only for the network of the site.
 /// The pages can be read from the internet as well, through a tunnel that asks who comes; it leaves
 /// the public name in `Host`. Under such a name there are no tools here.
-async fn at_home(request: Request, next: Next) -> Response {
+pub async fn at_home(request: Request, next: Next) -> Response {
     let host = named(&request);
     if host.as_ref().is_some_and(|host| is_near(host.host())) {
         return next.run(request).await;
@@ -119,16 +119,17 @@ pub fn under_our_names(web: Router, public: Option<String>) -> Router {
     }))
 }
 
-/// What a WebSocket tells is for our own pages and for programs. A browser would let any page that
-/// somebody in the hall has open read it, and only says in `Origin` where that page is from.
-async fn only_our_pages(request: Request, next: Next) -> Response {
+/// What a WebSocket tells is for our own pages and for programs, and so is the switch of the wall. A
+/// browser would let any page that somebody in the hall has open read it, and only says in `Origin`
+/// where that page is from.
+pub async fn only_our_pages(request: Request, next: Next) -> Response {
     if is_our_page(&request) {
         return next.run(request).await;
     }
     let from = request.headers().get(header::ORIGIN);
     let path = request.uri().path();
-    warn!(?from, path, "a foreign page wants to listen");
-    (StatusCode::FORBIDDEN, "only our own pages can listen").into_response()
+    warn!(?from, path, "a foreign page is refused");
+    (StatusCode::FORBIDDEN, "only our own pages can do this").into_response()
 }
 
 /// Whether the page is from the name that it asks. A program has no page and says nothing.
@@ -193,19 +194,24 @@ async fn tap(State(shared): State<Shared>, Json(tap): Json<Tap>) -> Response {
     }
 }
 
-/// The same as `GET /api/status`, every second.
+/// The same as `GET /api/status`, every second and when something changes on the wall: whoever
+/// tapped wants to see it at once.
 async fn push(mut socket: WebSocket, shared: Shared) {
     let mut tick = tokio::time::interval(EVERY);
+    let mut wall = shared.board.wall.page();
     loop {
         tokio::select! {
-            _ = tick.tick() => {
-                let report = shared.service.report(shared.board.status());
-                if !say(&mut socket, Some(&report)).await {
-                    return;
-                }
-            }
+            _ = tick.tick() => {}
+            changed = wall.changed() => if changed.is_err() { return },
             // A page says nothing, but its goodbye and its pings arrive here.
-            message = socket.recv() => if !matches!(message, Some(Ok(_))) { return },
+            message = socket.recv() => match message {
+                Some(Ok(_)) => continue,
+                _ => return,
+            },
+        }
+        let report = shared.service.report(shared.board.status());
+        if !say(&mut socket, Some(&report)).await {
+            return;
         }
     }
 }

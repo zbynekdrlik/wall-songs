@@ -34,6 +34,11 @@ impl Rate {
         }
     }
 
+    /// When the last picture went out, if that was in the last while.
+    pub fn last(&self) -> Option<Instant> {
+        self.sent.back().copied()
+    }
+
     /// Pictures a second over the last while; `None` until the stream is open for that long.
     pub fn rate(&mut self, now: Instant) -> Option<f32> {
         self.forget(now);
@@ -67,8 +72,12 @@ mod tests {
         assert_eq!(rate.rate(now + WHILE), Some(0.0));
 
         // A new stream has no past.
+        assert_eq!(rate.last(), None);
+        rate.sent(now - PICTURE);
         rate.sent(now);
+        assert_eq!(rate.last(), Some(now));
         rate.begin(Some(now));
+        assert_eq!(rate.last(), None);
         assert_eq!(rate.rate(now + WHILE - PICTURE), None);
         assert_eq!(rate.rate(now + WHILE), Some(0.0));
         rate.begin(None);

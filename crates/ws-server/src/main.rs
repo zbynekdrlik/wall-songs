@@ -23,7 +23,7 @@ use ws_server::report::Service;
 use ws_server::run::Run;
 use ws_server::switch::Switch;
 use ws_server::work::Files;
-use ws_server::{Board, VERSION, contract, web};
+use ws_server::{Board, VERSION, contract, wall, web};
 use ws_wire::default_root;
 
 fn main() -> ExitCode {
@@ -151,8 +151,9 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
     switch.begin(config).await?;
     let web = web::router(board.clone(), service, switch.inlet(), bench);
     let web = web.merge(contract::router(switch.clone()));
+    let web = web.merge(wall::router(board.clone(), root.into()));
     let web = web::under_our_names(web, tls.as_ref().map(|tls| tls.name.clone()));
-    let public = public(root, tls, web.clone(), board);
+    let public = public(root, tls, web.clone(), board.clone());
     let web = web.into_make_service_with_connect_info::<SocketAddr>();
     info!(port, "the page is served");
     let stopped = async {
@@ -168,6 +169,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
         () = stopped => {}
         never = switch.mend() => match never {},
         never = public => match never {},
+        never = wall::keep(&board, root) => match never {},
         () = readable(root), if ends => {
             info!("config.toml can be read now, the next start takes it");
         }

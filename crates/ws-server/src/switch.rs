@@ -92,6 +92,12 @@ impl Switch {
         })
     }
 
+    /// What others than the work need from the configuration.
+    fn known(&self, config: &Config) {
+        self.service.name(config.machine.clone());
+        self.board.wall.is_there(config.wall.is_some());
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -103,6 +109,7 @@ impl Switch {
     /// The program starts: on or off as it was left. What is played from files is always on:
     /// somebody wants to see it now.
     pub async fn begin(&self, config: Config) -> Result<(), String> {
+        self.known(&config);
         let mut work = self.work.lock().await;
         let left = match self.files {
             Some(_) => Ok(PowerState::On),
@@ -175,7 +182,7 @@ impl Switch {
             let config = config.await?;
             info!(state = to.name(), %from, "wall-songs is switched");
             if let Some(config) = config {
-                switch.service.name(config.machine.clone());
+                switch.known(&config);
                 switch.bench(to).await;
                 let started = switch.start(&mut work, config).await;
                 started.map_err(Refused::Failed)?;
@@ -201,7 +208,7 @@ impl Switch {
         self.alone(|mut work| async move {
             let root = switch.root.clone();
             let (now, config) = aside(move || change(&root, body, &is_for, from)).await?;
-            switch.service.name(config.machine.clone());
+            switch.known(&config);
             let other = work.as_ref().is_some_and(|w| differs(w.config(), &config));
             if other || switch.is_missing(&work) {
                 switch.halt(&mut work).await;
@@ -266,6 +273,7 @@ impl Switch {
     async fn halt(&self, work: &mut Option<Work>) {
         *self.way.lock().unwrap_or_else(PoisonError::into_inner) = None;
         if let Some(work) = work.take() {
+            self.board.wall.leave().await;
             work.stop().await;
         }
     }
@@ -322,13 +330,15 @@ fn change(
     Ok((now, Config::load(root).map_err(Refused::Failed)?))
 }
 
-/// Whether the work has to start again. The program that listens reads its part itself, and how
-/// this computer and its page are called has nothing to do with the picture.
+/// Whether the work has to start again. The programs that listen and that switch the wall read
+/// their parts themselves, and how this computer and its page are called has nothing to do with
+/// the picture.
 fn differs(now: &Config, new: &Config) -> bool {
     let same = Config {
         sound: now.sound.clone(),
         machine: now.machine.clone(),
         tls: now.tls.clone(),
+        wall: now.wall.clone(),
         ..new.clone()
     };
     same != *now

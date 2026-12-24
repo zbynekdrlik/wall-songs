@@ -123,6 +123,7 @@ fn the_picture_begins_again_only_for_what_it_depends_on() {
         name: "songs.example.org".into(),
         port: 443,
     });
+    new.wall = Some(ws_wire::wall::Sources::default());
     assert!(!differs(&now, &new));
     new.midi.port = "x".into();
     assert!(differs(&now, &new));

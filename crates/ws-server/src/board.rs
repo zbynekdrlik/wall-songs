@@ -6,8 +6,9 @@ use crate::cues::Cue;
 use crate::event::Desk;
 use crate::live::Shown;
 use crate::rate::Rate;
+use crate::wall::Wall;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use ws_api::{
     Asks, Backgrounds, Engine, EngineState, Https, LastNote, Midi, Output, OutputState, PowerState,
@@ -33,6 +34,8 @@ pub struct Board {
     songs: Mutex<Songs>,
     event: Mutex<Desk>,
     https: Mutex<Option<Https>>,
+    /// What the wall shows. It stays when wall-songs is turned off.
+    pub wall: Wall,
     /// For the page of the operator, who cannot wait a second for it.
     live: watch::Sender<Shown>,
 }
@@ -53,6 +56,7 @@ impl Default for Board {
             songs: Mutex::default(),
             event: Mutex::default(),
             https: Mutex::default(),
+            wall: Wall::default(),
             live: watch::Sender::default(),
         }
     }
@@ -62,6 +66,9 @@ impl Default for Board {
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+/// A stream whose last picture is older than this has a break.
+const BREAK: Duration = Duration::from_millis(500);
 
 /// What a stream says about itself.
 #[derive(Default)]
@@ -105,6 +112,13 @@ impl Outgoing {
     /// A picture went out.
     pub fn sent(&self, at: Instant) {
         lock(&self.rate).sent(at);
+    }
+
+    /// Whether pictures go out now, one after another.
+    fn goes_out(&self, now: Instant) -> bool {
+        let last = lock(&self.rate).last();
+        let late = |at| now.saturating_duration_since(at) > BREAK;
+        lock(&self.output).state == OutputState::Sending && last.is_some_and(|at| !late(at))
     }
 
     /// Whoever draws for it starts from the beginning.
@@ -164,7 +178,14 @@ impl Board {
             songs: lock(&self.songs).clone(),
             event: lock(&self.event).told().clone(),
             https: lock(&self.https).clone(),
+            wall: self.wall.page().borrow().clone(),
         }
+    }
+
+    /// Whether every stream that should go out does, so that the wall can have them.
+    pub fn goes_out(&self, now: Instant) -> bool {
+        let behind = lock(&self.backgrounds).is_some();
+        self.texts.goes_out(now) && (!behind || self.behind.goes_out(now))
     }
 
     pub fn engine(&self, write: impl FnOnce(&mut Engine)) {
@@ -278,7 +299,33 @@ fn last_note((heard, cue): (Heard, Cue)) -> LastNote {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+
+    #[test]
+    fn the_wall_can_have_the_streams_only_when_all_of_them_go_out() {
+        let board = Board::default();
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        assert!(!board.goes_out(start), "nothing is there yet");
+        board.texts.sent(start);
+        assert!(!board.goes_out(start), "it is not open");
+        board.texts.sending("6", start);
+        assert!(!board.goes_out(start), "no picture has gone out");
+        board.texts.sent(start);
+        assert!(board.goes_out(after(500)));
+        assert!(!board.goes_out(after(501)), "a break");
+        // Backgrounds that should be there count as well.
+        board.backgrounds_starting();
+        assert!(!board.goes_out(start));
+        board.behind.sending("6", start);
+        board.behind.sent(start);
+        assert!(board.goes_out(after(400)));
+        board.texts.sent(after(600));
+        assert!(!board.goes_out(after(600)), "they stand still");
+        board.behind.sent(after(600));
+        assert!(board.goes_out(after(600)));
+        board.failed("no card".into());
+        assert!(!board.goes_out(after(600)));
+    }
 
     #[test]
     fn the_second_stream_is_told_only_where_there_is_one() {

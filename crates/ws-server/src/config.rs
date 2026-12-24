@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use ws_api::DEFAULT_PORT;
+use ws_wire::wall::Sources;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -30,6 +31,9 @@ pub struct Config {
     pub ai: AiConfig,
     /// The public name of the page. Without it the page is served only over plain HTTP.
     pub tls: Option<TlsConfig>,
+    /// The sources that the wall takes, for the program that switches it. The service only has to
+    /// know whether there are any.
+    pub wall: Option<Sources>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it `themes/event.toml`, and the built-in one as long as
@@ -153,6 +157,7 @@ impl Default for Config {
             machine: None,
             ai: AiConfig::default(),
             tls: None,
+            wall: None,
             song: None,
             theme: None,
         }
@@ -285,6 +290,9 @@ impl Config {
                 return Err("tls.port: the page over plain HTTP has this port".into());
             }
         }
+        if let Some(wall) = &self.wall {
+            check_wall(wall, [&self.ndi.name, &self.backgrounds.name])?;
+        }
         let addresses = [
             ("ableset.url", &self.ableset.url),
             ("presenter.url", &self.presenter.url),
@@ -311,6 +319,27 @@ fn check(machine: &Machine) -> Result<(), String> {
             return Err(format!(
                 "addresses: {address:?} is no address in the rig, like 10.0.0.7"
             ));
+        }
+    }
+    Ok(())
+}
+
+/// The two sources of the wall point to the others, so their names have to be new: NDI would
+/// give a second source with the same name another one, and the wall would look for it in vain.
+fn check_wall(wall: &Sources, ours: [&String; 2]) -> Result<(), String> {
+    let named = [
+        ("texts", &wall.texts),
+        ("background", &wall.background),
+        ("resolume_texts", &wall.resolume_texts),
+        ("resolume_background", &wall.resolume_background),
+    ];
+    for (i, (key, name)) in named.into_iter().enumerate() {
+        if name.trim().is_empty() {
+            return Err(format!("wall.{key}: the source has no name"));
+        }
+        let before = named[..i].iter().map(|(_, name)| *name);
+        if before.chain(ours).any(|other| other == name) {
+            return Err(format!("wall.{key}: another source has the name {name:?}"));
         }
     }
     Ok(())
@@ -420,6 +449,23 @@ mod tests {
             (
                 "port = 443\n[tls]\nname = \"a.sk\"",
                 "tls.port: the page over plain HTTP has this port",
+            ),
+            ("[wall]\ntext = \"X\"", "text"),
+            (
+                "[wall]\ntexts = \" \"",
+                "wall.texts: the source has no name",
+            ),
+            (
+                "[wall]\nbackground = \"WALL TXT\"",
+                "wall.background: another source has the name \"WALL TXT\"",
+            ),
+            (
+                "[wall]\nresolume_texts = \"TXT\"",
+                "wall.resolume_texts: another source",
+            ),
+            (
+                "[wall]\nresolume_background = \"BG\"",
+                "wall.resolume_background: another source",
             ),
             ("[ai]\nkey = \"X\"", "key"),
             (
