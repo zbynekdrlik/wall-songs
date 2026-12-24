@@ -499,9 +499,7 @@ test("while wall-songs is off, the film waits until somebody turns it on", async
   expect((await turn("off")).status).toBe(202);
   await page.goto(`${idle.url}/prepare/900`);
   const trouble = page.getByTestId("trouble");
-  await expect(trouble).toHaveText(
-    "wall-songs je vypnutý, preto tu nie je ukážka. Zapneš ho na stránke stavu.",
-  );
+  await expect(trouble).toHaveText("wall-songs je vypnutý, preto tu nie je ukážka.Zapnúť");
   // The song itself is only a file.
   await expect(phrase(page, "Radujme sa!")).toBeVisible();
   expect((await turn("on")).status).toBe(202);
