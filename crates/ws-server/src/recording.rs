@@ -36,6 +36,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use tracing::warn;
 use ws_api::Source;
 use ws_midi::Note;
 use ws_model::Track;
@@ -315,12 +316,38 @@ fn tap_line(tap: &Tap) -> String {
 }
 
 /// What a line that wall-songs wrote itself says, and when that arrived; `None` for any other.
-pub fn dated(line: &str, texts: &mut Vec<Presentation>) -> Option<(SystemTime, Input)> {
+pub(crate) fn dated(line: &str, texts: &mut Vec<Presentation>) -> Option<(SystemTime, Input)> {
     let (time, what) = word(line);
     let Ok(Time::Date(date)) = Time::parse(time) else {
         return None;
     };
     Some((date.into(), input(what, texts).ok()?))
+}
+
+pub const DAY: Duration = Duration::from_hours(24);
+
+/// What wall-songs wrote in `root` on the days of these two moments and on those between them, in
+/// order, and the presentations of the slides. A line that cannot be read is left out: the end of
+/// the program may have cut it.
+pub fn kept(
+    root: &Path,
+    from: SystemTime,
+    to: SystemTime,
+) -> (Vec<(SystemTime, Input)>, Vec<Presentation>) {
+    let (mut list, mut texts) = (Vec::new(), Vec::new());
+    let day = |at: SystemTime| OffsetDateTime::from(at).date();
+    let mut now = Some(day(from));
+    while let Some(day) = now.filter(|now| *now <= day(to)) {
+        let file = root.join("logs").join(format!("notes.{day}.txt"));
+        let text = crate::files::read_text(&file).unwrap_or_else(|e| {
+            warn!(file = %file.display(), error = %e, "what was on is not known");
+            None
+        });
+        let text = text.unwrap_or_default();
+        list.extend(text.lines().filter_map(|line| dated(line, &mut texts)));
+        now = day.next_day();
+    }
+    (list, texts)
 }
 
 /// The line of something that arrived; `None` for what is not on by itself.

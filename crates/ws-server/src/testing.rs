@@ -48,7 +48,8 @@ pub fn film(path: &Path, size: [u32; 2], colours: &[u16]) {
     film.save(path).unwrap();
 }
 
-fn sound(path: &Path, samples: &[f32]) {
+/// One side of 48 000 samples a second.
+pub fn sound(path: &Path, samples: &[f32]) {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: 48_000,

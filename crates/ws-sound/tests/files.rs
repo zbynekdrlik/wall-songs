@@ -3,10 +3,10 @@
 mod band;
 
 use band::{Mix, RATE, kick, sine, snare, times};
-use hound::{SampleFormat, WavSpec, WavWriter};
+use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 use std::path::PathBuf;
 use ws_model::Sound;
-use ws_sound::{Ear, Recorded};
+use ws_sound::{Cut, Ear, Excerpt, Recorded, seconds};
 
 /// A file of its own; it is removed at the end.
 struct File(PathBuf);
@@ -41,6 +41,11 @@ impl File {
 
     fn read(&self) -> Result<Recorded, String> {
         Recorded::read(&self.0)
+    }
+
+    fn cut(&self, from: f64, to: f64) -> Cut {
+        let file = self.0.clone();
+        Cut { file, from, to }
     }
 }
 
@@ -176,4 +181,172 @@ fn what_cannot_be_used_is_told_with_the_name_of_the_file() {
     assert!(file.read().unwrap_err().contains("ws-sound-rate"));
     let missing = Recorded::read("/nowhere.wav".as_ref()).unwrap_err();
     assert!(missing.starts_with("/nowhere.wav: "), "{missing}");
+}
+
+#[test]
+fn a_piece_is_heard_as_if_there_were_nothing_around_it() {
+    let samples = drums();
+    let file = File::new("piece");
+    for (channels, format) in [(1, FLOAT), (2, (SampleFormat::Int, 24))] {
+        file.write(&samples, channels, RATE, format);
+        let piece = Recorded::of(&[file.cut(1.2, 3.0)]).unwrap();
+        assert!((piece.seconds() - 1.8).abs() < 1e-9, "{}", piece.seconds());
+        let mut ear = Ear::new(RATE);
+        let live = samples[57_600..144_000].iter();
+        for (live, i) in live.filter_map(|s| ear.hear(*s)).zip(1..) {
+            let at = f64::from(i) / 375.0 + 1e-6;
+            assert!(same(&live, &piece.at(at), 1e-4), "{at}: {live:?}");
+        }
+    }
+}
+
+#[test]
+fn files_that_follow_each_other_are_one_sound() {
+    let samples = drums();
+    let [whole, first, second] = ["whole", "first", "second"].map(File::new);
+    whole.write(&samples, 2, RATE, FLOAT);
+    first.write(&samples[..100_000], 2, RATE, FLOAT);
+    second.write(&samples[100_000..], 2, RATE, FLOAT);
+    let end = 100_000.0 / f64::from(RATE);
+    let expected = Recorded::of(&[whole.cut(1.0, 3.5)]).unwrap();
+    // What is after the end of a file is not there.
+    let cuts = [first.cut(1.0, 9.0), second.cut(0.0, 3.5 - end)];
+    assert_eq!(Recorded::of(&cuts).unwrap(), expected);
+    let one = Excerpt::read(&[whole.cut(1.0, 3.5)]).unwrap();
+    assert_eq!(Excerpt::read(&cuts).unwrap(), one);
+    assert_eq!(one.seconds(), 2.5);
+
+    second.write(&samples, 1, RATE, FLOAT);
+    let other = Recorded::of(&cuts).unwrap_err();
+    assert!(
+        other.contains("ws-sound-second") && other.contains("another kind"),
+        "{other}"
+    );
+    assert_eq!(Excerpt::read(&[]).unwrap_err(), "there is no sound");
+    first.write(&[0.0; 100], 1, Ear::LEAST_RATE - 1, FLOAT);
+    let few = Recorded::of(&[first.cut(0.0, 1.0)]).unwrap_err();
+    assert!(few.contains("samples a second"), "{few}");
+}
+
+#[test]
+fn a_file_that_is_being_written_is_as_long_as_it_says() {
+    let file = File::new("written");
+    let spec = WavSpec {
+        channels: 2,
+        sample_rate: RATE,
+        bits_per_sample: 24,
+        sample_format: SampleFormat::Int,
+    };
+    let mut writer = WavWriter::create(&file.0, spec).unwrap();
+    let write = |writer: &mut WavWriter<_>, seconds| {
+        for _ in 0..seconds * RATE * 2 {
+            writer.write_sample(1_000_000).unwrap();
+        }
+    };
+    write(&mut writer, 1);
+    writer.flush().unwrap();
+    write(&mut writer, 1);
+    assert_eq!(seconds(&file.0).unwrap(), 1.0);
+    let excerpt = Excerpt::read(&[file.cut(0.5, 2.0)]).unwrap();
+    assert_eq!(excerpt.seconds(), 0.5);
+    drop(writer);
+    assert_eq!(seconds(&file.0).unwrap(), 2.0);
+    std::fs::write(&file.0, "").unwrap();
+    assert!(seconds(&file.0).unwrap_err().contains("ws-sound-written"));
+}
+
+/// The channels of a WAV file of the kind that a page gets.
+fn listened(wav: &[u8]) -> [Vec<f32>; 2] {
+    let file = WavReader::new(wav).unwrap();
+    let spec = file.spec();
+    let kind = (spec.channels, spec.sample_rate, spec.bits_per_sample);
+    assert_eq!(kind, (2, 48_000, 16));
+    let samples = file.into_samples::<i16>();
+    let samples: Vec<f32> = samples.map(|s| f32::from(s.unwrap()) / 32_767.0).collect();
+    [0, 1].map(|side| samples.iter().skip(side).step_by(2).copied().collect())
+}
+
+/// The strongest sample, and how often it goes from below to above, away from the ends.
+fn tone_of(side: &[f32]) -> (f32, usize) {
+    let middle = &side[4_800..side.len() - 4_800];
+    let peak = middle.iter().fold(0.0, |peak: f32, s| peak.max(s.abs()));
+    let up = middle
+        .windows(2)
+        .filter(|two| two[0] < 0.0 && two[1] >= 0.0);
+    (peak, up.count())
+}
+
+#[test]
+fn a_person_hears_both_sides_with_every_tone_in_its_place() {
+    let file = File::new("sides");
+    let wave = |hertz: f64, rate: u32, strength: f64, number: u32| {
+        let turn = hertz * f64::from(number) / f64::from(rate) * std::f64::consts::TAU;
+        (turn.sin() * strength) as f32
+    };
+    for rate in [44_100, 48_000, 96_000, 192_000] {
+        let spec = WavSpec {
+            channels: 2,
+            sample_rate: rate,
+            bits_per_sample: 32,
+            sample_format: SampleFormat::Float,
+        };
+        let mut writer = WavWriter::create(&file.0, spec).unwrap();
+        for number in 0..rate * 3 {
+            writer
+                .write_sample(wave(1_000.0, rate, 0.5, number))
+                .unwrap();
+            // On the right only something that nobody hears, and that must not come back lower.
+            let right = if rate > 48_000 {
+                wave(38_000.0, rate, 0.5, number)
+            } else {
+                0.0
+            };
+            writer.write_sample(right).unwrap();
+        }
+        writer.finalize().unwrap();
+        let excerpt = Excerpt::read(&[file.cut(0.5, 2.5)]).unwrap();
+        assert!((excerpt.seconds() - 2.0).abs() < 1e-4, "{rate}");
+        let [left, right] = listened(&excerpt.wav(1.2).unwrap());
+        assert_eq!((left.len(), right.len()), (57_600, 57_600), "{rate}");
+        let (peak, waves) = tone_of(&left);
+        assert!(
+            (peak - 0.5).abs() < 0.005 && waves.abs_diff(1_000) <= 1,
+            "{rate}: {peak} {waves}"
+        );
+        assert!(tone_of(&right).0 < 0.03, "{rate}: {:?}", tone_of(&right));
+        assert!((excerpt.peak(1.2) - 0.5).abs() < 0.005, "{rate}");
+    }
+}
+
+#[test]
+fn one_channel_is_on_both_sides_and_of_many_the_first_two() {
+    let file = File::new("one");
+    file.write(&[0.25; 4_800], 1, RATE, FLOAT);
+    let excerpt = Excerpt::read(&[file.cut(0.0, 1.0)]).unwrap();
+    // It ends where the sound does.
+    let [left, right] = listened(&excerpt.wav(9.0).unwrap());
+    assert_eq!((left.len(), &left), (4_800, &right));
+    assert!(left.iter().all(|s| (s - 0.25).abs() < 1e-3));
+
+    let spec = WavSpec {
+        channels: 3,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: SampleFormat::Float,
+    };
+    let mut writer = WavWriter::create(&file.0, spec).unwrap();
+    for number in 0..4_800 {
+        // Louder than a file can be.
+        let first = if number < 2_400 { 0.0 } else { 1.5 };
+        for sample in [first, -0.5, 0.75] {
+            writer.write_sample(sample).unwrap();
+        }
+    }
+    writer.finalize().unwrap();
+    let excerpt = Excerpt::read(&[file.cut(0.0, 1.0)]).unwrap();
+    let [left, right] = listened(&excerpt.wav(1.0).unwrap());
+    assert_eq!((left[2_399], left[2_400]), (0.0, 1.0));
+    assert!(right.iter().all(|s| (s + 0.5).abs() < 1e-3));
+    assert_eq!((excerpt.peak(0.05), excerpt.peak(0.06)), (0.5, 1.5));
+    assert_eq!(excerpt.peak(0.0), 0.0);
 }

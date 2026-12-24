@@ -177,6 +177,11 @@ html:has(.desk) { scroll-padding: 20px 0 100px; }
 .film canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: #05060a; }
 .film canvas.old { opacity: 0.55; }
 .play { display: grid; grid-template-columns: 120px 1fr 60px; align-items: center; gap: 12px; margin: 10px 0; }
+.places { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.places button { min-width: 48px; min-height: 48px; }
+.places output { font-variant-numeric: tabular-nums; }
+.places .sound { flex: 1 1 170px; }
+.places .sound[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
 .play button, .add, .switches button { min-height: 52px; }
 .play output, .strength output { text-align: right; font-variant-numeric: tabular-nums; }
 input[type="range"] { width: 100%; height: 48px; margin: 0; accent-color: var(--good); cursor: pointer; }

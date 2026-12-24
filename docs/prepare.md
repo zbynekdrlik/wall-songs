@@ -7,7 +7,7 @@ An AI writes the songs; the page `/prepare` is for the last touch by a person. N
 | Part | What it does |
 |---|---|
 | Phrases | Both tracks by their numbers, with the length and the motions. A tap chooses one; those of the second track stand further to the right |
-| Film | The chosen phrase drawn by the same engine as the wall, 25 small pictures a second, 10 seconds at most, again and again. The drum in it is made up |
+| Film | The chosen phrase drawn by the same engine as the wall, 25 small pictures a second, 10 seconds at most, again and again. It moves by the sound of the song when there is a [recording](#the-sound-of-a-phrase) of it, else by a made-up drum |
 | Text | The words of the phrase |
 | Timeline | One block for each motion, in beats. The red line is where the film is, the yellow one is the end of the phrase |
 
@@ -24,7 +24,24 @@ Everything stops at quarters of a beat. A green block lasts to the end of the ph
 
 The chosen motion can be made stronger or weaker, replaced by another one, or taken away; a new one comes after the others. The list has them by the feeling they give, `Pokojné`, `Radostné`, `Silné` and `Tvrdé`, and offers instead of a motion only those that work at the same time: something else that brings the text, or something else that takes it away. A phrase without motions of its own has those of the song. The first change gives it a list of its own, and the song keeps its list.
 
-In a passage of the song (`[[part]]`, see [songs](songs.md)) all phrases move as the passage says. The page shows and changes how they move in the rest of the song; a passage is a matter for an AI.
+In a passage of the song (`[[part]]`, see [songs](songs.md)) all phrases move as the passage says. The timeline shows and changes how they move in the rest of the song; a passage is a matter for an AI. The film shows it when the place that is chosen under it lies in one, and the page says so.
+
+## The sound of a phrase
+
+Whether a motion fits can only be judged with what the band plays there. When the song is in a [recording](sound.md#the-real-sound-of-the-songs), the film is what the wall would have shown then: it moves by that sound, in the tempo of that time, together with what is drawn live behind the text, and a phrase without a length of its own lasts until the next one came. Under the film stands which place in the song it is, `V piesni 4:17 (3. z 6)`, with a way to the others: the same phrase often comes back with less of the band or with all of it.
+
+`Pustiť zvuk` plays what the hall heard at that place. A browser plays nothing before a tap, so the film begins silent. The sound is loaded only then, and from then on the film goes by it.
+
+The newest recording in which the song was played counts, and nobody has to cut or name anything: wall-songs finds the places by the notes and slides of that time in `logs/`. A note names a song by its deck in Arena, and `decks.toml` says which song that is today. So after the decks were numbered anew, an older recording is of use only where AbleSet said what it played: a place at which it names another song is left out. Where AbleSet was silent, listen whether it is the right song. Two slides with the same words one after the other are one place. When there is no sound for a phrase, the drum is made up as before and the page says why:
+
+| `lack` | |
+|---|---|
+| `song` | The song is in no recording, or the notes of that day are gone; those of the last 30 days that had any are kept |
+| `phrase` | The phrase did not begin in the newest recording of the song |
+| `words` | It had other words then, by the versions beside the song file, or has them now in what is not saved. Capitals, commas and line breaks do not count |
+| `silence` | Nothing is heard there: the hall was not patched, or the band was silent |
+| `end` | The recording ends before the film does. One that is still being written goes on, so a little later it is there |
+| `files` | It cannot be read; the log says why |
 
 ## The style of the event
 
@@ -41,7 +58,7 @@ Each property says which songs have their own. `Rovnaké vo všetkých skladbác
 
 ## The backgrounds of a song
 
-`Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
+`Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film of the background alone with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
 
 ## Saving
 
@@ -61,6 +78,8 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>` | Begins a song of the event with its slides, `{"from":"slides"}`; the answer is the song. 409 when it has phrases already |
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
+| `GET /api/prepare/songs/<number>/takes` | The places of every phrase of the saved song in the newest recording: the moment `at` in microseconds since 1970, the `second` of the song, how much `faster` than the file it was played, and whether it lies in a `passage`; or the `lack`. With `?before=true` for the version before |
+| `POST /api/prepare/songs/<number>/sound` | What the hall heard in the seconds of the film, as a WAV file: 16 bits, 48 000 samples a second, two channels, 2 MB at most. The question is that of the film and has to name a place |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
 | `POST /api/prepare/film` | The film of a background alone: its `loops`, the `bpm` and the `colours` for what is drawn live |
 | `GET /api/prepare/loops` | The loops and photos in the folders; the small picture of one is at `GET /api/prepare/loops/<name>` |
@@ -70,6 +89,10 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `PUT /api/prepare/style` | Saves the style |
 | `GET /api/prepare/fonts/<file>` | A font as it is |
 
-The types are in `crates/ws-api/src/prepare.rs`. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` that says what it was: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`. The body has to be `application/json`, so a page of a stranger cannot send it.
+A question for a film names a place with `take`, the `at` of it. Without one the drum is made up; when the place cannot be heard it is made up as well, and the header `x-sound-lack` has the reason. For the sound the same is an answer 422 with that header.
+
+The types are in `crates/ws-api/src/prepare.rs` and in `prepare/takes.rs` beside it. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` that says what it was: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`. The body has to be `application/json`, so a page of a stranger cannot send it.
 
 There is one film at a time for the whole service: a newer question ends the one before, which is answered with 204. With `?wait=true` it ends nothing and comes after the film that is being drawn; the page asks like that after a 204, so that two people do not end the films of each other for ever. The graphics card gets one small picture at a time, so the wall waits for one of them at most. Opening the card would hold up the wall for 40 to 70 ms; so wall-songs opens it for these pictures at once after the start (`a card is open for pictures` in the log, twice). The service logs `a film was drawn` with `drawn_ms`, the time with the card, and `took_ms`, all of it. Whether the wall noticed is in `/api/status`: `engine.late` and `output.long_gaps` must not grow while films are drawn.
+
+For a film with the real sound the service reads only that piece of the recording, and of the channels that drive the motions a minute before it as well, because the hearing gets used to how loud the band is. It logs `a piece of a recording was heard` with `took_ms` and keeps the last one, so another motion at the same place costs nothing more. All of that happens beside the drawing of the wall and before the card is taken.

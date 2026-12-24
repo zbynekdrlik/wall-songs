@@ -9,8 +9,12 @@
 mod drums;
 mod ear;
 mod even;
+mod excerpt;
 mod filter;
+mod pieces;
 mod recorded;
 
 pub use ear::{Ear, later};
+pub use excerpt::Excerpt;
+pub use pieces::{Cut, seconds};
 pub use recorded::Recorded;

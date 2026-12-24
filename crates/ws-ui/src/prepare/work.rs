@@ -148,6 +148,7 @@ impl Work {
             track: phrase.track,
             number: phrase.number,
             behind: behind.map(|one| one.loops.clone()).unwrap_or_default(),
+            take: None,
         })
     }
 

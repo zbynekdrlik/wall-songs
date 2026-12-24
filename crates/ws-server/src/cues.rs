@@ -152,6 +152,23 @@ struct Shown {
     place: Option<Place>,
 }
 
+/// When something of a song began, for whoever goes through a recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Began<'a> {
+    pub what: What<'a>,
+    pub at: Instant,
+    /// Where AbleSet was then. It can still be corrected for a moment.
+    pub place: Option<Place>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum What<'a> {
+    /// A phrase by its number, whether the song has it or not.
+    Phrase(Track, u16),
+    /// A slide of Presenter.
+    Slide(&'a Slide),
+}
+
 /// Who named the song that is on, and how.
 #[derive(Debug, Clone, PartialEq)]
 enum Named {
@@ -562,6 +579,32 @@ impl Cues {
             })
         };
         [&self.slide, &self.before].map(|shown| shown.as_ref().and_then(playing))
+    }
+
+    /// What has begun while the song is on that is meant by `want`, as far back as it matters for
+    /// a picture, the oldest first.
+    pub fn began(&self, want: &Want) -> Vec<Began<'_>> {
+        match want {
+            Want::Phrases(_) => {
+                let begun = self.begun.iter().map(|begun| Began {
+                    what: What::Phrase(begun.track, begun.number),
+                    at: begun.at,
+                    place: begun.place,
+                });
+                begun.collect()
+            }
+            // One of another presentation, or none, ends the one before as well.
+            Want::Text { .. } => {
+                let slides = [&self.before, &self.slide].into_iter().flatten();
+                let began = slides.map(|on| Began {
+                    what: What::Slide(&on.slide),
+                    at: on.at,
+                    place: on.place,
+                });
+                began.collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// AbleSet says where it is. What has just begun gets its place from there.
@@ -1407,6 +1450,43 @@ mod tests {
             "the first one leaves as it came"
         );
         assert_eq!(parts(&mut run, 9_000), [Some(Some(1)), None]);
+    }
+
+    #[test]
+    fn what_began_is_told_with_its_moment_and_its_place() {
+        let mut run = Run::new(&[(1_000, main(3)), (2_000, second(9))]);
+        let told = |run: &mut Run, at: u64| {
+            let want = run.want(at);
+            let began = run.cues.began(&want).into_iter();
+            let began = began.map(|Began { what, at, place }| {
+                let what = match what {
+                    What::Phrase(track, number) => format!("{} {number}", track.name()),
+                    What::Slide(slide) => slide.text.clone(),
+                };
+                let beat = place.map(|place| place.beat.round());
+                (what, (at - run.start).as_millis() as u64, beat)
+            });
+            began.collect::<Vec<_>>()
+        };
+        let began = |what: &str, at, beat| (what.to_string(), at, beat);
+        assert_eq!(told(&mut run, 1_000), [began("main 3", 1_000, None)]);
+        // What came last is told a little late.
+        run.place(2_400, 900, 20.8);
+        let both = [
+            began("main 3", 1_000, None),
+            began("second 9", 2_000, Some(20.0)),
+        ];
+        assert_eq!(told(&mut run, 2_400), both);
+
+        let mut run = Run::silent();
+        assert_eq!(told(&mut run, 0), []);
+        run.slide(0, Some("163"), "Haj");
+        run.slide(500, None, "");
+        let both = [began("Haj", 0, None), began("", 500, None)];
+        assert_eq!(told(&mut run, 500), both);
+        run.slide(900, Some("163"), "Radujme sa!");
+        let both = [began("", 500, None), began("Radujme sa!", 900, None)];
+        assert_eq!(told(&mut run, 900), both);
     }
 
     fn text(id: Option<&str>, number: Option<u16>) -> Want {

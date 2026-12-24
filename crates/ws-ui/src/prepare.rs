@@ -7,6 +7,7 @@ pub mod film;
 pub mod look;
 pub mod loops;
 pub mod songs;
+pub mod takes;
 pub mod timeline;
 pub mod words;
 pub mod work;

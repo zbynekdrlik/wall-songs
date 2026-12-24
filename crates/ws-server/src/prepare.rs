@@ -17,6 +17,7 @@ use crate::first::{self, First};
 use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::library::{Library, Listed};
 use crate::show;
+use crate::takes::Played;
 use crate::texts::{BPM, key_of};
 use axum::Router;
 use axum::extract::{Path, Query, State};
@@ -28,6 +29,7 @@ use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::info;
+use ws_api::prepare::takes::{LACK, Lack, Takes};
 use ws_api::prepare::{
     self as api, Alone, Begin, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion,
     Question, Shape, Songs, Spot, Used, film as names,
@@ -46,6 +48,8 @@ enum Refused {
     Stale,
     /// wall-songs is off: nothing is drawn.
     Off,
+    /// The place that the question names cannot be heard.
+    Unheard(Lack),
     Change(change::Refused),
 }
 
@@ -71,6 +75,10 @@ impl IntoResponse for Refused {
             Refused::Missing(why) => (StatusCode::NOT_FOUND, why).into_response(),
             Refused::Stale => (StatusCode::CONFLICT, "the file has changed since").into_response(),
             Refused::Off => (StatusCode::SERVICE_UNAVAILABLE, OFF).into_response(),
+            Refused::Unheard(lack) => {
+                let why = "there is no sound of this place";
+                (StatusCode::UNPROCESSABLE_ENTITY, unheard(Some(lack)), why).into_response()
+            }
             Refused::Change(why) => {
                 let text = why.to_string();
                 // The page has words of its own for these.
@@ -105,6 +113,8 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
         )
         .route("/api/prepare/songs/{number}/look", post(look))
         .route("/api/prepare/songs/{number}/film", post(film))
+        .route("/api/prepare/songs/{number}/takes", get(takes))
+        .route("/api/prepare/songs/{number}/sound", post(sound))
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
         .route("/api/prepare/loops/{name}", get(small))
@@ -169,7 +179,8 @@ struct Turn {
     wait: bool,
 }
 
-/// Nothing when somebody has asked for a newer film meanwhile.
+/// Nothing when somebody has asked for a newer film meanwhile. Where the sound of the place that
+/// the question names cannot be heard, a drum is made up, and the answer says why.
 async fn film(
     State(shared): State<Shared>,
     Path(number): Path<u16>,
@@ -179,7 +190,7 @@ async fn film(
     // The turn is taken at once: a film that is being drawn ends now.
     let turn = shared.bench.turn(wait);
     let film = work(shared.bench, move |bench| {
-        let text = changed(bench, &bench.open()?.1, number, &question.draft)?;
+        let (text, played) = asked(bench, number, &question, || bench.is_newest(turn))?;
         let phrase = Phrase {
             song: number,
             draft: Some(text),
@@ -188,9 +199,76 @@ async fn film(
             beat: None,
             behind: Behind::Lights(lights(&question.behind)?),
         };
-        Ok(bench.film(&phrase, turn)?)
+        let lack = played.as_ref().and_then(|played| played.as_ref().err());
+        let lack = lack.copied();
+        let film = bench.film(&phrase, played.and_then(Result::ok).as_ref(), turn)?;
+        Ok((film, lack))
     });
-    Ok(sheet(film.await?))
+    let (film, lack) = film.await?;
+    Ok((unheard(lack), sheet(film)).into_response())
+}
+
+/// The text of the song with the changes of a question, and how its phrase was played at the
+/// place that the question names, unless nobody waits for that any more.
+fn asked(
+    bench: &Bench,
+    number: u16,
+    question: &Question,
+    wanted: impl Fn() -> bool,
+) -> Result<(String, Option<Result<Played, Lack>>), Refused> {
+    let library = bench.open()?.1;
+    let text = changed(bench, &library, number, &question.draft)?;
+    let Some(at) = question.take else {
+        return Ok((text, None));
+    };
+    let song = parse(&text)?;
+    let track = track(question.track);
+    let phrase = &song.track(track)[show::place(&song, track, question.number)?];
+    let takes = bench.takes();
+    let played = takes.hear(&library, &song, (track, phrase), at, wanted);
+    Ok((text, played.transpose()))
+}
+
+fn unheard(lack: Option<Lack>) -> Option<[(&'static str, String); 1]> {
+    let lack = serde_json::to_string(&lack?).ok()?;
+    Some([(LACK, lack)])
+}
+
+async fn takes(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+    Query(Which { before }): Query<Which>,
+) -> Result<Json<Takes>, Refused> {
+    let takes = work(shared.bench, move |bench| {
+        let library = bench.open()?.1;
+        let mut text = saved(bench, &library, number)?;
+        if before {
+            text = bench.read_of(&library, number, 1)?;
+        }
+        let song = parse(&text)?;
+        Ok(bench.takes().list(&library, &song))
+    });
+    Ok(Json(takes.await?))
+}
+
+/// What the hall heard in the time of the film that the same question gives. It is the sound of
+/// the band, so like a change it is only for whoever can say that the question is JSON: a player
+/// on another web site cannot.
+async fn sound(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+    Json(question): Json<Question>,
+) -> Result<Response, Refused> {
+    let wav = work(shared.bench, move |bench| {
+        let (_, played) = asked(bench, number, &question, || true)?;
+        let played = played.ok_or("the question names no place of a recording".to_string())?;
+        Ok(played.map_err(Refused::Unheard)?.wav()?)
+    });
+    let kind = [
+        (header::CONTENT_TYPE, "audio/wav"),
+        (header::CACHE_CONTROL, "no-store"),
+    ];
+    Ok((kind, wav.await?).into_response())
 }
 
 /// The film of a background that need not be in any song.

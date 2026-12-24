@@ -2,6 +2,8 @@
 //! changes that a person makes by hand. A change is looked at first ([`Question`]) and saved later
 //! ([`Draft`]). All times are in beats of the song.
 
+pub mod takes;
+
 use crate::{Event, Readiness};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -321,7 +323,8 @@ pub struct Draft {
 /// So many pictures of songs can be asked for at a time.
 pub const POSTERS: usize = 64;
 
-/// How a phrase would be with changes that are not saved: `POST …/look` and `POST …/film`.
+/// How a phrase would be with changes that are not saved: `POST …/look`, `POST …/film` and
+/// `POST …/sound`, which is what the film of the same question sounds like.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Question {
     #[serde(flatten)]
@@ -331,6 +334,10 @@ pub struct Question {
     /// What is behind it in the film; nothing is black.
     #[serde(default)]
     pub behind: Vec<Lit>,
+    /// Where it was played, by [`takes::Take::at`]: the film is drawn with the real sound of that
+    /// place. Without it a drum is made up.
+    #[serde(default)]
+    pub take: Option<u64>,
 }
 
 /// The answer to `POST …/look`.
@@ -495,6 +502,7 @@ mod tests {
             track: Track::Second,
             number: 3,
             behind: Vec::new(),
+            take: None,
         };
         assert_eq!(question, expected);
         let json = serde_json::to_string(&expected).unwrap();

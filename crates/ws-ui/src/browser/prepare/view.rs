@@ -4,6 +4,7 @@
 pub mod behind;
 mod rows;
 pub mod songs;
+pub mod sound;
 pub mod style;
 mod timeline;
 
@@ -15,6 +16,7 @@ use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
 use leptos::prelude::*;
 use rows::{Looks, Rows};
+use sound::{Places, Player, Sound};
 use timeline::{Timeline, motion_of};
 use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used};
 
@@ -68,6 +70,7 @@ pub struct Desk {
     pub time: RwSignal<f64>,
     pub playing: RwSignal<bool>,
     pub canvas: NodeRef<Canvas>,
+    pub sound: Sound,
 }
 
 impl Desk {
@@ -89,6 +92,7 @@ impl Desk {
             time: RwSignal::new(0.0),
             playing: RwSignal::new(playing),
             canvas: NodeRef::new(),
+            sound: Sound::new(),
         }
     }
 
@@ -249,6 +253,7 @@ pub fn SongPage(
     view! {
         <Head title=title link=("/prepare", "všetky skladby") leave=leave/>
         {troubles(desk.trouble, Trouble::text, act)}
+        <Player sound=desk.sound/>
         <Show when=opening><p class="remark">"Skladba sa otvára…"</p></Show>
         <Show when=move || is_open.get()>
             <Halves desk=desk/>
@@ -414,6 +419,9 @@ fn Film(desk: Desk) -> impl IntoView {
     let state = move || match (desk.waiting.get(), desk.sheet.with(Option::is_none)) {
         (true, _) => "Kreslí sa…",
         (false, true) => "Obraz tu zatiaľ nie je.",
+        (false, false) if desk.sound.real.with(Option::is_some) => {
+            "Text sa hýbe podľa zvuku z nahrávky."
+        }
         (false, false) if texts() => "Bubon v ukážke je vymyslený.",
         (false, false) => "Prvé sekundy pozadia.",
     };
@@ -446,7 +454,7 @@ fn Film(desk: Desk) -> impl IntoView {
                 <output>{move || words::seconds(desk.time.get())}</output>
             </div>
             <p class="remark" data-testid="film-state">{state}</p>
-            <Show when=texts><Behind desk=desk/></Show>
+            <Show when=texts><Places desk=desk/><Behind desk=desk/></Show>
             <Show when=move || desk.notes.with(|notes| !notes.is_empty())>
                 <p class="remark" data-testid="lack">{words::LETTERS_LACK}</p>
             </Show>

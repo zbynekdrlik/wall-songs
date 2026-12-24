@@ -15,6 +15,7 @@ use crate::config::Config;
 use crate::films::Films;
 use crate::library::{Library, Listed, Prepared, SAMPLE_SONG};
 use crate::show;
+use crate::takes::{Played, Takes};
 use jpeg_encoder::ColorType;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -72,6 +73,8 @@ pub struct Bench {
     newest: AtomicU64,
     /// The loops that backgrounds are made of.
     films: Films,
+    /// The recordings of the band.
+    takes: Takes,
 }
 
 /// The graphics card, opened for pictures of a size. It stays open: every opening holds up the
@@ -197,6 +200,7 @@ pub struct Drawn {
 impl Bench {
     pub fn new(root: PathBuf) -> Bench {
         Bench {
+            takes: Takes::new(root.clone()),
             root,
             cards: Mutex::default(),
             writing: Mutex::default(),
@@ -208,6 +212,11 @@ impl Bench {
     /// What is known of the loops. Whoever looks through the folders fills it.
     pub fn films(&self) -> &Films {
         &self.films
+    }
+
+    /// How the phrases sound in the recordings.
+    pub fn takes(&self) -> &Takes {
+        &self.takes
     }
 
     fn alone(&self) -> MutexGuard<'_, Cards> {
@@ -372,14 +381,20 @@ impl Bench {
         self.newest.fetch_add(one, Ordering::Relaxed) + one
     }
 
-    fn is_newest(&self, turn: u64) -> bool {
+    /// Whether nobody has asked for a newer film since this turn was taken.
+    pub fn is_newest(&self, turn: u64) -> bool {
         self.newest.load(Ordering::Relaxed) == turn
     }
 
-    /// A phrase from its start, as many pictures as a film can have. The card gets one of them at
-    /// a time, so the wall waits at most for one small picture. `None` when a newer film was
-    /// asked for meanwhile.
-    pub fn film(&self, phrase: &Phrase, turn: u64) -> Result<Option<Film>, String> {
+    /// A phrase from its start, as many pictures as a film can have: as it was `played` once, or
+    /// with a made-up drum. The card gets one of them at a time, so the wall waits at most for one
+    /// small picture. `None` when a newer film was asked for meanwhile.
+    pub fn film(
+        &self,
+        phrase: &Phrase,
+        played: Option<&Played>,
+        turn: u64,
+    ) -> Result<Option<Film>, String> {
         let mut cards = self.alone();
         if !self.is_newest(turn) {
             return Ok(None);
@@ -389,10 +404,15 @@ impl Bench {
         let song = self.song(&library, phrase)?;
         let behind = phrase.behind.lights(&song)?;
         let index = show::place(&song, phrase.track, phrase.number)?;
-        let band = band(&library, &song);
+        let mut band = band(&library, &song);
         let song = alone(song, phrase.track, index);
-        let length = song.track(phrase.track)[0].seconds_alone(song.bpm);
-        let part = phrase.beat.and_then(|beat| song.part_at(beat));
+        let alone = song.track(phrase.track)[0].seconds_alone(song.bpm);
+        let length = played.map_or(alone, |played| played.length);
+        let beat = played.map_or(phrase.beat, |played| played.beat);
+        let part = beat.and_then(|beat| song.part_at(beat));
+        // The motions go with the band, the pictures and the sound with the clock.
+        let faster = played.map_or(1.0, |played| played.faster);
+        band.bpm *= faster;
         let prepared = library.check(song)?;
         let seconds = times(pictures_in(length));
         let size = [WIDTH[1], height(&config, WIDTH[1])];
@@ -405,10 +425,12 @@ impl Bench {
                     }
                     let playing = Playing {
                         part,
-                        ..Playing::new(0, *at)
+                        ..Playing::new(0, *at * faster)
                     };
-                    let scene = show::phrase(&prepared, phrase.track, playing, None);
-                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth)?);
+                    let sounds = played.map(|played| played.sounds(*at));
+                    let scene = show::phrase(&prepared, phrase.track, playing, sounds);
+                    let heard = sounds.map(|[now, _]| now);
+                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth, heard)?);
                 }
                 Ok(true)
             })
@@ -427,7 +449,8 @@ impl Bench {
         let film = Film::of(&sheet, seconds.len())?;
         let took_ms = start.elapsed().as_millis();
         let (song, count) = (prepared.title(), film.count);
-        info!(song, ?phrase.track, phrase.number, count, drawn_ms, took_ms, "a film was drawn");
+        let real = played.is_some();
+        info!(song, ?phrase.track, phrase.number, real, count, drawn_ms, took_ms, "a film was drawn");
         Ok(Some(film))
     }
 
@@ -452,7 +475,7 @@ impl Bench {
                 if !self.is_newest(turn) {
                     return Ok(false);
                 }
-                sheet.put(i, &cloth.drawn().map_err(|e| e.to_string())?);
+                sheet.put(i, &cloth.drawn(None).map_err(|e| e.to_string())?);
             }
             Ok(true)
         };
@@ -485,7 +508,7 @@ impl Bench {
         let mut sheet = Sheet::new(seconds.len(), COLUMNS, size, GAP);
         let draw = |_: &mut Cards, cloth: &mut Backcloth| {
             for i in 0..seconds.len() {
-                sheet.put(i, &cloth.drawn().map_err(|e| e.to_string())?);
+                sheet.put(i, &cloth.drawn(None).map_err(|e| e.to_string())?);
             }
             Ok(())
         };
@@ -508,7 +531,8 @@ impl Bench {
             bpm: 120.0,
             colours,
         };
-        let draw = |_: &mut Cards, cloth: &mut Backcloth| cloth.drawn().map_err(|e| e.to_string());
+        let draw =
+            |_: &mut Cards, cloth: &mut Backcloth| cloth.drawn(None).map_err(|e| e.to_string());
         let lights = std::slice::from_ref(&light);
         let mut cards = self.alone();
         let (still, _) = self.with_cloth(&mut cards, SMALL, (lights, band), &[SMALL_AT], draw)?;
@@ -544,7 +568,7 @@ impl Bench {
                         ..Playing::new(index, *at)
                     };
                     let scene = show::phrase(&prepared, phrase.track, playing, None);
-                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth)?);
+                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth, None)?);
                 }
                 Ok(())
             })
@@ -648,10 +672,15 @@ pub fn alone(mut song: Song, track: Track, index: usize) -> Song {
     song
 }
 
-/// A text as it looks on the wall: over the next picture of its background, or on black.
-fn on_wall(text: Still, cloth: &mut Option<&mut Backcloth>) -> Result<Still, GpuError> {
+/// A text as it looks on the wall: over the next picture of its background, or on black. What is
+/// drawn live in the background follows the sound.
+fn on_wall(
+    text: Still,
+    cloth: &mut Option<&mut Backcloth>,
+    sound: Option<Sound>,
+) -> Result<Still, GpuError> {
     Ok(match cloth {
-        Some(cloth) => text.over(&cloth.drawn()?),
+        Some(cloth) => text.over(&cloth.drawn(sound)?),
         None => text.on_black(),
     })
 }
@@ -674,6 +703,11 @@ fn times(count: u32) -> Vec<f64> {
 fn pictures_in(length: f64) -> u32 {
     let count = (length * f64::from(RATE)).ceil();
     (count as u32).clamp(1, FILM_SECONDS * RATE)
+}
+
+/// How long the film of a phrase is, by the length of the phrase.
+pub fn film_seconds(length: f64) -> f64 {
+    f64::from(pictures_in(length)) / f64::from(RATE)
 }
 
 /// A song from outside.
@@ -699,7 +733,7 @@ fn no_file(song: u16) -> String {
 
 /// Older versions of a song file have its name and the time when they were replaced. They do not
 /// end with `.toml`, so nobody takes them for songs.
-fn versions(path: &Path) -> std::io::Result<Vec<PathBuf>> {
+pub fn versions(path: &Path) -> std::io::Result<Vec<PathBuf>> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let start = format!("{name}.2");
     let mut versions = Vec::new();

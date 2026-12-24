@@ -1,9 +1,7 @@
 //! A sound file, heard once from its start to its end.
 
 use crate::ear::{Ear, later};
-
-use hound::{SampleFormat, WavReader};
-use std::io::Read;
+use crate::pieces::{Cut, Samples, join, named, open};
 use std::path::Path;
 use ws_model::{Hits, Sound};
 
@@ -22,33 +20,20 @@ pub struct Recorded {
 impl Recorded {
     /// Reads a WAV file: any number of channels, 16, 24 or 32 bits.
     pub fn read(path: &Path) -> Result<Recorded, String> {
-        let named = |e: String| format!("{}: {e}", path.display());
-        let file = WavReader::open(path).map_err(|e| named(e.to_string()))?;
-        Recorded::of(file).map_err(named)
+        let file = open(path)?;
+        let spec = file.spec();
+        enough(spec.sample_rate).map_err(|e| named(path, e))?;
+        let samples = Samples::of(file);
+        let heard = Recorded::hear(spec.sample_rate, usize::from(spec.channels), samples);
+        heard.map_err(|e| named(path, e))
     }
 
-    fn of(file: WavReader<impl Read>) -> Result<Recorded, String> {
-        let spec = file.spec();
-        if spec.sample_rate < Ear::LEAST_RATE {
-            let (rate, least) = (spec.sample_rate, Ear::LEAST_RATE);
-            return Err(format!(
-                "{rate} samples a second are not enough, it takes {least} or more"
-            ));
-        }
-        let channels = usize::from(spec.channels);
-        match spec.sample_format {
-            SampleFormat::Float => {
-                let samples = file.into_samples::<f32>();
-                Recorded::hear(spec.sample_rate, channels, samples)
-            }
-            SampleFormat::Int => {
-                let full = 2_f32.powi(i32::from(spec.bits_per_sample) - 1);
-                let samples = file.into_samples::<i32>();
-                let samples = samples.map(|sample| sample.map(|s| s as f32 / full));
-                Recorded::hear(spec.sample_rate, channels, samples)
-            }
-        }
-        .map_err(|e| e.to_string())
+    /// Hears pieces of files that follow each other, from the start of the first one.
+    pub fn of(cuts: &[Cut]) -> Result<Recorded, String> {
+        let sound = join(cuts)?;
+        enough(sound.rate)?;
+        let heard = Recorded::hear(sound.rate, sound.channels, sound.samples);
+        heard.map_err(|e| e.to_string())
     }
 
     /// Hears samples, `channels` of them at a time.
@@ -131,4 +116,15 @@ impl Recorded {
     pub fn seconds(&self) -> f64 {
         self.values.len() as f64 * self.step
     }
+}
+
+/// The hearing needs some samples a second.
+fn enough(rate: u32) -> Result<(), String> {
+    let least = Ear::LEAST_RATE;
+    if rate < least {
+        return Err(format!(
+            "{rate} samples a second are not enough, it takes {least} or more"
+        ));
+    }
+    Ok(())
 }

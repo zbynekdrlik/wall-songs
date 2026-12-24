@@ -1,0 +1,249 @@
+//! The real sound of a phrase. The recordings of the band ([`tapes`]) say what was heard, the
+//! notes of that time ([`starts`]) when each phrase began; together they say how a phrase sounds
+//! at each of its places in the song.
+//!
+//! Only the newest recording in which the song was played counts. When a place cannot be heard, or
+//! what was written then speaks against it, there is a reason ([`Lack`]) and no sound.
+
+mod starts;
+mod tapes;
+mod then;
+
+use crate::bench::film_seconds;
+use crate::hearing::Sounds;
+use crate::library::Library;
+use crate::recording::kept;
+use crate::words;
+use starts::{Heard, Start, starts};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tapes::{Side, Tape, length, tapes};
+use then::Then;
+use tracing::{info, warn};
+use ws_api::prepare::Track as Named;
+use ws_api::prepare::takes::{Lack, Take, Taken, Takes as Told};
+use ws_engine::SHUTTER;
+use ws_model::{Phrase, Song, Track};
+use ws_sound::{Excerpt, Recorded};
+
+/// So much before a phrase is heard as well: the hearing gets used to how loud the band is, and
+/// the mood of the song comes from what was before.
+const BEFORE: f64 = 60.0;
+/// The song that is played when a recording begins was named before that.
+const NAMED: Duration = Duration::from_hours(1);
+/// A sample under this, a thousandth of the loudest, is what an open microphone or a cable gives.
+const NOTHING: f32 = 0.001;
+
+pub struct Takes {
+    root: PathBuf,
+    /// The piece that was heard last: whoever works on a phrase asks for it again and again.
+    last: Mutex<Option<Arc<Piece>>>,
+}
+
+/// The newest recording in which a song was played.
+struct Found {
+    tape: Tape,
+    /// What began of the song in it.
+    starts: Vec<Start>,
+    then: Then,
+}
+
+/// The sound from the start of a phrase on, as long as the longest film.
+struct Piece {
+    /// When it begins, and up to which second of the recording there was something to read.
+    at: SystemTime,
+    to: f64,
+    /// What drives the motions, with the time before.
+    motions: Recorded,
+    /// The second of it at which the phrase begins.
+    begins: f64,
+    hall: Excerpt,
+}
+
+/// A phrase as it was played at one place.
+#[derive(Clone)]
+pub struct Played {
+    piece: Arc<Piece>,
+    /// The beat of the song at which it began, for the passage it belongs to.
+    pub beat: Option<f64>,
+    /// How much faster the song was played than its file says.
+    pub faster: f64,
+    /// So many seconds the phrase was on or would have been.
+    pub length: f64,
+}
+
+impl Played {
+    /// What a picture hears, that many seconds after the start of the phrase.
+    pub fn sounds(&self, seconds: f64) -> Sounds {
+        let at = self.piece.begins + seconds;
+        [at, at - SHUTTER].map(|at| self.piece.motions.at(at))
+    }
+
+    /// What the hall heard in the time of the film, as a WAV file.
+    pub fn wav(&self) -> Result<Vec<u8>, String> {
+        self.piece.hall.wav(film_seconds(self.length))
+    }
+}
+
+impl Takes {
+    pub fn new(root: PathBuf) -> Takes {
+        let last = Mutex::default();
+        Takes { root, last }
+    }
+
+    /// Where every phrase of the song was played.
+    pub fn list(&self, library: &Library, song: &Song) -> Told {
+        let mut found = self.newest(library, song);
+        let mut phrases = Vec::new();
+        for (track, named) in [(Track::Main, Named::Main), (Track::Second, Named::Second)] {
+            for phrase in song.track(track) {
+                let places = found.as_mut().ok_or(Lack::Song);
+                let places = places.and_then(|found| found.places(track, phrase));
+                let take = |start: &Start| Take {
+                    at: micros(start.at),
+                    second: start.second,
+                    faster: start.faster,
+                    passage: start.beat.and_then(|beat| song.part_at(beat)).is_some(),
+                };
+                phrases.push(Taken {
+                    track: named,
+                    number: phrase.number,
+                    lack: places.as_ref().err().copied(),
+                    places: places.unwrap_or_default().iter().map(take).collect(),
+                });
+            }
+        }
+        Told { phrases }
+    }
+
+    /// A phrase of a song at the place that began `at`. It takes a moment: a minute of the
+    /// recording is read and heard. `None` when nobody waits for it any more by then, as `wanted`
+    /// says.
+    pub fn hear(
+        &self,
+        library: &Library,
+        song: &Song,
+        (track, phrase): (Track, &Phrase),
+        at: u64,
+        wanted: impl Fn() -> bool,
+    ) -> Result<Option<Played>, Lack> {
+        let mut found = self.newest(library, song).ok_or(Lack::Song)?;
+        let mut places = found.places(track, phrase)?.into_iter();
+        let start = places.find(|start| micros(start.at) == at);
+        let start = start.ok_or(Lack::Phrase)?;
+        // One without a length of its own is on until the next one comes.
+        let until_next = start.lasts.filter(|_| phrase.beats.is_none());
+        let length = until_next.unwrap_or(phrase.seconds_alone(song.bpm) / start.faster);
+        let film = film_seconds(length);
+        let left = found.tape.to().duration_since(start.at).unwrap_or_default();
+        if left.as_secs_f64() < film {
+            return Err(Lack::End);
+        }
+        let piece = self.piece(&found.tape, start.at, wanted).map_err(|why| {
+            warn!(song = song.number, why, "a recording cannot be heard");
+            Lack::Files
+        })?;
+        let Some(piece) = piece else {
+            return Ok(None);
+        };
+        if piece.hall.peak(film) < NOTHING {
+            return Err(Lack::Silence);
+        }
+        Ok(Some(Played {
+            piece,
+            beat: start.beat,
+            faster: start.faster,
+            length,
+        }))
+    }
+
+    fn newest(&self, library: &Library, song: &Song) -> Option<Found> {
+        let index = library.index();
+        let mut tapes = tapes(&self.root.join("recordings")).into_iter();
+        let (tape, starts) = tapes.find_map(|tape| {
+            let (arrived, _) = kept(&self.root, tape.from - NAMED, tape.to());
+            let mut starts = starts(song, &index, arrived, tape.to());
+            starts.retain(|start| start.at >= tape.from && start.at < tape.to());
+            // An empty slide alone is no song.
+            let is_song = |start: &Start| start.what != Heard::Words(Vec::new());
+            starts.iter().any(is_song).then_some((tape, starts))
+        })?;
+        let then = Then::new(library.path_of(song.number)?);
+        Some(Found { tape, starts, then })
+    }
+
+    fn piece(
+        &self,
+        tape: &Tape,
+        at: SystemTime,
+        wanted: impl Fn() -> bool,
+    ) -> Result<Option<Arc<Piece>>, String> {
+        let since = |at: SystemTime| at.duration_since(tape.from).unwrap_or_default();
+        let from = since(at).as_secs_f64();
+        let to = (from + film_seconds(f64::INFINITY)).min(since(tape.to()).as_secs_f64());
+        // Whoever wants the same meanwhile waits for it instead of reading it again.
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        // One that was still being written has more by now.
+        let same = |piece: &&Arc<Piece>| (piece.at, piece.to) == (at, to);
+        if let Some(known) = last.as_ref().filter(same) {
+            return Ok(Some(known.clone()));
+        }
+        // Whoever goes quickly through the places leaves questions behind that waited here.
+        if !wanted() {
+            return Ok(None);
+        }
+        let begin = Instant::now();
+        let before = tape.cuts(Side::Motions, from - BEFORE, from);
+        let piece = Piece {
+            at,
+            to,
+            motions: Recorded::of(&tape.cuts(Side::Motions, from - BEFORE, to))?,
+            begins: length(&before),
+            hall: Excerpt::read(&tape.cuts(Side::Hall, from, to))?,
+        };
+        let took_ms = begin.elapsed().as_millis();
+        info!(from, to, took_ms, "a piece of a recording was heard");
+        let piece = Arc::new(piece);
+        *last = Some(piece.clone());
+        Ok(Some(piece))
+    }
+}
+
+impl Found {
+    /// The places of one phrase. Ableton names it by its number, and then its words have to be
+    /// those of that time. A slide starts the phrase with the same words; when it had the words
+    /// that the phrase had then, the phrase was sung with those.
+    fn places(&mut self, track: Track, phrase: &Phrase) -> Result<Vec<Start>, Lack> {
+        let its = words::of(&phrase.text);
+        let (mut places, mut lack) = (Vec::new(), Lack::Phrase);
+        for start in &self.starts {
+            let mut then = || self.then.words(track, phrase.number, start.at);
+            let sung = match &start.what {
+                Heard::Phrase(of, number) if (*of, *number) == (track, phrase.number) => then(),
+                Heard::Words(words) if *words == its => its.clone(),
+                Heard::Words(words) if !words.is_empty() && *words == then() => words.clone(),
+                _ => continue,
+            };
+            if sung == its {
+                places.push(start.clone());
+            } else {
+                lack = Lack::Words;
+            }
+        }
+        if places.is_empty() {
+            Err(lack)
+        } else {
+            Ok(places)
+        }
+    }
+}
+
+/// The name of a moment for the page.
+fn micros(at: SystemTime) -> u64 {
+    let since = at.duration_since(UNIX_EPOCH).unwrap_or_default();
+    u64::try_from(since.as_micros()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests;
