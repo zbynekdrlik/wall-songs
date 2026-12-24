@@ -322,6 +322,33 @@ mod tests {
     const STILL: &str = "[[main]]\nnumber = 1\ntext = \"sa Pán\"\n";
 
     #[test]
+    fn a_phrase_moves_as_its_passage_says() {
+        let phrase = "[[main]]\nnumber = 1\ntext = \"Haj\"";
+        let song =
+            |motion: &str, parts: &str| content(&format!("motion = {motion}\n{parts}{phrase}"));
+        let part = |from: u32, motion: &str| {
+            let to = from + 8;
+            format!("[[part]]\nfrom = {from}\nto = {to}\nmotion = {motion}\n")
+        };
+        let motions = ["\"slam\"", "[]", "\"settle\""];
+        let parts = part(0, motions[1]) + &part(8, motions[2]);
+        let whole = song(motions[0], &parts);
+        let scene = |song: &Content, part| {
+            let playing = Playing {
+                part,
+                ..Playing::new(0, 0.05)
+            };
+            song.scene(&[Some(playing), None], &Sound::SILENCE)
+        };
+        let alone = motions.map(|motion| scene(&song(motion, ""), None));
+        assert!(alone[0] != alone[1] && alone[1] != alone[2] && alone[0] != alone[2]);
+        assert_eq!(
+            [None, Some(0), Some(1)].map(|part| scene(&whole, part)),
+            alone
+        );
+    }
+
+    #[test]
     fn nothing_on_the_stage_is_an_empty_picture() {
         let content = content(STILL);
         assert_eq!(

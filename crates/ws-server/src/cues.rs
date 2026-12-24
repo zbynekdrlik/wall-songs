@@ -23,6 +23,9 @@ use ws_rig::presenter::Slide;
 /// than this.
 const SILENCE: Duration = Duration::from_secs(20);
 
+/// Where AbleSet is after a jump is known so long after the note of the phrase that started with it.
+const LATE: Duration = Duration::from_millis(600);
+
 /// What a note asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cue {
@@ -244,7 +247,7 @@ impl Cues {
                     self.tap(&tap, at, index);
                     due.push(Due::Tap(at, tap));
                 }
-                Input::Place(place) => self.place = place.map(|place| (place, at)),
+                Input::Place(place) => self.move_to(place, at),
                 Input::Live(_) | Input::Ahead(_) => {}
             }
         }
@@ -512,6 +515,19 @@ impl Cues {
             })
         };
         [&self.slide, &self.before].map(|shown| shown.as_ref().and_then(playing))
+    }
+
+    /// AbleSet says where it is. What has just begun gets its place from there.
+    fn move_to(&mut self, place: Option<Place>, at: Instant) {
+        self.place = place.map(|place| (place, at));
+        let Some(place) = place else { return };
+        let begun = self.begun.iter_mut().map(|b| (b.at, &mut b.place));
+        let slides = [&mut self.slide, &mut self.before].into_iter().flatten();
+        for (began, its) in begun.chain(slides.map(|on| (on.at, &mut on.place))) {
+            if at.saturating_duration_since(began) <= LATE {
+                *its = Some(place.after(-seconds(began, at)));
+            }
+        }
     }
 
     fn place_at(&self, at: Instant) -> Option<Place> {
@@ -1204,8 +1220,10 @@ mod tests {
             "nobody said where it is"
         );
         run.place(1_000, 900, 0.0);
+        run.push(5_700, main(3));
+        assert_eq!(run.parts(5_750), [Some(None), None], "beat 9.4");
         run.push(5_900, main(3));
-        assert_eq!(run.parts(5_950), [Some(None), None], "beat 9.8");
+        assert_eq!(run.parts(5_950), [Some(Some(0)), None], "beat 9.8");
         run.push(6_000, main(3));
         assert_eq!(run.parts(6_050), [Some(Some(0)), None], "beat 10");
         assert_eq!(run.parts(12_000), [Some(Some(0)), None], "it stays with it");
@@ -1225,6 +1243,30 @@ mod tests {
         run.push_input(16_500, Input::Place(None));
         run.push(16_600, main(3));
         assert_eq!(run.parts(17_000), [Some(None), None]);
+    }
+
+    #[test]
+    fn a_jump_that_is_told_late_counts_for_the_phrase_that_began_with_it() {
+        let mut run = Run::new(&[(0, Cue::Deck(6)), (0, main(3))]);
+        run.place(500, 900, 12.0);
+        assert_eq!(run.parts(550), [Some(Some(0)), None], "it began at beat 11");
+        // It plays on, and the note comes before AbleSet says that it has jumped.
+        run.push(2_000, main(3));
+        assert_eq!(run.parts(2_050), [Some(Some(0)), None]);
+        run.place(2_400, 900, 20.8);
+        assert_eq!(run.parts(2_450), [Some(Some(1)), None]);
+        // What has been on for longer stays as it is, and a stop says nothing about it.
+        run.place(2_700, 900, 0.0);
+        assert_eq!(run.parts(2_750), [Some(Some(1)), None]);
+        run.push(3_000, main(3));
+        run.push_input(3_100, Input::Place(None));
+        run.place(3_300, 900, 12.0);
+        run.push_input(3_400, Input::Place(None));
+        assert_eq!(run.parts(3_450), [Some(Some(0)), None]);
+        // Now it is in the next passage, but the phrase began before the edge.
+        run.push(4_000, main(3));
+        run.place(4_400, 900, 20.2);
+        assert_eq!(run.parts(4_450), [Some(Some(0)), None]);
     }
 
     #[test]

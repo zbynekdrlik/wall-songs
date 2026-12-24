@@ -565,6 +565,28 @@ fn a_film_shows_the_whole_phrase_picture_by_picture() {
 }
 
 #[test]
+fn a_film_shows_the_phrase_as_its_passage_moves_it() {
+    let root = Root::new("film-passage");
+    root.write("config.toml", WALL);
+    let passage = "number = 900\ntitle = \"Koleda\"\nbpm = 120\nmotion = []\n\
+                   [[motions.dark.whole]]\nset = \"opacity\"\nkeys = [{ beat = 0, to = 0 }]\n\
+                   [[part]]\nfrom = 8\nto = 16\nmotion = \"dark\"\n\
+                   [[main]]\nnumber = 1\ntext = \"Radujme sa!\"\nbeats = 1";
+    root.write("songs/900.toml", passage);
+    let bench = root.bench();
+    let light_at = |beat| {
+        let phrase = Phrase {
+            beat,
+            ..phrase(Track::Main, 1)
+        };
+        let film = bench.film(&phrase, bench.turn(false)).unwrap().unwrap();
+        light(&picture_of(&film, 5), [0, 0, 480, 72])
+    };
+    assert_eq!(light_at(Some(9.0)), 0);
+    assert!(light_at(None) > 0 && light_at(Some(16.0)) > 0);
+}
+
+#[test]
 fn a_film_ends_when_a_newer_one_is_asked_for() {
     let root = Root::new("newer");
     root.write("config.toml", WALL);

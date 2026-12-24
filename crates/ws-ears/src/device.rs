@@ -1,7 +1,7 @@
 //! The Dante device: it is kept running, its sound goes through an ear, and how it is doing is
 //! told in one of the states of the messages.
 
-use crate::tape::{Feed, Tape};
+use crate::tape::{Feed, Part, Tape};
 use dlink::{
     Block, Config, HostError, Kept, KeptState, Link, Map, Phase, Place, Process, SubState,
     SubStatus, slots,
@@ -71,14 +71,16 @@ impl Device {
         };
         let heard = group(0..settings.channels.len());
         let all = heard.channels.end + settings.record.len();
-        let recorded = match u16::try_from(settings.record.len()) {
-            Ok(0) => None,
-            Ok(count) => {
-                let tape = Tape::new(recordings.into(), count, settings.rate);
-                Some((group(heard.channels.end..all), tape))
-            }
-            Err(e) => return Err(format!("record: {e}")),
-        };
+        let recorded = (!settings.record.is_empty()).then(|| {
+            let recorded = group(heard.channels.end..all);
+            let parts = [(&recorded, ".wav"), (&heard, ".motions.wav")];
+            let parts = parts.map(|(group, ending)| Part {
+                channels: group.channels.clone(),
+                ending,
+            });
+            let tape = Tape::new(recordings.into(), parts.into(), settings.rate);
+            (recorded, tape)
+        });
         let (listened, taped) = (heard.clone(), recorded.clone());
         let start = move |place: &Place| {
             let ports = ports(&settings, place);
@@ -293,7 +295,7 @@ impl Process for Listener {
         let used = block.play_at().unwrap_or_else(clock::now);
         let played = |group: &Group| used - group.way.now.load(Ordering::Relaxed);
         if let Some((group, feed)) = &mut self.recorder {
-            feed.take(played(group), block, group.channels.clone());
+            feed.take(played(group), block);
         }
         let start = played(&self.heard);
         for i in 0..block.frames() {
@@ -454,7 +456,9 @@ mod tests {
             })
         };
         let folder = std::env::temp_dir().join(format!("ws-device-{}", std::process::id()));
-        let tape = Tape::new(folder.clone(), 1, 48_000);
+        let parts = [(2..3, ".wav"), (0..2, ".motions.wav")];
+        let parts = parts.map(|(channels, ending)| Part { channels, ending });
+        let tape = Tape::new(folder.clone(), parts.into(), 48_000);
         tape.want(Some(SystemTime::now() + Duration::from_secs(60)));
         // The recorded channel has a longer way than the others.
         let recorded = Group {
@@ -513,8 +517,10 @@ mod tests {
         let end = Instant::now() + Duration::from_secs(30);
         let samples = loop {
             let files = std::fs::read_dir(&folder).into_iter().flatten();
-            let files: Vec<PathBuf> = files.map(|file| file.unwrap().path()).collect();
-            if let [file] = &files[..]
+            let mut files: Vec<PathBuf> = files.map(|file| file.unwrap().path()).collect();
+            files.sort();
+            // The one with the sound of the motions is before it.
+            if let [_, file] = &files[..]
                 && let Ok(file) = hound::WavReader::open(file)
                 && file.len() == 188 * FRAMES as u32
             {
@@ -534,7 +540,9 @@ mod tests {
     fn a_recording_has_the_moment_of_its_own_way() {
         // A block that was taken over now, and a way of an hour.
         let folder = std::env::temp_dir().join(format!("ws-way-{}", std::process::id()));
-        let tape = Tape::new(folder.clone(), 1, 48_000);
+        let parts = [(1..2, ".wav"), (0..1, ".motions.wav")];
+        let parts = parts.map(|(channels, ending)| Part { channels, ending });
+        let tape = Tape::new(folder.clone(), parts.into(), 48_000);
         tape.want(Some(SystemTime::now() + Duration::from_secs(60)));
         let group = |channels, now| Group {
             channels,

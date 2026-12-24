@@ -62,7 +62,7 @@ to = 500
 motion = ["settle", "breathe", "leave"]
 ```
 
-It counts for every phrase that starts there, before the motion of the phrase and that of the song; what the phrase says of its own words and letters stays. The tool `passages` gives the beats of the verses and choruses as AbleSet has them. A phrase often starts a beat or two before its chorus, so begin the passage that much earlier. The beats are those of the line in AbleSet, so they stay right when the band jumps or repeats. When AbleSet does not play, there are no passages.
+It counts for every phrase that starts there, before the motion of the phrase and that of the song; what the phrase says of its own words and letters stays. The tool `passages` gives the beats of the verses and choruses as AbleSet has them. A phrase often starts a beat or two before its chorus, so begin the passage that much earlier; a phrase that starts exactly with it belongs to it. The beats are those of the line in AbleSet, so they stay right when the band jumps or repeats. When AbleSet does not play, there are no passages. A type of animation chosen for all songs leaves what was prepared for a song, its phrases and its passages; one chosen for this song takes their place.
 
 ## Motions with a name
 
