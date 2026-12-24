@@ -1070,6 +1070,9 @@ mod tests {
         let two = format!("Platí v celej skladbe, len frázy {number}, 40 majú vlastné.");
         assert_eq!(reach(&song, Property::Colour), two);
         assert!(reach(&song, Property::Shadow).starts_with("Štýl akcie to drží"));
-        assert!(Work::new(song).is_held(Property::Shadow));
+        assert!(Work::new(song.clone()).is_held(Property::Shadow));
+        assert!(Work::new(song.clone()).has_a_say(), "in all the others");
+        song.event.everywhere = Property::ALL.into_iter().collect();
+        assert!(!Work::new(song).has_a_say());
     }
 }

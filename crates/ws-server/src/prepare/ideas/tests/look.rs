@@ -66,6 +66,20 @@ async fn the_ai_gets_both_looks_and_the_fonts_that_can_write_the_song() {
     assert!(fonts.contains(&json!("Anton 400")), "{fonts:?}");
 }
 
+/// Whatever it lacks, the song has it already. Another font that cannot write a letter is no offer.
+#[tokio::test]
+async fn a_font_without_a_letter_is_offered_only_when_the_song_has_it() {
+    let (root, bench) = root("ideas-look-fonts");
+    let text = SONG.replace("Veseľme sa!", "Veseľme sa! \u{4e2d}");
+    root.write("songs/900.toml", &text);
+    let (shared, _) = shared(bench);
+    let seen = answers(&root, 200, "{}").await;
+    ask_for(&shared, wish(&text)).await.unwrap_err();
+    let asked = seen.lock().unwrap().pop().unwrap();
+    let form = &asked["response_format"]["json_schema"]["schema"]["properties"]["first"];
+    assert_eq!(form["properties"]["font"]["enum"], json!(["Anton 400"]));
+}
+
 #[tokio::test]
 async fn what_the_event_holds_is_not_asked_for_and_not_changed() {
     let (root, bench) = root("ideas-look-held");
