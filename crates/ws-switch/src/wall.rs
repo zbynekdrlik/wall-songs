@@ -135,7 +135,11 @@ pub trait Net {
 
     /// Whether pictures of these two come, `None` while it only begins to look. A program that
     /// hangs, or has ended badly, can still have its sources (seen on #23).
-    fn moves(&mut self, sources: [Option<&Seen>; 2]) -> [Option<bool>; 2];
+    ///
+    /// `ours` get a receiver that stays. When the wall came to a stream that nobody received, NDI
+    /// sometimes held the sender for 2.5 seconds (#23).
+    fn moves(&mut self, sources: [Option<&Seen>; 2], ours: [Option<&Seen>; 2])
+    -> [Option<bool>; 2];
 }
 
 /// One of the two, the texts or what is behind them.
@@ -373,8 +377,10 @@ impl<N: Net> Wall<N> {
                     }
                 }
             }
+            let ours = names.of(Show::WallSongs).each_ref();
+            let ours = ours.map(|name| at(name).next().filter(|_| !names.resolume.contains(name)));
             self.know(direct, new);
-            self.resolume = goes_on(self.net.moves(sends), sends);
+            self.resolume = goes_on(self.net.moves(sends, ours), sends);
             free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed));
             there = [0, 1].map(|i| !direct[i] && new[i]);
         }
@@ -477,6 +483,8 @@ pub mod tests {
         static STILL: RefCell<Vec<(&'static str, Option<bool>)>> = const { RefCell::new(Vec::new()) };
         /// Whose pictures were looked at last.
         static WATCHED: RefCell<[Option<String>; 2]> = const { RefCell::new([None, None]) };
+        /// Which streams of wall-songs have a receiver from here.
+        static KEPT: RefCell<[Option<String>; 2]> = const { RefCell::new([None, None]) };
     }
 
     /// What was done with the sources in this test.
@@ -531,8 +539,13 @@ pub mod tests {
             Ok(HERE.with_borrow(Clone::clone))
         }
 
-        fn moves(&mut self, sources: [Option<&Seen>; 2]) -> [Option<bool>; 2] {
+        fn moves(
+            &mut self,
+            sources: [Option<&Seen>; 2],
+            ours: [Option<&Seen>; 2],
+        ) -> [Option<bool>; 2] {
             WATCHED.set(sources.map(|seen| Some(seen?.name.clone())));
+            KEPT.set(ours.map(|seen| Some(seen?.name.clone())));
             sources.map(|seen| {
                 let name = &seen?.name;
                 let still = STILL.with_borrow(Clone::clone);
@@ -734,6 +747,32 @@ pub mod tests {
             assert_eq!(WATCHED.take(), [None, None]);
             wall.show_at(Show::Resolume, Instant::now() + GONE);
         }
+    }
+
+    /// The sending of a stream stood for 2.5 seconds, three times in 430 changes, when the wall
+    /// came to it and nobody had received it before (#23).
+    #[test]
+    fn the_streams_of_wall_songs_always_have_a_receiver() {
+        let root = Folder::new("kept");
+        let mut wall = Wall::new(root.0.clone(), net());
+        let mut kept = |config: &str, here: &[&str], show| {
+            root.config(config);
+            sent(here);
+            wall.read();
+            wall.show(show);
+            KEPT.take()
+        };
+        let [texts, background] = ["TXT", "BG"].map(|name| Some(name.to_string()));
+        let all = [&BOTH[..], &["BG"]].concat();
+        let both = "[wall]\n[backgrounds]\nfolders = [\"loops\"]";
+        for show in [Show::Resolume, Show::WallSongs] {
+            let expected = [texts.clone(), background.clone()];
+            assert_eq!(kept(both, &all, show), expected);
+        }
+        assert_eq!(kept(both, &BOTH, Show::Resolume), [texts.clone(), None]);
+        assert_eq!(kept(both, &BOTH[..2], Show::Resolume), [None, None]);
+        // Behind the texts is the stream of Resolume, which has one already.
+        assert_eq!(kept("[wall]", &all, Show::Resolume), [texts, None]);
     }
 
     #[test]
