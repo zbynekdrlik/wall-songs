@@ -322,13 +322,12 @@ fn placed(old: &[Used], wanted: &[&Wanted]) -> Vec<Used> {
 
 /// Both look the same, wherever they are written.
 fn alike(new: &[Used], has: &[Used]) -> bool {
-    let near = |a: f64, b: f64| (a - b).abs() < 0.01;
-    let same = |(new, has): (&Used, &Used)| {
-        new.name == has.name
-            && near(new.strength.into(), has.strength.into())
-            && near(new.speed, has.speed)
-            && near(new.delay, has.delay)
+    let hundredths = |one: &Used| {
+        let all = [one.strength.into(), one.speed, one.delay];
+        all.map(|value: f64| (value * 100.0).round())
     };
+    let same =
+        |(new, has): (&Used, &Used)| new.name == has.name && hundredths(new) == hundredths(has);
     new.len() == has.len() && new.iter().zip(has).all(same)
 }
 

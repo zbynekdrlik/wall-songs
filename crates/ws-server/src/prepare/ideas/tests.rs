@@ -73,6 +73,45 @@ fn moves(change: &Change) -> Vec<(Option<usize>, &str, f32)> {
         .collect()
 }
 
+#[test]
+fn what_an_ai_writes_is_made_to_fit_the_timeline() {
+    let wanted = |strength, speed, delay| Wanted {
+        name: "land".into(),
+        strength,
+        speed,
+        delay,
+    };
+    let made = |strength, speed, delay| {
+        let made = placed(&[], &[&wanted(strength, speed, delay)]).remove(0);
+        (made.strength, made.speed, made.delay)
+    };
+    assert_eq!(made(0.333, 1.126, 1.3), (0.33, 1.13, 1.25));
+    assert_eq!(made(9.0, 99.0, 99.0), (2.0, 10.0, 32.0));
+    assert_eq!(made(-1.0, 0.0, -1.0), (0.0, 0.1, 0.0));
+}
+
+#[test]
+fn only_what_one_would_see_is_a_change() {
+    let one = |name: &str, strength, speed, delay| Used {
+        was: None,
+        name: name.into(),
+        strength,
+        speed,
+        delay,
+    };
+    let has = [one("land", 0.5, 1.0, 0.25)];
+    assert!(alike(&[one("land", 0.501, 1.001, 0.251)], &has));
+    for other in [
+        one("pop", 0.5, 1.0, 0.25),
+        one("land", 0.52, 1.0, 0.25),
+        one("land", 0.5, 1.02, 0.25),
+        one("land", 0.5, 1.0, 0.27),
+    ] {
+        assert!(!alike(std::slice::from_ref(&other), &has), "{other:?}");
+    }
+    assert!(!alike(&[], &has) && !alike(&has, &[]));
+}
+
 #[tokio::test]
 async fn a_draft_keeps_what_the_file_knows_and_can_be_saved() {
     let (root, bench) = root("ideas-good");
