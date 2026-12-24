@@ -27,8 +27,7 @@ fn files(page: &Page) -> Lights {
     let all = page.bench.films().loops().files.into_iter();
     for file in all.filter(|file| file.version.is_some() && file.trouble.is_none()) {
         let name = short(&file.name).to_lowercase();
-        let is_smaller = |old: &LoopFile| file.name.contains("1080") && !old.name.contains("1080");
-        if files.get(&name).is_none_or(|(_, old)| is_smaller(old)) {
+        if file.name.contains("1080") || !files.contains_key(&name) {
             files.insert(name, (What::File(file.name.clone()), file));
         }
     }

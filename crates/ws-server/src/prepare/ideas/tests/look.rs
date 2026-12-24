@@ -55,9 +55,15 @@ async fn the_ai_gets_both_looks_and_the_fonts_that_can_write_the_song() {
     );
     assert_eq!(event["glow"], "#ff9a2e");
     // Whatever the AI can change it knows as it is.
-    let colours = ["colour", "accent", "outline", "shadow_colour"].map(|name| &event[name]);
-    assert_eq!(colours, ["#fff4dc", "#ffffff", "#ffffff", "#000000"]);
-    assert_eq!(event.as_object().unwrap().len(), 9, "{event}");
+    let mut known = event.clone();
+    let shadow = known["shadow"].take();
+    assert!((shadow.as_f64().unwrap() - 0.6).abs() < 1e-6, "{shadow}");
+    let expected = json!({
+        "font": "Anton 400", "size": 1.0, "capitals": true,
+        "colour": "#fff4dc", "glow": "#ff9a2e", "accent": "#ffffff", "outline": "#ffffff",
+        "shadow": null, "shadow_colour": "#000000",
+    });
+    assert_eq!(known, expected);
     assert_eq!(now["glow"], "#2040ff");
     assert_eq!(
         (&now["font"], &now["capitals"]),
@@ -82,6 +88,32 @@ async fn a_font_without_a_letter_is_offered_only_when_the_song_has_it() {
     let asked = seen.lock().unwrap().pop().unwrap();
     let form = &asked["response_format"]["json_schema"]["schema"]["properties"]["first"];
     assert_eq!(form["properties"]["font"]["enum"], json!(["Anton 400"]));
+    // The song has none that is here: there is nothing to choose from.
+    let text = format!("{text}\n[style]\nfont = \"Nowhere\"\n");
+    root.write("songs/900.toml", &text);
+    ask_for(&shared, wish(&text)).await.unwrap_err();
+    let asked = seen.lock().unwrap().pop().unwrap();
+    let form = &asked["response_format"]["json_schema"]["schema"]["properties"]["first"];
+    let parts = form["properties"].as_object().unwrap();
+    assert!(parts.contains_key("size") && !parts.contains_key("font"));
+}
+
+/// The remark in the file would go with the glow, so the page could not save that draft.
+#[tokio::test]
+async fn a_look_that_only_the_file_can_get_is_no_offer() {
+    let (root, bench) = root("ideas-look-file");
+    let style = "style = { glow = \"#2040ff\" # as on the poster\n , size = 1.0 }";
+    let text = format!("{style}\n{SONG}");
+    root.write("songs/900.toml", &text);
+    let (shared, _) = shared(bench);
+    let drafts = [
+        one("Ako akcia", &json!({})),
+        one("Biela", &json!({ "glow": "#ffffff" })),
+    ];
+    answers(&root, 200, &answer(&drafts)).await;
+    let ideas = ask_for(&shared, wish(&text)).await.unwrap();
+    let names: Vec<&str> = ideas.iter().map(|idea| &*idea.name).collect();
+    assert_eq!(names, ["Biela"]);
 }
 
 #[tokio::test]

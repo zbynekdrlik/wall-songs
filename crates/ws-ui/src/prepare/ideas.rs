@@ -75,10 +75,10 @@ impl Offer {
             return self;
         };
         old.keep(work);
-        let Some(taken) = old.taken.filter(|taken| *taken < old.ideas.len()) else {
+        let taken = old.taken.and_then(|taken| old.ideas.get(taken));
+        let Some(taken) = taken.cloned() else {
             return self;
         };
-        let taken = old.ideas.swap_remove(taken);
         for idea in &mut self.ideas {
             // The AI does not name a phrase that it leaves as it is on the page.
             let rest = changes(&taken).iter();
@@ -368,7 +368,8 @@ mod tests {
     fn a_wish_after_a_draft_goes_on_from_it_and_the_way_back_leads_before_all() {
         let mut work = work();
         work.replace(0, 0, "land");
-        let mut first = offer(&work, at(0), true, vec![idea(&[1, 2], "slam")]);
+        let ideas = vec![idea(&[3], "pop"), idea(&[1, 2], "slam")];
+        let mut first = offer(&work, at(0), true, ideas);
         let ask = |work: &Work| offer(work, at(0), true, vec![idea(&[2, 3], "drop")]);
         let new = ask(&work);
         assert_eq!(new.clone().after(None, &work), new);
@@ -378,7 +379,7 @@ mod tests {
             "not taken"
         );
 
-        first.take(&mut work, Some(0), at(0));
+        first.take(&mut work, Some(1), at(0));
         work.replace(0, 0, "pop");
         let mut second = ask(&work).after(Some(first), &work);
         assert_eq!((second.ideas.len(), second.taken), (2, Some(0)));
