@@ -146,7 +146,8 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 /* The pages for preparation. */
 .all-songs h2 { margin-top: 28px; }
 .songs { margin: 0; padding: 0; list-style: none; }
-.song.good, .song.attention, .song.bad {
+.song.off { --shade: var(--quiet); }
+.song.good, .song.attention, .song.bad, .song.off {
   display: grid;
   grid-template-columns: 52px 1fr;
   gap: 8px;

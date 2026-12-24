@@ -103,17 +103,21 @@ async fn post(tap: &Tap) -> Result<(), JsValue> {
 fn turn_on(asked: RwSignal<Asked>) {
     asked.set(Asked::Waiting);
     leptos::task::spawn_local(async move {
-        let refused = match ask("PUT", "/api/state", r#"{"state":"on"}"#).await {
-            Ok(answer) if answer.ok() => None,
-            Ok(answer) => {
-                let text = async { JsFuture::from(answer.text().ok()?).await.ok()?.as_string() };
-                let text = text.await.unwrap_or_default();
-                Some(refusal(answer.status(), &text))
-            }
-            Err(_) => Some(LOST.into()),
-        };
-        asked.set(refused.map_or(Asked::Nothing, Asked::Refused));
+        asked.set(turned_on().await.map_or(Asked::Nothing, Asked::Refused));
     });
+}
+
+/// Turns wall-songs on. Returns why it was refused.
+async fn turned_on() -> Option<String> {
+    match ask("PUT", "/api/state", r#"{"state":"on"}"#).await {
+        Ok(answer) if answer.ok() => None,
+        Ok(answer) => {
+            let text = async { JsFuture::from(answer.text().ok()?).await.ok()?.as_string() };
+            let text = text.await.unwrap_or_default();
+            Some(refusal(answer.status(), &text))
+        }
+        Err(_) => Some(LOST.into()),
+    }
 }
 
 async fn ask(method: &str, path: &str, body: &str) -> Result<Response, JsValue> {

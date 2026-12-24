@@ -4,17 +4,20 @@ use super::Head;
 use crate::event::{colour, remarks, sentence};
 use crate::prepare::songs::{Row, lists};
 use crate::prepare::words::Trouble;
+use crate::{Asked, TurnOn};
 use leptos::prelude::*;
 use ws_api::prepare::Songs;
 
-fn list(name: &'static str, rows: Vec<Row>) -> impl IntoView {
+/// `known`: how ready the songs are.
+fn list(name: &'static str, rows: Vec<Row>, known: bool) -> impl IntoView {
     let rows = rows.into_iter().map(|row| {
-        let class = colour(&row.readiness);
+        let class = if known { colour(&row.readiness) } else { "off" };
+        let ready = known.then(|| view! { <p>{sentence(&row.readiness)}</p> });
         let inside = view! {
             <span class="number">{format!("{:03}", row.number)}</span>
             <div>
                 <strong>{row.title}</strong>
-                <p>{sentence(&row.readiness)}</p>
+                {ready}
             </div>
         };
         match row.opens {
@@ -30,9 +33,14 @@ fn list(name: &'static str, rows: Vec<Row>) -> impl IntoView {
     view! { <ol class="songs" data-testid=name>{rows.collect_view()}</ol> }
 }
 
-/// `songs` is `None` until the service has answered.
+/// `songs` is `None` until the service has answered. `on` turns wall-songs on and tells about it
+/// in `asked`.
 #[component]
-pub fn SongsPage(#[prop(into)] songs: Signal<Option<Result<Songs, Trouble>>>) -> impl IntoView {
+pub fn SongsPage(
+    #[prop(into)] songs: Signal<Option<Result<Songs, Trouble>>>,
+    asked: RwSignal<Asked>,
+    on: Callback<()>,
+) -> impl IntoView {
     let body = move || {
         songs.get().map(|songs| match songs {
             Err(trouble) => view! {
@@ -41,17 +49,33 @@ pub fn SongsPage(#[prop(into)] songs: Signal<Option<Result<Songs, Trouble>>>) ->
                 </section>
             }
             .into_any(),
+            Ok(songs) if songs.off => {
+                let [_, all] = lists(&songs);
+                view! {
+                    <section class="state off" data-testid="off">
+                        <strong>"Vypnuté"</strong>
+                        <p>
+                            "Čo sa bude hrať a ako sú skladby pripravené, sa zistí po zapnutí. \
+                             Zapne sa tým aj obraz pre stenu."
+                        </p>
+                        <TurnOn asked=asked on=on/>
+                    </section>
+                    <h2>"Skladby"</h2>
+                    {list("others", all, false)}
+                }
+                .into_any()
+            }
             Ok(songs) => {
                 let [event, others] = lists(&songs);
                 let remarks = remarks(&songs.event).into_iter();
                 let remarks = remarks.map(|text| view! { <p class="remark">{text}</p> });
                 let more = (!others.is_empty()).then(|| {
-                    view! { <h2>"Ostatné skladby"</h2> {list("others", others)} }
+                    view! { <h2>"Ostatné skladby"</h2> {list("others", others, true)} }
                 });
                 view! {
                     <h2>"Najbližšia akcia"</h2>
                     {remarks.collect_view()}
-                    {list("event", event)}
+                    {list("event", event, true)}
                     {more}
                 }
                 .into_any()

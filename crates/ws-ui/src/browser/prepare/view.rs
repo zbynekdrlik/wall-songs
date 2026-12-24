@@ -32,6 +32,8 @@ pub enum Act {
     Before,
     /// The change that is not possible here.
     Restore(Spot),
+    /// Without it there is no film.
+    TurnOn,
 }
 
 /// Everything that the page shows and the browser keeps up to date.
@@ -189,6 +191,7 @@ pub fn SongPage(
             let way = match trouble {
                 Trouble::Stale => Some((Act::Again, "Načítať znova")),
                 Trouble::Elsewhere(spot) => Some((Act::Restore(spot), "Vrátiť späť")),
+                Trouble::Off => Some((Act::TurnOn, "Zapnúť")),
                 _ => None,
             };
             let way = way.map(|(way, name)| {

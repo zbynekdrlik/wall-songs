@@ -3,7 +3,8 @@
 
 mod view;
 
-use super::TRY_AGAIN;
+use super::{TRY_AGAIN, turn_on, turned_on};
+use crate::Asked;
 use crate::prepare::film::Sheet;
 use crate::prepare::words::Trouble;
 use crate::prepare::work::Work;
@@ -33,27 +34,29 @@ const LOOK: Duration = Duration::from_secs(2);
 
 const LOSE: &str = "Máš neuložené zmeny. Naozaj ich chceš zahodiť?";
 
-/// The page `/prepare`.
+/// The page `/prepare`. It keeps up with AbleSet, with the files, and with what is turned on.
 pub fn songs() {
-    let (songs, set) = signal(None);
+    let songs = RwSignal::new(None);
     let asking = async move {
         loop {
             let answer = match ask::<()>("GET", "/api/prepare/songs", None, None).await {
                 Ok(answer) => read(answer).await,
                 Err(e) => Err(e),
             };
-            let done = answer.is_ok();
-            set.set(Some(answer));
-            if done {
-                return;
+            // The same list is not made again: somebody may be about to tap on it.
+            let answer = Some(answer);
+            if songs.with_untracked(|now| *now != answer) {
+                songs.set(answer);
             }
             sleep(TRY_AGAIN).await;
         }
     };
+    let asked = RwSignal::new(Asked::default());
+    let on = Callback::new(move |()| turn_on(asked));
     mount_to_body(move || {
         // Only a page that is there can wait for something.
         spawn_local(asking);
-        view! { <SongsPage songs=songs/> }
+        view! { <SongsPage songs=songs asked=asked on=on/> }
     });
 }
 
@@ -98,6 +101,12 @@ pub fn song(number: u16) {
             });
             desk.settle();
         }
+        // The film that waits for it comes by itself.
+        Act::TurnOn => spawn_local(async move {
+            if let Some(why) = turned_on().await {
+                desk.trouble.set(Some(Trouble::Refused(why)));
+            }
+        }),
     });
     mount_to_body(move || {
         open(desk, number, false);
@@ -115,7 +124,11 @@ pub fn song(number: u16) {
 fn gallery(desk: Desk) {
     let asking = StoredValue::new(false);
     Effect::new(move |_| {
-        let done = |loops: &Option<Loops>| loops.as_ref().is_some_and(|loops| loops.unseen == 0);
+        // While it is off, and before the folders were looked through, there are none.
+        let done = |loops: &Option<Loops>| {
+            let all = |loops: &Loops| loops.unseen == 0 && !loops.files.is_empty();
+            loops.as_ref().is_some_and(all)
+        };
         let is_there = move || desk.side.get_untracked() == Side::Backgrounds;
         if desk.side.get() != Side::Backgrounds
             || asking.get_value()
@@ -137,11 +150,7 @@ fn gallery(desk: Desk) {
                 {
                     desk.loops.set(Some(loops));
                 }
-                // While it is off, and before the folders were looked through, there are none.
-                let empty = |loops: &Option<Loops>| {
-                    loops.as_ref().is_none_or(|loops| loops.files.is_empty())
-                };
-                if desk.loops.with_untracked(done) && !desk.loops.with_untracked(empty) {
+                if desk.loops.with_untracked(done) {
                     break;
                 }
                 sleep(LOOK).await;
@@ -206,18 +215,18 @@ fn show(desk: Desk, work: Work) {
 
 /// What the film on the page is about.
 #[derive(Debug, Clone, PartialEq)]
-enum Asked {
+enum Subject {
     Phrase(Question),
     /// A background by its number, with its loops as they are on the page.
     Behind(u16, Vec<Lit>),
 }
 
-impl Asked {
+impl Subject {
     /// The same for the same phrase and for the same background, whatever is changed in them.
     fn about(&self) -> (Option<(Track, u16)>, u16) {
         match self {
-            Asked::Phrase(question) => (Some((question.track, question.number)), 0),
-            Asked::Behind(number, _) => (None, *number),
+            Subject::Phrase(question) => (Some((question.track, question.number)), 0),
+            Subject::Behind(number, _) => (None, *number),
         }
     }
 }
@@ -257,10 +266,10 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
         desk.work.with(|work| {
             let work = work.as_ref()?;
             Some(match desk.side.get() {
-                Side::Texts => Asked::Phrase(work.question(place, desk.behind.get())?),
+                Side::Texts => Subject::Phrase(work.question(place, desk.behind.get())?),
                 Side::Backgrounds => {
                     let one = work.background(number)?;
-                    Asked::Behind(number, one.loops.clone())
+                    Subject::Behind(number, one.loops.clone())
                 }
             })
         })
@@ -268,8 +277,8 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
     // Counts the questions, so that an answer to an old one is not taken for the newest.
     let newest = StoredValue::new(0_u32);
     let running = StoredValue::new_local(None::<AbortController>);
-    let refused = StoredValue::new(None::<Asked>);
-    Effect::new(move |before: Option<Option<Asked>>| {
+    let refused = StoredValue::new(None::<Subject>);
+    Effect::new(move |before: Option<Option<Subject>>| {
         let (before, question) = (before.flatten(), question.get());
         let turn = newest.with_value(|turn| turn + 1);
         newest.set_value(turn);
@@ -281,8 +290,8 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
         if desk.busy.get() {
             return before;
         }
-        let known = before.as_ref().map(Asked::about);
-        if known != question.as_ref().map(Asked::about) {
+        let known = before.as_ref().map(Subject::about);
+        if known != question.as_ref().map(Subject::about) {
             // Another one: the film of the one before says nothing about it.
             desk.sheet.set(None);
             desk.time.set(0.0);
@@ -319,11 +328,11 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 if !is_newest() {
                     return;
                 }
-                if let Asked::Phrase(question) = &asked {
+                if let Subject::Phrase(question) = &asked {
                     let (question, signal) = (question.clone(), signal.clone());
                     spawn_local(async move {
                         let taken = look(desk, number, &question, &signal, is_newest).await;
-                        refused.set_value((!taken).then_some(Asked::Phrase(question)));
+                        refused.set_value((!taken).then_some(Subject::Phrase(question)));
                     });
                 }
                 spawn_local(async move {
@@ -410,21 +419,21 @@ async fn look(
 async fn filmed(
     desk: Desk,
     number: u16,
-    asked: &Asked,
+    asked: &Subject,
     signal: &AbortSignal,
     is_newest: impl Fn() -> bool,
 ) -> Option<(Sheet, ImageBitmap)> {
     // The first question ends the film of somebody else. To do that again and again would leave
     // both without one.
     let mut address = match asked {
-        Asked::Phrase(_) => address(number, "/film"),
-        Asked::Behind(..) => "/api/prepare/film".into(),
+        Subject::Phrase(_) => address(number, "/film"),
+        Subject::Behind(..) => "/api/prepare/film".into(),
     };
     let wait = format!("{address}?wait=true");
     loop {
         let answer = match asked {
-            Asked::Phrase(question) => ask("POST", &address, Some(question), Some(signal)).await,
-            Asked::Behind(_, loops) => ask("POST", &address, Some(loops), Some(signal)).await,
+            Subject::Phrase(question) => ask("POST", &address, Some(question), Some(signal)).await,
+            Subject::Behind(_, loops) => ask("POST", &address, Some(loops), Some(signal)).await,
         };
         if !is_newest() {
             return None;
@@ -438,7 +447,7 @@ async fn filmed(
             Ok(answer) => {
                 let is_over = match desk.trouble.get_untracked() {
                     Some(Trouble::Off) => true,
-                    Some(Trouble::Lost) => matches!(asked, Asked::Behind(..)),
+                    Some(Trouble::Lost) => matches!(asked, Subject::Behind(..)),
                     _ => false,
                 };
                 if is_over {
@@ -461,7 +470,7 @@ async fn filmed(
                 };
             }
             Err(Trouble::Lost) => {
-                if matches!(asked, Asked::Behind(..)) {
+                if matches!(asked, Subject::Behind(..)) {
                     desk.trouble.set(Some(Trouble::Lost));
                 }
                 TRY_AGAIN

@@ -20,11 +20,11 @@ use serde::Deserialize;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
 use tracing::info;
-use ws_api::Readiness;
 use ws_api::prepare::{
     self as api, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion, Question, Shape,
     Songs, Spot, Used, film as names,
 };
+use ws_api::{PowerState, Readiness};
 use ws_model::{Background, Block, Blocks, Loop, Over, Song, Theme, Track};
 
 /// Why something is not done.
@@ -106,7 +106,9 @@ async fn work<T: Send + 'static>(
 
 async fn songs(State(shared): State<Shared>) -> Result<Json<Songs>, Refused> {
     let listed = work(shared.bench, |bench| Ok(bench.list()?)).await?;
+    let off = shared.board.state() == PowerState::Off;
     let songs = shared.board.event(|desk| Songs {
+        off,
         event: desk.told().clone(),
         files: files(listed, |number| desk.readiness(number)),
     });

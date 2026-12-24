@@ -24,6 +24,10 @@ pub enum Spot {
 /// `GET /api/prepare/songs`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Songs {
+    /// wall-songs is off: nobody asks AbleSet and Presenter, and how ready the songs are is not
+    /// known.
+    #[serde(default)]
+    pub off: bool,
     pub event: Event,
     /// Every song file, those of the event as well, by the number of the song.
     pub files: Vec<File>,
