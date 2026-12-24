@@ -1,6 +1,6 @@
 //! What docs/songs.md says is what the program reads.
 
-use ws_model::{Song, Theme};
+use ws_model::{Property, Song, Theme};
 
 const GUIDE: &str = include_str!("../../../docs/songs.md");
 const THEME: &str = include_str!("../../../assets/sample/theme.toml");
@@ -23,9 +23,19 @@ fn every_example_can_be_read() {
         .skip(1)
         .map(|rest| rest.split("```").next().unwrap())
         .collect();
+    let (held, examples): (Vec<&str>, Vec<&str>) = examples
+        .iter()
+        .partition(|text| text.contains("\neverywhere = "));
     let (themes, songs): (Vec<&str>, Vec<&str>) =
         examples.iter().partition(|text| text.starts_with("[area]"));
-    assert_eq!((songs.len(), themes.len()), (6, 1));
+    assert_eq!((songs.len(), themes.len(), held.len()), (6, 1, 1));
+    for example in held {
+        // The style itself is not in the example.
+        let style = &THEME[THEME.find("[style]").unwrap()..];
+        let theme = Theme::from_toml(&format!("{example}\n{style}"));
+        let expected = [Property::Font, Property::Colour];
+        assert_eq!(theme.unwrap().everywhere, expected.into(), "{example}");
+    }
     for example in songs {
         assert_eq!(check(example), Ok(()), "{example}");
     }
