@@ -487,6 +487,23 @@ mod tests {
     }
 
     #[test]
+    fn a_style_can_say_only_some_of_its_properties() {
+        let all = other().sets();
+        assert_eq!(style().with(&other()).only(&all), other());
+        let expected = StylePatch {
+            font: Some("Theme".into()),
+            weight: Some(400.0),
+            glow: Some(BLUE),
+            ..StylePatch::default()
+        };
+        assert_eq!(
+            style().only(&[Property::Font, Property::Glow].into()),
+            expected
+        );
+        assert_eq!(style().only(&BTreeSet::new()), StylePatch::default());
+    }
+
+    #[test]
     fn what_the_event_wants_everywhere_no_song_and_no_phrase_changes() {
         let none = StylePatch::default();
         let all = other().sets();
