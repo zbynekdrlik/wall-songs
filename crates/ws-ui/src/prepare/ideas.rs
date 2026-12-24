@@ -1,10 +1,10 @@
-//! Drafts by an AI on the page: a person says how a phrase or the whole song should feel, and
-//! chooses by looking. A draft that is taken is a change like any other and is not saved yet.
+//! Drafts by an AI on the page: a person says how a phrase, the letters or a background should feel,
+//! and chooses by looking. A draft that is taken is a change like any other and is not saved yet.
 
 use super::words::Trouble;
-use super::work::Work;
-use ws_api::prepare::ideas::{Idea, Ideas, Silent, Wish};
-use ws_api::prepare::{Change, Track};
+use super::work::{Side, Work};
+use ws_api::prepare::Change;
+use ws_api::prepare::ideas::{About, Idea, Ideas, Made, Silent, Wish};
 
 /// The wishes that need no words, with what is asked for: one tap is enough.
 pub const TAPS: [(&str, &str); 4] = [
@@ -14,14 +14,39 @@ pub const TAPS: [(&str, &str); 4] = [
     ("Tvrdšie", "tvrdšie, nech to udrie"),
 ];
 
+/// What is chosen on the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Seen {
+    pub side: Side,
+    /// The place of the phrase.
+    pub place: usize,
+    /// The number of the background.
+    pub number: u16,
+}
+
+/// What a wish is about: what is chosen, or with `wide` the whole song and a new background.
+pub fn about(work: &Work, seen: Seen, wide: bool) -> Option<About> {
+    let phrase = work.phrases().get(seen.place);
+    Some(match seen.side {
+        Side::Texts if wide => About::Phrases(Vec::new()),
+        Side::Texts => About::Phrases(phrase.map(|one| vec![(one.track, one.number)])?),
+        Side::Look => About::Look,
+        Side::Backgrounds => {
+            let number = work.background(seen.number).map(|one| one.number);
+            About::Background(number.filter(|_| !wide))
+        }
+    })
+}
+
 /// The drafts that are on the page.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Offer {
     pub ideas: Vec<Idea>,
-    /// The phrase they are for; `None` for the whole song.
-    pub about: Option<(Track, u16)>,
-    /// The motions that these phrases had when the drafts came.
-    before: Vec<Change>,
+    about: About,
+    /// What was there when the drafts came. Of a new background it is no light at all.
+    before: Made,
+    /// The number of the background that they make.
+    number: u16,
     /// The draft that is taken.
     pub taken: Option<usize>,
 }
@@ -33,58 +58,108 @@ impl Offer {
             return None;
         }
         let ideas = ideas.ideas;
-        let is_changed = |change: &Change| {
-            let mut all = ideas.iter().flat_map(|idea| &idea.changes);
-            all.any(|one| (one.track, one.number) == (change.track, change.number))
+        let number = match wish.about {
+            About::Background(Some(number)) => number,
+            _ => work.free(),
         };
-        let mut before = work.motions();
-        before.retain(is_changed);
+        let before = match &wish.about {
+            About::Phrases(_) => {
+                let is_changed = |change: &Change| {
+                    let mut all = ideas.iter().flat_map(changes);
+                    all.any(|one| (one.track, one.number) == (change.track, change.number))
+                };
+                let mut before = work.motions();
+                before.retain(is_changed);
+                Made::Motions(before)
+            }
+            About::Look => Made::Look(work.own_look().clone()),
+            About::Background(_) => {
+                let there = work.background(number).map(|one| one.loops.clone());
+                Made::Background(there.unwrap_or_default())
+            }
+        };
         Some(Offer {
-            about: wish.phrases.first().copied(),
+            about: wish.about.clone(),
             ideas,
             before,
+            number,
             taken: None,
         })
     }
 
-    /// Takes a draft, or `None` for what was there before all of them. Returns the phrase that
-    /// shows it: the one that is `seen` when the draft changes it.
-    pub fn take(&mut self, work: &mut Work, idea: Option<usize>, seen: usize) -> usize {
-        let changes = idea.and_then(|idea| self.ideas.get(idea));
-        let changes = changes.map_or(&[][..], |idea| &idea.changes);
-        let motions = self.before.iter().map(|before| {
-            let mut changes = changes.iter();
-            let this = |one: &&Change| (one.track, one.number) == (before.track, before.number);
-            changes.find(this).unwrap_or(before)
-        });
-        work.moves(motions);
+    /// Drafts for one phrase or background are nothing to another one.
+    pub fn is_for(&self, work: &Work, seen: Seen) -> bool {
+        match &self.about {
+            About::Phrases(phrases) if phrases.is_empty() => seen.side == Side::Texts,
+            About::Background(None) => seen.side == Side::Backgrounds,
+            one => about(work, seen, false).as_ref() == Some(one),
+        }
+    }
+
+    /// The drafts change more than what is chosen, so each says how much.
+    pub fn is_wide(&self) -> bool {
+        self.about == About::Phrases(Vec::new())
+    }
+
+    /// Takes a draft, or `None` for what was there before all of them. Returns what shows it: the
+    /// phrase that is `seen` when the draft changes it, and the background that it makes.
+    pub fn take(&mut self, work: &mut Work, idea: Option<usize>, seen: Seen) -> Seen {
         self.taken = idea;
-        let places = changes.iter();
-        let mut places = places.filter_map(|one| work.place_of(one.track, one.number));
-        let first = places.clone().next().unwrap_or(seen);
-        if places.any(|place| place == seen) {
-            seen
-        } else {
-            first
+        let idea = idea.and_then(|idea| self.ideas.get(idea));
+        match (&self.before, idea.map(|idea| &idea.made)) {
+            (Made::Motions(before), _) => {
+                let changes = idea.map_or(&[][..], changes);
+                let motions = before.iter().map(|before| {
+                    let mut changes = changes.iter();
+                    let this =
+                        |one: &&Change| (one.track, one.number) == (before.track, before.number);
+                    changes.find(this).unwrap_or(before)
+                });
+                work.moves(motions);
+                let places = changes.iter();
+                let mut places = places.filter_map(|one| work.place_of(one.track, one.number));
+                let first = places.clone().next().unwrap_or(seen.place);
+                let is_seen = places.any(|place| place == seen.place);
+                let place = if is_seen { seen.place } else { first };
+                Seen { place, ..seen }
+            }
+            (_, Some(Made::Look(look))) | (Made::Look(look), None) => {
+                work.wear(look.clone());
+                seen
+            }
+            (_, Some(Made::Background(lights))) | (Made::Background(lights), None) => {
+                work.light(self.number, lights.clone());
+                let number = self.number;
+                Seen { number, ..seen }
+            }
+            // The service answers with what it was asked for.
+            (_, Some(Made::Motions(_))) => seen,
         }
     }
 }
 
+/// The motions that a draft changes.
+fn changes(idea: &Idea) -> &[Change] {
+    match &idea.made {
+        Made::Motions(changes) => changes,
+        Made::Look(_) | Made::Background(_) => &[],
+    }
+}
+
 /// What is asked.
-pub fn wish(work: &Work, place: usize, whole: bool, words: &str) -> Option<Wish> {
-    let phrase = work.phrases().get(place)?;
+pub fn wish(work: &Work, seen: Seen, wide: bool, words: &str) -> Option<Wish> {
     let words = words.trim();
-    let this = (!whole).then_some((phrase.track, phrase.number));
+    let about = about(work, seen, wide)?;
     (!words.is_empty()).then(|| Wish {
         draft: work.draft(),
-        phrases: this.into_iter().collect(),
+        about,
         words: words.into(),
     })
 }
 
 /// How much of the song a draft changes: 1 fráza, 2 frázy, 5 fráz.
 pub fn reach(idea: &Idea) -> String {
-    let count = idea.changes.len();
+    let count = changes(idea).len();
     let name = match count {
         1 => "frázu",
         2..=4 => "frázy",
@@ -115,7 +190,9 @@ pub fn silent(trouble: &Trouble) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::prepare::{Phrase, Song, Used};
+    use ws_api::prepare::{
+        Background, Lit, Look, OwnLook, Phrase, Property, Song, Track, Used, What,
+    };
 
     fn used(was: Option<usize>, name: &str) -> Used {
         Used {
@@ -127,6 +204,15 @@ mod tests {
         }
     }
 
+    fn lit(name: &str) -> Lit {
+        Lit {
+            what: What::Live(name.into()),
+            strength: 1.0,
+            ..Lit::default()
+        }
+    }
+
+    /// Three phrases and the background 2.
     fn work() -> Work {
         let phrase = |number| Phrase {
             number,
@@ -137,8 +223,24 @@ mod tests {
         Work::new(Song {
             version: "a".into(),
             phrases: vec![phrase(1), phrase(2), phrase(3)],
+            backgrounds: vec![Background {
+                number: 2,
+                loops: vec![lit("rays")],
+            }],
             ..Song::default()
         })
+    }
+
+    fn at(place: usize) -> Seen {
+        Seen {
+            side: Side::Texts,
+            place,
+            number: 2,
+        }
+    }
+
+    fn on(side: Side) -> Seen {
+        Seen { side, ..at(0) }
     }
 
     fn idea(numbers: &[u16], name: &str) -> Idea {
@@ -147,10 +249,19 @@ mod tests {
             motion: Some(vec![used(None, name)]),
             ..Change::default()
         };
+        made(Made::Motions(numbers.iter().map(change).collect()))
+    }
+
+    fn made(made: Made) -> Idea {
         Idea {
-            changes: numbers.iter().map(change).collect(),
+            made,
             ..Idea::default()
         }
+    }
+
+    fn offer(work: &Work, seen: Seen, wide: bool, ideas: Vec<Idea>) -> Offer {
+        let asked = wish(work, seen, wide, "tichšie").unwrap();
+        Offer::new(work, &asked, Ideas { ideas }).unwrap()
     }
 
     fn names(work: &Work) -> Vec<&str> {
@@ -163,38 +274,132 @@ mod tests {
         let mut work = work();
         // Changed by hand before the question.
         work.replace(2, 0, "land");
-        let asked = wish(&work, 0, true, " tvrdšie ").unwrap();
-        assert_eq!((&*asked.words, asked.phrases.len()), ("tvrdšie", 0));
         let ideas = vec![idea(&[2, 3], "slam"), idea(&[1], "drop")];
-        let mut offer = Offer::new(&work, &asked, Ideas { ideas }).unwrap();
+        let mut offer = offer(&work, at(0), true, ideas);
         // The first phrase that it changes shows it.
-        assert_eq!(offer.take(&mut work, Some(0), 0), 1);
+        assert_eq!(offer.take(&mut work, Some(0), at(0)), at(1));
         assert_eq!(names(&work), ["rise", "slam", "slam"]);
-        assert_eq!(offer.take(&mut work, Some(0), 2), 2);
-        assert_eq!(offer.take(&mut work, Some(1), 2), 0);
+        assert_eq!(offer.take(&mut work, Some(0), at(2)), at(2));
+        assert_eq!(offer.take(&mut work, Some(1), at(2)), at(0));
         assert_eq!(names(&work), ["drop", "rise", "land"]);
         assert_eq!(offer.taken, Some(1));
-        assert_eq!(offer.take(&mut work, None, 2), 2);
+        assert_eq!(offer.take(&mut work, None, at(2)), at(2));
         assert_eq!(names(&work), ["rise", "rise", "land"]);
-        assert_eq!((offer.taken, offer.about), (None, None));
+        assert_eq!(offer.taken, None);
         assert!(work.unsaved(), "the change by hand is still there");
     }
 
     #[test]
-    fn a_wish_is_about_what_is_chosen_and_drafts_for_another_version_do_not_count() {
-        let work = work();
-        assert_eq!(wish(&work, 1, false, "  "), None);
-        assert_eq!(wish(&work, 9, false, "tichšie"), None);
-        let asked = wish(&work, 1, false, "tichšie").unwrap();
-        assert_eq!(asked.phrases, [(Track::Main, 2)]);
-        let ideas = || Ideas {
-            ideas: vec![idea(&[2], "slam")],
+    fn a_look_is_put_on_and_taken_off() {
+        let mut work = work();
+        let look = |font: &str| OwnLook {
+            look: Look {
+                font: font.into(),
+                ..Look::default()
+            },
+            own: [Property::Font].into(),
         };
-        let offer = Offer::new(&work, &asked, ideas()).unwrap();
-        assert_eq!(offer.about, Some((Track::Main, 2)));
-        let mut old = asked;
+        // Tried by hand before the question.
+        work.wear(look("Bevan"));
+        let ideas = ["Anton", "Parisienne"].map(|font| made(Made::Look(look(font))));
+        let seen = on(Side::Look);
+        let mut offer = offer(&work, seen, false, ideas.into());
+        for (idea, font) in [(Some(0), "Anton"), (Some(1), "Parisienne"), (None, "Bevan")] {
+            assert_eq!(offer.take(&mut work, idea, seen), seen);
+            assert_eq!(work.own_look(), &look(font));
+        }
+    }
+
+    #[test]
+    fn a_background_is_made_anew_or_instead_of_the_chosen_one() {
+        let lights = |work: &Work, number| {
+            let one = work.background(number)?;
+            Some(one.loops.clone())
+        };
+        let ideas = || ["stars", "waves"].map(|name| made(Made::Background(vec![lit(name)])));
+        let seen = on(Side::Backgrounds);
+        let mut work = work();
+        let mut instead = offer(&work, seen, false, ideas().into());
+        assert_eq!(instead.take(&mut work, Some(1), seen), seen);
+        assert_eq!(lights(&work, 2), Some(vec![lit("waves")]));
+        assert_eq!(work.backgrounds().len(), 1);
+        assert_eq!(instead.take(&mut work, None, seen), seen);
+        assert!(!work.unsaved());
+
+        let mut new = offer(&work, seen, true, ideas().into());
+        let first = Seen { number: 1, ..seen };
+        assert_eq!(new.take(&mut work, Some(0), seen), first);
+        assert_eq!(new.take(&mut work, Some(1), first), first);
+        assert_eq!(lights(&work, 1), Some(vec![lit("waves")]));
+        assert_eq!(lights(&work, 2), Some(vec![lit("rays")]));
+        new.take(&mut work, None, first);
+        assert!(!work.unsaved(), "nothing is left of the new one");
+    }
+
+    #[test]
+    fn a_wish_is_about_what_is_chosen() {
+        let work = work();
+        assert_eq!(wish(&work, at(1), false, "  "), None);
+        assert_eq!(wish(&work, at(9), false, "tichšie"), None);
+        assert_eq!(
+            wish(&work, at(1), false, " tichšie ").unwrap().words,
+            "tichšie"
+        );
+        let second = About::Phrases(vec![(Track::Main, 2)]);
+        let whole = About::Phrases(vec![]);
+        let elsewhere = Seen {
+            number: 7,
+            ..on(Side::Backgrounds)
+        };
+        for (seen, wide, expected) in [
+            (at(1), false, second),
+            (at(1), true, whole),
+            (on(Side::Look), false, About::Look),
+            (on(Side::Backgrounds), false, About::Background(Some(2))),
+            (on(Side::Backgrounds), true, About::Background(None)),
+            // The song has no background yet, or not that one.
+            (elsewhere, false, About::Background(None)),
+        ] {
+            assert_eq!(about(&work, seen, wide), Some(expected), "{seen:?} {wide}");
+        }
+    }
+
+    #[test]
+    fn drafts_are_seen_where_they_belong() {
+        let work = work();
+        let all = [
+            at(0),
+            at(1),
+            on(Side::Look),
+            on(Side::Backgrounds),
+            Seen {
+                number: 1,
+                ..on(Side::Backgrounds)
+            },
+        ];
+        for (seen, wide, expected) in [
+            (at(1), false, [false, true, false, false, false]),
+            (at(1), true, [true, true, false, false, false]),
+            (on(Side::Look), false, [false, false, true, false, false]),
+            (
+                on(Side::Backgrounds),
+                false,
+                [false, false, false, true, false],
+            ),
+            (
+                on(Side::Backgrounds),
+                true,
+                [false, false, false, true, true],
+            ),
+        ] {
+            let offer = offer(&work, seen, wide, vec![]);
+            let shown = all.map(|seen| offer.is_for(&work, seen));
+            assert_eq!(shown, expected, "{seen:?} {wide}");
+            assert_eq!(offer.is_wide(), wide && seen.side == Side::Texts);
+        }
+        let mut old = wish(&work, at(1), false, "tichšie").unwrap();
         old.draft.version = "b".into();
-        assert_eq!(Offer::new(&work, &old, ideas()), None);
+        assert_eq!(Offer::new(&work, &old, Ideas::default()), None);
     }
 
     #[test]

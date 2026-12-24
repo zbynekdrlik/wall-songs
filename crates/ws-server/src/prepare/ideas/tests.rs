@@ -1,3 +1,4 @@
+use super::motions::{Id, Wanted, alike, placed};
 use super::*;
 use crate::prepare::tests::{SONG, beats, draft, root, shared};
 use crate::prepare::version;
@@ -8,7 +9,12 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use std::sync::Mutex;
 use tokio::net::TcpListener;
+use ws_api::prepare::ideas::Made;
+use ws_api::prepare::{Change, Track as Named, Used};
 use ws_https::{Store, Token};
+
+mod behind;
+mod look;
 
 /// What the AI was asked.
 type Seen = Arc<Mutex<Vec<Value>>>;
@@ -39,7 +45,7 @@ async fn answers(root: &Folder, status: u16, text: &str) -> Seen {
 fn wish(phrases: &[Id]) -> Wish {
     Wish {
         draft: draft(&version(SONG), Vec::new()),
-        phrases: phrases.to_vec(),
+        about: About::Phrases(phrases.to_vec()),
         words: "pokojnejšie".into(),
     }
 }
@@ -71,6 +77,13 @@ fn answer(drafts: &[Value]) -> String {
 const FIRST: Id = (Named::Main, 1);
 const THIRD: Id = (Named::Main, 3);
 const SECOND: Id = (Named::Second, 1);
+
+fn changes(idea: &Idea) -> &[Change] {
+    match &idea.made {
+        Made::Motions(changes) => changes,
+        other => panic!("{other:?}"),
+    }
+}
 
 /// Motions of a change: the place in the file, the name and the strength.
 fn moves(change: &Change) -> Vec<(Option<usize>, &str, f32)> {
@@ -137,20 +150,18 @@ async fn a_draft_keeps_what_the_file_knows_and_can_be_saved() {
         panic!("{ideas:?}");
     };
     assert_eq!((&*idea.name, &*idea.why), ("Tiché svetlo", "Prečo."));
-    let changed: Vec<_> = idea
-        .changes
+    let changed: Vec<_> = changes(idea)
         .iter()
         .map(|one| (one.track, one.number))
         .collect();
     assert_eq!(changed, [THIRD, FIRST, SECOND]);
-    let third = moves(&idea.changes[0]);
+    let third = moves(&changes(idea)[0]);
     assert_eq!(third, [(Some(1), "leave", 0.5), (None, "settle", 1.0)]);
-    let untouched = idea
-        .changes
+    let untouched = changes(idea)
         .iter()
         .all(|one| one.text.is_none() && one.beats.is_none());
     assert!(untouched, "only motions: {idea:?}");
-    let draft = draft(&version(SONG), idea.changes.clone());
+    let draft = draft(&version(SONG), changes(idea).to_vec());
     let library = shared.bench.open().unwrap().1;
     let text = super::super::changed(&shared.bench, &library, 900, &draft).unwrap();
     let song = parse(&text).unwrap();
@@ -242,7 +253,7 @@ async fn what_the_song_cannot_use_is_left_out_of_a_draft() {
         panic!("{ideas:?}");
     };
     assert_eq!(idea.name.chars().count(), NAME, "{}", idea.name);
-    let [change] = &idea.changes[..] else {
+    let [change] = changes(idea) else {
         panic!("{idea:?}");
     };
     assert_eq!((change.track, change.number), THIRD);
@@ -260,7 +271,7 @@ async fn a_phrase_that_only_the_file_can_change_stays_out() {
     let mut wish = wish(&[]);
     wish.draft.version = version(&text);
     let ideas = ask_for(&shared, wish).await.unwrap();
-    let changed: Vec<_> = ideas[0].changes.iter().map(|one| one.track).collect();
+    let changed: Vec<_> = changes(&ideas[0]).iter().map(|one| one.track).collect();
     assert_eq!(changed, [Named::Main]);
 }
 

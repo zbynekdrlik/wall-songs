@@ -10,7 +10,7 @@ use crate::Asked;
 use crate::prepare::film::Sheet;
 use crate::prepare::ideas::{self, Offer};
 use crate::prepare::words::Trouble;
-use crate::prepare::work::Work;
+use crate::prepare::work::{Side, Work};
 use leptos::ev::beforeunload;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -19,7 +19,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::time::Duration;
 use view::songs::SongsPage;
-use view::{Act, Desk, Side, SongPage};
+use view::{Act, Desk, SongPage};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
@@ -309,12 +309,11 @@ fn save(desk: Desk, number: u16) {
 /// Asks an AI for drafts. The page can be used meanwhile.
 fn wish(desk: Desk, number: u16) {
     let drafts = desk.drafts;
-    let place = desk.place.get_untracked();
     let words = drafts.words.get_untracked();
-    let wish = desk.work.with_untracked(|work| {
-        let whole = drafts.whole.get_untracked();
-        ideas::wish(work.as_ref()?, place, whole, &words)
-    });
+    let (seen, wide) = untrack(|| (desk.seen(), drafts.is_wide(desk.side.get())));
+    let wish = desk
+        .work
+        .with_untracked(|work| ideas::wish(work.as_ref()?, seen, wide, &words));
     let Some(wish) = wish.filter(|_| !drafts.asking.get_untracked()) else {
         return;
     };

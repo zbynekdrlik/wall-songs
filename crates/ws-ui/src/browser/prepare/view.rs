@@ -10,8 +10,9 @@ pub mod style;
 mod timeline;
 
 use crate::prepare::film::Sheet;
+use crate::prepare::ideas::Seen;
 use crate::prepare::words::{self, Trouble};
-use crate::prepare::work::Work;
+use crate::prepare::work::{Side, Work};
 use behind::{Backgrounds, Choosing};
 use ideas::{Drafts, Wishes};
 use leptos::ev::{Event, MouseEvent};
@@ -21,14 +22,6 @@ use rows::{Looks, Rows};
 use sound::{Places, Player, Sound};
 use timeline::{Timeline, motion_of};
 use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used};
-
-/// What of a song is worked on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Side {
-    Texts,
-    Look,
-    Backgrounds,
-}
 
 /// What a person asks for beside the changes themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,16 +105,30 @@ impl Desk {
 
     /// Puts a draft of the AI on the page, or `None` for what was there before.
     fn take(self, idea: Option<usize>) {
-        let seen = self.place.get_untracked();
-        let mut place = seen;
+        let seen = untrack(|| self.seen());
+        let mut shows = seen;
         self.motion.set(None);
         self.drafts.offer.update(|offer| {
             if let Some(offer) = offer {
-                self.edit(|work| place = offer.take(work, idea, seen));
+                self.edit(|work| shows = offer.take(work, idea, seen));
             }
         });
-        if place != seen {
-            self.place.set(place);
+        if shows.place != seen.place {
+            self.place.set(shows.place);
+        }
+        if shows.number != seen.number {
+            self.number.set(shows.number);
+        }
+        // Without a draft a new background is not there any more.
+        self.settle();
+    }
+
+    /// What is chosen on the page.
+    pub fn seen(self) -> Seen {
+        Seen {
+            side: self.side.get(),
+            place: self.place.get(),
+            number: self.number.get(),
         }
     }
 
@@ -278,7 +285,10 @@ pub fn SongPage(
         <Show when=opening><p class="remark">"Skladba sa otvára…"</p></Show>
         <Show when=move || is_open.get()>
             <Halves desk=desk/>
-            <Show when=move || !behind.get() fallback=move || view! { <Backgrounds desk=desk/> }>
+            <Show
+                when=move || !behind.get()
+                fallback=move || view! { <Backgrounds desk=desk act=act/> }
+            >
                 <Show
                     when=move || there.get()
                     fallback=|| view! { <p class="remark">"Skladba nemá žiadnu frázu."</p> }
@@ -289,7 +299,12 @@ pub fn SongPage(
                             <Film desk=desk/>
                             <Show
                                 when=move || texts.get()
-                                fallback=move || view! { <Looks rows=desk.rows()/> }
+                                fallback=move || {
+                                    view! {
+                                        <Wishes desk=desk act=act/>
+                                        <Looks rows=desk.rows()/>
+                                    }
+                                }
                             >
                                 <Text desk=desk/>
                                 <Wishes desk=desk act=act/>

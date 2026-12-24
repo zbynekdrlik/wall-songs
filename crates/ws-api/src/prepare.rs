@@ -3,7 +3,11 @@
 //! ([`Draft`]). All times are in beats of the song.
 
 pub mod ideas;
+mod look;
+mod loops;
 pub mod takes;
+
+pub use loops::short;
 
 use crate::{Event, Readiness};
 use serde::{Deserialize, Serialize};

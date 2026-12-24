@@ -39,6 +39,8 @@ const DRAFTS = [
 /** An AI that always answers the same, in the way of OpenRouter. */
 class Ai {
   status = 200;
+  /** What it answers with. */
+  drafts: object[] = DRAFTS;
   /** What it was asked. */
   readonly seen: { authorization?: string; body: any }[] = [];
   /** The answer waits for this. */
@@ -49,7 +51,7 @@ class Ai {
     const { authorization } = question.headers;
     this.seen.push({ authorization, body: JSON.parse(text) });
     await this.ready;
-    const [first, second] = DRAFTS;
+    const [first, second] = this.drafts;
     const content = JSON.stringify({ first, second });
     answer.writeHead(this.status, { "content-type": "application/json" });
     answer.end(JSON.stringify({ choices: [{ message: { content } }] }));
@@ -139,6 +141,104 @@ test("a feeling is said, a draft is chosen by looking and saved", async ({ idle,
   await expect(page.getByTestId("ideas")).toHaveCount(0);
   const saved = idle.read("songs/900.toml");
   expect(saved.match(/motion = \["settle", "breathe"\]/g)).toHaveLength(2);
+  expect(wrong).toEqual([]);
+  await ai.stop();
+});
+
+test("the letters and a background get drafts in the same way", async ({ idle, page }) => {
+  const ai = new Ai();
+  await ai.start(idle);
+  giveKey(idle);
+  idle.write("songs/900.toml", SONG);
+  idle.start();
+  await drawing(idle);
+  const wrong = complaints(page);
+  await page.goto(`${idle.url}/prepare/900`);
+  const wish = page.getByTestId("wish");
+  const side = (name: string) => page.getByTestId("halves").getByRole("button", { name });
+  const saved = page.getByTestId("saved");
+
+  // The look is that of the whole song, so there is nothing to choose.
+  const look = (glow: string, accent: string, size: number) => ({
+    font: "Anton 400",
+    size,
+    capitals: true,
+    colour: "#fff4dc",
+    glow,
+    accent,
+    outline: "#ffffff",
+    shadow: 0.6,
+    shadow_colour: "#000000",
+  });
+  ai.drafts = [
+    { name: "Nočná modrá", why: "Text svieti ako obloha.", ...look("#2040ff", "#80ffff", 1) },
+    { name: "Ohnivá", why: "Text horí.", ...look("#ff2000", "#ffff00", 1.2) },
+  ];
+  await side("Vzhľad").click();
+  await expect(wish.getByRole("button", { name: "celá skladba" })).toHaveCount(0);
+  await wish.getByRole("button", { name: "Pokojnejšie" }).click();
+  await expect(card(page, "Nočná modrá")).toContainText("Anton");
+  expect(ai.seen[0].body.messages[1].content).toContain("The wish is about the look");
+  const glow = page.getByTestId("glow").locator("input");
+  await card(page, "Ohnivá").click();
+  await expect(glow).toHaveValue("#ff2000");
+  await card(page, "Nočná modrá").click();
+  await expect(glow).toHaveValue("#2040ff");
+  await expect(saved).toHaveText("Máš neuložené zmeny.");
+
+  // The song has no background: the wish is about a new one, in the colours that are on the page.
+  const light = (light: string, over = "add", strength = 1) => ({ light, over, strength });
+  ai.drafts = [
+    { name: "Závesy svetla", why: "Pomaly sa vlnia.", lights: [light("aurora")] },
+    {
+      name: "Hviezdna látka",
+      why: "Vlny a nad nimi body.",
+      lights: [light("waves", "add", 0.8), light("stars", "screen", 0.4)],
+    },
+  ];
+  await side("Pozadia").click();
+  await expect(page.getByTestId("ideas")).toHaveCount(0);
+  await wish.getByRole("textbox").fill("pokojná noc");
+  await wish.getByRole("textbox").press("Enter");
+  await expect(card(page, "Hviezdna látka")).toContainText("Hodváb + Hviezdny prach");
+  await expect(card(page, "Hviezdna látka").locator("img")).toHaveCount(2);
+  const asked = ai.seen[1].body.messages[1].content;
+  expect(asked).toContain("the light around them is #2040ff");
+  expect(asked).toContain('about a new background. The wish: "pokojná noc"');
+  const lines = page.getByTestId("backgrounds").getByRole("button");
+  await card(page, "Závesy svetla").click();
+  await expect(lines).toHaveCount(1);
+  await expect(page.getByTestId("layers").getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByTestId("film-state")).toHaveText("Prvé sekundy pozadia.");
+  await card(page, "Pôvodné").click();
+  await expect(lines).toHaveCount(0);
+  await card(page, "Hviezdna látka").click();
+  await expect(page.getByTestId("layers").getByRole("listitem")).toHaveCount(2);
+
+  // Another one for the background that is there, or one more.
+  await wish.getByRole("button", { name: "nové pozadie" }).click();
+  await wish.getByRole("button", { name: "Navrhnúť" }).click();
+  await card(page, "Závesy svetla").click();
+  await expect(lines).toHaveCount(2);
+  await card(page, "Pôvodné").click();
+  await expect(lines).toHaveCount(1);
+  await wish.getByRole("button", { name: "toto pozadie" }).click();
+  await wish.getByRole("button", { name: "Navrhnúť" }).click();
+  await expect.poll(() => ai.seen.length).toBe(4);
+  expect(ai.seen[3].body.messages[1].content).toContain("about the background 1.");
+  // Whoever wants to choose alone gets the gallery in its place.
+  await page.getByTestId("another-loop").first().click();
+  await expect(wish).toHaveCount(0);
+  await page.getByTestId("close-gallery").click();
+  await expect(wish).toBeVisible();
+
+  expect(idle.read("songs/900.toml")).toBe(SONG);
+  await page.getByTestId("save").click();
+  await expect(saved).toHaveText("Všetko je uložené.");
+  const text = idle.read("songs/900.toml");
+  expect(text).toContain('glow = "#2040ff"');
+  expect(text).toMatch(/live = "waves", strength = 0\.8/);
+  expect(text).toMatch(/live = "stars", over = "screen", strength = 0\.4/);
   expect(wrong).toEqual([]);
   await ai.stop();
 });

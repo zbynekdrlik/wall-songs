@@ -266,6 +266,8 @@ textarea {
 .wish .words button { min-height: 48px; padding: 6px 18px; }
 .wish .remark:empty { display: none; }
 .wish .motions em { grid-column: 1 / -1; }
+.colours { display: flex; align-items: center; gap: 6px; }
+.colours i { flex: 0 0 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; }
 .wish .motions button[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
 [data-testid="motions"] h3 { margin: 16px 0 0; font-size: 17px; }
 .motions { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
@@ -301,6 +303,7 @@ textarea {
 /* The loops of a background. */
 .strip { display: flex; gap: 4px; }
 .strip img, .strip .dark { flex: 0 1 72px; min-width: 0; }
+.wish .strip img, .wish .strip .dark { flex-basis: 96px; }
 .strip img, .strip .dark, .layer > img, .layer > .dark, .tile img, .tile .dark {
   display: block;
   aspect-ratio: 16 / 9;
@@ -453,6 +456,9 @@ input[type="color"] {
   .behind .work { grid-template-columns: minmax(0, 480px) minmax(300px, 1fr); }
   .behind .film { position: static; }
   .behind .work > .layers { grid-column: 1; }
+  .behind .work:has(> .wish) { grid-template-rows: auto; }
+  .behind .work:has(> .wish) > .film { grid-row: auto; }
+  .behind .work > .wish { grid-column: 2; grid-row: 1 / span 3; margin-top: 16px; }
   .behind .work > .gallery {
     position: sticky;
     top: 0;

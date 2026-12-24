@@ -1,7 +1,6 @@
 //! A song while somebody works on it: what the service told, what is different by now, and what
 //! has to be sent to look at it or to save it.
 
-use super::look::{differ, take};
 use std::collections::BTreeSet;
 use ws_api::prepare::{
     Alone, Background, Block, Change, Colours, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook,
@@ -10,6 +9,14 @@ use ws_api::prepare::{
 
 /// More loops than this over each other are one grey light.
 pub const LOOPS: usize = 4;
+
+/// What of a song is worked on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Texts,
+    Look,
+    Backgrounds,
+}
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Work {
@@ -372,10 +379,24 @@ impl Work {
         self.backgrounds.retain(|one| !one.loops.is_empty());
     }
 
+    /// The first number that no background has.
+    pub fn free(&self) -> u16 {
+        let is_free = |number: &u16| self.background(*number).is_none();
+        (1..).find(is_free).unwrap_or(u16::MAX)
+    }
+
+    /// Makes a background of these lights, whether it was there or not; without any it goes.
+    pub fn light(&mut self, number: u16, loops: Vec<Lit>) {
+        self.backgrounds.retain(|one| one.number != number);
+        if !loops.is_empty() {
+            self.backgrounds.push(Background { number, loops });
+            self.backgrounds.sort_by_key(|one| one.number);
+        }
+    }
+
     /// A new background of one light, with the first number that is free. Returns the number.
     pub fn begin(&mut self, what: What) -> u16 {
-        let is_free = |number: &u16| self.background(*number).is_none();
-        let number = (1..).find(is_free).unwrap_or(u16::MAX);
+        let number = self.free();
         self.backgrounds.push(Background {
             number,
             loops: Vec::new(),
@@ -398,16 +419,26 @@ impl Work {
     pub fn look(&self) -> Look {
         let mut look = self.look.look.clone();
         for held in &self.base.event.everywhere {
-            take(&mut look, &self.base.event.look, *held);
+            look.take(&self.base.event.look, *held);
         }
         look
     }
 
+    /// The look with what the song says itself, whatever the event holds.
+    pub fn own_look(&self) -> &OwnLook {
+        &self.look
+    }
+
+    /// Puts on another look as it is.
+    pub fn wear(&mut self, look: OwnLook) {
+        self.look = look;
+    }
+
     /// Gives the song another look. What is different in it is its own from now on.
     pub fn dress(&mut self, look: Look) {
-        for changed in differ(&self.look(), &look) {
+        for changed in self.look().differs(&look) {
             self.look.own.insert(changed);
-            take(&mut self.look.look, &look, changed);
+            self.look.look.take(&look, changed);
         }
     }
 
@@ -420,10 +451,15 @@ impl Work {
     pub fn leave_to_event(&mut self, property: Property, leave: bool) {
         if leave {
             self.look.own.remove(&property);
-            take(&mut self.look.look, &self.base.event.look, property);
+            self.look.look.take(&self.base.event.look, property);
         } else {
             self.look.own.insert(property);
         }
+    }
+
+    /// The event leaves something of the look to its songs.
+    pub fn has_a_say(&self) -> bool {
+        Property::ALL.into_iter().any(|one| !self.is_held(one))
     }
 
     /// The event does not let the song have a say in it.
