@@ -15,6 +15,7 @@ exclude_globs = [
   # Needs the NDI runtime, which CI does not have; checked with `watch`.
   "crates/ws-ndi/examples/**",
   "crates/ws-ndi/src/route.rs",
+  "crates/ws-switch/src/pair.rs",
   "crates/ws-ndi/src/stream.rs",
   # Needs a MIDI port, which CI does not have; `wall-songs ports` shows it on the songs PC.
   "crates/ws-midi/src/system.rs",
