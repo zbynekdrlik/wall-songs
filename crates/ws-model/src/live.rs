@@ -136,18 +136,26 @@ mod tests {
     #[test]
     fn a_drawing_has_the_colours_of_the_letters() {
         let colour = |text: &str| Colour::try_from(text.to_string()).unwrap();
-        let mut style = Theme::from_toml(include_str!("../../../assets/sample/theme.toml"))
-            .unwrap()
-            .style;
-        style.glow = colour("#ff0000");
-        style.accent = colour("#00ff00");
-        style.colour = colour("#0000ff");
-        let expected = Colours {
+        let theme = include_str!("../../../assets/sample/theme.toml");
+        let mut theme = Theme::from_toml(theme).unwrap();
+        theme.style.glow = colour("#ff0000");
+        theme.style.accent = colour("#00ff00");
+        theme.style.colour = colour("#0000ff");
+        let event = Colours {
             light: colour("#ff0000"),
             second: colour("#00ff00"),
             letters: colour("#0000ff"),
         };
-        assert_eq!(Colours::from(&style), expected);
+        assert_eq!(Colours::from(&theme.style), event);
+        let song = StylePatch {
+            accent: Some(colour("#ffffff")),
+            ..StylePatch::default()
+        };
+        let own = Colours {
+            second: colour("#ffffff"),
+            ..event
+        };
+        assert_eq!(Colours::of(&theme, &song), own);
     }
 
     #[test]
