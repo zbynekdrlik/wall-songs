@@ -1,17 +1,14 @@
 //! After a restart in the middle of a song: what was recorded before it says what is on.
 
 use crate::input::{Arrived, Input};
-use crate::recording::dated;
+use crate::recording::{DAY, kept};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
-use time::OffsetDateTime;
-use tracing::warn;
 use ws_rig::presenter::Presentation;
 
 /// So long after the last note or slide the song is over, and nothing goes on.
 const OVER: Duration = Duration::from_secs(600);
-const DAY: Duration = Duration::from_secs(24 * 3600);
 
 /// What was on when wall-songs ended.
 #[derive(Debug, Default)]
@@ -24,7 +21,7 @@ pub struct Before {
 /// What was recorded in `root` as if this program had heard it; `now` and `date` are the same
 /// moment. Empty when the last of it is too old.
 pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
-    let (recorded, mut texts) = recorded(root, date);
+    let (recorded, mut texts) = kept(root, date - DAY, date);
     // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
     // Where AbleSet is does not say that anything is on.
@@ -57,29 +54,13 @@ pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
     }
 }
 
-/// What the day before `date` and its own day recorded, in order, and the presentations of the
-/// slides. A line that cannot be read is left out: the end of the program may have cut it.
-fn recorded(root: &Path, date: SystemTime) -> (Vec<(SystemTime, Input)>, Vec<Presentation>) {
-    let (mut list, mut texts) = (Vec::new(), Vec::new());
-    for day in [date - DAY, date] {
-        let day = OffsetDateTime::from(day).date();
-        let file = root.join("logs").join(format!("notes.{day}.txt"));
-        let text = crate::files::read_text(&file).unwrap_or_else(|e| {
-            warn!(file = %file.display(), error = %e, "what was on is not known");
-            None
-        });
-        let text = text.unwrap_or_default();
-        list.extend(text.lines().filter_map(|line| dated(line, &mut texts)));
-    }
-    (list, texts)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cues::{Cues, Want};
     use crate::decks::Decks;
     use crate::library::{InFile, Index, Key};
+    use crate::recording::dated;
     use crate::testing::Folder;
     use ws_model::motion::Uses;
     use ws_model::{Playing, Song, Track};
@@ -98,6 +79,7 @@ mod tests {
                     key,
                     has_phrases,
                     backgrounds: Arc::default(),
+                    colours: ws_model::Colours::default(),
                 },
             )
         };

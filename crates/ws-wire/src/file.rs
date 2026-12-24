@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{ErrorKind, Result, Write};
 use std::path::Path;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 /// Replaces a file in one step, as far as the disk: whoever reads it sees the old one or the new
 /// one, never a half of it, not even after the computer was switched off.
@@ -58,6 +59,14 @@ pub fn stamp(at: OffsetDateTime) -> String {
     format!("{date}T{hour:02}-{minute:02}-{second:02}.{micro:06}Z")
 }
 
+/// The time that [`stamp`] wrote; `None` for anything else.
+pub fn stamped(name: &str) -> Option<OffsetDateTime> {
+    let (date, time) = name.split_once('T')?;
+    let usual = format!("{date}T{}", time.replacen('-', ":", 2));
+    let at = OffsetDateTime::parse(&usual, &Rfc3339).ok()?;
+    (stamp(at) == name).then_some(at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,6 +75,16 @@ mod tests {
     fn a_time_can_be_the_name_of_a_file() {
         let at = OffsetDateTime::from_unix_timestamp_nanos(1_000_000_000_000_042_000).unwrap();
         assert_eq!(stamp(at), "2001-09-09T01-46-40.000042Z");
+        assert_eq!(stamped(&stamp(at)), Some(at));
+        for other in [
+            "",
+            "2001-09-09",
+            "2001-09-09T01-46-40Z",
+            "xTy",
+            "2001-09-09T01-46-99.000042Z",
+        ] {
+            assert_eq!(stamped(other), None, "{other}");
+        }
     }
 
     #[test]

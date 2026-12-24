@@ -111,7 +111,7 @@ impl Content {
             song.track(track)
                 .iter()
                 .map(|phrase| {
-                    let style = Style::resolve(&theme.style, &song.style, &phrase.lock);
+                    let style = theme.style_of(&song.style, &phrase.lock);
                     let index = faces.index_of(&style);
                     let face = &faces.faces[index];
                     let missing = face.missing(&phrase.text);

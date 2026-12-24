@@ -11,7 +11,7 @@ type Now = [(Option<usize>, Use)];
 
 /// The list of a phrase that had no motions of its own.
 pub fn inherited(old: &[Use], now: &Now) -> Result<String, String> {
-    let list = old.iter().map(value).collect::<Result<Array, String>>()?;
+    let list = old.iter().map(value).collect::<Result<_, _>>()?;
     changed(list, old, now).map(|list| list.to_string())
 }
 
@@ -57,7 +57,7 @@ fn changed(mut list: Array, old: &[Use], now: &Now) -> Result<Array, String> {
 }
 
 /// A motion as a phrase names it: only what is not usual about it.
-fn value(used: &Use) -> Result<Value, String> {
+pub fn value(used: &Use) -> Result<Value, String> {
     let mut table = InlineTable::new();
     table.insert("use", used.name.as_str().into());
     set_all(&mut table, &Use::of(&used.name), used);

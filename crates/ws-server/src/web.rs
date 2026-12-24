@@ -46,7 +46,7 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
     let page = || async { file("index.html") };
     // The bench is the same for both, so that a change by hand and one by an AI are written one
     // after another and the version before is kept each time.
-    let prepare = prepare::router(board.clone(), bench.clone());
+    let prepare = prepare::router(board.clone(), bench.clone(), inlet.clone());
     Router::new()
         .route_service("/mcp", mcp::service(board.clone(), bench))
         // Only what is above.

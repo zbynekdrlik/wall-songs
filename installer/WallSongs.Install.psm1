@@ -54,8 +54,9 @@ function Get-DefaultConfig {
 # height = 1080
 # fps = 60
 
-# Every file in the folder songs is loaded. decks.toml says which deck of Ableton is which song,
-# one line a deck: 6 = 900. Changed songs, themes and decks are taken over without a restart.
+# Every file in the folder songs is loaded. The note of a deck asks for the song one below it;
+# decks.toml has the decks with another song, one line a deck: 6 = 900. Changed songs, themes and
+# decks are taken over without a restart.
 
 # This song plays by itself until the first note. Without it the picture is empty until then;
 # only while the folder songs is empty, the built-in sample plays.

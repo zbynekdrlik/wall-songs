@@ -6,11 +6,19 @@
 //! from outside leads out of the folder `songs`. A change has to say that it is JSON, which no
 //! other web site can do from the browser of somebody here.
 
+pub mod looks;
+
+use crate::backcloth::Band;
 use crate::bench::{Behind, Bench, Film, OFF, Phrase, alone, parse};
 use crate::board::Board;
 use crate::change::{self, apply, track};
+use crate::choices::Choose;
+use crate::first::{self, First};
+use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::library::{Library, Listed};
 use crate::show;
+use crate::takes::Played;
+use crate::texts::{BPM, key_of};
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderName, StatusCode, header};
@@ -19,13 +27,17 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
+use std::time::Instant;
 use tracing::info;
+use ws_api::prepare::takes::{LACK, Lack, Takes};
 use ws_api::prepare::{
-    self as api, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion, Question, Shape,
-    Songs, Spot, Used, film as names,
+    self as api, Alone, Begin, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion,
+    Question, Shape, Songs, Spot, Used, film as names,
 };
-use ws_api::{PowerState, Readiness};
-use ws_model::{Background, Block, Blocks, Loop, Over, Song, Theme, Track};
+use ws_api::{ChosenBy, PowerState, Readiness};
+use ws_model::{
+    Background, Block, Blocks, Colour, Colours, Drawing, Light, Over, Song, Theme, Track, What,
+};
 
 /// Why something is not done.
 #[derive(Debug, PartialEq, Eq)]
@@ -36,6 +48,8 @@ enum Refused {
     Stale,
     /// wall-songs is off: nothing is drawn.
     Off,
+    /// The place that the question names cannot be heard.
+    Unheard(Lack),
     Change(change::Refused),
 }
 
@@ -61,12 +75,17 @@ impl IntoResponse for Refused {
             Refused::Missing(why) => (StatusCode::NOT_FOUND, why).into_response(),
             Refused::Stale => (StatusCode::CONFLICT, "the file has changed since").into_response(),
             Refused::Off => (StatusCode::SERVICE_UNAVAILABLE, OFF).into_response(),
+            Refused::Unheard(lack) => {
+                let why = "there is no sound of this place";
+                (StatusCode::UNPROCESSABLE_ENTITY, unheard(Some(lack)), why).into_response()
+            }
             Refused::Change(why) => {
                 let text = why.to_string();
                 // The page has words of its own for these.
                 let spot = match why {
                     change::Refused::Elsewhere(track, number) => Some(Spot::Phrase(track, number)),
                     change::Refused::Backgrounds => Some(Spot::Backgrounds),
+                    change::Refused::Look => Some(Spot::Look),
                     change::Refused::Wrong(_) => None,
                 };
                 let spot = spot.and_then(|spot| serde_json::to_string(&spot).ok());
@@ -81,18 +100,31 @@ impl IntoResponse for Refused {
 struct Shared {
     board: Arc<Board>,
     bench: Arc<Bench>,
+    inlet: Inlet,
 }
 
-pub fn router(board: Arc<Board>, bench: Arc<Bench>) -> Router {
+/// `inlet` gets what is taken back of the choices of the operator.
+pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
     Router::new()
         .route("/api/prepare/songs", get(songs))
-        .route("/api/prepare/songs/{number}", get(song).put(save))
+        .route(
+            "/api/prepare/songs/{number}",
+            get(song).put(save).post(begin),
+        )
         .route("/api/prepare/songs/{number}/look", post(look))
         .route("/api/prepare/songs/{number}/film", post(film))
+        .route("/api/prepare/songs/{number}/takes", get(takes))
+        .route("/api/prepare/songs/{number}/sound", post(sound))
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
         .route("/api/prepare/loops/{name}", get(small))
-        .with_state(Shared { board, bench })
+        .route("/api/prepare/drawings/{name}", get(drawing))
+        .merge(looks::router())
+        .with_state(Shared {
+            board,
+            bench,
+            inlet,
+        })
 }
 
 /// Files and the graphics card take their time: not on the threads of the page.
@@ -147,7 +179,8 @@ struct Turn {
     wait: bool,
 }
 
-/// Nothing when somebody has asked for a newer film meanwhile.
+/// Nothing when somebody has asked for a newer film meanwhile. Where the sound of the place that
+/// the question names cannot be heard, a drum is made up, and the answer says why.
 async fn film(
     State(shared): State<Shared>,
     Path(number): Path<u16>,
@@ -157,38 +190,120 @@ async fn film(
     // The turn is taken at once: a film that is being drawn ends now.
     let turn = shared.bench.turn(wait);
     let film = work(shared.bench, move |bench| {
-        let text = changed(bench, &bench.open()?.1, number, &question.draft)?;
+        let (text, played) = asked(bench, number, &question, || bench.is_newest(turn))?;
         let phrase = Phrase {
             song: number,
             draft: Some(text),
             track: track(question.track),
             number: question.number,
             beat: None,
-            behind: Behind::Loops(lit(&question.behind)?),
+            behind: Behind::Lights(lights(&question.behind)?),
         };
-        Ok(bench.film(&phrase, turn)?)
+        let lack = played.as_ref().and_then(|played| played.as_ref().err());
+        let lack = lack.copied();
+        let film = bench.film(&phrase, played.and_then(Result::ok).as_ref(), turn)?;
+        Ok((film, lack))
     });
-    Ok(sheet(film.await?))
+    let (film, lack) = film.await?;
+    Ok((unheard(lack), sheet(film)).into_response())
+}
+
+/// The text of the song with the changes of a question, and how its phrase was played at the
+/// place that the question names, unless nobody waits for that any more.
+fn asked(
+    bench: &Bench,
+    number: u16,
+    question: &Question,
+    wanted: impl Fn() -> bool,
+) -> Result<(String, Option<Result<Played, Lack>>), Refused> {
+    let library = bench.open()?.1;
+    let text = changed(bench, &library, number, &question.draft)?;
+    let Some(at) = question.take else {
+        return Ok((text, None));
+    };
+    let song = parse(&text)?;
+    let track = track(question.track);
+    let phrase = &song.track(track)[show::place(&song, track, question.number)?];
+    let takes = bench.takes();
+    let played = takes.hear(&library, &song, (track, phrase), at, wanted);
+    Ok((text, played.transpose()))
+}
+
+fn unheard(lack: Option<Lack>) -> Option<[(&'static str, String); 1]> {
+    let lack = serde_json::to_string(&lack?).ok()?;
+    Some([(LACK, lack)])
+}
+
+async fn takes(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+    Query(Which { before }): Query<Which>,
+) -> Result<Json<Takes>, Refused> {
+    let takes = work(shared.bench, move |bench| {
+        let library = bench.open()?.1;
+        let mut text = saved(bench, &library, number)?;
+        if before {
+            text = bench.read_of(&library, number, 1)?;
+        }
+        let song = parse(&text)?;
+        Ok(bench.takes().list(&library, &song))
+    });
+    Ok(Json(takes.await?))
+}
+
+/// What the hall heard in the time of the film that the same question gives. It is the sound of
+/// the band, so like a change it is only for whoever can say that the question is JSON: a player
+/// on another web site cannot.
+async fn sound(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+    Json(question): Json<Question>,
+) -> Result<Response, Refused> {
+    let wav = work(shared.bench, move |bench| {
+        let (_, played) = asked(bench, number, &question, || true)?;
+        let played = played.ok_or("the question names no place of a recording".to_string())?;
+        Ok(played.map_err(Refused::Unheard)?.wav()?)
+    });
+    let kind = [
+        (header::CONTENT_TYPE, "audio/wav"),
+        (header::CACHE_CONTROL, "no-store"),
+    ];
+    Ok((kind, wav.await?).into_response())
 }
 
 /// The film of a background that need not be in any song.
 async fn film_behind(
     State(shared): State<Shared>,
     Query(Turn { wait }): Query<Turn>,
-    Json(behind): Json<Vec<Lit>>,
+    Json(alone): Json<Alone>,
 ) -> Result<Response, Refused> {
     let turn = shared.bench.turn(wait);
     let film = work(shared.bench, move |bench| {
-        Ok(bench.film_behind(&lit(&behind)?, turn)?)
+        let bpm = alone.bpm;
+        if !(bpm.is_finite() && bpm > 0.0) {
+            return Err(format!("the tempo is {bpm} beats a minute").into());
+        }
+        let colours = colours(&alone.colours)?;
+        let band = Band { bpm, colours };
+        Ok(bench.film_behind(&lights(&alone.loops)?, band, turn)?)
     });
     Ok(sheet(film.await?))
 }
 
-/// Loops as the page wants to see them; none at all is black.
-fn lit(loops: &[Lit]) -> Result<Vec<Loop>, Refused> {
+fn colours(named: &api::Colours) -> Result<Colours, Refused> {
+    let colour = |text: &str| Colour::try_from(text.to_string()).map_err(|e| e.to_string());
+    Ok(Colours {
+        light: colour(&named.light)?,
+        second: colour(&named.second)?,
+        letters: colour(&named.letters)?,
+    })
+}
+
+/// Lights as the page wants to see them; none at all is black.
+fn lights(lights: &[Lit]) -> Result<Vec<Light>, Refused> {
     let one = Background {
         number: 1,
-        loops: change::loops(loops),
+        loops: change::lights(lights)?,
     };
     match one.problem().filter(|_| !one.loops.is_empty()) {
         Some(why) => Err(why.into()),
@@ -205,18 +320,37 @@ async fn loops(State(shared): State<Shared>) -> Json<Loops> {
 async fn small(State(shared): State<Shared>, Path(name): Path<String>) -> Response {
     let seen = shared.bench.films().seen(&name);
     match seen.as_deref() {
-        Some(Ok(seen)) => {
-            let kind = [
-                (header::CONTENT_TYPE, "image/jpeg"),
-                (
-                    header::CACHE_CONTROL,
-                    "private, max-age=31536000, immutable",
-                ),
-            ];
-            (kind, seen.jpeg.clone()).into_response()
-        }
+        Some(Ok(seen)) => jpeg(seen.jpeg.clone()),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+fn jpeg(jpeg: Vec<u8>) -> Response {
+    let kind = [
+        (header::CONTENT_TYPE, "image/jpeg"),
+        (
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        ),
+    ];
+    (kind, jpeg).into_response()
+}
+
+/// The small picture of a drawing in the colours of a song. The page asks for it with its own
+/// version: another one can draw it in another way.
+async fn drawing(
+    State(shared): State<Shared>,
+    Path(name): Path<String>,
+    Query(named): Query<api::Colours>,
+) -> Result<Response, Refused> {
+    let Some(drawing) = Drawing::named(&name) else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
+    let colours = colours(&named)?;
+    let drawn = work(shared.bench, move |bench| {
+        Ok(bench.drawing(drawing, colours)?)
+    });
+    Ok(jpeg(drawn.await?))
 }
 
 async fn save(
@@ -230,6 +364,61 @@ async fn save(
         told(bench, number, false)
     });
     Ok(Json(saved.await?))
+}
+
+/// The first version of a song of the event. The page says from what, so that no other web site can
+/// ask for it.
+async fn begin(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+    Json(Begin::Slides): Json<Begin>,
+) -> Result<(StatusCode, Json<api::Song>), Refused> {
+    let known = shared.board.event(|desk| {
+        let slides = desk.presentation(number)?.clone();
+        let song = desk
+            .told()
+            .songs
+            .iter()
+            .find(|song| song.number == number)?;
+        let first = First {
+            number,
+            title: song.title.clone(),
+            bpm: song.bpm.unwrap_or(BPM),
+            slides: slides.pages.iter().map(|page| page.text.clone()).collect(),
+        };
+        Some((slides, first))
+    });
+    let unknown = || format!("nobody knows slides of song {number} in the next event");
+    let (slides, first) = known.ok_or_else(unknown)?;
+    let song = key_of(&slides);
+    let begun = work(shared.bench, move |bench| {
+        let choices = bench.choices();
+        let mut chosen = ChosenBy::Nobody;
+        let written = bench.rewrite(|library| {
+            let saved = library.path_of(number);
+            let saved = saved
+                .map(|_| bench.read_of(library, number, 0))
+                .transpose()?;
+            let (motion, by) = library.moves_of(&choices, &slides);
+            chosen = by;
+            first::text(saved.as_deref(), &first, motion)?.ok_or(Refused::Stale)
+        })?;
+        info!(?written, ?chosen, "a song was begun from its slides");
+        Ok((told(bench, number, false)?, chosen))
+    });
+    let (begun, chosen) = begun.await?;
+    // A type for this very song would go before its phrases. They have it in the file now.
+    if chosen == ChosenBy::Song {
+        let choose = Choose {
+            song: Some(song),
+            name: None,
+        };
+        (shared.inlet)(Arrived {
+            at: Instant::now(),
+            input: Input::Tap(Tap::Type(choose)),
+        });
+    }
+    Ok((StatusCode::CREATED, Json(begun)))
 }
 
 fn sheet(film: Option<Film>) -> Response {
@@ -297,6 +486,9 @@ fn changed(
     if let Some(backgrounds) = &draft.backgrounds {
         text = change::backgrounds(&text, backgrounds)?;
     }
+    if let Some(look) = &draft.look {
+        text = change::style::song(&text, library.theme(), look, draft.seen.as_ref())?;
+    }
     if parse(&text)?.number != number {
         return Err(format!("this is not song {number}").into());
     }
@@ -335,11 +527,13 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
                 usual: phrase.motion.is_none(),
                 motion: motion(&song, theme, phrase),
                 shape: shape(&song, theme, of, place)?,
+                own: change::style::named(&phrase.lock.sets()),
             });
         }
     }
-    let library = song.library(theme);
-    let motions = library.all().map(|(name, one)| Motion {
+    let fonts = looks::fonts(&library, std::slice::from_ref(&song));
+    let known = song.library(theme);
+    let motions = known.all().map(|(name, one)| Motion {
         name: name.into(),
         label: or(&one.label, name),
         about: or(&one.says, &one.about),
@@ -349,7 +543,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
             ws_model::Feel::Strong => Feel::Strong,
             ws_model::Feel::Hard => Feel::Hard,
         }),
-        kind: library.kind(name).map(kind),
+        kind: known.kind(name).map(kind),
     });
     Ok(api::Song {
         number: song.number,
@@ -360,12 +554,18 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         phrases,
         motions: motions.collect(),
         backgrounds: backgrounds(&song),
+        look: change::style::own(theme, &song),
+        event: change::style::told(theme),
+        fonts,
     })
 }
 
 fn backgrounds(song: &Song) -> Vec<api::Background> {
-    let lit = |one: &ws_model::Loop| Lit {
-        file: one.file.clone(),
+    let lit = |one: &Light| Lit {
+        what: match &one.what {
+            What::File(file) => api::What::File(file.clone()),
+            What::Live(drawing) => api::What::Live(drawing.name().into()),
+        },
         over: match one.over {
             Over::Add => api::Over::Add,
             Over::Screen => api::Over::Screen,

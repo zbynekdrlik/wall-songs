@@ -30,7 +30,8 @@ pub struct Config {
     pub tls: Option<TlsConfig>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
-    /// The style of the event; without it that of the built-in sample.
+    /// The style of the event; without it `themes/event.toml`, and the built-in one as long as
+    /// that file is not there.
     pub theme: Option<PathBuf>,
 }
 
@@ -205,6 +206,12 @@ impl Config {
         let config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
         config.check()?;
         Ok(config)
+    }
+
+    /// The style of the event: the file that `theme` names, or the one that the page makes.
+    pub fn theme_file(&self, root: &Path) -> PathBuf {
+        let named = self.theme.clone();
+        named.unwrap_or_else(|| root.join("themes").join("event.toml"))
     }
 
     /// Relative paths are seen from the root directory.

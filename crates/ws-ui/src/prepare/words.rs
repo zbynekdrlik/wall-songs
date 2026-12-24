@@ -1,7 +1,9 @@
 //! What the page for a song says in words.
 
+use super::takes::lack;
 use super::work::Work;
 use crate::LOST;
+use ws_api::prepare::takes::Lack;
 use ws_api::prepare::{Block, Feel, Kind, Pace, Phrase, Shade, Spot};
 
 /// What the picture may lack: all that an engine notes about a phrase is about its letters.
@@ -20,6 +22,8 @@ pub enum Trouble {
     Missing,
     /// This can be changed like that only in the song file.
     Elsewhere(Spot),
+    /// There is no sound of the place that was asked for.
+    Unheard(Lack),
     /// The service says why.
     Refused(String),
 }
@@ -44,20 +48,44 @@ impl Trouble {
                  popros o to AI."
                     .into()
             }
+            Trouble::Elsewhere(Spot::Look) => {
+                "Toto sa na vzhľade dá zmeniť len priamo v súbore skladby. Vráť to späť a \
+                 popros o to AI."
+                    .into()
+            }
+            Trouble::Unheard(why) => lack(*why).into(),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
         }
     }
 }
 
+/// The same on the page for the style of the event.
+pub fn of_style(trouble: &Trouble) -> String {
+    match trouble {
+        Trouble::Stale => "Štýl medzitým zmenil niekto iný. Tvoje zmeny sa už nedajú uložiť. \
+                           Načítaj ho znova a urob ich ešte raz."
+            .into(),
+        trouble => trouble.text(),
+    }
+}
+
 /// What the page says about what is saved.
 pub fn saved(work: &Work, busy: bool) -> String {
-    match (work.mistake(), work.unsaved(), work.is_before()) {
-        _ if busy => "Pracuje sa…".into(),
-        (Some(mistake), ..) => format!("Nedá sa uložiť: {mistake}"),
-        (None, false, _) => "Všetko je uložené.".into(),
-        (None, true, false) => "Máš neuložené zmeny.".into(),
-        (None, true, true) => "Toto je predošlá verzia. Platiť bude, až keď ju uložíš.".into(),
+    match work.mistake().filter(|_| !busy) {
+        Some(mistake) => format!("Nedá sa uložiť: {mistake}"),
+        None => state(busy, work.unsaved(), work.is_before()),
     }
+}
+
+/// The same for something that has no mistakes.
+pub fn state(busy: bool, unsaved: bool, is_before: bool) -> String {
+    let text = match (unsaved, is_before) {
+        _ if busy => "Pracuje sa…",
+        (false, _) => "Všetko je uložené.",
+        (true, false) => "Máš neuložené zmeny.",
+        (true, true) => "Toto je predošlá verzia. Platiť bude, až keď ju uložíš.",
+    };
+    text.into()
 }
 
 /// A number with a decimal comma and no more digits than it needs.
@@ -114,6 +142,22 @@ pub fn pace(pace: Pace) -> &'static str {
     }
 }
 
+/// How fat a font is; the usual weight is not worth a word.
+pub fn weight(weight: f32) -> Option<&'static str> {
+    match weight {
+        weight if weight >= 850.0 => Some("najhrubšie"),
+        weight if weight >= 600.0 => Some("hrubé"),
+        weight if weight < 350.0 => Some("tenké"),
+        _ => None,
+    }
+}
+
+/// Characters with a space between them, so that each can be seen.
+pub fn spaced(characters: &str) -> String {
+    let all = characters.chars().map(String::from);
+    all.collect::<Vec<_>>().join(" ")
+}
+
 /// The colour of a loop.
 pub fn shade(shade: Shade) -> &'static str {
     match shade {
@@ -134,6 +178,16 @@ pub fn loops(count: usize) -> String {
         1 => "slučka",
         2..=4 => "slučky",
         _ => "slučiek",
+    };
+    format!("{count} {name}")
+}
+
+/// 1 obraz, 2 obrazy, 5 obrazov.
+pub fn lights(count: usize) -> String {
+    let name = match count {
+        1 => "obraz",
+        2..=4 => "obrazy",
+        _ => "obrazov",
     };
     format!("{count} {name}")
 }
@@ -222,6 +276,20 @@ mod tests {
         let counts = [0, 1, 2, 4, 5].map(loops);
         let said = ["0 slučiek", "1 slučka", "2 slučky", "4 slučky", "5 slučiek"];
         assert_eq!(counts, said);
+        let counts = [0, 1, 2, 4, 5].map(lights);
+        let said = ["0 obrazov", "1 obraz", "2 obrazy", "4 obrazy", "5 obrazov"];
+        assert_eq!(counts, said);
+    }
+
+    #[test]
+    fn a_font_is_told_in_words() {
+        let all = [349.0, 350.0, 599.0, 600.0, 849.0, 850.0].map(weight);
+        let [thin, fat, fattest] = [Some("tenké"), Some("hrubé"), Some("najhrubšie")];
+        assert_eq!(all, [thin, None, None, fat, fat, fattest]);
+        assert_eq!(spaced("ľť"), "ľ ť");
+        let [stale, off] = [Trouble::Stale, Trouble::Off];
+        assert!(of_style(&stale).starts_with("Štýl medzitým"));
+        assert_eq!(of_style(&off), off.text());
     }
 
     #[test]
@@ -259,6 +327,10 @@ mod tests {
         assert!(elsewhere.contains("popros o to AI"), "{elsewhere}");
         let elsewhere = Trouble::Elsewhere(Spot::Backgrounds).text();
         assert!(elsewhere.contains("na pozadiach"), "{elsewhere}");
+        let elsewhere = Trouble::Elsewhere(Spot::Look).text();
+        assert!(elsewhere.contains("na vzhľade"), "{elsewhere}");
+        let unheard = Trouble::Unheard(Lack::End);
+        assert_eq!(unheard.text(), lack(Lack::End));
         let refused = Trouble::Refused("the text is empty".into());
         assert_eq!(refused.text(), "Takto to nejde: the text is empty");
     }

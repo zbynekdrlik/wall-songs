@@ -248,7 +248,7 @@
     },
     "theme": {
       "title": "Štýl akcie",
-      "description": "Súbor z priečinka themes. Bez neho platí vstavaný štýl.",
+      "description": "Súbor z priečinka themes. Bez neho platí ten, ktorý sa nastaví na stránke /prepare/style.",
       "type": ["string", "null"],
       "x-options": "themes",
       "default": null

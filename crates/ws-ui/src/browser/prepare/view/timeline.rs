@@ -217,7 +217,7 @@ pub fn Timeline(desk: Desk) -> impl IntoView {
         }) == Some(true)
     });
     let bpm = desk.part(|work| work.song().bpm);
-    let now = move || board.at(desk.time.get() * bpm.get() / 60.0);
+    let now = move || board.at(desk.time.get() * desk.sound.faster() * bpm.get() / 60.0);
     let ends = move || match phrase.with(|phrase| phrase.beats) {
         Some(_) => format!("Fráza trvá {}.", words::beats(board.length())),
         None => "Frázu ukončí tá, čo príde po nej. Potiahnutím konca dostane vlastnú dĺžku, \

@@ -2,7 +2,10 @@
 //! blocks that a finger moves. What is behind them is on the other side of the page.
 
 pub mod behind;
+mod rows;
 pub mod songs;
+pub mod sound;
+pub mod style;
 mod timeline;
 
 use crate::prepare::film::Sheet;
@@ -12,6 +15,8 @@ use behind::{Backgrounds, Choosing};
 use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
 use leptos::prelude::*;
+use rows::{Looks, Rows};
+use sound::{Places, Player, Sound};
 use timeline::{Timeline, motion_of};
 use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used};
 
@@ -19,6 +24,7 @@ use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Us
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Texts,
+    Look,
     Backgrounds,
 }
 
@@ -64,6 +70,7 @@ pub struct Desk {
     pub time: RwSignal<f64>,
     pub playing: RwSignal<bool>,
     pub canvas: NodeRef<Canvas>,
+    pub sound: Sound,
 }
 
 impl Desk {
@@ -85,6 +92,7 @@ impl Desk {
             time: RwSignal::new(0.0),
             playing: RwSignal::new(playing),
             canvas: NodeRef::new(),
+            sound: Sound::new(),
         }
     }
 
@@ -127,6 +135,29 @@ impl Desk {
         })
     }
 
+    /// The rows show the look of the song, and it can leave a property to the event.
+    fn rows(self) -> Rows {
+        let is = move |get: &dyn Fn(&Work) -> bool| {
+            self.work.with(|work| work.as_ref().is_some_and(get))
+        };
+        Rows {
+            look: self.part(Work::look),
+            fonts: self.part(|work| work.song().fonts.clone()),
+            change: Callback::new(move |look| self.edit(|work| work.dress(look))),
+            is_on: Callback::new(move |property| is(&|work| work.is_of_event(property))),
+            turn: Callback::new(move |(property, on)| {
+                self.edit(|work| work.leave_to_event(property, on));
+            }),
+            turns: "Ako celá akcia",
+            is_held: Callback::new(move |property| is(&|work| work.is_held(property))),
+            reach: Callback::new(move |property| {
+                let reach = |work: &Work| work.reach(property);
+                self.work
+                    .with(|work| work.as_ref().map(reach).unwrap_or_default())
+            }),
+        }
+    }
+
     /// The loops of the background that is worked on.
     fn lit(self) -> Memo<Vec<Lit>> {
         self.part(move |work| {
@@ -144,7 +175,7 @@ impl Desk {
     }
 }
 
-/// The head of both pages. `leave` says whether the page may be left now.
+/// The head of each of these pages. `leave` says whether the page may be left now.
 #[component]
 pub fn Head(
     #[prop(into)] title: Signal<String>,
@@ -173,21 +204,14 @@ pub fn Head(
     }
 }
 
-#[component]
-pub fn SongPage(
-    number: u16,
-    desk: Desk,
+/// Why something did not work, in the words of the page, and the way out of it.
+fn troubles(
+    trouble: RwSignal<Option<Trouble>>,
+    text: fn(&Trouble) -> String,
     act: Callback<Act>,
-    leave: Callback<(), bool>,
 ) -> impl IntoView {
-    let title = desk.part(|work| work.song().title.clone());
-    let title = Signal::derive(move || format!("{number:03} {}", title.get()));
-    let is_open = Memo::new(move |_| desk.work.with(Option::is_some));
-    let there = desk.part(|work| !work.phrases().is_empty());
-    let texts = Memo::new(move |_| desk.side.get() == Side::Texts);
-    let opening = move || desk.work.with(Option::is_none) && desk.trouble.with(Option::is_none);
-    let trouble = move || {
-        desk.trouble.get().map(|trouble| {
+    move || {
+        trouble.get().map(|trouble| {
             let way = match trouble {
                 Trouble::Stale => Some((Act::Again, "Načítať znova")),
                 Trouble::Elsewhere(spot) => Some((Act::Restore(spot), "Vrátiť späť")),
@@ -199,19 +223,41 @@ pub fn SongPage(
             });
             view! {
                 <section class="state bad trouble" role="alert" data-testid="trouble">
-                    <p>{trouble.text()}</p>
+                    <p>{text(&trouble)}</p>
                     {way}
                 </section>
             }
         })
+    }
+}
+
+#[component]
+pub fn SongPage(
+    number: u16,
+    desk: Desk,
+    act: Callback<Act>,
+    leave: Callback<(), bool>,
+) -> impl IntoView {
+    let title = desk.part(|work| work.song().title.clone());
+    let title = Signal::derive(move || format!("{number:03} {}", title.get()));
+    let is_open = Memo::new(move |_| desk.work.with(Option::is_some));
+    let there = desk.part(|work| !work.phrases().is_empty());
+    let behind = Memo::new(move |_| desk.side.get() == Side::Backgrounds);
+    let texts = Memo::new(move |_| desk.side.get() == Side::Texts);
+    let opening = move || desk.work.with(Option::is_none) && desk.trouble.with(Option::is_none);
+    let saved = move || {
+        let busy = desk.busy.get();
+        desk.work
+            .with(|work| work.as_ref().map(|work| words::saved(work, busy)))
     };
     view! {
         <Head title=title link=("/prepare", "všetky skladby") leave=leave/>
-        {trouble}
+        {troubles(desk.trouble, Trouble::text, act)}
+        <Player sound=desk.sound/>
         <Show when=opening><p class="remark">"Skladba sa otvára…"</p></Show>
         <Show when=move || is_open.get()>
             <Halves desk=desk/>
-            <Show when=move || texts.get() fallback=move || view! { <Backgrounds desk=desk/> }>
+            <Show when=move || !behind.get() fallback=move || view! { <Backgrounds desk=desk/> }>
                 <Show
                     when=move || there.get()
                     fallback=|| view! { <p class="remark">"Skladba nemá žiadnu frázu."</p> }
@@ -220,14 +266,26 @@ pub fn SongPage(
                         <Phrases desk=desk/>
                         <div class="work">
                             <Film desk=desk/>
-                            <Text desk=desk/>
-                            <Timeline desk=desk/>
-                            <Chosen desk=desk/>
+                            <Show
+                                when=move || texts.get()
+                                fallback=move || view! { <Looks rows=desk.rows()/> }
+                            >
+                                <Text desk=desk/>
+                                <Timeline desk=desk/>
+                                <Chosen desk=desk/>
+                            </Show>
                         </div>
                     </main>
                 </Show>
             </Show>
-            <Saving desk=desk act=act/>
+            <Saving
+                text=Signal::derive(saved)
+                unsaved=desk.part(Work::unsaved)
+                whole=desk.part(|work| work.mistake().is_none())
+                before=desk.part(|work| work.song().has_before)
+                busy=desk.busy
+                act=act
+            />
         </Show>
     }
 }
@@ -245,7 +303,8 @@ fn Halves(desk: Desk) -> impl IntoView {
     };
     view! {
         <nav class="halves" data-testid="halves">
-            {one(Side::Texts, "Texty")} {one(Side::Backgrounds, "Pozadia")}
+            {one(Side::Texts, "Texty")} {one(Side::Look, "Vzhľad")}
+            {one(Side::Backgrounds, "Pozadia")}
         </nav>
     }
 }
@@ -356,10 +415,13 @@ fn Film(desk: Desk) -> impl IntoView {
             desk.time.set(time);
         }
     };
-    let texts = move || desk.side.get() == Side::Texts;
+    let texts = move || desk.side.get() != Side::Backgrounds;
     let state = move || match (desk.waiting.get(), desk.sheet.with(Option::is_none)) {
         (true, _) => "Kreslí sa…",
         (false, true) => "Obraz tu zatiaľ nie je.",
+        (false, false) if desk.sound.real.with(Option::is_some) => {
+            "Text sa hýbe podľa zvuku z nahrávky."
+        }
         (false, false) if texts() => "Bubon v ukážke je vymyslený.",
         (false, false) => "Prvé sekundy pozadia.",
     };
@@ -392,7 +454,7 @@ fn Film(desk: Desk) -> impl IntoView {
                 <output>{move || words::seconds(desk.time.get())}</output>
             </div>
             <p class="remark" data-testid="film-state">{state}</p>
-            <Show when=texts><Behind desk=desk/></Show>
+            <Show when=texts><Places desk=desk/><Behind desk=desk/></Show>
             <Show when=move || desk.notes.with(|notes| !notes.is_empty())>
                 <p class="remark" data-testid="lack">{words::LETTERS_LACK}</p>
             </Show>
@@ -570,30 +632,34 @@ fn Motions(
     view! { <section data-testid="motions">{groups}</section> }
 }
 
+/// The bar at the bottom: what is not saved, and what can be done with it.
 #[component]
-fn Saving(desk: Desk, act: Callback<Act>) -> impl IntoView {
-    let unsaved = desk.part(Work::unsaved);
-    let whole = desk.part(|work| work.mistake().is_none());
-    let before = desk.part(|work| work.song().has_before);
-    let text = move || {
-        let busy = desk.busy.get();
-        desk.work
-            .with(|work| work.as_ref().map(|work| words::saved(work, busy)))
-    };
+fn Saving(
+    #[prop(into)] text: Signal<Option<String>>,
+    #[prop(into)] unsaved: Signal<bool>,
+    /// Without a mistake.
+    #[prop(into)]
+    whole: Signal<bool>,
+    /// There is a version before.
+    #[prop(into)]
+    before: Signal<bool>,
+    busy: RwSignal<bool>,
+    act: Callback<Act>,
+) -> impl IntoView {
     let run = move |what| move |_| act.run(what);
     view! {
         <footer class="saving" class:unsaved=move || unsaved.get()>
-            <p data-testid="saved" aria-live="polite">{text}</p>
+            <p data-testid="saved" aria-live="polite">{move || text.get()}</p>
             <button
                 data-testid="before"
-                disabled=move || desk.busy.get() || unsaved.get() || !before.get()
+                disabled=move || busy.get() || unsaved.get() || !before.get()
                 on:click=run(Act::Before)
             >
                 "Predošlá verzia"
             </button>
             <button
                 data-testid="back"
-                disabled=move || desk.busy.get() || !unsaved.get()
+                disabled=move || busy.get() || !unsaved.get()
                 on:click=run(Act::Again)
             >
                 "Zahodiť zmeny"
@@ -601,7 +667,7 @@ fn Saving(desk: Desk, act: Callback<Act>) -> impl IntoView {
             <button
                 class="save"
                 data-testid="save"
-                disabled=move || desk.busy.get() || !unsaved.get() || !whole.get()
+                disabled=move || busy.get() || !unsaved.get() || !whole.get()
                 on:click=run(Act::Save)
             >
                 "Uložiť"

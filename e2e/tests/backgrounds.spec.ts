@@ -81,7 +81,7 @@ test("a background is chosen by looking, seen behind the text and saved", async 
 
   // The background of the song as it is.
   await side(page, "Pozadia").click();
-  await expect(page.getByTestId("backgrounds").getByRole("button")).toHaveText(/^1Snow1 slučka/);
+  await expect(page.getByTestId("backgrounds").getByRole("button")).toHaveText(/^1Snow1 obraz/);
   await shows(page, [0, 0, 80]);
   await expect(page.getByTestId("film-state")).toHaveText("Prvé sekundy pozadia.");
   await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
@@ -149,6 +149,77 @@ test("a background is chosen by looking, seen behind the text and saved", async 
   await layers(page).getByTestId("loop-away").click();
   await expect(page.getByTestId("backgrounds").getByRole("button")).toHaveCount(1);
   await shows(page, [192, 96, 0]);
+  expect(heard).toEqual([]);
+});
+
+test("a drawing is chosen like a loop, in the colours of the song", async ({ page, idle }) => {
+  const heard = complaints(page);
+  for (let i = 0; i < 40; i++) {
+    idle.write(`loops/many/Lamp ${i}.png`, await photo(page, "#404040"));
+  }
+  const pictures: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/drawings/")) pictures.push(request.url());
+  });
+  await start(page, idle);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${idle.url}/prepare/900`);
+  await side(page, "Pozadia").click();
+  await layers(page).first().getByTestId("another-loop").click();
+  const drawings = page.getByTestId("drawings").locator("[data-live]");
+  await expect(drawings).toHaveCount(6);
+  for (const image of await drawings.locator("img").all()) {
+    await image.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => image.evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBe(320);
+  }
+  // However many loops there are, a drawing is seen whole.
+  const wall = page.getByTestId("drawings");
+  expect(
+    await wall.evaluate((wall) => wall.scrollHeight - wall.clientHeight),
+    "the drawings are cut off",
+  ).toBeLessThanOrEqual(1);
+  await shows(page, [0, 0, 80]);
+  const aurora = page.locator('[data-live="aurora"]');
+  await aurora.click();
+  await expect(aurora).toHaveAttribute("aria-pressed", "true");
+  await expect(layers(page).first()).toContainText("Polárna žiara");
+  await expect(page.getByTestId("backgrounds").getByRole("button")).toHaveText(/^1Polárna žiara1 obraz/);
+
+  // The colours of the song come into the drawing.
+  /** How red and how blue the whole film is. */
+  const light = () =>
+    page.getByTestId("film").evaluate((film: HTMLCanvasElement) => {
+      const copy = Object.assign(document.createElement("canvas"), { width: 32, height: 18 });
+      const context = copy.getContext("2d")!;
+      context.drawImage(film, 0, 0, 32, 18);
+      const points = context.getImageData(0, 0, 32, 18).data;
+      const sum = (part: number) => points.filter((_, i) => i % 4 === part).reduce((a, b) => a + b, 0);
+      return { red: sum(0), blue: sum(2) };
+    });
+  await side(page, "Vzhľad").click();
+  for (const property of ["glow", "accent"]) {
+    await page.getByTestId(property).locator("input").fill("#0000ff");
+  }
+  await side(page, "Pozadia").click();
+  await expect(async () => {
+    const { red, blue } = await light();
+    expect(blue).toBeGreaterThan(2000);
+    expect(red * 10).toBeLessThan(blue);
+  }).toPass();
+  await layers(page).first().getByTestId("another-loop").click();
+  await expect.poll(() => pictures.filter((url) => url.includes("light=%230000ff")).length).toBe(6);
+
+  // A loop over it, as over another loop.
+  await page.getByTestId("loop-over").click();
+  await tile(page, "Dust - Subtle.png").click();
+  await expect(layers(page)).toHaveCount(2);
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  expect(idle.read("songs/900.toml")).toMatch(
+    /loops = \[\s*\{ live = "aurora" \},\s*\{ file = "Dust - Subtle.png", over = "screen", strength = 0.5 \},?\s*\]/,
+  );
   expect(heard).toEqual([]);
 });
 

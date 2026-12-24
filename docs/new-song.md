@@ -1,14 +1,14 @@
 # A new song, from the setlist to the wall
 
-wall-songs finds the songs of the next event in AbleSet by itself, and shows a song that nobody prepared from its slides in Presenter. Once an hour `scripts/new_songs.py` opens a ticket for every song that lacks more than that. This is how such a ticket is worked. No text of the band goes into the ticket or the repository.
+wall-songs finds the songs of the next event in AbleSet by itself, and shows a song that nobody prepared from its slides in Presenter. Once an hour `scripts/new_songs.py` opens a ticket for every song that lacks more than that. This is how such a ticket is worked. A person begins a song on the page instead, with `Pripraviť zo slajdov` ([`prepare.md`](prepare.md)); then it has a file and gets no ticket. No text of the band goes into the ticket or the repository.
 
 ## 1. Read the texts, and see who starts them
 
 - `event` over MCP says what the song lacks, `slides` gives its slides, `guide` how a song file is written.
 - Does Ableton send notes for its phrases? Look into `logs\notes.<date>.txt` on the songs PC after the song was played: after its note on channel 12 or 10 come phrase notes on channels 14 and 9, or none ([`notes.md`](notes.md)).
-- **With phrase notes:** note n is `number = n + 1`. The texts are those of the clips in Arena's deck, column by column, shorter than the slides. The song needs its line in `decks.toml`.
+- **With phrase notes:** note n is `number = n + 1`. The texts are those of the clips in Arena's deck, column by column, shorter than the slides.
 - **Without them:** `led_by = "presenter"`, one `[[main]]` for every different slide ([`songs.md`](songs.md)).
-- **Both need the line of the song in `decks.toml`.** The note of the song takes the last slide of the song before away and brings the tempo that Ableton taps.
+- **Both need the note of the song.** It takes the last slide of the song before away and brings the tempo that Ableton taps. It finds the song by its number; only a song in another deck needs a line in `decks.toml` ([`notes.md`](notes.md)).
 
 ## 2. Write it
 

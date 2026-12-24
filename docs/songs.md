@@ -204,6 +204,15 @@ Lengths are in heights of a capital letter, so a motion looks the same on a shor
 
 The theme of the event sets everything, a song changes some of it in `[style]`, and `lock` changes it for one phrase: `font`, `weight`, `size`, `capitals`, `colour`, `glow`, `accent`, `outline`, `shadow` (how dark, 0 to 1) and `shadow_colour`. A change in the theme changes every song that does not say otherwise.
 
+What the theme names in `everywhere` is the same in every phrase, also where a song or a `lock` says something else. So a change of the event is made once, no song file is touched, and a name taken off the list gives every song its own look back:
+
+```toml
+name = "Christmas"
+everywhere = ["font", "colour"]
+```
+
+There are `font` (with its `weight`), `size`, `capitals`, `colour`, `glow`, `accent`, `outline` and `shadow` (with its `shadow_colour`). The theme is the file that `theme` in `config.toml` names; without that it is `themes/event.toml`, which the first change makes. The tool `style` gives its text and says which songs have a look of their own, `draw_songs` shows all of them with a theme that is not saved, `write_style` saves it. A person does the same on the page `/prepare/style` ([preparing](prepare.md)).
+
 A wall may show only a part of the picture. `[area]` in the theme says where all text stands, in points of a picture of 1920 x 1080 from its upper left corner; what it does not name stays as it is:
 
 ```toml
@@ -235,10 +244,15 @@ loops = [
     { file = "Gentle Snow - Slow.mov" },
     { file = "Gold Dust - Subtle.mov", over = "screen", strength = 0.5 },
 ]
+
+[[background]]
+number = 2
+loops = [{ live = "waves" }, { live = "stars", over = "screen", strength = 0.6 }]
 ```
 
 - `file` is the name of a loop or a photo, wherever it is in the folders. The tool `loops` finds them by words, with their pace and colour, `show_loops` shows them, `draw_background` shows the whole background, and `behind = 1` in `draw_phrase` puts it behind a text. Always look: the name says little.
-- The first loop fills the picture. The ones after it lie over it with a `strength` from 0 to 1. `over = "screen"` fills only what is dark, so bright places stay as they are. Without it the light is added, which is harder and soon white.
+- `live` is a drawing instead of a file: `aurora`, `waves` and `stars` are calm, `rings`, `rays` and `flight` are for strong passages. It has the colours of the song (`glow`, `accent` and `colour` of its style), goes with its tempo, faster and brighter when the band sounds full, and answers the bass drum and the snare. A change of the style of the event reaches it at once. Prefer it when no loop has the right colour, and mix it with loops as they are mixed with each other. `loops` says what each of them does. They need the second stream as the loops do: without a folder in `[backgrounds]` of `config.toml` there is none.
+- The first one fills the picture. The ones after it lie over it with a `strength` from 0 to 1. `over = "screen"` fills only what is dark, so bright places stay as they are. Without it the light is added, which is harder and soon white.
 - One background goes over to the next one within the beats that `background_fade` in the theme says; 0 is a cut. A loop that two of them have goes on without a break.
 - A background stays until the next one, also over a new song that has none of its own. A song that Presenter leads (`led_by`) begins with its first one.
 

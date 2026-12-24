@@ -22,6 +22,7 @@ pub mod engine;
 pub mod event;
 pub mod files;
 pub mod films;
+pub mod first;
 pub mod gallery;
 pub mod hearing;
 pub mod input;
@@ -43,6 +44,7 @@ pub mod settings;
 pub mod show;
 pub mod stand;
 pub mod switch;
+pub mod takes;
 pub mod tempo;
 #[cfg(test)]
 mod testing;

@@ -358,7 +358,7 @@ pub fn letter_at(word: &str, at: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Over;
+    use crate::{Drawing, Over, What};
 
     fn song(phrases: &str) -> Result<Song, SongError> {
         Song::from_toml(&format!(
@@ -521,9 +521,10 @@ mod tests {
         let two = "[[background]]\nnumber = 1\nloops = [{ file = \"Neon.mov\" }]\n\
                    [[background]]\nnumber = 4\nloops = [\n\
                    { file = \"Neon.mov\", strength = 0.5 },\n\
-                   { file = \"Rain.mov\", over = \"screen\" }]\n";
-        let of = |file: &str, over, strength| crate::Loop {
-            file: file.into(),
+                   { file = \"Rain.mov\", over = \"screen\" }]\n\
+                   [[background]]\nnumber = 5\nloops = [{ live = \"rays\", strength = 0.75 }]\n";
+        let of = |file: &str, over, strength| crate::Light {
+            what: What::File(file.into()),
             over,
             strength,
         };
@@ -535,6 +536,14 @@ mod tests {
                     of("Neon.mov", Over::Add, 0.5),
                     of("Rain.mov", Over::Screen, 1.0),
                 ],
+            ),
+            (
+                5,
+                vec![crate::Light {
+                    what: What::Live(Drawing::Rays),
+                    over: Over::Add,
+                    strength: 0.75,
+                }],
             ),
         ];
         let expected = expected.map(|(number, loops)| Background { number, loops });
@@ -558,6 +567,23 @@ mod tests {
                 "\"../a.mov\" is not the name of a file",
             ),
             (one(3, "{ file = 'C:a' }"), "is not the name of a file"),
+            (
+                one(3, "{ over = \"add\" }"),
+                "it needs either `file` or `live`",
+            ),
+            (
+                one(3, "{ file = \"a.mov\", live = \"rays\" }"),
+                "it needs either `file` or `live`",
+            ),
+            (one(3, "{ live = \"ray\" }"), "unknown variant `ray`"),
+            (
+                one(3, "{ live = \"rays\", speed = 2 }"),
+                "unknown field `speed`",
+            ),
+            (
+                one(3, "{ live = \"rays\", strength = 2 }"),
+                "the strength 2 of \"Lúče\"",
+            ),
             (one(3, "{ file = 'b\\a' }"), "is not the name of a file"),
             (one(3, "{ file = \" \" }"), "is not the name of a file"),
             (

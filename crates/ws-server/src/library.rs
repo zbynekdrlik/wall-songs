@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
 use ws_model::motion::Uses;
-use ws_model::{Background, LedBy, Phrase, Score, Song, Theme};
+use ws_model::{Background, Colours, LedBy, Phrase, Score, Song, Theme};
 use ws_rig::presenter::Presentation;
 
 pub(crate) const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
@@ -121,6 +121,8 @@ pub struct InFile {
     /// and moves.
     pub has_phrases: bool,
     pub backgrounds: Arc<[Background]>,
+    /// Those of the backgrounds that are drawn for it.
+    pub colours: Colours,
 }
 
 impl Index {
@@ -145,6 +147,18 @@ impl Index {
             let mut texts = self.texts.iter();
             texts.find(|(_, text)| number.is_some() && is_it(text))
         })
+    }
+
+    /// The song that the note of a deck asks for. Without a line in the table it has to be a song
+    /// that is here: for one that is not, the slide that is on counts at once.
+    pub fn song_in(&self, deck: u16) -> Option<u16> {
+        let mut texts = self.texts.values();
+        let mut is_here = |song: &u16| {
+            let is_it = |text: &InPresenter| text.presentation.number == Some(*song);
+            self.songs.contains_key(song) || texts.any(is_it)
+        };
+        let usual = || self.decks.usual(deck).filter(&mut is_here);
+        self.decks.song(deck).or_else(usual)
     }
 
     pub fn has_phrases(&self, number: u16) -> bool {
@@ -238,7 +252,9 @@ pub struct Library {
     /// By the id of the presentation.
     texts: BTreeMap<String, Text>,
     folder_problem: Option<String>,
-    theme_file: Option<Watched>,
+    theme_file: Watched,
+    /// The configuration names the file, so it has to be there.
+    theme_named: bool,
     theme: Theme,
     /// What the file of the theme says.
     theme_text: Arc<str>,
@@ -275,7 +291,8 @@ impl Library {
             files: BTreeMap::new(),
             texts: BTreeMap::new(),
             folder_problem: None,
-            theme_file: config.theme.clone().map(Watched::new),
+            theme_file: Watched::new(config.theme_file(root)),
+            theme_named: config.theme.is_some(),
             theme: Theme::from_toml(SAMPLE_THEME).map_err(|e| e.to_string())?,
             theme_text: SAMPLE_THEME.into(),
             theme_problem: None,
@@ -336,7 +353,7 @@ impl Library {
             .map(|(id, text)| {
                 let file = text.presentation.number.and_then(|n| self.file_of(n));
                 let file = file.and_then(|path| self.files[&path].item.song());
-                let (_, motion, by) = self.type_for(&text.presentation, file);
+                let (_, motion, by) = self.type_for(&self.choices, &text.presentation, file);
                 let tuned = tuned(file, by);
                 // The passages belong to the motions of the file: a type that the operator chose
                 // instead of those is meant for the whole song.
@@ -359,14 +376,26 @@ impl Library {
         changed
     }
 
+    /// The motions of a song as long as only its slides are there, and who chose them.
+    pub fn moves_of<'a>(
+        &'a self,
+        choices: &Choices,
+        presentation: &Presentation,
+    ) -> (&'a Uses, ChosenBy) {
+        let file = presentation.number.and_then(|number| self.written(number));
+        let (_, motion, by) = self.type_for(choices, presentation, file);
+        (motion, by)
+    }
+
     /// How a text of Presenter moves: what the operator chose, then what the song file says, then
     /// the first type of the theme. With the name of the type, if it is one, and who said it.
     fn type_for<'a>(
         &'a self,
+        choices: &Choices,
         presentation: &Presentation,
         file: Option<&'a Song>,
     ) -> (Option<&'a str>, &'a Uses, ChosenBy) {
-        let chosen = self.choices.of(&key_of(presentation));
+        let chosen = choices.of(&key_of(presentation));
         let chosen = chosen.map(|(name, alone)| match alone {
             true => (name, ChosenBy::Song),
             false => (name, ChosenBy::All),
@@ -388,8 +417,15 @@ impl Library {
     }
 
     fn look_at_theme(&mut self) -> bool {
-        let Some(news) = self.theme_file.as_mut().and_then(Watched::news) else {
+        let Some(news) = self.theme_file.news() else {
             return false;
+        };
+        let news = match news {
+            // Nobody has made a style for the event yet, or it was taken away again.
+            Err(e) if e.kind() == ErrorKind::NotFound && !self.theme_named => {
+                Ok(SAMPLE_THEME.to_string())
+            }
+            news => news,
         };
         let theme = news.map_err(|e| e.to_string()).and_then(|text| {
             let theme = Theme::from_toml(&text).map_err(|e| e.to_string())?;
@@ -406,9 +442,8 @@ impl Library {
                 }
             }
             Err(e) => {
-                let file = self.theme_file.as_ref();
-                let file = file.map(|file| self.path_name(&file.path));
-                self.theme_problem = Some(told(&file.unwrap_or_default(), &e));
+                let file = self.path_name(&self.theme_file.path);
+                self.theme_problem = Some(told(&file, &e));
             }
         }
         true
@@ -524,6 +559,7 @@ impl Library {
                     has_phrases: song.led_by == LedBy::Notes
                         && !(song.main.is_empty() && song.second.is_empty()),
                     backgrounds: song.background.as_slice().into(),
+                    colours: Colours::of(&self.theme, &song.style),
                 });
             }
         }
@@ -538,7 +574,7 @@ impl Library {
                 .map(|(id, Text { presentation, .. })| {
                     let file = presentation.number.and_then(|n| self.file_of(n));
                     let file = file.and_then(|path| self.files[&path].item.song());
-                    let (kind, _, chosen_by) = self.type_for(presentation, file);
+                    let (kind, _, chosen_by) = self.type_for(&self.choices, presentation, file);
                     let kind = kind.filter(|_| tuned(file, chosen_by).is_empty());
                     let text = InPresenter {
                         presentation: presentation.clone(),
@@ -714,6 +750,11 @@ impl Library {
         self.file_of(number).or(named.map(|(path, _)| path.clone()))
     }
 
+    /// What the file of a song says, when it can be used.
+    pub fn written(&self, number: u16) -> Option<&Song> {
+        self.files[&self.file_of(number)?].item.song()
+    }
+
     /// The song files, for whoever writes them.
     pub fn list(&self) -> Vec<Listed> {
         let files = self.in_folder();
@@ -732,6 +773,21 @@ impl Library {
 
     pub fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// The theme as its file says it.
+    pub fn theme_text(&self) -> &str {
+        &self.theme_text
+    }
+
+    /// The same songs in another style, for looking at them before it is saved.
+    pub fn with_theme(mut self, theme: Theme) -> Library {
+        self.theme = theme;
+        self
+    }
+
+    pub fn fonts(&self) -> &Fonts {
+        &self.fonts
     }
 
     /// Which song is in which deck.
@@ -935,6 +991,22 @@ pub(crate) mod tests {
         assert_eq!(songs, [Some(900), Some(901), None]);
         assert!(refused(&mut library, Want::Unknown).contains("not known"));
         assert!(library.song(&Want::Alone).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_new_song_needs_no_line_for_its_deck() {
+        let root = Root::with_songs("new-song");
+        root.write("songs/167.toml", &song(167, "c"));
+        let mut library = root.open(&Config::default());
+        library.set_texts(&Texts {
+            live: Some(presentation("p", Some(163), &["Haj"])),
+            ..Texts::default()
+        });
+        let index = library.index();
+        // One has a file and the other one only slides. Of song 168 there is nothing here.
+        let songs = [168, 164, 169].map(|deck| index.song_in(deck));
+        assert_eq!(songs, [Some(167), Some(163), None]);
+        assert_eq!(index.song_in(6), Some(900), "a line goes before the rule");
     }
 
     #[test]

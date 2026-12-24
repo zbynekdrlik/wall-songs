@@ -1,8 +1,13 @@
 //! With a root folder of its own and without a graphics card. The texts are public-domain carols.
 
 use super::*;
+use crate::event::Answer;
 use crate::testing::Folder;
+use serde_json::json;
+use std::sync::Mutex;
 use ws_api::prepare::{Block, Change};
+use ws_rig::ableset;
+use ws_rig::presenter::{Page, Presentation};
 
 const SONG: &str = r#"
 number = 900
@@ -36,6 +41,20 @@ fn root(name: &str) -> (Folder, Bench) {
     (root, bench)
 }
 
+/// With what arrived in the queue of the notes.
+fn shared(bench: Bench) -> (Shared, Arc<Mutex<Vec<Input>>>) {
+    let arrived = Arc::new(Mutex::new(Vec::new()));
+    let queue = arrived.clone();
+    let inlet: Inlet = Arc::new(move |one: Arrived| queue.lock().unwrap().push(one.input));
+    let (board, bench) = (Arc::new(Board::default()), Arc::new(bench));
+    let shared = Shared {
+        board,
+        bench,
+        inlet,
+    };
+    (shared, arrived)
+}
+
 fn beats(number: u16, beats: f64) -> Vec<Change> {
     vec![Change {
         number,
@@ -50,6 +69,8 @@ fn draft(version: &str, changes: Vec<Change>) -> Draft {
         before: false,
         changes,
         backgrounds: None,
+        look: None,
+        seen: None,
     }
 }
 
@@ -166,7 +187,13 @@ fn a_film_while_it_is_off_is_told_apart_from_a_mistake() {
         beat: None,
         behind: Behind::default(),
     };
-    let refused = |number| Refused::from(bench.film(&of(number), bench.turn(false)).unwrap_err());
+    let refused = |number| {
+        Refused::from(
+            bench
+                .film(&of(number), None, bench.turn(false))
+                .unwrap_err(),
+        )
+    };
     assert_eq!(refused(1), Refused::Off);
     assert!(matches!(refused(2), Refused::Change(_)));
     let answer = Refused::Off.into_response();
@@ -217,6 +244,7 @@ fn a_phrase_is_looked_at_with_a_change() {
         track: api::Track::Main,
         number,
         behind: Vec::new(),
+        take: None,
     };
     let looked = |question: &Question| looked(&bench, 900, question);
     let now = looked(&question(3, vec![])).unwrap();
@@ -306,7 +334,7 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     root.write("songs/900.toml", &text);
     let song = told(&bench, 900, false).unwrap();
     let lit = |file: &str, over, strength| Lit {
-        file: file.into(),
+        what: api::What::File(file.into()),
         over,
         strength,
     };
@@ -319,6 +347,13 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
         ],
     };
     assert_eq!(now, [expected]);
+
+    // What the page sends is what a song file says.
+    let json = serde_json::to_value(&now[0].loops[1]).unwrap();
+    assert_eq!(json["file"], "Dots.mov");
+    let rays = json!({ "live": "rays", "over": "add", "strength": 1.0 });
+    let rays: Lit = serde_json::from_value(rays).unwrap();
+    assert_eq!(rays.what, api::What::Live("rays".into()));
 
     // A phrase and a background at once.
     now[0].loops[1].strength = 0.25;
@@ -336,13 +371,186 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     };
     let written = changed(&bench, &library, 900, &nothing).unwrap();
     assert_eq!(written, text.replace("beats = 8", "beats = 6"));
+
+    // A drawing instead of a loop.
+    let mut drawn = told(&bench, 900, false).unwrap().backgrounds;
+    drawn[0].loops[0] = rays;
+    let changes = Draft {
+        backgrounds: Some(drawn.clone()),
+        ..nothing
+    };
+    let written = changed(&bench, &library, 900, &changes).unwrap();
+    assert!(written.contains("    { live = \"rays\" },\n"), "{written}");
+    root.write("songs/900.toml", &written);
+    assert_eq!(told(&bench, 900, false).unwrap().backgrounds, drawn);
+}
+
+#[test]
+fn the_look_of_the_song_is_told_and_changed() {
+    let (root, bench) = root("look");
+    let text = SONG.replace(
+        "beats = 4",
+        "beats = 4\nlock = { colour = \"#00ff00\", shadow = 1 }",
+    );
+    root.write("songs/900.toml", &text);
+    let song = told(&bench, 900, false).unwrap();
+    assert_eq!(song.look.look, song.event.look, "it has nothing of its own");
+    assert_eq!(song.look.own, [].into());
+    assert!(!song.fonts.is_empty(), "there is something to choose from");
+    let own = song.phrases.into_iter().map(|phrase| phrase.own);
+    let green = [api::Property::Colour, api::Property::Shadow];
+    assert_eq!(
+        own.collect::<Vec<_>>(),
+        [[].into(), [].into(), green.into()]
+    );
+
+    // A phrase and the look of the song at once.
+    let mut look = song.look;
+    look.look.colour = "#0000ff".into();
+    look.own.insert(api::Property::Colour);
+    let changes = Draft {
+        look: Some(look),
+        ..draft(&version(&text), beats(3, 6.0))
+    };
+    let library = bench.open().unwrap().1;
+    let written = changed(&bench, &library, 900, &changes).unwrap();
+    let phrase = text.replace("beats = 8", "beats = 6");
+    assert_eq!(
+        written,
+        phrase + "\n[style]\ncolour = \"#0000ff\"\n",
+        "only what is different is written"
+    );
+}
+
+/// The event has song 54 with slides, song 7 without them, and 900 with a file and slides.
+fn event(shared: &Shared) {
+    let song = |(number, title, bpm): (u16, &str, f64)| ableset::Song {
+        number,
+        title: title.into(),
+        bpm: Some(bpm),
+        passages: Vec::new(),
+    };
+    let songs = [
+        (7, "Tichá noc", 60.0),
+        (54, "Dobrá novina", 93.0),
+        (900, "Koleda", 120.0),
+    ];
+    let told = ableset::Event {
+        songs: songs.map(song).to_vec(),
+        ..Default::default()
+    };
+    let page = |(i, text): (usize, &str)| Page {
+        id: format!("{i}"),
+        text: text.into(),
+    };
+    let slides = |number| {
+        let texts = ["Nesiem vám noviny", "", "Radujme sa!", "Nesiem vám\nnoviny"];
+        let slides = Presentation {
+            id: format!("id-{number}"),
+            name: format!("{number:03} Dobrá novina"),
+            library: None,
+            number: Some(number),
+            pages: texts.into_iter().enumerate().map(page).collect(),
+        };
+        (number, Some(Arc::new(slides)))
+    };
+    shared.board.event(|desk| {
+        desk.setlist(ableset::Told::Event(told));
+        desk.slides(Answer {
+            slides: [slides(54), slides(900), (7, None)].into(),
+            trouble: None,
+        });
+    });
+}
+
+#[test]
+fn the_look_of_the_event_is_shown_on_its_songs_in_their_order() {
+    let (_root, bench) = root("coming");
+    let (shared, _) = shared(bench);
+    assert_eq!(looks::coming(&shared.board), []);
+    event(&shared);
+    let coming = looks::coming(&shared.board);
+    let coming: Vec<_> = coming
+        .iter()
+        .map(|(number, slides)| (*number, slides.as_ref().map(|slides| slides.pages.len())))
+        .collect();
+    assert_eq!(coming, [(7, None), (54, Some(4)), (900, Some(4))]);
+}
+
+async fn begun(shared: &Shared, number: u16) -> Result<(StatusCode, api::Song), StatusCode> {
+    let answer = begin(State(shared.clone()), Path(number), Json(Begin::Slides)).await;
+    let answer = answer.map(|(status, Json(song))| (status, song));
+    answer.map_err(|refused| refused.into_response().status())
+}
+
+#[tokio::test]
+async fn a_song_begins_with_its_slides_and_moves_as_it_did() {
+    let (root, bench) = root("begin");
+    root.write("live.toml", "type = \"Hravo\"\n");
+    let (shared, arrived) = shared(bench);
+    event(&shared);
+    let (status, song) = begun(&shared, 54).await.unwrap();
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        (song.number, &*song.title, song.bpm),
+        (54, "Dobrá novina", 93.0)
+    );
+    let phrases = song.phrases.iter();
+    let phrases: Vec<_> = phrases.map(|one| (one.number, &*one.text)).collect();
+    assert_eq!(phrases, [(1, "Nesiem vám noviny"), (2, "Radujme sa!")]);
+    // The type that the operator chose for all songs is on the page as the motion of the phrases.
+    let theme = shared.bench.open().unwrap().1.theme().clone();
+    let playful = &theme.type_of("Hravo").unwrap().motion;
+    for phrase in &song.phrases {
+        let names: Vec<_> = phrase.motion.iter().map(|used| &used.name).collect();
+        let expected: Vec<_> = playful.0.iter().map(|used| &used.name).collect();
+        assert_eq!((names, phrase.usual), (expected, true));
+    }
+    assert!(arrived.lock().unwrap().is_empty(), "nothing to take back");
+    // Once there are phrases, nobody writes over them.
+    let file = root.0.join("songs/054.toml");
+    let before = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(begun(&shared, 54).await, Err(StatusCode::CONFLICT));
+    assert_eq!(begun(&shared, 900).await, Err(StatusCode::CONFLICT));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_type_for_this_song_alone_goes_into_its_file_and_is_taken_back() {
+    let (root, bench) = root("begin-own");
+    root.write("live.toml", "[songs]\n54 = \"Silno\"\n");
+    let (shared, arrived) = shared(bench);
+    event(&shared);
+    let (_, song) = begun(&shared, 54).await.unwrap();
+    let theme = shared.bench.open().unwrap().1.theme().clone();
+    let strong = &theme.type_of("Silno").unwrap().motion;
+    assert_eq!(song.phrases[0].motion[0].name, strong.0[0].name);
+    let back = Choose {
+        song: Some("54".into()),
+        name: None,
+    };
+    let arrived = arrived.lock().unwrap();
+    let taken = |one: &Input| matches!(one, Input::Tap(Tap::Type(choose)) if *choose == back);
+    assert!(arrived.len() == 1 && taken(&arrived[0]));
+}
+
+#[tokio::test]
+async fn only_a_song_of_the_event_with_slides_can_begin() {
+    let (root, bench) = root("begin-none");
+    let (shared, _) = shared(bench);
+    let refused = Err(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(begun(&shared, 54).await, refused, "nobody knows the event");
+    event(&shared);
+    for number in [7, 55] {
+        assert_eq!(begun(&shared, number).await, refused);
+        assert!(!root.0.join(format!("songs/{number:03}.toml")).exists());
+    }
 }
 
 #[tokio::test]
 async fn the_page_is_told_whether_it_is_off() {
     let (_root, bench) = root("off");
-    let (board, bench) = (Arc::new(Board::default()), Arc::new(bench));
-    let shared = State(Shared { board, bench });
+    let shared = State(shared(bench).0);
     for (state, off) in [(PowerState::Off, true), (PowerState::On, false)] {
         shared.board.clear(state);
         let Json(told) = songs(shared.clone()).await.unwrap();
@@ -357,8 +565,7 @@ async fn the_small_picture_and_the_film_of_a_loop_are_pictures() {
     crate::testing::film(&path, [16, 16], &[0xf800]);
     let films = bench.films().clone();
     films.look_through(std::slice::from_ref(&root.0), &Default::default());
-    let (board, bench) = (Arc::new(Board::default()), Arc::new(bench));
-    let shared = State(Shared { board, bench });
+    let shared = State(shared(bench).0);
     let jpeg = async |answer: Response| {
         let headers = answer.headers();
         assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg");
@@ -368,26 +575,65 @@ async fn the_small_picture_and_the_film_of_a_loop_are_pictures() {
     jpeg(small(shared.clone(), Path("red.mov".into())).await).await;
     let none = small(shared.clone(), Path("blue.mov".into())).await;
     assert_eq!(none.status(), StatusCode::NOT_FOUND);
-    let turn = Query(Turn { wait: false });
-    jpeg(film_behind(shared, turn, Json(vec![])).await.unwrap()).await;
+    let turn = Turn { wait: false };
+    let alone = Alone {
+        bpm: 90.0,
+        colours: named(),
+        ..Alone::default()
+    };
+    let film = async |alone| film_behind(shared.clone(), Query(Turn { ..turn }), Json(alone)).await;
+    jpeg(film(alone.clone()).await.unwrap()).await;
+    let no_tempo = Alone {
+        bpm: 0.0,
+        ..alone.clone()
+    };
+    let refused = film(no_tempo).await.unwrap_err();
+    assert_eq!(refused, "the tempo is 0 beats a minute".to_string().into());
+    let no_colour = Alone {
+        colours: api::Colours::default(),
+        ..alone
+    };
+    let refused = film(no_colour).await.unwrap_err();
+    let why = "a colour is written as #rrggbb, not \"\"".to_string();
+    assert_eq!(refused, why.into());
+
+    let of = async |name: &str| drawing(shared.clone(), Path(name.into()), Query(named())).await;
+    jpeg(of("waves").await.unwrap()).await;
+    assert_eq!(of("nothing").await.unwrap().status(), StatusCode::NOT_FOUND);
 }
 
 #[test]
 fn what_the_page_shows_behind_is_a_background_or_nothing() {
     let one = Lit {
-        file: "Neon.mov".into(),
+        what: api::What::File("Neon.mov".into()),
         strength: 1.0,
         ..Lit::default()
     };
-    assert_eq!(lit(&[]), Ok(vec![]));
-    assert_eq!(lit(&vec![one.clone(); 4]).map(|loops| loops.len()), Ok(4));
-    let refused = |loops: &[Lit]| lit(loops).unwrap_err();
+    assert_eq!(lights(&[]), Ok(vec![]));
+    assert_eq!(lights(&vec![one.clone(); 4]).map(|all| all.len()), Ok(4));
+    let refused = |all: &[Lit]| lights(all).unwrap_err();
     let too_many = "it needs one to 4 loops".to_string();
     assert_eq!(refused(&vec![one.clone(); 5]), too_many.into());
     let path = Lit {
-        file: "../config.toml".into(),
-        ..one
+        what: api::What::File("../config.toml".into()),
+        ..one.clone()
     };
     let no_name = "\"../config.toml\" is not the name of a file".to_string();
     assert_eq!(refused(&[path]), no_name.into());
+    let nobody = Lit {
+        what: api::What::Live("ray".into()),
+        ..one
+    };
+    let unknown = "there is no drawing \"ray\"".to_string();
+    assert_eq!(refused(&[nobody]), unknown.into());
+}
+
+/// Colours as the page sends them.
+fn named() -> api::Colours {
+    let [light, second, letters] = ["#ff8000", "#00ff00", "#ffffff"].map(String::from);
+    api::Colours {
+        light,
+        second,
+        letters,
+    }
 }

@@ -1,6 +1,7 @@
-//! The loops that a person chooses a background from.
+//! The loops and drawings that a person chooses a background from.
 
-use ws_api::prepare::{LoopFile, Loops, Pace, Shade};
+use ws_api::prepare::{Colours, LoopFile, Loops, Pace, Shade, What};
+use ws_model::Drawing;
 
 /// What somebody looks for. Without anything it is every loop.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -25,6 +26,31 @@ impl Search {
     }
 }
 
+/// What a person calls a light of a background.
+pub fn name(what: &What) -> &str {
+    match what {
+        What::File(file) => short(file),
+        What::Live(name) => match Drawing::named(name) {
+            Some(drawing) => drawing.label(),
+            None => name,
+        },
+    }
+}
+
+/// Where the small picture of a drawing in these colours is.
+pub fn drawn(name: &str, colours: &Colours) -> String {
+    let Colours {
+        light,
+        second,
+        letters,
+    } = colours;
+    let [name, light, second, letters] = [name, light, second, letters].map(encoded);
+    let version = env!("CARGO_PKG_VERSION");
+    format!(
+        "/api/prepare/drawings/{name}?light={light}&second={second}&letters={letters}&v={version}"
+    )
+}
+
 /// The file with this name, in whatever letters.
 pub fn find<'a>(loops: &'a Loops, name: &str) -> Option<&'a LoopFile> {
     let name = name.to_lowercase();
@@ -42,12 +68,12 @@ pub fn picture(file: &LoopFile) -> Option<String> {
 }
 
 /// A name as a part of an address.
-fn encoded(name: &str) -> String {
+fn encoded(name: impl AsRef<str>) -> String {
     let byte = |byte: u8| match byte {
         b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => char::from(byte).into(),
         _ => format!("%{byte:02X}"),
     };
-    name.bytes().map(byte).collect()
+    name.as_ref().bytes().map(byte).collect()
 }
 
 /// What a person calls it: without the kind of the file, its size and its pace, which those who
@@ -122,6 +148,23 @@ mod tests {
         let one = find(&loops, "GLITTER blue - fast.MOV").unwrap();
         assert_eq!(one.name, blue);
         assert_eq!(find(&loops, "glitter"), None);
+    }
+
+    #[test]
+    fn a_light_has_a_name_that_a_person_knows() {
+        let file = What::File("Glitter Gold 02 - Slow.mov".into());
+        assert_eq!(name(&file), "Glitter Gold 02");
+        assert_eq!(name(&What::Live("rays".into())), "Lúče");
+        assert_eq!(name(&What::Live("newer".into())), "newer");
+        let colours = Colours {
+            light: "#0010ff".into(),
+            second: "#ff0000".into(),
+            letters: "#ffffff".into(),
+        };
+        let address =
+            "/api/prepare/drawings/rays?light=%230010ff&second=%23ff0000&letters=%23ffffff&v=";
+        let drawn = drawn("rays", &colours);
+        assert!(drawn.starts_with(address) && drawn.len() > address.len());
     }
 
     #[test]

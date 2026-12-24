@@ -2,7 +2,11 @@
 
 use super::*;
 use ws_api::Readiness;
-use ws_api::prepare::{Change, Draft, ELSEWHERE, Kind, Looked, Question, Song, Songs, Track, film};
+use ws_api::prepare::takes::{LACK, Lack, Take, Takes};
+use ws_api::prepare::{
+    Change, Draft, ELSEWHERE, EventStyle, Kind, Looked, Poster, Posters, Question, Song, Songs,
+    Track, film,
+};
 
 const JSON: &str = "application/json";
 
@@ -53,14 +57,20 @@ impl Answer {
     }
 }
 
-/// One question. The body is sent as it is, also when it is no JSON.
+/// A question about the songs.
 fn ask(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
+    let path = format!("/songs{path}");
+    ask_for(service, method, &path, kind, body)
+}
+
+/// One question. The body is sent as it is, also when it is no JSON.
+fn ask_for(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
     let mut connection = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
     connection.set_read_timeout(Some(PATIENCE)).unwrap();
     let length = body.len();
     write!(
         connection,
-        "{method} /api/prepare/songs{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+        "{method} /api/prepare{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
          Content-Type: {kind}\r\nContent-Length: {length}\r\n\r\n{body}"
     )
     .unwrap();
@@ -101,6 +111,8 @@ fn beats(version: &str, beats: f64) -> Draft {
         before: false,
         changes: vec![change],
         backgrounds: None,
+        look: None,
+        seen: None,
     }
 }
 
@@ -111,6 +123,7 @@ fn question(draft: Draft) -> Question {
         track: Track::Main,
         number: 1,
         behind: Vec::new(),
+        take: None,
     }
 }
 
@@ -172,6 +185,8 @@ fn a_song_is_changed_by_hand_and_everything_else_stays() {
         before: true,
         changes: vec![],
         backgrounds: None,
+        look: None,
+        seen: None,
     };
     let again: Song = save(&back).read();
     assert_eq!(file(), WORKED);
@@ -214,6 +229,148 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
     assert!(film(other).body != first.body);
 }
 
+/// Song 902 in a recording of eight seconds: its first phrase after one second, and half a
+/// second before the recording ends.
+fn played(root: &Root) {
+    for folder in ["logs", "recordings"] {
+        std::fs::create_dir_all(root.path.join(folder)).unwrap();
+    }
+    root.write("decks.toml", "6 = 902");
+    let notes = "2026-12-22T17:59:50Z 12 4 100\n2026-12-22T18:00:01Z 14 0 100\n\
+                 2026-12-22T18:00:07.5Z 14 0 100";
+    root.write("logs/notes.2026-12-22.txt", notes);
+    for (name, height) in [("", 0.25), (".motions", 0.5)] {
+        let name = format!("recordings/2026-12-22T18-00-00.000000Z{name}.wav");
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut file = hound::WavWriter::create(root.path.join(name), spec).unwrap();
+        for i in 0..2 * 8 * 48_000 {
+            let wave = (f64::from(i / 2) / 48_000.0 * 60.0 * std::f64::consts::TAU).sin();
+            file.write_sample((height * wave * 8_388_607.0) as i32)
+                .unwrap();
+        }
+        file.finalize().unwrap();
+    }
+}
+
+#[test]
+fn songs_are_seen_in_a_style_that_is_not_saved() {
+    let root = root("looks");
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let style: EventStyle = ask_for(&service, "GET", "/style", JSON, "").read();
+    let first = Poster {
+        song: 902,
+        track: Track::Main,
+        phrase: 1,
+    };
+    let look = |colour: &str| {
+        let mut style = style.style.clone();
+        style.look.colour = colour.into();
+        let phrases = vec![first, Poster { phrase: 2, ..first }];
+        let question = json(&Posters { style, phrases });
+        ask_for(&service, "POST", "/style/look", JSON, &question)
+    };
+    let white = look("#ffffff");
+    assert!(white.is(200), "{} {}", white.head, white.text());
+    assert_eq!(white.fact(film::COUNT), 2);
+    assert!(white.body.starts_with(&[0xff, 0xd8]), "a JPEG");
+    assert!(white.body != look("#0000ff").body);
+
+    // The names of the fonts are written in their own letters.
+    assert!(!style.fonts.is_empty());
+    for one in &style.fonts {
+        let font = ask_for(&service, "GET", &format!("/fonts/{}", one.file), JSON, "");
+        assert!(font.is(200), "{}: {}", one.family, font.head);
+        assert!(
+            font.head.contains("content-type: font/sfnt"),
+            "{}",
+            font.head
+        );
+        assert!(font.body.starts_with(&[0, 1, 0, 0]), "{}", one.family);
+    }
+    assert!(ask_for(&service, "GET", "/fonts/none", JSON, "").is(404));
+}
+
+#[test]
+fn a_film_has_the_sound_of_a_place_in_a_recording() {
+    let root = root("sound");
+    // With the bass drum.
+    let punch = WORKED.replace("[\"land\"]", "[\"punch\"]");
+    root.write("songs/902.toml", &punch);
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let song: Song = get(&service, "/902").read();
+    let takes = || get(&service, "/902/takes").read::<Takes>().phrases;
+    let lacks: Vec<_> = takes().iter().map(|taken| taken.lack).collect();
+    assert_eq!(lacks, [Some(Lack::Song); 2]);
+
+    played(&root);
+    let takes = takes();
+    assert_eq!((takes[1].number, takes[1].lack), (2, Some(Lack::Phrase)));
+    let [first, last] = takes[0].places[..] else {
+        panic!("{:?}", takes[0]);
+    };
+    assert_eq!((first.second, last.second), (11.0, 17.5));
+    let asked = |path: &str, take: Option<Take>, draft: Draft| {
+        let question = Question {
+            take: take.map(|take| take.at),
+            ..question(draft)
+        };
+        ask(&service, "POST", path, JSON, &json(&question))
+    };
+    let same = || beats(&song.version, 2.0);
+    let film = asked("/902/film", Some(first), same());
+    assert_eq!(film.fact(film::COUNT), 25);
+    assert!(!film.head.contains(LACK), "{}", film.head);
+    assert!(film.body != asked("/902/film", None, same()).body);
+
+    let sound = asked("/902/sound", Some(first), same());
+    assert!(sound.is(200), "{} {}", sound.head, sound.text());
+    assert!(sound.head.contains("content-type: audio/wav"));
+    assert!(sound.head.contains("cache-control: no-store"));
+    let wav = hound::WavReader::new(&*sound.body).unwrap();
+    assert_eq!((wav.spec().sample_rate, wav.duration()), (48_000, 48_000));
+    // A draft may be longer, and the sound with it.
+    let longer = asked("/902/sound", Some(first), beats(&song.version, 3.0));
+    let wav = hound::WavReader::new(&*longer.body).unwrap();
+    // One and a half seconds are 38 pictures.
+    assert_eq!(wav.duration(), 38 * 1_920);
+
+    // Where there is no sound, there is a film with a made-up drum, and the reason.
+    let lack = |answer: &Answer, lack: &str| {
+        let line = format!("{LACK}: \"{lack}\"");
+        assert!(answer.head.contains(&line), "{}", answer.head);
+    };
+    let film = asked("/902/film", Some(last), same());
+    assert_eq!(film.fact(film::COUNT), 25);
+    lack(&film, "end");
+    let sound = asked("/902/sound", Some(last), same());
+    assert!(sound.is(422), "{}", sound.head);
+    lack(&sound, "end");
+    let mut other = same();
+    other.changes[0].text = Some("Haj".into());
+    let words = asked("/902/sound", Some(first), other);
+    assert!(words.is(422), "{}", words.head);
+    lack(&words, "words");
+    let nowhere = asked("/902/sound", None, same());
+    assert!(nowhere.is(422) && !nowhere.head.contains(LACK));
+    assert_eq!(nowhere.text(), "the question names no place of a recording");
+
+    // The version before has the words that were sung, the one of today has not.
+    let kept = "songs/902.toml.2026-12-23T00-00-00.000000Z";
+    root.write(kept, &punch);
+    root.write("songs/902.toml", &punch.replace("Radujme sa!", "Haj"));
+    let first = |path: &str| get(&service, path).read::<Takes>().phrases.swap_remove(0);
+    assert_eq!(first("/902/takes").lack, Some(Lack::Words));
+    let before = first("/902/takes?before=true");
+    assert_eq!((before.lack, before.places.len()), (None, 2));
+}
+
 #[test]
 fn the_card_is_open_before_somebody_asks_for_a_film() {
     // Opening it holds up the picture on the wall, so it is done at once after the start. The
@@ -237,7 +394,7 @@ fn the_card_is_open_before_somebody_asks_for_a_film() {
 fn the_wall_goes_on_while_a_film_is_drawn() {
     let root = root("beside");
     let mut service = root.start();
-    let first = service.until(|s| s.engine.pictures > 0).engine;
+    service.until(|s| s.engine.pictures > 0);
     let song: Song = get(&service, "/902").read();
     // Four seconds are 100 pictures.
     let question = json(&question(beats(&song.version, 8.0)));
@@ -246,13 +403,17 @@ fn the_wall_goes_on_while_a_film_is_drawn() {
     // The counters are told once a second.
     let told = service.status().unwrap().engine.pictures;
     let last = service.until(|s| s.engine.pictures > told).engine;
-    // The log says how long the card had work for the film. If it had none for the wall
-    // meanwhile, all pictures of that time would have come too late.
+    // The log says how long the card had work for the film. If the wall had to wait for all of
+    // it, one of its pictures would have taken as long. How many are late says more about the
+    // computer of the test: a software card is slow for both.
     let log = logged(&root.path, "a film was drawn");
     let (_, drawn) = log.split_once("drawn_ms=").unwrap();
-    let drawn: u64 = drawn.split(' ').next().unwrap().parse().unwrap();
-    let [late, all] = [last.late - first.late, drawn * u64::from(last.fps) / 1000];
-    assert!(3 * late < 2 * all, "{late} of {all} pictures were late");
+    let drawn: f32 = drawn.split(' ').next().unwrap().parse().unwrap();
+    let longest = last.draw.max;
+    assert!(
+        2.0 * longest < drawn,
+        "{longest} ms for one picture in {drawn} ms"
+    );
 }
 
 #[test]
@@ -268,6 +429,7 @@ fn what_is_no_change_of_a_song_is_refused() {
         ("PUT", "/902", &good),
         ("POST", "/902/look", &asked),
         ("POST", "/902/film", &asked),
+        ("POST", "/902/sound", &asked),
     ] {
         let stranger = ask(&service, method, path, "text/plain", body);
         assert!(stranger.is(415), "{path}: {}", stranger.head);
@@ -278,6 +440,7 @@ fn what_is_no_change_of_a_song_is_refused() {
         assert!(empty.is(422), "{path}: {}", empty.head);
     }
     assert!(get(&service, "/903").is(404));
+    assert!(get(&service, "/903/takes").is(404));
     // Songs have numbers, not paths.
     for path in ["/..%2Fconfig", "/902.toml", "/-1", "/70000"] {
         assert!(get(&service, path).is(400), "{path}");

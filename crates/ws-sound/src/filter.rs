@@ -70,7 +70,7 @@ impl Filter {
         )
     }
 
-    fn pass(&mut self, sample: f64) -> f64 {
+    pub fn pass(&mut self, sample: f64) -> f64 {
         let out = self.b[0] * sample + self.before[0];
         self.before[0] = rest(self.b[1] * sample - self.a[0] * out + self.before[1]);
         self.before[1] = rest(self.b[2] * sample - self.a[1] * out);
@@ -81,8 +81,12 @@ impl Filter {
 /// Everything between two pitches, steep on both sides.
 pub fn between(from: f64, to: f64, rate: f64) -> Vec<Filter> {
     let above = HALVES.map(|q| Filter::above(from, q, rate));
-    let below = HALVES.map(|q| Filter::below(to, q, rate));
-    above.into_iter().chain(below).collect()
+    above.into_iter().chain(under(to, rate)).collect()
+}
+
+/// Everything under a pitch, as steep.
+pub fn under(to: f64, rate: f64) -> [Filter; 2] {
+    HALVES.map(|q| Filter::below(to, q, rate))
 }
 
 /// How the ear hears the whole: less of the deep bass, a little more of the high tones
@@ -137,11 +141,10 @@ impl Bass {
     pub fn new(from: f64, to: f64, milliseconds: f64, rate: f64) -> Bass {
         let q = 1.0 / SQRT_2;
         let middle = (from * to).sqrt();
-        let below = HALVES.map(|q| Filter::below(to, q, rate));
         Bass {
             band: [Filter::above(from, q, rate)]
                 .into_iter()
-                .chain(below)
+                .chain(under(to, rate))
                 .collect(),
             height: Filter::below(middle, q, rate),
             speed: Filter::around(middle, q, rate),

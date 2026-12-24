@@ -1,0 +1,395 @@
+//! With recordings, notes and songs made up by hand. The texts are public-domain carols.
+
+use super::*;
+use crate::bench::{Bench, parse};
+use crate::testing::{Folder, tone};
+
+/// Half a second a beat. The third passage of eight beats has motions of its own.
+const SONG: &str = r#"
+number = 900
+title = "Koleda"
+bpm = 120
+[[part]]
+from = 16
+to = 24
+motion = []
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+beats = 4
+[[main]]
+number = 2
+text = "Radujme sa!"
+[[second]]
+number = 1
+text = "Veseľme sa!"
+"#;
+
+/// Song 900 from ten seconds before the recording of 18:00 on.
+const NOTES: &str = "\
+2026-12-22T17:59:50Z 12 4 100  # deck 6
+2026-12-22T17:59:58Z 14 0 100  # main 1
+2026-12-22T18:00:01.5Z 14 0 100  # main 1
+2026-12-22T18:00:04Z 14 1 100  # main 2
+2026-12-22T18:00:04.25Z at 900 16.5 120
+2026-12-22T18:00:07.5Z 14 0 100  # main 1
+2026-12-22T18:00:12Z 14 1 100  # main 2
+";
+
+/// What the hall hears in this second of a recording: every one is as loud as no other.
+fn loud(second: usize) -> f32 {
+    0.02 * (second + 1) as f32
+}
+
+struct Site {
+    folder: Folder,
+    bench: Bench,
+}
+
+impl Site {
+    fn new(name: &str) -> Site {
+        let folder = Folder::new(&format!("takes-{name}"));
+        folder.write("songs/900.toml", SONG);
+        folder.write("decks.toml", "6 = 900\n7 = 901");
+        folder.write("logs/notes.2026-12-22.txt", NOTES);
+        let bench = Bench::new(folder.0.clone());
+        Site { folder, bench }
+    }
+
+    fn sound(&self, name: &str, samples: &[f32]) {
+        let name = format!("recordings/2026-12-{name}");
+        // For its folder.
+        self.folder.write(&name, "");
+        self.folder.write_sound(&name, samples);
+    }
+
+    /// A recording with a deep tone from the fifth second on for the motions.
+    fn record(&self, name: &str, seconds: usize) {
+        let hall = (0..seconds).flat_map(|second| vec![loud(second); 48_000]);
+        self.sound(&format!("{name}Z.wav"), &hall.collect::<Vec<_>>());
+        self.sound(&format!("{name}Z.motions.wav"), &tone(5.0, seconds as f64));
+    }
+
+    fn song(&self) -> Song {
+        parse(&self.bench.read(900, 0).unwrap()).unwrap()
+    }
+
+    /// For each phrase the times after 18:00 at which it began, or why there is none.
+    fn list(&self) -> Vec<Result<Vec<f64>, Lack>> {
+        let told = self.takes().phrases.into_iter().map(|taken| {
+            let places = taken.places.iter();
+            let places = places.map(|take| (take.at - micros(at(0.0))) as f64 / 1e6);
+            match taken.lack {
+                Some(lack) => Err(lack),
+                None => Ok(places.collect()),
+            }
+        });
+        told.collect()
+    }
+
+    fn takes(&self) -> Told {
+        let library = self.bench.open().unwrap().1;
+        self.bench.takes().list(&library, &self.song())
+    }
+
+    /// A phrase of the main track by its place in the file, played so many seconds after 18:00.
+    fn hear(&self, song: &Song, place: usize, seconds: f64) -> Result<Played, Lack> {
+        let library = self.bench.open().unwrap().1;
+        let phrase = (Track::Main, &song.main[place]);
+        let moment = micros(at(seconds));
+        let takes = self.bench.takes();
+        let played = takes.hear(&library, song, phrase, moment, || true)?;
+        Ok(played.expect("somebody waits for it"))
+    }
+}
+
+/// So many seconds after 18:00.
+fn at(seconds: f64) -> SystemTime {
+    let start = ws_wire::file::stamped("2026-12-22T18-00-00.000000Z").unwrap();
+    SystemTime::from(start) + Duration::from_secs_f64(seconds)
+}
+
+/// The left side of a WAV file.
+fn left(wav: &[u8]) -> Vec<f32> {
+    let samples = hound::WavReader::new(wav).unwrap().into_samples::<i16>();
+    let left = samples.step_by(2).map(|sample| f32::from(sample.unwrap()));
+    left.map(|sample| sample / 32_767.0).collect()
+}
+
+#[test]
+fn every_phrase_is_told_with_its_places_in_the_newest_recording_of_the_song() {
+    let site = Site::new("list");
+    let nowhere = vec![Err(Lack::Song); 3];
+    assert_eq!(site.list(), nowhere, "there is no recording");
+    // Two that are of no use: before the song, and of a day without notes.
+    site.record("22T17-00-00.000000", 20);
+    site.record("24T18-00-00.000000", 20);
+    assert_eq!(site.list(), nowhere);
+
+    site.record("22T18-00-00.000000", 20);
+    let expected = [Ok(vec![1.5, 7.5]), Ok(vec![4.0, 12.0]), Err(Lack::Phrase)];
+    assert_eq!(site.list(), expected);
+    let takes = site.takes().phrases;
+    let tracks: Vec<_> = takes.iter().map(|one| (one.track, one.number)).collect();
+    assert_eq!(
+        tracks,
+        [(Named::Main, 1), (Named::Main, 2), (Named::Second, 1)]
+    );
+    let facts = |place: usize| {
+        let places = takes[place].places.iter();
+        let facts = places.map(|take| (take.second, take.faster, take.passage));
+        facts.collect::<Vec<_>>()
+    };
+    // Before AbleSet has told where it is, the song goes on from its note.
+    assert_eq!(facts(0), [(11.5, 1.0, false), (11.5, 1.0, true)]);
+    assert_eq!(facts(1), [(8.0, 1.0, true), (16.0, 1.0, false)]);
+
+    // A recording goes up to its end and no further.
+    site.record("22T18-00-00.000000", 12);
+    assert_eq!(site.list()[1], Ok(vec![4.0]));
+    // Another song in a newer one does not matter, this song does.
+    site.folder
+        .write("logs/notes.2026-12-23.txt", "2026-12-23T18:00:02Z 12 5 100");
+    site.record("23T18-00-00.000000", 5);
+    assert_eq!(site.list()[1], Ok(vec![4.0]));
+    let again = "2026-12-23T18:00:02Z 12 4 100\n2026-12-23T18:00:03Z 9 0 100";
+    site.folder.write("logs/notes.2026-12-23.txt", again);
+    let day = 24.0 * 3600.0;
+    let expected = [Err(Lack::Phrase), Err(Lack::Phrase), Ok(vec![day + 3.0])];
+    assert_eq!(site.list(), expected);
+}
+
+#[test]
+fn a_phrase_that_had_other_words_is_not_taken_for_the_one_of_today() {
+    let site = Site::new("words");
+    site.record("22T18-00-00.000000", 20);
+    let before = SONG
+        .replace("Radujme sa!", "Haj, haj")
+        .replace("Pán", "pán!");
+    // Corrected between the two places of phrase 2: the first one still had the old words.
+    let kept = "songs/900.toml.2026-12-22T18-00-10.000000Z";
+    site.folder.write(kept, &before);
+    let expected = [Ok(vec![1.5, 7.5]), Ok(vec![12.0]), Err(Lack::Phrase)];
+    assert_eq!(site.list(), expected, "only the words count");
+    let kept = "songs/900.toml.2026-12-23T00-00-00.000000Z";
+    site.folder.write(kept, &before);
+    assert_eq!(site.list()[1], Err(Lack::Words));
+    let song = site.song();
+    let heard = site.hear(&song, 1, 12.0);
+    assert_eq!(heard.err(), Some(Lack::Words));
+    // A draft with those words is what was sung.
+    let draft = parse(&before).unwrap();
+    assert!(site.hear(&draft, 1, 12.0).is_ok());
+}
+
+#[test]
+fn a_song_of_presenter_is_found_by_the_words_of_its_slides() {
+    let site = Site::new("slides");
+    let song = SONG.replace("bpm", "led_by = \"presenter\"\nbpm");
+    // Presenter shows one text at a time.
+    let song_text = song.replace("[[second]]\nnumber = 1", "[[main]]\nnumber = 3");
+    site.folder.write("songs/900.toml", &song_text);
+    let notes = "2026-12-22T17:59:00Z text 900 Koleda\n2026-12-22T18:00:01Z text 900 \n\
+                 2026-12-22T18:00:02Z text 900 RADUJME sa\n2026-12-22T18:00:05Z text 900\n\
+                 2026-12-22T18:00:08Z text 900 Veseľme sa!";
+    site.folder.write("logs/notes.2026-12-22.txt", notes);
+    site.record("22T18-00-00.000000", 20);
+    let expected = [Err(Lack::Phrase), Ok(vec![2.0]), Ok(vec![8.0])];
+    assert_eq!(site.list(), expected);
+    let song = site.song();
+    let played = site.hear(&song, 1, 2.0).unwrap();
+    assert_eq!(played.length, 3.0, "until the next slide");
+    // Text that is not saved yet, and the same when it is.
+    let draft = parse(&std::fs::read_to_string(site.folder.0.join("songs/900.toml")).unwrap());
+    let mut draft = draft.unwrap();
+    draft.main[1].text = "Haj, haj".into();
+    let heard = site.hear(&draft, 1, 2.0);
+    assert_eq!(heard.err(), Some(Lack::Words));
+    let kept = "songs/900.toml.2026-12-23T00-00-00.000000Z";
+    site.folder.write(kept, &song_text);
+    site.folder.write(
+        "songs/900.toml",
+        &song_text.replace("Radujme sa!", "Haj, haj"),
+    );
+    let expected = [Err(Lack::Phrase), Err(Lack::Words), Ok(vec![8.0])];
+    assert_eq!(site.list(), expected);
+    // The other way round: Presenter showed the words of today when the song still had others.
+    let changed = song_text.replace("Radujme sa!", "Haj, haj");
+    site.folder.write(kept, &changed);
+    site.folder.write("songs/900.toml", &song_text);
+    assert_eq!(site.list()[1], Ok(vec![2.0]));
+    // Only an empty slide came: that is no song.
+    let empty = "2026-12-22T18:00:01Z text 900";
+    site.folder.write("logs/notes.2026-12-22.txt", empty);
+    assert_eq!(site.list(), vec![Err(Lack::Song); 3]);
+}
+
+#[test]
+fn a_phrase_sounds_as_it_did_at_its_place() {
+    let site = Site::new("hear");
+    site.record("22T18-00-00.000000", 20);
+    let song = site.song();
+    let folder = site.folder.0.join("recordings");
+    let whole = folder.join("2026-12-22T18-00-00.000000Z.motions.wav");
+    let whole = Recorded::read(&whole).unwrap();
+
+    let first = site.hear(&song, 0, 1.5).unwrap();
+    assert_eq!((first.length, first.beat, first.faster), (2.0, None, 1.0));
+    let sounds = |played: &Played, seconds| played.sounds(seconds).map(|sound| sound.low);
+    assert_eq!(sounds(&first, 1.0), [0.0; 2]);
+    let wav = left(&first.wav().unwrap());
+    assert_eq!(wav.len(), 96_000);
+    let is_loud = |sample: f32, second| (sample - loud(second)).abs() < 1e-3;
+    assert!(is_loud(wav[0], 1) && is_loud(wav[23_999], 1) && is_loud(wav[24_000], 2));
+    assert!(is_loud(wav[95_999], 3));
+
+    // Without a length of its own it is on until the next one. AbleSet told the beat later.
+    let second = site.hear(&song, 1, 4.0).unwrap();
+    assert_eq!((second.length, second.beat), (3.5, Some(16.0)));
+    for seconds in [0.0, 0.5, 1.01, 1.02, 3.4] {
+        let at = [4.0 + seconds, 4.0 + seconds - SHUTTER];
+        assert_eq!(
+            second.sounds(seconds),
+            at.map(|at| whole.at(at)),
+            "{seconds}"
+        );
+    }
+    assert!(sounds(&second, 2.0)[0] > 0.9);
+    assert_eq!(
+        left(&second.wav().unwrap()).len(),
+        88 * 1_920,
+        "whole pictures"
+    );
+    // Nothing came after the last one, so it is as long as one alone: 8 beats.
+    let last = site.hear(&song, 1, 12.0).unwrap();
+    assert_eq!(last.length, 4.0);
+
+    // There is no such place, neither for this phrase nor at all.
+    for seconds in [1.5, 5.0] {
+        let heard = site.hear(&song, 1, seconds);
+        assert_eq!(heard.err(), Some(Lack::Phrase));
+    }
+}
+
+#[test]
+fn a_phrase_far_in_a_recording_is_heard_after_what_was_before_it() {
+    let site = Site::new("far");
+    let notes = "2026-12-22T18:00:00Z 12 4 100\n2026-12-22T18:00:00Z 14 0 100\n\
+                 2026-12-22T18:01:10Z 14 1 100";
+    site.folder.write("logs/notes.2026-12-22.txt", notes);
+    // Quiet at first; what the hearing gets used to is in the minute before the phrase.
+    let mut motions = tone(0.0, 80.0);
+    motions.iter_mut().take(5 * 48_000).for_each(|s| *s = 0.0);
+    site.sound("22T18-00-00.000000Z.wav", &vec![0.1; 80 * 48_000]);
+    site.sound("22T18-00-00.000000Z.motions.wav", &motions);
+    let song = site.song();
+    let played = site.hear(&song, 1, 70.0).unwrap();
+    let path = site
+        .folder
+        .0
+        .join("recordings/2026-12-22T18-00-00.000000Z.motions.wav");
+    let cut = |from, to| ws_sound::Cut {
+        file: path.clone(),
+        from,
+        to,
+    };
+    let expected = Recorded::of(&[cut(10.0, 80.0)]).unwrap();
+    for seconds in [0.0, 1.0, 3.9] {
+        assert_eq!(played.sounds(seconds)[0], expected.at(60.0 + seconds));
+    }
+    // Before the first one there is nothing.
+    let first = site.hear(&song, 0, 0.0).unwrap();
+    assert_eq!(first.wav().unwrap().len(), 44 + 2 * 4 * 48_000);
+}
+
+#[test]
+fn a_song_that_goes_over_midnight_is_known_by_the_notes_of_the_day_before() {
+    let site = Site::new("midnight");
+    let before = "2026-12-22T23:59:50Z 12 4 100";
+    site.folder.write("logs/notes.2026-12-22.txt", before);
+    site.folder
+        .write("logs/notes.2026-12-23.txt", "2026-12-23T00:00:02Z 14 0 100");
+    site.record("23T00-00-00.000000", 5);
+    let takes = site.takes().phrases;
+    assert_eq!(takes[0].places.len(), 1);
+    assert_eq!(takes[0].places[0].second, 12.0);
+}
+
+#[test]
+fn a_song_that_was_played_faster_has_a_shorter_film() {
+    let site = Site::new("faster");
+    let mut notes = String::from("2026-12-22T17:59:50Z 12 4 100\n");
+    for tap in 0..8 {
+        notes += &format!("2026-12-22T17:59:5{:.1}Z 1 69 100\n", f64::from(tap) * 0.4);
+    }
+    notes += "2026-12-22T18:00:01Z 14 0 100\n2026-12-22T18:00:04Z 14 1 100";
+    site.folder.write("logs/notes.2026-12-22.txt", &notes);
+    site.record("22T18-00-00.000000", 20);
+    let takes = site.takes().phrases;
+    assert!((takes[0].places[0].faster - 1.25).abs() < 1e-3);
+    let song = site.song();
+    let played = site.hear(&song, 0, 1.0).unwrap();
+    assert!((played.faster - 1.25).abs() < 1e-3);
+    assert!((played.length - 1.6).abs() < 1e-3, "{}", played.length);
+    let alone = site.hear(&song, 1, 4.0).unwrap();
+    assert!((alone.length - 3.2).abs() < 1e-3, "{}", alone.length);
+}
+
+#[test]
+fn what_cannot_be_heard_has_a_reason() {
+    let site = Site::new("lacks");
+    let song = site.song();
+    let hear = |place, seconds| site.hear(&song, place, seconds).err();
+    assert_eq!(hear(0, 1.5), Some(Lack::Song));
+    // Phrase 1 takes two seconds from 1.5 on.
+    site.record("22T18-00-00.000000", 3);
+    assert_eq!(hear(0, 1.5), Some(Lack::End));
+    site.sound("22T18-00-00.000000Z.wav", &vec![0.2; 168_000]);
+    site.sound("22T18-00-00.000000Z.motions.wav", &vec![0.0; 168_000]);
+    assert_eq!(hear(0, 1.5), None, "drums that are silent are no lack");
+    // It goes on meanwhile, and so does what was heard already.
+    site.record("22T18-00-00.000000", 20);
+    let wav = site.hear(&song, 0, 1.5).unwrap().wav().unwrap();
+    assert!((left(&wav)[50_000] - loud(2)).abs() < 1e-3);
+
+    let quiet = |level: f32| {
+        let mut samples = vec![level; 20 * 48_000];
+        // Loud is only what is after the film.
+        samples[170_000..].fill(0.5);
+        site.sound("22T18-00-00.000000Z.wav", &samples);
+        site.bench.takes().last.lock().unwrap().take();
+        hear(0, 1.5)
+    };
+    assert_eq!(quiet(0.0), Some(Lack::Silence));
+    assert_eq!(quiet(NOTHING * 0.9), Some(Lack::Silence));
+    assert_eq!(quiet(NOTHING), None);
+
+    let motions = "recordings/2026-12-22T18-00-00.000000Z.motions.wav";
+    std::fs::remove_file(site.folder.0.join(motions)).unwrap();
+    site.bench.takes().last.lock().unwrap().take();
+    assert_eq!(hear(0, 1.5), Some(Lack::Files));
+}
+
+#[test]
+fn the_same_place_is_read_once() {
+    let site = Site::new("once");
+    site.record("22T18-00-00.000000", 20);
+    let song = site.song();
+    let hear = |place, seconds| site.hear(&song, place, seconds).unwrap().piece;
+    let first = hear(0, 1.5);
+    assert!(Arc::ptr_eq(&first, &hear(0, 1.5)));
+    let other = hear(1, 4.0);
+    assert!(!Arc::ptr_eq(&first, &other));
+    assert!(Arc::ptr_eq(&other, &hear(1, 4.0)));
+
+    // Nobody waits any more: what is known is told, but nothing is read.
+    let library = site.bench.open().unwrap().1;
+    let unwanted = |seconds| {
+        let phrase = (Track::Main, &song.main[1]);
+        let takes = site.bench.takes();
+        let played = takes.hear(&library, &song, phrase, micros(at(seconds)), || false);
+        played.unwrap()
+    };
+    assert!(unwanted(12.0).is_none());
+    assert!(Arc::ptr_eq(&other, &unwanted(4.0).unwrap().piece));
+}

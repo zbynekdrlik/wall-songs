@@ -489,7 +489,7 @@ fn a_change_of_the_song_costs_no_picture() {
     let last = service.until(|s| s.engine.showing.is_empty());
     assert_eq!(last.engine.error, None);
 
-    let log = log_of(&root.path);
+    let log = logged(&root.path, "there is no usable file of song 12");
     // Every song was on the graphics card before its note.
     let changes: Vec<_> = log
         .lines()
@@ -502,7 +502,6 @@ fn a_change_of_the_song_costs_no_picture() {
     // They were loaded beside the drawing.
     let drawing = log.find("engine ready").unwrap();
     assert!(log.rfind("song loaded").unwrap() > drawing, "{log}");
-    assert!(log.contains("there is no usable file of song 12"), "{log}");
 }
 
 /// Answers like Presenter: a song of the band with two slides and one without a text.
