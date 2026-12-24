@@ -109,6 +109,14 @@ fn the_whole_page_is_there_under_the_public_name_and_the_tools_for_an_ai_are_not
         assert_ne!(site.ask(method, "/mcp", "songs.lan", "").0, 404, "{method}");
     }
 
+    // A foreign name can lead to this computer as well, and whoever owns it would speak for the
+    // person in front of the browser.
+    let foreign = "songs.example.com";
+    for (method, path) in [("GET", "/"), ("GET", "/api/status"), ("PUT", "/api/state")] {
+        assert_eq!(site.ask(method, path, foreign, "{}").0, 421, "{path}");
+    }
+    assert_eq!(site.ask("GET", "/api/status", "songs.lan", "").0, 200);
+
     let url = format!("wss://{NAME}/api/ws");
     let (mut page, _) = tungstenite::client(url, site.connect()).unwrap();
     let told = page.read().unwrap().into_text().unwrap();
