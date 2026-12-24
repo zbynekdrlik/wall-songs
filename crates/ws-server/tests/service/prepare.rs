@@ -103,6 +103,7 @@ fn beats(version: &str, beats: f64) -> Draft {
         changes: vec![change],
         backgrounds: None,
         look: None,
+        seen: None,
     }
 }
 
@@ -176,6 +177,7 @@ fn a_song_is_changed_by_hand_and_everything_else_stays() {
         changes: vec![],
         backgrounds: None,
         look: None,
+        seen: None,
     };
     let again: Song = save(&back).read();
     assert_eq!(file(), WORKED);

@@ -30,7 +30,8 @@ pub struct Config {
     pub tls: Option<TlsConfig>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
-    /// The style of the event; without it that of the built-in sample.
+    /// The style of the event; without it `themes/event.toml`, and the built-in one as long as
+    /// that file is not there.
     pub theme: Option<PathBuf>,
 }
 

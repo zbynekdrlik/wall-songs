@@ -341,7 +341,7 @@ impl Library {
             .map(|(id, text)| {
                 let file = text.presentation.number.and_then(|n| self.file_of(n));
                 let file = file.and_then(|path| self.files[&path].item.song());
-                let (_, motion, by) = self.type_for(&text.presentation, file);
+                let (_, motion, by) = self.type_for(&self.choices, &text.presentation, file);
                 let tuned = tuned(file, by);
                 // The passages belong to the motions of the file: a type that the operator chose
                 // instead of those is meant for the whole song.
@@ -364,14 +364,26 @@ impl Library {
         changed
     }
 
+    /// The motions of a song as long as only its slides are there, and who chose them.
+    pub fn moves_of<'a>(
+        &'a self,
+        choices: &Choices,
+        presentation: &Presentation,
+    ) -> (&'a Uses, ChosenBy) {
+        let file = presentation.number.and_then(|number| self.written(number));
+        let (_, motion, by) = self.type_for(choices, presentation, file);
+        (motion, by)
+    }
+
     /// How a text of Presenter moves: what the operator chose, then what the song file says, then
     /// the first type of the theme. With the name of the type, if it is one, and who said it.
     fn type_for<'a>(
         &'a self,
+        choices: &Choices,
         presentation: &Presentation,
         file: Option<&'a Song>,
     ) -> (Option<&'a str>, &'a Uses, ChosenBy) {
-        let chosen = self.choices.of(&key_of(presentation));
+        let chosen = choices.of(&key_of(presentation));
         let chosen = chosen.map(|(name, alone)| match alone {
             true => (name, ChosenBy::Song),
             false => (name, ChosenBy::All),
@@ -550,7 +562,7 @@ impl Library {
                 .map(|(id, Text { presentation, .. })| {
                     let file = presentation.number.and_then(|n| self.file_of(n));
                     let file = file.and_then(|path| self.files[&path].item.song());
-                    let (kind, _, chosen_by) = self.type_for(presentation, file);
+                    let (kind, _, chosen_by) = self.type_for(&self.choices, presentation, file);
                     let kind = kind.filter(|_| tuned(file, chosen_by).is_empty());
                     let text = InPresenter {
                         presentation: presentation.clone(),

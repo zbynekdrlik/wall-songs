@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
 use ws_api::EngineState;
-use ws_engine::{Laid, Lit, Mixer, Now, Sheet, Source};
+use ws_engine::{Laid, Lit, Mixer, Sheet, Source};
 use ws_loops::Player;
 use ws_model::{Background, Colours, Flow, Light, Sound, What};
 use ws_ndi::Refused;
@@ -162,14 +162,14 @@ fn run(
         let known = films.known();
         let time = due.at.saturating_sub(before);
         stage.go_on(&asked, time, known.as_deref(), &mixer);
-        let now = stage.hear(heard.as_ref(), due.instant, time);
+        let sound = stage.hear(heard.as_ref(), due.instant, time);
         before = due.at;
         let laid = if asked.black {
             Vec::new()
         } else {
             stage.laid()
         };
-        let drawn = mixer.draw(&laid, &now).map_err(|e| e.to_string())?;
+        let drawn = mixer.draw(&laid, &sound).map_err(|e| e.to_string())?;
         let job = drawn.map(|drawn| Job {
             drawn,
             due: due.instant,
@@ -273,11 +273,17 @@ impl One {
     }
 }
 
+/// In the beats of [`Flow`]: after an hour or more a drawing begins anew and comes over itself, as
+/// one background comes over another. Much later it would not go on evenly ([`Laid::way`]).
+const FRESH: f64 = 8192.0;
+
 /// A background that is on, or comes over those before.
 struct Layer {
     /// None: it is dark there.
     lights: Vec<Light>,
     colours: Colours,
+    /// How far its drawings have come.
+    flow: Flow,
     /// 0 until its loops are ready.
     there: f64,
     begun: bool,
@@ -299,8 +305,6 @@ impl Layer {
 struct Stage {
     layers: Vec<Layer>,
     loops: BTreeMap<String, One>,
-    /// How far the drawings have come.
-    flow: Flow,
 }
 
 impl Stage {
@@ -331,7 +335,7 @@ impl Stage {
     fn follow(&mut self, asked: &Asked) {
         let wanted = asked.background().map_or(&[][..], |one| &one.loops);
         let is_on = |layers: &[Layer]| match layers.last() {
-            Some(top) => top.is(wanted, &asked.colours),
+            Some(top) => top.is(wanted, &asked.colours) && top.flow.way() < FRESH,
             None => wanted.is_empty(),
         };
         if is_on(&self.layers) {
@@ -339,9 +343,14 @@ impl Stage {
         }
         self.layers.pop_if(|top| !top.begun);
         if !is_on(&self.layers) {
+            // In other colours a drawing goes on from where it is.
+            let same = self.layers.last().filter(|top| top.lights == wanted);
+            let flow = same.map(|top| top.flow);
+            let flow = flow.filter(|flow| flow.way() < FRESH);
             self.layers.push(Layer {
                 lights: wanted.to_vec(),
                 colours: asked.colours,
+                flow: flow.unwrap_or_default(),
                 there: 0.0,
                 begun: false,
             });
@@ -394,22 +403,20 @@ impl Stage {
         self.layers.drain(..whole.unwrap_or(0));
     }
 
-    /// The sound at the picture of `instant`, and how far it brought the drawings. As long as none
-    /// of them can be seen they stand at their beginning, where the films on the page begin too.
-    fn hear(&mut self, heard: Option<&Heard>, instant: Instant, time: Duration) -> Now {
-        let mut layers = self.layers.iter().filter(|layer| layer.begun);
-        let Some(heard) = heard.filter(|_| layers.any(Layer::is_drawn)) else {
-            self.flow = Flow::default();
-            return Now::default();
+    /// The sound at the picture of `instant`; it brings the drawings that can be seen forward. Each
+    /// goes from its beginning, where the films on the page begin too.
+    fn hear(&mut self, heard: Option<&Heard>, instant: Instant, time: Duration) -> Sound {
+        let Some(heard) = heard else {
+            return Sound::SILENCE;
         };
         // The engine draws at other moments than this thread.
         let after = instant.saturating_duration_since(heard.at).as_secs_f64();
         let sound = later(&heard.sound, after);
-        self.flow.go_on(time.as_secs_f64(), heard.bpm, &sound);
-        Now {
-            sound,
-            way: self.flow.way(),
+        let seen = self.layers.iter_mut().filter(|layer| layer.begun);
+        for layer in seen.filter(|layer| layer.is_drawn()) {
+            layer.flow.go_on(time.as_secs_f64(), heard.bpm, &sound);
         }
+        sound
     }
 
     fn laid(&self) -> Vec<Laid<'_>> {
@@ -432,6 +439,7 @@ impl Stage {
             loops: layer.lights.iter().filter_map(lit).collect(),
             there: layer.there as f32,
             colours: layer.colours,
+            way: layer.flow.way(),
         });
         laid.collect()
     }
@@ -567,7 +575,7 @@ mod tests {
 
         /// Red, green and blue in the middle, in tenths.
         fn seen(&self) -> [u8; 3] {
-            let drawn = self.mixer.draw(&self.stage.laid(), &Now::default());
+            let drawn = self.mixer.draw(&self.stage.laid(), &Sound::SILENCE);
             let drawn = drawn.unwrap().unwrap();
             let picture = Still::try_from(drawn).unwrap();
             let [red, green, blue, _] = picture.pixel(8, 8);
@@ -808,23 +816,69 @@ mod tests {
         let at = Instant::now();
         let hear =
             |hall: &mut Hall, later: Duration| hall.stage.hear(Some(&heard(at)), at + later, STEP);
-        assert_eq!(hear(&mut hall, STEP), Now::default(), "nobody sees one");
+        // How far each of the backgrounds has come, in tenths of a beat.
+        let ways = |hall: &Hall| {
+            let laid = hall.stage.laid();
+            let ways = laid.iter().map(|laid| (laid.way * 100.0).round());
+            ways.collect::<Vec<_>>()
+        };
+        hear(&mut hall, STEP);
+        assert_eq!(ways(&hall), [0.0], "a loop does not follow the sound");
         hall.step(&drawn);
         assert_eq!(hall.stage.names(), ["Polárna žiara"]);
-        let now = hear(&mut hall, Duration::from_millis(16));
-        let since = now.sound.kick.0[0].unwrap().seconds;
+        let sound = hear(&mut hall, Duration::from_millis(16));
+        let since = sound.kick.0[0].unwrap().seconds;
         assert!((since - 0.266).abs() < 1e-6, "{since}");
         // Two tenths of a beat, at the pace of a half full sound.
-        assert!((now.way - 0.18).abs() < 1e-6, "{now:?}");
-        let next = hear(&mut hall, STEP);
-        assert!((next.way - 0.36).abs() < 1e-6, "{next:?}");
-        assert_eq!(hall.stage.hear(None, at, STEP), Now::default());
+        assert_eq!(ways(&hall), [0.0, 18.0]);
+        hear(&mut hall, STEP);
+        assert_eq!(ways(&hall), [0.0, 36.0]);
+        assert_eq!(hall.stage.hear(None, at, STEP), Sound::SILENCE);
+        assert_eq!(ways(&hall), [0.0, 36.0], "nothing is heard yet");
         // It begins anew when it comes again.
-        assert!((hear(&mut hall, STEP).way - 0.18).abs() < 1e-6);
-        for _ in 0..6 {
-            hall.step(&red);
+        for asked in [&red, &drawn] {
+            for _ in 0..6 {
+                hall.step(asked);
+            }
         }
-        assert_eq!(hear(&mut hall, STEP), Now::default());
+        assert_eq!(ways(&hall), [0.0]);
+    }
+
+    #[test]
+    fn a_drawing_that_is_on_for_hours_comes_over_itself_from_its_beginning() {
+        let mut hall = Hall::new("behind-hours");
+        hall.song.push(background(4, &["flight"]));
+        let drawn = hall.asked(4);
+        for _ in 0..6 {
+            hall.step(&drawn);
+        }
+        let layers = |hall: &Hall| {
+            let layers = hall.stage.layers.iter();
+            layers.map(|layer| layer.flow.way()).collect::<Vec<_>>()
+        };
+        let mut hours = Flow::default();
+        hours.go_on(FRESH * 2.0, 60.0, &Sound::SILENCE);
+        let mut before = Flow::default();
+        before.go_on(FRESH, 60.0, &Sound::SILENCE);
+        hall.stage.layers[0].flow = before;
+        hall.step(&drawn);
+        assert_eq!(layers(&hall), [before.way()], "it is not time yet");
+        let mut other = drawn.clone();
+        other.colours.light = Colour { r: 0, g: 0, b: 255 };
+        hall.step(&other);
+        assert_eq!(layers(&hall), [before.way(); 2], "only the colours are new");
+        for _ in 0..6 {
+            hall.step(&other);
+        }
+        hours.go_on(FRESH, 60.0, &Sound::SILENCE);
+        assert!(hours.way() >= FRESH);
+        hall.stage.layers[0].flow = hours;
+        hall.step(&other);
+        assert_eq!(layers(&hall), [hours.way(), 0.0]);
+        for _ in 0..6 {
+            hall.step(&other);
+        }
+        assert_eq!(layers(&hall), [0.0]);
     }
 
     #[test]

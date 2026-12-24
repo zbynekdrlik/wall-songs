@@ -1,6 +1,8 @@
 //! The style of the event on the bench: its file, and how the songs look with another one.
 
-use super::{Bench, COLUMNS, Film, Sheet, WIDTH, Written, alone, height, replace, with_card};
+use super::{
+    Bench, COLUMNS, Film, LARGEST, Sheet, WIDTH, Written, alone, height, replace, with_card,
+};
 use crate::config::Config;
 use crate::library::{Library, Prepared, SAMPLE_THEME};
 use crate::show;
@@ -14,8 +16,14 @@ use ws_model::{Playing, Song, Theme, Track};
 const THERE: [f64; 2] = [0.3, 0.8];
 /// So many moments of it are looked at.
 const MOMENTS: u32 = 24;
-/// So many of them can be asked for at a time.
-const MOST: usize = 64;
+
+/// A style from outside.
+pub fn parse_theme(text: &str) -> Result<Theme, String> {
+    if text.len() > LARGEST {
+        return Err(format!("the style has more than {LARGEST} bytes"));
+    }
+    Theme::from_toml(text).map_err(|e| e.to_string())
+}
 
 impl Bench {
     /// The text of the style that counts, or of the version that many steps before it.
@@ -41,7 +49,7 @@ impl Bench {
     }
 
     fn save_theme(&self, library: &Library, text: &str) -> Result<Written, String> {
-        let theme = Theme::from_toml(text).map_err(|e| e.to_string())?;
+        let theme = parse_theme(text)?;
         let mut notes = Vec::new();
         let font = &theme.style.font;
         if library.fonts().find(font, theme.style.weight).is_none() {
@@ -84,9 +92,6 @@ impl Bench {
         phrases: Vec<(Song, Track, usize)>,
         turn: u64,
     ) -> Result<Option<Film>, String> {
-        if phrases.is_empty() || phrases.len() > MOST {
-            return Err(format!("{} pictures: 1 to {MOST}", phrases.len()));
-        }
         let mut cards = self.alone();
         if !self.is_newest(turn) {
             return Ok(None);
@@ -285,7 +290,8 @@ mod tests {
         assert_eq!(bench.posters(&library, phrases(), old), Ok(None));
         let now = bench.turn(true);
         assert!(bench.posters(&library, Vec::new(), now).is_err());
-        let many = vec![phrases().remove(0); MOST + 1];
-        assert!(bench.posters(&library, many, now).is_err());
+        let large = format!("#{}", " ".repeat(LARGEST));
+        let why = bench.restyle(|_| Ok::<_, String>(large)).unwrap_err();
+        assert_eq!(why, format!("the style has more than {LARGEST} bytes"));
     }
 }

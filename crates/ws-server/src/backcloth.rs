@@ -4,7 +4,7 @@
 use crate::films::Known;
 use crate::show;
 use std::sync::mpsc::{Receiver, sync_channel};
-use ws_engine::{GpuError, Laid, Lit, Mixer, Now, Sheet, Source, Still};
+use ws_engine::{GpuError, Laid, Lit, Mixer, Sheet, Source, Still};
 use ws_loops::{Film, Picture};
 use ws_model::{Colours, Drawing, Flow, Light, Sound, What};
 
@@ -131,17 +131,18 @@ impl<'a> Backcloth<'a> {
             over: hung.light.over,
             strength: hung.light.strength,
         });
-        let laid = Laid {
-            loops: lit.collect(),
-            there: 1.0,
-            colours: self.band.colours,
-        };
+        let loops = lit.collect();
         let at = self.seconds.next().copied().unwrap_or(self.before);
         let sound = sound.unwrap_or_else(|| show::pulse(at, self.band.bpm));
         self.flow.go_on(at - self.before, self.band.bpm, &sound);
         self.before = at;
-        let way = self.flow.way();
-        self.mixer.still(&[laid], &Now { sound, way })
+        let laid = Laid {
+            loops,
+            there: 1.0,
+            colours: self.band.colours,
+            way: self.flow.way(),
+        };
+        self.mixer.still(&[laid], &sound)
     }
 }
 
@@ -213,10 +214,17 @@ mod tests {
         // The drum is on the beat, and all the light is blue.
         assert!(light(&slow[1]) > light(first));
         assert_eq!(slow[1].pixel(32, 18)[..2], [0, 0]);
-        // The way goes from picture to picture: as many beats at another tempo are the same.
         let twice = Band { bpm: 240.0, ..BAND };
         assert!(film(&seconds, twice)[3] != slow[3]);
         assert!(film(&seconds, BAND) == slow);
+        // A drawing goes on by the time between two pictures, whatever that is.
+        let mut cloth = Backcloth::new(&mixer, &known, &lights, &seconds, BAND).unwrap();
+        let mut expected = Flow::default();
+        for (at, passed) in [(0.0, 0.0), (0.1, 0.1), (0.35, 0.25), (1.25, 0.9)] {
+            cloth.drawn(None).unwrap();
+            expected.go_on(passed, BAND.bpm, &show::pulse(at, BAND.bpm));
+            assert!((cloth.flow.way() - expected.way()).abs() < 1e-9, "at {at}");
+        }
     }
 
     #[test]
