@@ -27,7 +27,7 @@ What the page does with the texts (a phrase, black, a type of animation) changes
 
 ## Turn it on
 
-Once, on the songs PC:
+Once, on the songs PC, while somebody is there. Resolume is not ours: step 1 is done by wall-bridge or songplayer.
 
 1. In Resolume, `Output` > `Advanced`: the screen `TXT` gets the name `Resolume TXT`, the screen `BG` the name `Resolume BG`.
 2. In `config.toml`, then turn wall-songs off and on:
@@ -42,9 +42,9 @@ resolume_background = "Arena - Resolume BG"
 
 All four have these values without a line, so `[wall]` alone is enough. Without `[wall]` there are no such sources and no buttons.
 
-The names of the screens count when Resolume is started again, also when they are changed in its file `Documents\Resolume Arena\Presets\Advanced Output\SONGS NDI.xml` while it does not run.
+Whether a screen renamed in the running Resolume sends under its new name at once is not tried yet; at the latest it does after Resolume was started again. A source that changes its name without a pause was tried with NDI itself: within 4 seconds whoever took the old name has the picture through the switch.
 
-The way back to a wall without any wall-songs: choose Resolume on the page and give the two screens their old names. That is enough, and it has to happen while the switch runs, so before an uninstall and before going back to a version without it. To take the buttons away as well, delete `[wall]` with all its lines and turn wall-songs off and on; when that comes first, the two sources stay with Resolume until it ends.
+The way back to a wall without any wall-songs: choose Resolume on the page and give the two screens their old names. When Resolume runs on meanwhile, a third name comes in between: the switch has the old names until Resolume is gone from the new ones for 5 seconds, and NDI refuses a name that is taken. So any other name first, then wait until `shows` in `GET /api/status` is `null`, then the old one. All of it has to happen while the switch runs, so before an uninstall and before going back to a version without it. To take the buttons away as well, delete `[wall]` with all its lines and turn wall-songs off and on; when that comes first, the two sources stay with Resolume until it ends.
 
 The service tells the switch the names, so what somebody writes into the file counts for both programs at the same time. When the file cannot be read at a start, the switch takes the names of the last time (`wall-names.json`), and the wall has Resolume. With another `[ndi] runtime` the switch ends, because a program cannot load a second one, and the watchdog starts it within a minute.
 
