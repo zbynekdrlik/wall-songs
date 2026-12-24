@@ -17,10 +17,11 @@ pub const SILENCE: Duration = Duration::from_secs(2);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Sources {
-    /// The two that the wall takes, whichever program is on it.
+    /// The two that the wall takes, whichever program is on it. They have the names that Resolume
+    /// had before, so nothing that receives them has to be changed.
     pub texts: String,
     pub background: String,
-    /// The two of Resolume.
+    /// The two of Resolume: `Arena - ` and the name of the screen in its Advanced Output.
     pub resolume_texts: String,
     pub resolume_background: String,
 }
@@ -28,10 +29,10 @@ pub struct Sources {
 impl Default for Sources {
     fn default() -> Sources {
         Sources {
-            texts: "WALL TXT".into(),
-            background: "WALL BG".into(),
-            resolume_texts: "Arena - TXT".into(),
-            resolume_background: "Arena - BG".into(),
+            texts: "Arena - TXT".into(),
+            background: "Arena - BG".into(),
+            resolume_texts: "Arena - Resolume TXT".into(),
+            resolume_background: "Arena - Resolume BG".into(),
         }
     }
 }
@@ -92,6 +93,8 @@ pub struct Told {
     pub shows: Option<Show>,
     /// How many programs take the texts and what is behind them.
     pub receivers: [u32; 2],
+    /// Whether both streams of Resolume are there; `None` when nobody can say.
+    pub resolume: Option<bool>,
     pub error: Option<String>,
 }
 
@@ -121,9 +124,10 @@ mod tests {
             Sources::default().names("TXT".into(), behind.map(Into::into), None)
         };
         let both = names(Some("BG"));
-        assert_eq!(both.wall, ["WALL TXT", "WALL BG"]);
-        assert_eq!(both.of(Show::Resolume), &["Arena - TXT", "Arena - BG"]);
+        assert_eq!(both.wall, ["Arena - TXT", "Arena - BG"]);
+        let resolume = ["Arena - Resolume TXT", "Arena - Resolume BG"];
+        assert_eq!(both.of(Show::Resolume), &resolume);
         assert_eq!(both.of(Show::WallSongs), &["TXT", "BG"]);
-        assert_eq!(names(None).of(Show::WallSongs), &["TXT", "Arena - BG"]);
+        assert_eq!(names(None).of(Show::WallSongs), &["TXT", resolume[1]]);
     }
 }

@@ -14,7 +14,7 @@ use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Request, State};
 use axum::http::uri::Authority;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
@@ -164,7 +164,13 @@ async fn status(State(shared): State<Shared>) -> Response {
     Json(report).into_response()
 }
 
-async fn follow(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
+async fn follow(
+    upgrade: WebSocketUpgrade,
+    headers: HeaderMap,
+    State(shared): State<Shared>,
+) -> Response {
+    // Under which name: that is how it is seen whether the page works from the internet.
+    info!(host = ?headers.get(header::HOST), "a page follows the state");
     upgrade.on_upgrade(|socket| push(socket, shared))
 }
 

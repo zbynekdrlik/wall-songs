@@ -22,6 +22,10 @@ pub struct Wall {
     /// Where the two sources point now. `None` while the program that makes them does not run or
     /// cannot make them.
     pub shows: Option<Show>,
+    /// Whether each program sends both of its streams, so that nobody taps a dark wall; `None`
+    /// when nobody can say.
+    pub resolume: Option<bool>,
+    pub ours: Option<bool>,
     /// How many programs take the texts and what is behind them from there.
     pub receivers: [u32; 2],
     /// Why there are no sources.

@@ -2,7 +2,8 @@
 //! rig before an event, which reads it from `GET /api/status`.
 
 use crate::{
-    EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness, Status,
+    EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness, Show,
+    Status,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -116,6 +117,13 @@ impl Status {
         let (what, why) = match (&wall.error, wall.shows) {
             (Some(error), _) => ("Prepínač steny nefunguje", Some(error.clone())),
             (None, None) => ("Prepínač steny nebeží", None),
+            (None, Some(shows)) if wall.resolume == Some(false) => {
+                let why = match shows {
+                    Show::Resolume => "Stena má z neho len posledný obrázok",
+                    Show::WallSongs => "Keby wall-songs vypadol, stena nemá kam prejsť",
+                };
+                ("Resolume neposiela obraz", Some(why.into()))
+            }
             (None, Some(_)) if wall.waits => {
                 let why = "wall-songs sa ukáže, keď bude 10 sekúnd vysielať bez prerušenia";
                 ("Na stene je Resolume", Some(why.into()))

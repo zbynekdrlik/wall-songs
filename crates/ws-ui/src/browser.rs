@@ -56,20 +56,20 @@ pub fn start() {
     }
     let (status, set_status) = signal(None);
     connect::<Status>(set_status, StoredValue::new(None));
+    let show = |show: Show| send("PUT", "/api/wall", serde_json::json!({ "show": show }));
+    let show = Callback::new(show);
     if path.trim_end_matches('/') == "/live" {
         let (live, set_live) = signal(None);
         connect::<Live>(set_live, StoredValue::new(None));
         let now = clock();
         let tap = Callback::new(|tap: Tap| send("POST", "/api/live/tap", tap));
-        let show = |show: Show| send("PUT", "/api/wall", serde_json::json!({ "show": show }));
-        let show = Callback::new(show);
         mount_to_body(move || {
             view! { <LivePage status=status live=live now=now tap=tap show=show/> }
         });
     } else {
         let asked = RwSignal::new(Asked::default());
         let on = Callback::new(move |()| turn_on(asked));
-        mount_to_body(move || view! { <Page status=status asked=asked on=on/> });
+        mount_to_body(move || view! { <Page status=status asked=asked on=on show=show/> });
     }
 }
 

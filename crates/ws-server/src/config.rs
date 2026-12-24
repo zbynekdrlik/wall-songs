@@ -464,8 +464,8 @@ mod tests {
                 "wall.texts: the source has no name",
             ),
             (
-                "[wall]\nbackground = \"WALL TXT\"",
-                "wall.background: another source has the name \"WALL TXT\"",
+                "[wall]\nbackground = \"Arena - TXT\"",
+                "wall.background: another source has the name \"Arena - TXT\"",
             ),
             (
                 "[wall]\nresolume_texts = \"TXT\"",

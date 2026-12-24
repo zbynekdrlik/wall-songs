@@ -350,14 +350,16 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   await beside.goto(idle.url);
   await beside.evaluate(() => {
     const socket = new WebSocket(`ws://${location.host}/api/wall/ws`);
-    const told = { shows: "resolume", receivers: [1, 1], error: null };
+    const told = { shows: "resolume", receivers: [1, 1], resolume: true, error: null };
     socket.onmessage = (message) => {
       told.shows = JSON.parse(message.data).show;
       socket.send(JSON.stringify(told));
     };
     Object.assign(window, { socket, told });
   });
-  await expect(wall).toContainText("Na stene je Resolume. Čo ťukneš nižšie, tam teraz nevidno.");
+  await expect(wall).toContainText("Na stene je Resolume. Čo robíš tu, tam teraz nevidno.");
+  await expect(resolume).toHaveText("Resolumevysiela");
+  await expect(ours).toHaveText("wall-songsnevysiela");
 
   // Without NDI the streams do not go out, so the wall does not get them.
   await ours.click();
@@ -369,8 +371,16 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
 
   await resolume.click();
   await expect(resolume).toHaveAttribute("aria-pressed", "true");
-  await expect(wall).toContainText("Čo ťukneš nižšie");
+  await expect(wall).toContainText("Čo robíš tu");
   expect((await idle.status()).wall).toMatchObject({ wish: "resolume", waits: false });
+
+  // The same two buttons are on the first page.
+  await page.goto(idle.url);
+  await ours.click();
+  await expect(ours).toHaveAttribute("aria-pressed", "true");
+  expect((await idle.status()).wall).toMatchObject({ wish: "wall-songs", waits: true });
+  await resolume.click();
+  await expect(resolume).toHaveAttribute("aria-pressed", "true");
 
   // Nobody takes the picture from there.
   await beside.evaluate(() => {

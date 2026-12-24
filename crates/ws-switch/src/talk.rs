@@ -1,6 +1,6 @@
 //! The connection with the service.
 
-use crate::wall::{Points, Wall};
+use crate::wall::{Net, Wall};
 use futures_util::{SinkExt, StreamExt};
 use std::convert::Infallible;
 use std::time::Duration;
@@ -21,7 +21,7 @@ const AGAIN: Duration = Duration::from_millis(500);
 type Socket = WebSocketStream<TcpStream>;
 
 /// Does what the service says for as long as it is there, and shows Resolume without it.
-pub async fn follow<P: Points>(wall: &mut Wall<P>) -> Infallible {
+pub async fn follow<N: Net>(wall: &mut Wall<N>) -> Infallible {
     loop {
         wall.look();
         let lost = match timeout(PATIENCE, connect(wall.port)).await {
@@ -49,7 +49,7 @@ async fn connect(port: u16) -> Result<Socket, tungstenite::Error> {
 }
 
 /// Returns why it is over.
-async fn talk<P: Points>(mut socket: Socket, wall: &mut Wall<P>) -> String {
+async fn talk<N: Net>(mut socket: Socket, wall: &mut Wall<N>) -> String {
     let mut tick = interval(EVERY);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut heard = Instant::now();
@@ -92,7 +92,7 @@ async fn talk<P: Points>(mut socket: Socket, wall: &mut Wall<P>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wall::tests::{self, Fake, Folder, log};
+    use crate::wall::tests::{self, Folder, log};
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
     use ws_wire::wall::{Sources, Told};
@@ -137,7 +137,7 @@ mod tests {
 
     /// Runs the switch until the test is over.
     async fn beside(service: &Service, test: impl Future<Output = ()>) {
-        let mut wall = Wall::new(service.root.0.clone(), Fake::open);
+        let mut wall = Wall::new(service.root.0.clone(), tests::net());
         tokio::select! {
             never = follow(&mut wall) => match never {},
             done = timeout(Duration::from_secs(20), test) => done.expect("in time"),
@@ -154,7 +154,7 @@ mod tests {
             order(&mut socket, Show::WallSongs).await;
             let told = says(&mut socket, Some(Show::WallSongs)).await;
             assert_eq!(told.receivers, [2, 1]);
-            assert_eq!(log(), ["open TXT, Arena - BG"]);
+            assert_eq!(log(), ["open TXT, Arena - Resolume BG"]);
             // It dies.
             drop(socket);
             let lost = Instant::now();
@@ -162,13 +162,13 @@ mod tests {
                 sleep(Duration::from_millis(1)).await;
             }
             assert!(lost.elapsed() < Duration::from_millis(400), "at once");
-            assert_eq!(log()[1], "point Arena - TXT, Arena - BG");
+            assert_eq!(log()[1], "point Arena - Resolume TXT, Arena - Resolume BG");
             // The next one finds the wall as it is.
             let mut socket = service.met().await;
             says(&mut socket, Some(Show::Resolume)).await;
             order(&mut socket, Show::WallSongs).await;
             says(&mut socket, Some(Show::WallSongs)).await;
-            assert_eq!(log()[2..], ["point TXT, Arena - BG"]);
+            assert_eq!(log()[2..], ["point TXT, Arena - Resolume BG"]);
         };
         beside(&service, test).await;
     }
@@ -184,7 +184,10 @@ mod tests {
             while let Some(Ok(_)) = socket.next().await {}
             assert!(said.elapsed() > SILENCE, "a short pause is no silence");
             assert!(said.elapsed() < SILENCE + 3 * EVERY);
-            assert_eq!(log().last().unwrap(), "point Arena - TXT, Arena - BG");
+            assert_eq!(
+                log().last().unwrap(),
+                "point Arena - Resolume TXT, Arena - Resolume BG"
+            );
         };
         beside(&service, test).await;
     }
@@ -209,10 +212,10 @@ mod tests {
         let root = service.root;
         // Somebody is at the port and does not answer.
         let _silent = service.listener;
-        let mut wall = Wall::new(root.0.clone(), Fake::open);
+        let mut wall = Wall::new(root.0.clone(), tests::net());
         let waited = timeout(PATIENCE + AGAIN, follow(&mut wall)).await;
         assert!(waited.is_err());
-        assert_eq!(log(), ["open Arena - TXT, Arena - BG"]);
+        assert_eq!(log(), ["open Arena - Resolume TXT, Arena - Resolume BG"]);
         // The next connection goes where the file says.
         root.config("[wall]\nresolume_texts = \"A\"");
         let _ = timeout(PATIENCE + AGAIN, follow(&mut wall)).await;

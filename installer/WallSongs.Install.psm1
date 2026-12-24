@@ -96,13 +96,14 @@ function Get-DefaultConfig {
 # url = "http://presenter"
 # library = "NEW LEVEL"
 
-# Two more NDI sources, WALL TXT and WALL BG. The wall takes them once, and the page /live then
-# switches what they show: the streams of Resolume on this PC or those of wall-songs.
+# With it one tap on the page changes what the wall shows: Resolume on this PC, or wall-songs. The
+# first two are the names that the wall takes already. Resolume has to send under the other two:
+# in its Advanced Output the screens TXT and BG get the names Resolume TXT and Resolume BG.
 # [wall]
-# texts = "WALL TXT"
-# background = "WALL BG"
-# resolume_texts = "Arena - TXT"
-# resolume_background = "Arena - BG"
+# texts = "Arena - TXT"
+# background = "Arena - BG"
+# resolume_texts = "Arena - Resolume TXT"
+# resolume_background = "Arena - Resolume BG"
 
 # The name of this PC in the rig and its addresses there, for the check of the rig.
 # [machine]

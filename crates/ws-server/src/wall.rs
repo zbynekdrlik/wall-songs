@@ -86,6 +86,8 @@ impl State {
             wish: self.wish,
             waits: self.wish != self.order,
             shows: told.shows,
+            resolume: told.resolume,
+            ours: Some(self.since.is_some()),
             receivers: told.receivers,
             error: told.error,
         })

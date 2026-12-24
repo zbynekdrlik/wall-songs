@@ -356,6 +356,23 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
     };
     let why = "wall-songs sa ukáže, keď bude 10 sekúnd vysielať bez prerušenia";
     assert_eq!(on(waits), warn(&format!("Na stene je Resolume: {why}")));
+    // There is nothing to see after a tap back.
+    for (shows, why) in [
+        (Show::Resolume, "Stena má z neho len posledný obrázok"),
+        (
+            Show::WallSongs,
+            "Keby wall-songs vypadol, stena nemá kam prejsť",
+        ),
+    ] {
+        let wall = Wall {
+            shows: Some(shows),
+            waits: true,
+            resolume: Some(false),
+            ..Wall::default()
+        };
+        let sentence = format!("Resolume neposiela obraz: {why}");
+        assert_eq!(on(wall), warn(&sentence));
+    }
     let nobody = Wall::default();
     assert_eq!(on(nobody), warn("Prepínač steny nebeží"));
     let broken = Wall {

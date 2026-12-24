@@ -95,27 +95,37 @@ pub trait Points: Sized {
     fn receivers(&self) -> [u32; 2];
 }
 
-/// Makes the sources, which point to these from the beginning.
-type Open<P> = fn(&Names, &[String; 2]) -> Result<P, String>;
+pub trait Net {
+    type Pair: Points;
 
-pub struct Wall<P> {
+    /// Makes the sources, which point to these from the beginning.
+    fn open(&mut self, names: &Names, to: &[String; 2]) -> Result<Self::Pair, String>;
+
+    /// The names of all sources of this computer, `None` while it only begins to look.
+    fn here(&mut self, names: &Names) -> Result<Option<Vec<String>>, String>;
+}
+
+pub struct Wall<N: Net> {
     root: PathBuf,
-    open: Open<P>,
+    net: N,
     pub port: u16,
     names: Option<Names>,
     /// There while they could be made: whose they show, and where they point.
-    sources: Option<(P, Show, [String; 2])>,
+    sources: Option<(N::Pair, Show, [String; 2])>,
+    /// Whether both streams of Resolume are there.
+    resolume: Option<bool>,
     error: Option<String>,
 }
 
-impl<P: Points> Wall<P> {
-    pub fn new(root: PathBuf, open: Open<P>) -> Wall<P> {
+impl<N: Net> Wall<N> {
+    pub fn new(root: PathBuf, net: N) -> Wall<N> {
         Wall {
             root,
-            open,
+            net,
             port: ws_api::DEFAULT_PORT,
             names: None,
             sources: None,
+            resolume: None,
             error: None,
         }
     }
@@ -180,13 +190,27 @@ impl<P: Points> Wall<P> {
     /// Points both sources there, and makes them when there are none.
     pub fn show(&mut self, show: Show) {
         let Some(names) = &self.names else {
+            self.resolume = None;
             return;
         };
+        let here = self.net.here(names);
+        let seen = here.as_ref().ok().and_then(Option::as_ref);
+        self.resolume = seen.map(|here| names.resolume.iter().all(|name| here.contains(name)));
         let to = names.of(show);
-        let done = match self.sources.take() {
-            Some((sources, _, now)) if now == *to => Ok(sources),
-            Some((mut sources, ..)) => sources.point(to).map(|()| sources),
-            None => (self.open)(names, to),
+        let done = match (self.sources.take(), here) {
+            (Some((sources, _, now)), _) if now == *to => Ok(sources),
+            (Some((mut sources, ..)), _) => sources.point(to).map(|()| sources),
+            (None, Err(e)) => Err(e),
+            // They are not needed in a hurry: whoever receives a picture keeps it.
+            (None, Ok(None)) => return,
+            (None, Ok(Some(here))) => match names.wall.iter().find(|name| here.contains(name)) {
+                Some(taken) => Err(format!(
+                    "another program sends {taken:?} already. In Resolume the screens of the \
+                     Advanced Output have to be called as [wall] says: {}",
+                    names.resolume.join(", ")
+                )),
+                None => self.net.open(names, to),
+            },
         };
         match done {
             Ok(sources) => {
@@ -215,6 +239,7 @@ impl<P: Points> Wall<P> {
         Told {
             shows: self.shows(),
             receivers: sources.map_or([0; 2], |(sources, ..)| sources.receivers()),
+            resolume: self.resolume,
             error: self.error.clone(),
         }
     }
@@ -229,6 +254,8 @@ pub mod tests {
         static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
         /// NDI does not work.
         static BROKEN: RefCell<bool> = const { RefCell::new(false) };
+        /// What others send; nothing is known at the beginning.
+        static HERE: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
     }
 
     /// What was done with the sources in this test.
@@ -244,16 +271,34 @@ pub mod tests {
         Ok(())
     }
 
+    fn sent(names: &[&str]) {
+        HERE.set(Some(names.iter().map(|name| name.to_string()).collect()));
+    }
+
     /// Takes the place of NDI, which CI does not have.
     pub struct Fake;
 
-    impl Fake {
-        pub fn open(_: &Names, to: &[String; 2]) -> Result<Fake, String> {
-            does(format!("open {}", to.join(", "))).map(|()| Fake)
+    pub struct Two;
+
+    /// The network as it should be: both programs send.
+    pub fn net() -> Fake {
+        sent(&["Arena - Resolume BG", "Arena - Resolume TXT", "TXT"]);
+        Fake
+    }
+
+    impl Net for Fake {
+        type Pair = Two;
+
+        fn open(&mut self, _: &Names, to: &[String; 2]) -> Result<Two, String> {
+            does(format!("open {}", to.join(", "))).map(|()| Two)
+        }
+
+        fn here(&mut self, _: &Names) -> Result<Option<Vec<String>>, String> {
+            Ok(HERE.with_borrow(Clone::clone))
         }
     }
 
-    impl Points for Fake {
+    impl Points for Two {
         fn point(&mut self, to: &[String; 2]) -> Result<(), String> {
             does(format!("point {}", to.join(", ")))
         }
@@ -263,7 +308,7 @@ pub mod tests {
         }
     }
 
-    impl Drop for Fake {
+    impl Drop for Two {
         fn drop(&mut self) {
             LOG.with_borrow_mut(|log| log.push("closed".into()));
         }
@@ -312,15 +357,15 @@ pub mod tests {
              [backgrounds]\nname = \"F\"",
         );
         let own = own.unwrap();
-        assert_eq!(own.wall, ["A", "WALL BG"]);
-        assert_eq!(own.of(Show::WallSongs), &["E", "Arena - BG"]);
+        assert_eq!(own.wall, ["A", "Arena - BG"]);
+        assert_eq!(own.of(Show::WallSongs), &["E", "Arena - Resolume BG"]);
         assert_eq!(own.runtime, Some(root.0.join("ndi.so")));
     }
 
     #[test]
     fn a_source_is_made_once_and_then_only_turned() {
         let root = Folder::new("turned");
-        let mut wall = Wall::new(root.0.clone(), Fake::open);
+        let mut wall = Wall::new(root.0.clone(), net());
         wall.look();
         wall.show(Show::Resolume);
         assert_eq!(wall.told(), Told::default(), "the configuration has none");
@@ -338,11 +383,15 @@ pub mod tests {
             let expected = Told {
                 shows: Some(show),
                 receivers: [2, 1],
+                resolume: Some(true),
                 error: None,
             };
             assert_eq!(wall.told(), expected);
         }
-        let (resolume, ours) = ("Arena - TXT, Arena - BG", "TXT, Arena - BG");
+        let (resolume, ours) = (
+            "Arena - Resolume TXT, Arena - Resolume BG",
+            "TXT, Arena - Resolume BG",
+        );
         let done = [
             format!("open {resolume}"),
             format!("point {ours}"),
@@ -352,10 +401,56 @@ pub mod tests {
     }
 
     #[test]
+    fn a_name_that_somebody_sends_already_is_left_alone() {
+        let root = Folder::new("taken");
+        root.config("[wall]");
+        let mut wall = Wall::new(root.0.clone(), net());
+        wall.look();
+        HERE.set(None);
+        wall.show(Show::Resolume);
+        assert_eq!(wall.told(), Told::default(), "it has only begun to look");
+        // Resolume still has its old names, so whoever takes them gets it without the switch.
+        for old in ["Arena - TXT", "Arena - BG"] {
+            sent(&["TXT", old]);
+            wall.show(Show::WallSongs);
+            let told = wall.told();
+            assert_eq!((told.shows, told.resolume), (None, Some(false)), "{old}");
+            let error = told.error.unwrap();
+            assert!(error.contains(old), "{error}");
+            assert!(error.contains("Arena - Resolume TXT, Arena"), "{error}");
+        }
+        assert!(log().is_empty());
+        // Its screens have the new names, one after the other.
+        sent(&["TXT", "Arena - Resolume TXT"]);
+        wall.show(Show::Resolume);
+        let told = wall.told();
+        assert_eq!(
+            (told.shows, told.resolume),
+            (Some(Show::Resolume), Some(false))
+        );
+        // What NDI says of the sources that the switch has made is no reason to give them up.
+        sent(&[
+            "Arena - TXT",
+            "Arena - BG",
+            "Arena - Resolume TXT",
+            "Arena - Resolume BG",
+        ]);
+        wall.show(Show::Resolume);
+        let told = wall.told();
+        assert_eq!(
+            (told.shows, told.resolume),
+            (Some(Show::Resolume), Some(true))
+        );
+        root.config("");
+        wall.obey(Order::default());
+        assert_eq!(wall.told(), Told::default());
+    }
+
+    #[test]
     fn the_service_says_which_sources_there_are() {
         let root = Folder::new("renamed");
         root.config("port = 9000\n[wall]");
-        let mut wall = Wall::new(root.0.clone(), Fake::open);
+        let mut wall = Wall::new(root.0.clone(), net());
         wall.look();
         assert_eq!(wall.port, 9000);
         let said = |show, texts: &str| order(show, Sources::default(), texts);
@@ -367,14 +462,17 @@ pub mod tests {
             wall.look();
             wall.obey(said(Show::WallSongs, "TXT"));
         }
-        assert_eq!(log(), ["open TXT, Arena - BG"]);
+        assert_eq!(log(), ["open TXT, Arena - Resolume BG"]);
         assert_eq!(wall.port, ws_api::DEFAULT_PORT, "that of the empty file");
         // Another stream of ours: whoever receives the sources sees them stay.
         wall.obey(said(Show::WallSongs, "X"));
         wall.obey(said(Show::Resolume, "Y"));
         assert_eq!(
             log()[1..],
-            ["point X, Arena - BG", "point Arena - TXT, Arena - BG"]
+            [
+                "point X, Arena - Resolume BG",
+                "point Arena - Resolume TXT, Arena - Resolume BG"
+            ]
         );
         // Other names of their own make other ones, and the old ones are gone before.
         let own = Sources {
@@ -382,7 +480,10 @@ pub mod tests {
             ..Sources::default()
         };
         wall.obey(order(Show::Resolume, own, "Y"));
-        assert_eq!(log()[3..], ["closed", "open Arena - TXT, Arena - BG"]);
+        assert_eq!(
+            log()[3..],
+            ["closed", "open Arena - Resolume TXT, Arena - Resolume BG"]
+        );
         // The service knows of none: then the file decides.
         root.config("[wall");
         wall.obey(Order::default());
@@ -396,7 +497,7 @@ pub mod tests {
     fn a_start_with_a_broken_file_has_resolume_by_the_names_of_before() {
         let root = Folder::new("before");
         let start = || {
-            let mut wall = Wall::new(root.0.clone(), Fake::open);
+            let mut wall = Wall::new(root.0.clone(), net());
             wall.look();
             wall.show(Show::Resolume);
             wall.told()
@@ -412,9 +513,9 @@ pub mod tests {
         assert_eq!(
             log(),
             [
-                "open R, Arena - BG",
+                "open R, Arena - Resolume BG",
                 "closed",
-                "open R, Arena - BG",
+                "open R, Arena - Resolume BG",
                 "closed"
             ]
         );
@@ -430,10 +531,10 @@ pub mod tests {
         let root = Folder::new("broken");
         root.config("[wall]");
         BROKEN.set(true);
-        let mut wall = Wall::new(root.0.clone(), Fake::open);
+        let mut wall = Wall::new(root.0.clone(), net());
         wall.look();
         wall.show(Show::Resolume);
-        let error = Some("no NDI for open Arena - TXT, Arena - BG".to_string());
+        let error = Some("no NDI for open Arena - Resolume TXT, Arena - Resolume BG".to_string());
         assert_eq!((wall.told().shows, wall.told().error), (None, error));
         BROKEN.set(false);
         wall.show(Show::Resolume);
@@ -446,6 +547,6 @@ pub mod tests {
         BROKEN.set(false);
         wall.show(Show::WallSongs);
         assert_eq!(wall.told().shows, Some(Show::WallSongs));
-        assert_eq!(log().last().unwrap(), "open TXT, Arena - BG");
+        assert_eq!(log().last().unwrap(), "open TXT, Arena - Resolume BG");
     }
 }

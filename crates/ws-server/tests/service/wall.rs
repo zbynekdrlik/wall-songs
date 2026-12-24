@@ -20,12 +20,16 @@ fn what_somebody_chose_for_the_wall_lasts_over_a_restart() {
     root.write("config.toml", &format!("{config}\n[wall]"));
     let mut service = root.start();
     let status = service.until(|s| s.engine.pictures > 0);
-    assert_eq!(status.wall, Some(Wall::default()));
+    let quiet = Wall {
+        ours: Some(false),
+        ..Wall::default()
+    };
+    assert_eq!(status.wall, Some(quiet.clone()));
     let answer = ask(&service, "PUT", "/api/wall", "", &ours);
     let expected = Wall {
         wish: Show::WallSongs,
         waits: true,
-        ..Wall::default()
+        ..quiet
     };
     assert_eq!(answer.code, 202);
     assert_eq!(answer.body, serde_json::to_value(&expected).unwrap());
@@ -55,6 +59,7 @@ fn at_its_end_the_wall_leaves_before_the_streams_stop() {
         let told = Told {
             shows: Some(show),
             receivers: [1, 1],
+            resolume: None,
             error: None,
         };
         Message::text(serde_json::to_string(&told).unwrap())

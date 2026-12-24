@@ -1,4 +1,4 @@
-//! Which program the wall shows, on the page `/live`.
+//! Which program the wall shows, on the first page and on `/live`.
 
 use leptos::prelude::*;
 use ws_api::{Show, Status, Wall};
@@ -6,17 +6,30 @@ use ws_api::{Show, Status, Wall};
 /// What the operator has to know before a tap.
 pub fn said(wall: &Wall) -> &'static str {
     match wall.shows {
+        None if wall.error.is_some() => "Prepnúť sa teraz nedá. Na stene ostáva to, čo tam je.",
         None => "Prepínač nebeží. Na stene ostáva to, čo tam bolo naposledy.",
         // The lights may take what is behind the texts from there on their own.
         Some(_) if wall.receivers[0] == 0 => {
             "Stena si tento obraz ešte neberie, takže sa na nej nič nezmení."
         }
         Some(Show::WallSongs) => "Na stene je wall-songs.",
+        Some(Show::Resolume) if wall.resolume == Some(false) => {
+            "Na stene má byť Resolume, ale neposiela obraz."
+        }
         Some(Show::Resolume) if wall.waits => {
             "Na stene je Resolume. wall-songs sa ukáže, keď bude 10 sekúnd vysielať bez prerušenia."
         }
-        Some(Show::Resolume) => "Na stene je Resolume. Čo ťukneš nižšie, tam teraz nevidno.",
+        Some(Show::Resolume) => "Na stene je Resolume. Čo robíš tu, tam teraz nevidno.",
     }
+}
+
+/// Whether there is something to see after a tap on this one.
+fn sends(wall: &Wall, one: Show) -> Option<&'static str> {
+    let sends = match one {
+        Show::Resolume => wall.resolume?,
+        Show::WallSongs => wall.ours?,
+    };
+    Some(if sends { "vysiela" } else { "nevysiela" })
 }
 
 /// Two buttons, and what is on the wall now. Nothing when the service has no sources for it.
@@ -31,12 +44,18 @@ pub fn OnTheWall(
     let wish = Memo::new(move |_| wall.with(|wall| wall.as_ref().map(|wall| wall.wish)));
     let said = move || wall.with(|wall| wall.as_ref().map(said));
     let button = move |name: &'static str, one: Show| {
+        let sends = Memo::new(move |_| wall.with(|wall| sends(wall.as_ref()?, one)));
+        let class = move || match sends.get() {
+            Some("nevysiela") => "bad",
+            _ => "good",
+        };
         view! {
             <button
                 aria-pressed=move || if wish.get() == Some(one) { "true" } else { "false" }
                 on:click=move |_| show.run(one)
             >
                 {name}
+                <small class=class>{sends}</small>
             </button>
         }
     };
@@ -72,6 +91,27 @@ mod tests {
         for (wall, begin) in [
             (wall(None, [0, 0], false), "Prepínač nebeží."),
             (
+                Wall {
+                    error: Some("no NDI".into()),
+                    ..Wall::default()
+                },
+                "Prepnúť sa teraz nedá.",
+            ),
+            (
+                Wall {
+                    resolume: Some(false),
+                    ..wall(resolume, [1, 1], true)
+                },
+                "Na stene má byť Resolume, ale neposiela",
+            ),
+            (
+                Wall {
+                    resolume: Some(false),
+                    ..wall(ours, [1, 1], false)
+                },
+                "Na stene je wall-songs.",
+            ),
+            (
                 wall(resolume, [0, 0], true),
                 "Stena si tento obraz ešte neberie",
             ),
@@ -90,10 +130,21 @@ mod tests {
             ),
             (
                 wall(resolume, [1, 1], false),
-                "Na stene je Resolume. Čo ťukneš",
+                "Na stene je Resolume. Čo robíš tu",
             ),
         ] {
             assert!(said(&wall).starts_with(begin), "{wall:?}: {}", said(&wall));
         }
+    }
+    #[test]
+    fn each_button_says_whether_there_is_a_picture_behind_it() {
+        let wall = Wall {
+            resolume: Some(true),
+            ours: Some(false),
+            ..Wall::default()
+        };
+        assert_eq!(sends(&wall, Show::Resolume), Some("vysiela"));
+        assert_eq!(sends(&wall, Show::WallSongs), Some("nevysiela"));
+        assert_eq!(sends(&Wall::default(), Show::Resolume), None);
     }
 }

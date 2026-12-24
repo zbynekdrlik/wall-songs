@@ -9,7 +9,7 @@ mod pair;
 mod talk;
 mod wall;
 
-use pair::Pair;
+use pair::Ndi;
 use std::path::Path;
 use std::process::ExitCode;
 use tracing::{error, info};
@@ -39,6 +39,6 @@ fn switch(root: &Path) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let mut wall = Wall::new(root.into(), Pair::open);
+    let mut wall = Wall::new(root.into(), Ndi::default());
     match runtime.block_on(talk::follow(&mut wall)) {}
 }

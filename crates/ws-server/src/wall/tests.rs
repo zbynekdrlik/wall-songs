@@ -11,6 +11,7 @@ fn told(shows: Show) -> Option<Told> {
     Some(Told {
         shows: Some(shows),
         receivers: [2, 1],
+        resolume: Some(true),
         error: None,
     })
 }
@@ -67,19 +68,22 @@ fn the_page_knows_what_is_wished_for_and_what_is_shown() {
     let expected = ws_api::Wall {
         wish: Show::WallSongs,
         waits: true,
+        ours: Some(false),
         ..ws_api::Wall::default()
     };
     assert_eq!(now(&mut page), expected);
     wall.told(told(Show::Resolume));
     let there = now(&mut page);
     assert_eq!(
-        (there.shows, there.receivers),
-        (Some(Show::Resolume), [2, 1])
+        (there.shows, there.resolume, there.receivers),
+        (Some(Show::Resolume), Some(true), [2, 1])
     );
     assert!(there.waits);
     wall.told(told(Show::Resolume));
     assert!(!page.has_changed().unwrap(), "nothing new");
     wall.look(true, start);
+    let begins = now(&mut page);
+    assert!(begins.waits && begins.ours == Some(true));
     wall.look(true, start + STEADY);
     assert!(!now(&mut page).waits);
     let error = Some("no NDI".to_string());
