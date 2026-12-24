@@ -260,6 +260,32 @@ async fn what_the_song_cannot_use_is_left_out_of_a_draft() {
     assert_eq!(moves(change), [(None, "rise", 2.0)]);
 }
 
+/// The page shows beats and hundredths; the file knows more, and the AI only says it again.
+#[tokio::test]
+async fn what_an_ai_leaves_as_it_was_stays_so_in_the_file() {
+    let (root, bench) = root("ideas-kept");
+    let has = "{ use = \"land\", strength = 2.5, delay = { second = 0.1 } }, \
+               { use = \"land\", strength = 0.5, delay = { beat = 1.3 } }";
+    let text = SONG.replace("{ use = \"land\", speed = 2 }, \"leave\"", has);
+    root.write("songs/900.toml", &text);
+    let (shared, _) = shared(bench);
+    let land = |strength: f64, delay: f64| json!({ "use": "land", "strength": strength, "speed": 1, "delay": delay });
+    let more = json!({ "use": "breathe", "strength": 1, "speed": 1, "delay": 0 });
+    let motion = [land(2.5, 0.2), land(0.5, 1.3), more];
+    let group = json!({ "phrases": ["main 3"], "motion": motion });
+    answers(&root, 200, &answer(&[one("Dych", &[group])])).await;
+    let mut wish = wish(&[THIRD]);
+    wish.draft.version = version(&text);
+    let ideas = ask_for(&shared, wish).await.unwrap();
+    let draft = draft(&version(&text), changes(&ideas[0]).to_vec());
+    let library = shared.bench.open().unwrap().1;
+    let saved = super::super::changed(&shared.bench, &library, 900, &draft).unwrap();
+    assert!(
+        saved.contains(&format!("motion = [{has}, \"breathe\"]")),
+        "{saved}"
+    );
+}
+
 #[tokio::test]
 async fn a_phrase_that_only_the_file_can_change_stays_out() {
     let (root, bench) = root("ideas-elsewhere");

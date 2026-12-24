@@ -289,6 +289,48 @@ mod tests {
         assert!(work.unsaved(), "the change by hand is still there");
     }
 
+    /// Whoever tunes a draft, or another phrase meanwhile, finds that work again.
+    #[test]
+    fn no_draft_takes_away_what_was_tuned_by_hand() {
+        let mut work = work();
+        let ideas = vec![idea(&[1], "slam"), idea(&[1, 3], "drop")];
+        let mut offer = offer(&work, at(0), true, ideas);
+        offer.take(&mut work, Some(0), at(0));
+        // The draft on the page has nothing to do with this phrase.
+        work.replace(2, 0, "land");
+        offer.take(&mut work, Some(1), at(0));
+        assert_eq!(names(&work), ["drop", "rise", "drop"]);
+        offer.take(&mut work, Some(0), at(0));
+        assert_eq!(names(&work), ["slam", "rise", "land"]);
+        // The draft itself, and a second tap on it.
+        work.replace(0, 0, "pop");
+        offer.take(&mut work, Some(0), at(0));
+        assert_eq!(names(&work), ["pop", "rise", "land"]);
+        offer.take(&mut work, Some(1), at(0));
+        offer.take(&mut work, Some(0), at(0));
+        assert_eq!(names(&work), ["pop", "rise", "land"]);
+        offer.take(&mut work, None, at(0));
+        assert_eq!(names(&work), ["rise", "rise", "land"]);
+    }
+
+    #[test]
+    fn a_background_that_somebody_adds_meanwhile_stays() {
+        let mut work = work();
+        let seen = on(Side::Backgrounds);
+        let ideas = vec![made(Made::Background(vec![lit("stars")]))];
+        let mut offer = offer(&work, seen, true, ideas);
+        let own = work.begin(What::Live("waves".into()));
+        let numbers = |work: &Work| -> Vec<u16> {
+            let all = work.backgrounds().iter();
+            all.map(|one| one.number).collect()
+        };
+        assert_eq!((own, numbers(&work)), (1, vec![1, 2]));
+        assert_eq!(offer.take(&mut work, Some(0), seen).number, 3);
+        assert_eq!(numbers(&work), [1, 2, 3]);
+        offer.take(&mut work, None, seen);
+        assert_eq!(numbers(&work), [1, 2]);
+    }
+
     #[test]
     fn a_look_is_put_on_and_taken_off() {
         let mut work = work();
@@ -400,6 +442,10 @@ mod tests {
         let mut old = wish(&work, at(1), false, "tichšie").unwrap();
         old.draft.version = "b".into();
         assert_eq!(Offer::new(&work, &old, Ideas::default()), None);
+        // The version before the saved one has the version of the saved one, to be saved over it.
+        let asked = wish(&work, at(1), false, "tichšie").unwrap();
+        let before = Work::before(work.song().clone());
+        assert_eq!(Offer::new(&before, &asked, Ideas::default()), None);
     }
 
     #[test]

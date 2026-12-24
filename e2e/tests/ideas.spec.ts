@@ -124,6 +124,18 @@ test("a feeling is said, a draft is chosen by looking and saved", async ({ idle,
   await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
   expect(idle.read("songs/900.toml")).toBe(SONG);
 
+  // An AI that is silent takes nothing away.
+  await card(page, "Tiché svetlo").click();
+  ai.status = 429;
+  await wish.getByRole("button", { name: "Silnejšie" }).click();
+  const busy = "AI má práve veľa otázok. Skús to o chvíľu.";
+  await expect(page.getByTestId("wish-state")).toHaveText(busy);
+  await expect(card(page, "Tiché svetlo")).toHaveAttribute("aria-pressed", "true");
+  await card(page, "Pôvodné").click();
+  await expect(phrase(page, "Narodil sa")).toContainText("Dopad");
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  ai.status = 200;
+
   // The drafts of a phrase go with it. For the whole song in words of one's own.
   await phrase(page, "Radujme sa!").click();
   await expect(page.getByTestId("ideas")).toHaveCount(0);
@@ -131,7 +143,7 @@ test("a feeling is said, a draft is chosen by looking and saved", async ({ idle,
   await wish.getByRole("textbox").fill("ako tichá modlitba");
   await wish.getByRole("textbox").press("Enter");
   await expect(card(page, "Mäkký nádych")).toContainText("Mení 2 frázy.");
-  expect(ai.seen[1].body.messages[1].content).toContain('the whole song. The wish: "ako tichá');
+  expect(ai.seen[2].body.messages[1].content).toContain('the whole song. The wish: "ako tichá');
   // The first draft does not change this phrase: the page goes to the one that it changes.
   await card(page, "Tiché svetlo").click();
   await expect(phrase(page, "Narodil sa")).toHaveAttribute("aria-pressed", "true");
@@ -141,7 +153,8 @@ test("a feeling is said, a draft is chosen by looking and saved", async ({ idle,
   await expect(page.getByTestId("ideas")).toHaveCount(0);
   const saved = idle.read("songs/900.toml");
   expect(saved.match(/motion = \["settle", "breathe"\]/g)).toHaveLength(2);
-  expect(wrong).toEqual([]);
+  // The browser tells about the silence, too, and about nothing else.
+  expect(wrong.filter((one) => !one.includes("424"))).toEqual([]);
   await ai.stop();
 });
 
