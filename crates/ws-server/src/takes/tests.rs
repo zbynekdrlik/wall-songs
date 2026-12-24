@@ -213,6 +213,11 @@ fn a_song_of_presenter_is_found_by_the_words_of_its_slides() {
     );
     let expected = [Err(Lack::Phrase), Err(Lack::Words), Ok(vec![8.0])];
     assert_eq!(site.list(), expected);
+    // The other way round: Presenter showed the words of today when the song still had others.
+    let changed = song_text.replace("Radujme sa!", "Haj, haj");
+    site.folder.write(kept, &changed);
+    site.folder.write("songs/900.toml", &song_text);
+    assert_eq!(site.list()[1], Ok(vec![2.0]));
     // Only an empty slide came: that is no song.
     let empty = "2026-12-22T18:00:01Z text 900";
     site.folder.write("logs/notes.2026-12-22.txt", empty);

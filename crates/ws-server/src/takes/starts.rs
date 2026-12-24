@@ -465,6 +465,15 @@ mod tests {
         assert_eq!(told(&starts_of(&song, late, 100.0)), expected);
     }
 
+    #[test]
+    fn a_slide_of_the_song_before_is_none_of_this_one() {
+        // The band begins while Presenter still has the last slide of the song before.
+        let song = SONG.replace("900", "901");
+        let lines = "0 text 900 Haj\n1 deck 7\n5 text 901 Narodil sa";
+        let expected = [one("", 1.0, Some(4.0)), one("narodil sa", 5.0, None)];
+        assert_eq!(told(&starts_of(&song, lines, 9.0)), expected);
+    }
+
     /// The end of a phrase is counted here once more, so it has to be the end on the wall.
     #[test]
     fn a_phrase_is_on_as_long_as_on_the_wall() {
