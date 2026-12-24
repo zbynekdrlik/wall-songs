@@ -7,7 +7,7 @@ Both programs run on the songs PC side by side, whole, for as long as anybody wa
 `wall-songs-switch`, a program of its own beside the service, sends the two NDI sources that the wall and the lights take already, `Arena - TXT` and `Arena - BG`. They have no picture of their own: they tell whoever receives them where to take it (NDI routing), from Resolume or from wall-songs. For that Resolume sends under two other names, `Arena - Resolume TXT` and `Arena - Resolume BG`.
 
 - The picture goes straight from Resolume or from wall-songs to the receiver, never through the switch. So it costs no time, and when the switch ends the receivers keep the picture that they have. After its return they follow it again.
-- At a change nothing is lost and nothing is black. On the songs PC, with both programs at work, the longest time between two pictures over eight changes was 46 ms for the texts and 48 ms for what is behind them; without a change it is 17 ms. When the service of wall-songs is killed, the wall has Resolume 0.2 s later; when the switch is, nothing is seen.
+- At a change nothing is lost and nothing is black. On the songs PC, with both programs at work, the longest time between two pictures over eight changes was 46 ms for the texts and 48 ms for what is behind them; without a change it is 17 ms. When the service of wall-songs is killed, the wall has Resolume 0.2 s later, and wall-songs again within a minute; when the switch is, the picture that goes out stays (once with a hitch of less than a second), and the watchdog starts the switch again.
 - NDI gives a name on one computer only once, to whoever is first; the second program gets no source at all (measured). Resolume had these two names before, so the switch must never be in its way. It makes each of its sources only when it sees Resolume under the other name, and gives them up 5 seconds after Resolume is gone. Resolume needs about 15 seconds to start, so it always finds its place free, under whichever names. The switch empties a source before it ends it: only then its receivers look for the name again and take Resolume directly. Of a source that just ends they keep the target, and they never came back to the plain name (measured).
 - So while Resolume has the old names, or has them again, the wall takes it directly as before, and the page says that there is no switching. The texts and what is behind them each stand for themselves: when only one screen has its new name, the wall still has both.
 - The one exception: wall-songs is on the wall, or somebody chose it and Resolume had its new names when it was seen last. Then the sources are there without Resolume too. Whoever gives Resolume its old names back meanwhile has to choose Resolume on the page first; otherwise it gets no source until it is started once more.
@@ -27,9 +27,9 @@ What the page does with the texts (a phrase, black, a type of animation) changes
 
 ## Turn it on
 
-Once, on the songs PC, while somebody is there. Resolume is not ours: step 1 is done by wall-bridge or songplayer.
+Once, on the songs PC. Do not close Resolume for it: that can hang all of Windows there (zbynekdrlik/dasio#351).
 
-1. In Resolume, `Output` > `Advanced`: the screen `TXT` gets the name `Resolume TXT`, the screen `BG` the name `Resolume BG`.
+1. In the running Resolume, `Output` > `Advanced`: a double click on the name of the screen `TXT`, then `Resolume TXT` and Enter; the same for `BG` with `Resolume BG`. Then `Save & Close`, which writes the preset `SONGS NDI`.
 2. In `config.toml`, then turn wall-songs off and on:
 
 ```toml
@@ -42,7 +42,7 @@ resolume_background = "Arena - Resolume BG"
 
 All four have these values without a line, so `[wall]` alone is enough. Without `[wall]` there are no such sources and no buttons.
 
-Whether a screen renamed in the running Resolume sends under its new name at once is not tried yet; at the latest it does after Resolume was started again. A source that changes its name without a pause was tried with NDI itself: within 4 seconds whoever took the old name has the picture through the switch.
+Resolume sends under the new name at once (songs-snv, 24.12.2026): the switch had the old name within 2 seconds, and within 5 seconds everybody who had taken it from Resolume, the wall and the lights, took it from the switch, without a touch on their side. The small receivers with which the switch watches whether Resolume sends pictures cost Resolume nothing that could be measured: 250 % of one core with them, 248 % without, 59.7 and 59.8 pictures a second.
 
 The way back to a wall without any wall-songs: choose Resolume on the page and give the two screens their old names. When Resolume runs on meanwhile, a third name comes in between: the switch has the old names until Resolume is gone from the new ones for 5 seconds, and NDI refuses a name that is taken. So any other name first, then wait until `shows` in `GET /api/status` is `null`, then the old one. All of it has to happen while the switch runs, so before an uninstall and before going back to a version without it. To take the buttons away as well, delete `[wall]` with all its lines and turn wall-songs off and on; when that comes first, the two sources stay with Resolume until it ends.
 

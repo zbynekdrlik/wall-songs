@@ -58,7 +58,7 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 
 ## Other projects on the songs PC
 - **Playing a song in Ableton outside an event:** ask the fohmixer session over peer, every time (owner, 22.12.2026). It guards the hall. Never start it from here and never ask the owner.
-- **Closing, starting or changing Resolume:** ask the wall-bridge session (or songplayer), never do it from here (owner, 24.12.2026, #23). Nothing that can only be repaired at the PC is done while nobody is there.
+- **songs-snv with Resolume songs is ours** (owner, 24.12.2026, #23): save, restart and change it from here. wall-bridge and songplayer look after the PC of Resolume bridge only. Closing Resolume songs can hang all of Windows there (zbynekdrlik/dasio#351), so change it while it runs. To the owner a PC always has its name.
 - **Before a restart, a driver, a Windows setting, an install or a measurement on that PC:** tell the dasio session. It keeps the PC's Windows settings and sets changed ones back within 10 minutes.
 - **Before the owner sees the output of a song:** both outputs, `Arena - TXT` and `TXT`, are recorded at once while the song plays and compared; ours has to be at least usable against Resolume's (owner, 22.12.2026, #4).
 
@@ -69,6 +69,7 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 - `crates/ws-ui/tests/dom.rs` is not in the workspace run, CI finds it first: `cargo test -p ws-ui --target wasm32-unknown-unknown --test dom` with `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER` (wasm-bindgen-test-runner of the version in ci.yml) and `CHROMEDRIVER` (of the installed Chrome). Run it after every change of the page or of `troubles.rs`.
 - Tests of the Dante device run on the loopback only: `.cargo/config.toml` sets `DSTACK_TEST_LOOPBACK`. Never start `wall-songs-ears` with a real network card on dev1; it would appear in the Dante network.
 - NDI is not in CI (its runtime may not be redistributed there). The stream itself is checked by hand with `cargo run --release -p ws-ndi --example watch -- TXT 60 picture.png`: it receives the stream, measures the gaps and saves one picture. On dev1 the runtime is in `/usr/lib/ndi` (`NDI_RUNTIME_DIR_V6`); limit NDI to 127.0.0.1 with an `ndi-config.v1.json` (`NDI_CONFIG_DIR`) so that the test stream does not appear in the network of the site.
+- On songs-snv install the bundle of the CI's Windows job: `gh run download <run> -n wall-songs-windows`. A quick try from dev1 is a cross-build with `cargo +1.98.1 … --target x86_64-pc-windows-gnu`; what 1.101.0 builds there crashes at its start (zbynekdrlik/airuleset#1552).
 - Graphics, NDI and frame times are tried on the songs PC, also before a merge (owner, 22.12.2026, on #3); dev1 only compiles and runs the tests on the software card.
 - Song texts of the band never go into the repo or into tests: public-domain samples only. The real `decks.toml` stays out as well.
 - Songs, phrases, their notes and their sound without Ableton: `wall-songs replay notes.txt --sound band.wav`, `still` or `clip` with `--notes` and `--sound` (`docs/notes.md`). Recordings of the band stay out of the repo, as the song texts do. The service records every note it hears in `logs/notes.<date>.txt`, which plays the same way.

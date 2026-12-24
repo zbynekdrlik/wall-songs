@@ -192,3 +192,55 @@ fn read(path: PathBuf, wanted: &AtomicU64, tell: &Sender<News>, empties: &Receiv
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::film::Kind;
+
+    #[test]
+    fn what_is_late_is_left_out_and_the_picture_stays_meanwhile() {
+        // The pictures come when the test says so, not when the thread is quick enough.
+        let (tell, news) = channel();
+        let (empty, empties) = channel();
+        let wanted = Arc::new(AtomicU64::new(0));
+        let mut player = Player {
+            facts: None,
+            trouble: None,
+            wanted: wanted.clone(),
+            plays: false,
+            missed: 0,
+            shown: None,
+            coming: None,
+            news,
+            empty,
+        };
+        let facts = Facts {
+            size: [1, 1],
+            kind: Kind::Plain,
+            count: 100,
+            seconds: 10.0,
+        };
+        tell.send(News::Open(facts)).unwrap();
+        let comes = |number: u64| {
+            let words = vec![number as u32];
+            tell.send(News::Read(number, Picture { words }, Ok(())))
+                .unwrap();
+        };
+        let on = |player: &Player| player.picture().map(|picture| picture.words[0]);
+        (0..3).for_each(comes);
+        assert!(player.go(0.0));
+        assert_eq!((on(&player), player.missed()), (Some(0), 0));
+        // A jump over far more than what is read ahead.
+        assert!(player.go(5.01));
+        assert_eq!((on(&player), player.missed()), (Some(2), 1));
+        assert_eq!(wanted.load(Ordering::Relaxed), 50, "the next one to read");
+        assert!(!player.go(5.02), "it stays");
+        assert_eq!((on(&player), player.missed()), (Some(2), 1), "counted once");
+        comes(50);
+        assert!(player.go(5.03));
+        assert_eq!((on(&player), player.missed()), (Some(50), 1));
+        // The three that were on go back to be read into, beside those for the time it plays.
+        assert_eq!(empties.try_iter().count(), PLAYING - PREPARED + 3);
+    }
+}
