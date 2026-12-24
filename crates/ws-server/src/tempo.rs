@@ -71,6 +71,11 @@ impl Tempo {
     }
 }
 
+/// So many beats a minute a song goes, by the `bpm` of its file and by what was tapped for it.
+pub fn of_song(file: Option<f64>, tapped: Option<f64>) -> Option<f64> {
+    tapped.or(file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +178,16 @@ mod tests {
         assert_eq!(faster(63.0, 120.0), 1.05);
         assert_eq!(faster(160.0, 120.0), 160.0 / 120.0);
         assert_eq!(faster(90.0, 120.0), 0.75);
+    }
+
+    #[test]
+    fn a_song_goes_by_its_taps_whichever_beats_they_are_on() {
+        assert_eq!(of_song(None, None), None);
+        assert_eq!(of_song(Some(120.0), None), Some(120.0));
+        assert_eq!(of_song(None, Some(75.0)), Some(75.0));
+        for tapped in [63.0, 126.0, 252.0] {
+            let bpm = of_song(Some(120.0), Some(tapped)).unwrap();
+            assert!((bpm - 126.0).abs() < 1e-9, "{tapped}: {bpm}");
+        }
     }
 }

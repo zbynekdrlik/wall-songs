@@ -13,6 +13,7 @@ use crate::output::{self, Job};
 use crate::pace::{Due, Every, Pace};
 use crate::show::{self, Show};
 use crate::stand::Stand;
+use crate::tempo;
 use crate::texts::Texts;
 use crate::times::{Times, milliseconds};
 use std::path::{Path, PathBuf};
@@ -166,7 +167,7 @@ fn run(
         let sounds = outside.hearing.at(due.instant);
         if let Some(behind) = behind {
             let tempo = show.tempo(cues);
-            let tempo = tempo.and_then(|tempo| tempo.tapped.or(tempo.file));
+            let tempo = tempo.and_then(|tempo| tempo::of_song(tempo.file, tempo.tapped));
             let bpm = tempo.unwrap_or(UNKNOWN_TEMPO);
             let (on, black) = (cues.behind(), cues.black());
             let heard = Heard {
