@@ -173,6 +173,37 @@ impl Work {
         }
     }
 
+    /// The motions of every phrase as they are on the page.
+    pub fn motions(&self) -> Vec<Change> {
+        let phrases = self.phrases.iter().map(|phrase| Change {
+            track: phrase.track,
+            number: phrase.number,
+            motion: Some(phrase.motion.clone()),
+            ..Change::default()
+        });
+        phrases.collect()
+    }
+
+    pub fn place_of(&self, track: Track, number: u16) -> Option<usize> {
+        let mut phrases = self.phrases.iter();
+        phrases.position(|phrase| (phrase.track, phrase.number) == (track, number))
+    }
+
+    /// Gives phrases other motions, and nothing else. Where their blocks are the service has to
+    /// say.
+    pub fn moves<'a>(&mut self, changes: impl Iterator<Item = &'a Change>) {
+        for change in changes {
+            let place = self.place_of(change.track, change.number);
+            let phrase = place.and_then(|place| self.phrases.get_mut(place));
+            if let (Some(phrase), Some(motion)) = (phrase, &change.motion)
+                && phrase.motion != *motion
+            {
+                phrase.motion.clone_from(motion);
+                phrase.shape.blocks = vec![None; motion.len()];
+            }
+        }
+    }
+
     pub fn write(&mut self, place: usize, text: String) {
         if let Some(phrase) = self.phrases.get_mut(place) {
             phrase.text = text;
