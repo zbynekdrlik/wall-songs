@@ -27,7 +27,7 @@ What the page does with the texts (a phrase, black, a type of animation) changes
 
 ## Turn it on
 
-Once, on the songs PC, while somebody is there. Resolume is not ours: step 1 is done by wall-bridge or songplayer.
+Once, on the songs PC. Do not close Resolume for it: that can hang all of Windows there (zbynekdrlik/dasio#351).
 
 1. In Resolume, `Output` > `Advanced`: the screen `TXT` gets the name `Resolume TXT`, the screen `BG` the name `Resolume BG`.
 2. In `config.toml`, then turn wall-songs off and on:
