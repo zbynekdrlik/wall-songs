@@ -308,6 +308,15 @@ fn a_film_has_the_sound_of_a_place_in_a_recording() {
     let nowhere = asked("/902/sound", None, same());
     assert!(nowhere.is(422) && !nowhere.head.contains(LACK));
     assert_eq!(nowhere.text(), "the question names no place of a recording");
+
+    // The version before has the words that were sung, the one of today has not.
+    let kept = "songs/902.toml.2026-12-23T00-00-00.000000Z";
+    root.write(kept, &punch);
+    root.write("songs/902.toml", &punch.replace("Radujme sa!", "Haj"));
+    let first = |path: &str| get(&service, path).read::<Takes>().phrases.swap_remove(0);
+    assert_eq!(first("/902/takes").lack, Some(Lack::Words));
+    let before = first("/902/takes?before=true");
+    assert_eq!((before.lack, before.places.len()), (None, 2));
 }
 
 #[test]

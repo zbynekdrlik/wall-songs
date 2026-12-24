@@ -75,7 +75,8 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
 - When the disk cannot follow, the lost part is silence, so that everything after it stays in its place, and the log says so.
 - A page in a browser cannot ask for a recording, nor get the files: they are for the band only and never go into the
   repository. `/prepare` plays the few seconds of one phrase from them, so that a person hears whether its motions fit
-  ([`prepare.md`](prepare.md#the-sound-of-a-phrase)); a page of another web site cannot ask for those either.
+  ([`prepare.md`](prepare.md#the-sound-of-a-phrase)); the question has to be JSON, which a browser does not
+  let a page of another web site send.
 - For that page the two files of a moment and `logs/notes.<date>.txt` of its day belong together: keep their names.
 
 ## What the page says

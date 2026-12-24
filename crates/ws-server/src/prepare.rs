@@ -168,11 +168,7 @@ async fn film(
     // The turn is taken at once: a film that is being drawn ends now.
     let turn = shared.bench.turn(wait);
     let film = work(shared.bench, move |bench| {
-        // Whoever goes quickly through the places leaves questions behind that nobody waits for.
-        if !bench.is_newest(turn) {
-            return Ok((None, None));
-        }
-        let (text, played) = asked(bench, number, &question)?;
+        let (text, played) = asked(bench, number, &question, || bench.is_newest(turn))?;
         let phrase = Phrase {
             song: number,
             draft: Some(text),
@@ -191,11 +187,12 @@ async fn film(
 }
 
 /// The text of the song with the changes of a question, and how its phrase was played at the
-/// place that the question names.
+/// place that the question names, unless nobody waits for that any more.
 fn asked(
     bench: &Bench,
     number: u16,
     question: &Question,
+    wanted: impl Fn() -> bool,
 ) -> Result<(String, Option<Result<Played, Lack>>), Refused> {
     let library = bench.open()?.1;
     let text = changed(bench, &library, number, &question.draft)?;
@@ -205,8 +202,9 @@ fn asked(
     let song = parse(&text)?;
     let track = track(question.track);
     let phrase = &song.track(track)[show::place(&song, track, question.number)?];
-    let played = bench.takes().hear(&library, &song, (track, phrase), at);
-    Ok((text, Some(played)))
+    let takes = bench.takes();
+    let played = takes.hear(&library, &song, (track, phrase), at, wanted);
+    Ok((text, played.transpose()))
 }
 
 fn unheard(lack: Option<Lack>) -> Option<[(&'static str, String); 1]> {
@@ -217,10 +215,15 @@ fn unheard(lack: Option<Lack>) -> Option<[(&'static str, String); 1]> {
 async fn takes(
     State(shared): State<Shared>,
     Path(number): Path<u16>,
+    Query(Which { before }): Query<Which>,
 ) -> Result<Json<Takes>, Refused> {
     let takes = work(shared.bench, move |bench| {
         let library = bench.open()?.1;
-        let song = parse(&saved(bench, &library, number)?)?;
+        let mut text = saved(bench, &library, number)?;
+        if before {
+            text = bench.read_of(&library, number, 1)?;
+        }
+        let song = parse(&text)?;
         Ok(bench.takes().list(&library, &song))
     });
     Ok(Json(takes.await?))
@@ -235,7 +238,7 @@ async fn sound(
     Json(question): Json<Question>,
 ) -> Result<Response, Refused> {
     let wav = work(shared.bench, move |bench| {
-        let (_, played) = asked(bench, number, &question)?;
+        let (_, played) = asked(bench, number, &question, || true)?;
         let played = played.ok_or("the question names no place of a recording".to_string())?;
         Ok(played.map_err(Refused::Unheard)?.wav()?)
     });

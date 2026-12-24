@@ -97,7 +97,9 @@ impl Site {
         let library = self.bench.open().unwrap().1;
         let phrase = (Track::Main, &song.main[place]);
         let moment = micros(at(seconds));
-        self.bench.takes().hear(&library, song, phrase, moment)
+        let takes = self.bench.takes();
+        let played = takes.hear(&library, song, phrase, moment, || true)?;
+        Ok(played.expect("somebody waits for it"))
     }
 }
 
@@ -185,8 +187,8 @@ fn a_song_of_presenter_is_found_by_the_words_of_its_slides() {
     let site = Site::new("slides");
     let song = SONG.replace("bpm", "led_by = \"presenter\"\nbpm");
     // Presenter shows one text at a time.
-    let song = song.replace("[[second]]\nnumber = 1", "[[main]]\nnumber = 3");
-    site.folder.write("songs/900.toml", &song);
+    let song_text = song.replace("[[second]]\nnumber = 1", "[[main]]\nnumber = 3");
+    site.folder.write("songs/900.toml", &song_text);
     let notes = "2026-12-22T17:59:00Z text 900 Koleda\n2026-12-22T18:00:01Z text 900 \n\
                  2026-12-22T18:00:02Z text 900 RADUJME sa\n2026-12-22T18:00:05Z text 900\n\
                  2026-12-22T18:00:08Z text 900 Veseľme sa!";
@@ -197,6 +199,20 @@ fn a_song_of_presenter_is_found_by_the_words_of_its_slides() {
     let song = site.song();
     let played = site.hear(&song, 1, 2.0).unwrap();
     assert_eq!(played.length, 3.0, "until the next slide");
+    // Text that is not saved yet, and the same when it is.
+    let draft = parse(&std::fs::read_to_string(site.folder.0.join("songs/900.toml")).unwrap());
+    let mut draft = draft.unwrap();
+    draft.main[1].text = "Haj, haj".into();
+    let heard = site.hear(&draft, 1, 2.0);
+    assert_eq!(heard.err(), Some(Lack::Words));
+    let kept = "songs/900.toml.2026-12-23T00-00-00.000000Z";
+    site.folder.write(kept, &song_text);
+    site.folder.write(
+        "songs/900.toml",
+        &song_text.replace("Radujme sa!", "Haj, haj"),
+    );
+    let expected = [Err(Lack::Phrase), Err(Lack::Words), Ok(vec![8.0])];
+    assert_eq!(site.list(), expected);
     // Only an empty slide came: that is no song.
     let empty = "2026-12-22T18:00:01Z text 900";
     site.folder.write("logs/notes.2026-12-22.txt", empty);
@@ -360,4 +376,15 @@ fn the_same_place_is_read_once() {
     let other = hear(1, 4.0);
     assert!(!Arc::ptr_eq(&first, &other));
     assert!(Arc::ptr_eq(&other, &hear(1, 4.0)));
+
+    // Nobody waits any more: what is known is told, but nothing is read.
+    let library = site.bench.open().unwrap().1;
+    let unwanted = |seconds| {
+        let phrase = (Track::Main, &song.main[1]);
+        let takes = site.bench.takes();
+        let played = takes.hear(&library, &song, phrase, micros(at(seconds)), || false);
+        played.unwrap()
+    };
+    assert!(unwanted(12.0).is_none());
+    assert!(Arc::ptr_eq(&other, &unwanted(4.0).unwrap().piece));
 }

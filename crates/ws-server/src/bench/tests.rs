@@ -799,8 +799,8 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
             let phrase = (Track::Main, &song.main[0]);
             let played = bench
                 .takes()
-                .hear(&library, &song, phrase, places[place].at);
-            played.unwrap()
+                .hear(&library, &song, phrase, places[place].at, || true);
+            played.unwrap().unwrap()
         };
         let played = place.map(hear);
         let film = bench.film(&its, played.as_ref(), bench.turn(false));

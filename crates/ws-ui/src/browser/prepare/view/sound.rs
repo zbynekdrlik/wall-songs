@@ -21,6 +21,10 @@ pub struct Sound {
     pub lack: RwSignal<Option<Lack>>,
     /// Somebody wants to hear it.
     pub on: RwSignal<bool>,
+    /// It did not come.
+    pub failed: RwSignal<bool>,
+    /// Counts the questions for the places, so that an older answer is not taken for the newest.
+    pub asked: StoredValue<u32>,
     /// What the player has.
     pub loaded: RwSignal<Option<Key>>,
     pub player: NodeRef<Audio>,
@@ -34,6 +38,8 @@ impl Sound {
             real: RwSignal::new(None),
             lack: RwSignal::new(None),
             on: RwSignal::new(false),
+            failed: RwSignal::new(false),
+            asked: StoredValue::new(0),
             loaded: RwSignal::new(None),
             player: NodeRef::new(),
         }
@@ -65,6 +71,7 @@ impl Sound {
     pub fn forget(self) {
         self.real.set(None);
         self.lack.set(None);
+        self.failed.set(false);
     }
 }
 
@@ -116,6 +123,7 @@ pub fn Places(desk: Desk) -> impl IntoView {
         if let (Some(player), None) = (sound.player.get_untracked(), sound.loaded.get_untracked()) {
             player.load();
         }
+        sound.failed.set(false);
         let on = !sound.on.get_untracked();
         sound.on.set(on);
         if on {
@@ -128,6 +136,9 @@ pub fn Places(desk: Desk) -> impl IntoView {
         _ => "Pustiť zvuk",
     };
     let lacks = move || {
+        if sound.failed.get() {
+            return Some("Zvuk sa nepodarilo načítať, skús to ešte raz.");
+        }
         let known = its.with(|its| its.as_ref().and_then(|its| its.lack));
         sound.lack.get().or(known).map(lack)
     };

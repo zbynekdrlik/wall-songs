@@ -15,15 +15,26 @@ use web_sys::{AbortController, AbortSignal, Blob, DomException, HtmlAudioElement
 use ws_api::prepare::Question;
 use ws_api::prepare::takes::{Lack, Takes};
 
-/// Asks where the phrases of the song are in a recording. What was known stays until then.
-pub fn find(sound: Sound, number: u16) {
+/// Asks where the phrases of the song are in a recording, with `before` those of the version
+/// before the one that is saved. What was known stays until then.
+pub fn find(sound: Sound, number: u16, before: bool) {
+    let turn = sound.asked.with_value(|asked| asked + 1);
+    sound.asked.set_value(turn);
     spawn_local(async move {
-        let address = address(number, "/takes");
+        let what = if before {
+            "/takes?before=true"
+        } else {
+            "/takes"
+        };
+        let address = address(number, what);
         let takes = loop {
             let answer = match ask::<()>("GET", &address, None, None).await {
                 Ok(answer) => read::<Takes>(answer).await,
                 Err(e) => Err(e),
             };
+            if sound.asked.get_value() != turn {
+                return;
+            }
             match answer {
                 Ok(takes) => break takes,
                 Err(Trouble::Lost) => sleep(TRY_AGAIN).await,
@@ -31,7 +42,10 @@ pub fn find(sound: Sound, number: u16) {
                 Err(_) => break Takes::default(),
             }
         };
-        sound.takes.set(Some(takes));
+        let is_new = |now: &Option<Takes>| now.as_ref() != Some(&takes);
+        if sound.takes.with_untracked(is_new) {
+            sound.takes.set(Some(takes));
+        }
     });
 }
 
@@ -44,9 +58,9 @@ pub fn shown(
     pictures: u32,
     lack: Option<Lack>,
 ) -> bool {
-    if lack == Some(Lack::Phrase) {
+    if let (Some(Lack::Phrase), Some(question)) = (lack, question) {
         // The band has played the song again meanwhile: the newest recording is another one.
-        find(sound, number);
+        find(sound, number, question.draft.before);
     }
     let real = question.filter(|_| lack.is_none()).and_then(|question| {
         let its = |takes: &Takes| {
@@ -149,10 +163,7 @@ async fn load(desk: Desk, number: u16, real: &Real, signal: &AbortSignal) {
     if signal.aborted() {
         return;
     }
-    let fail = |trouble| {
-        desk.sound.on.set(false);
-        desk.trouble.set(Some(trouble));
-    };
+    let sound = desk.sound;
     let file = match answer {
         Ok(answer) => file(&answer).await,
         Err(Trouble::Stale) => {
@@ -161,20 +172,26 @@ async fn load(desk: Desk, number: u16, real: &Real, signal: &AbortSignal) {
             let is_saved = now.as_ref() != Some(&real.question.draft.version);
             // Saved on this page meanwhile: the next film brings its own question.
             if !is_saved && !desk.busy.get_untracked() {
-                fail(Trouble::Stale);
+                sound.on.set(false);
+                desk.trouble.set(Some(Trouble::Stale));
             }
             return;
+        }
+        // The band has played the song again since the film was drawn.
+        Err(Trouble::Unheard(lack)) => {
+            sound.forget();
+            sound.lack.set(Some(lack));
+            return find(sound, number, real.question.draft.before);
         }
         Err(trouble) => Err(JsValue::from_str(&trouble.text())),
     };
     if signal.aborted() {
         return;
     }
-    let sound = desk.sound;
     let (Ok(file), Some(player)) = (&file, sound.player.get_untracked()) else {
         leptos::logging::warn!("the sound did not come: {file:?}");
-        let why = "zvuk sa nepodarilo načítať, skús to ešte raz";
-        return fail(Trouble::Refused(why.into()));
+        sound.on.set(false);
+        return sound.failed.set(true);
     };
     let old = player.src();
     player.set_src(file);

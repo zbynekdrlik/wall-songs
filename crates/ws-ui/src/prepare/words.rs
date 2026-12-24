@@ -1,7 +1,9 @@
 //! What the page for a song says in words.
 
+use super::takes::lack;
 use super::work::Work;
 use crate::LOST;
+use ws_api::prepare::takes::Lack;
 use ws_api::prepare::{Block, Feel, Kind, Pace, Phrase, Shade, Spot};
 
 /// What the picture may lack: all that an engine notes about a phrase is about its letters.
@@ -20,6 +22,8 @@ pub enum Trouble {
     Missing,
     /// This can be changed like that only in the song file.
     Elsewhere(Spot),
+    /// There is no sound of the place that was asked for.
+    Unheard(Lack),
     /// The service says why.
     Refused(String),
 }
@@ -44,6 +48,7 @@ impl Trouble {
                  popros o to AI."
                     .into()
             }
+            Trouble::Unheard(why) => lack(*why).into(),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
         }
     }
@@ -259,6 +264,8 @@ mod tests {
         assert!(elsewhere.contains("popros o to AI"), "{elsewhere}");
         let elsewhere = Trouble::Elsewhere(Spot::Backgrounds).text();
         assert!(elsewhere.contains("na pozadiach"), "{elsewhere}");
+        let unheard = Trouble::Unheard(Lack::End);
+        assert_eq!(unheard.text(), lack(Lack::End));
         let refused = Trouble::Refused("the text is empty".into());
         assert_eq!(refused.text(), "Takto to nejde: the text is empty");
     }

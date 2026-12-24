@@ -32,7 +32,7 @@ Whether a motion fits can only be judged with what the band plays there. When th
 
 `Pustiť zvuk` plays what the hall heard at that place. A browser plays nothing before a tap, so the film begins silent. The sound is loaded only then, and from then on the film goes by it.
 
-The newest recording in which the song was played counts, and nobody has to cut or name anything: wall-songs finds the places by the notes and slides of that time in `logs/`. When there is no sound for a phrase, the drum is made up as before and the page says why:
+The newest recording in which the song was played counts, and nobody has to cut or name anything: wall-songs finds the places by the notes and slides of that time in `logs/`. A note names a song by its deck in Arena, and `decks.toml` says which song that is today. So after the decks were numbered anew, an older recording is of use only where AbleSet said what it played: a place at which it names another song is left out. Where AbleSet was silent, listen whether it is the right song. When there is no sound for a phrase, the drum is made up as before and the page says why:
 
 | `lack` | |
 |---|---|
@@ -60,7 +60,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `GET /api/prepare/songs/<number>` | One song: its phrases with their blocks, the motions there are, and the `version` of the file. `?before=true` gives the version before |
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
-| `GET /api/prepare/songs/<number>/takes` | The places of every phrase of the saved song in the newest recording: the moment `at` in microseconds since 1970, the `second` of the song, how much `faster` than the file it was played, and whether it lies in a `passage`; or the `lack` |
+| `GET /api/prepare/songs/<number>/takes` | The places of every phrase of the saved song in the newest recording: the moment `at` in microseconds since 1970, the `second` of the song, how much `faster` than the file it was played, and whether it lies in a `passage`; or the `lack`. With `?before=true` for the version before |
 | `POST /api/prepare/songs/<number>/sound` | What the hall heard in the seconds of the film, as a WAV file: 16 bits, 48 000 samples a second, two channels, 2 MB at most. The question is that of the film and has to name a place |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
 

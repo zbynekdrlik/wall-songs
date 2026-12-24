@@ -360,6 +360,7 @@ impl Bench {
         self.newest.fetch_add(one, Ordering::Relaxed) + one
     }
 
+    /// Whether nobody has asked for a newer film since this turn was taken.
     pub fn is_newest(&self, turn: u64) -> bool {
         self.newest.load(Ordering::Relaxed) == turn
     }

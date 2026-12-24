@@ -2,8 +2,8 @@
 //! notes of that time ([`starts`]) when each phrase began; together they say how a phrase sounds
 //! at each of its places in the song.
 //!
-//! Only the newest recording in which the song was played counts. When a place cannot be heard
-//! there is a reason ([`Lack`]) and no sound, never the sound of something else.
+//! Only the newest recording in which the song was played counts. When a place cannot be heard, or
+//! what was written then speaks against it, there is a reason ([`Lack`]) and no sound.
 
 mod starts;
 mod tapes;
@@ -44,8 +44,9 @@ pub struct Takes {
 /// The newest recording in which a song was played.
 struct Found {
     tape: Tape,
-    /// What began of the song in it, with the words it had then.
-    starts: Vec<(Start, Vec<String>)>,
+    /// What began of the song in it.
+    starts: Vec<Start>,
+    then: Then,
 }
 
 /// The sound from the start of a phrase on, as long as the longest film.
@@ -93,13 +94,13 @@ impl Takes {
 
     /// Where every phrase of the song was played.
     pub fn list(&self, library: &Library, song: &Song) -> Told {
-        let found = self.newest(library, song);
+        let mut found = self.newest(library, song);
         let mut phrases = Vec::new();
         for (track, named) in [(Track::Main, Named::Main), (Track::Second, Named::Second)] {
             for phrase in song.track(track) {
-                let places = found.as_ref().ok_or(Lack::Song);
+                let places = found.as_mut().ok_or(Lack::Song);
                 let places = places.and_then(|found| found.places(track, phrase));
-                let take = |start: &&Start| Take {
+                let take = |start: &Start| Take {
                     at: micros(start.at),
                     second: start.second,
                     faster: start.faster,
@@ -117,15 +118,17 @@ impl Takes {
     }
 
     /// A phrase of a song at the place that began `at`. It takes a moment: a minute of the
-    /// recording is read and heard.
+    /// recording is read and heard. `None` when nobody waits for it any more by then, as `wanted`
+    /// says.
     pub fn hear(
         &self,
         library: &Library,
         song: &Song,
         (track, phrase): (Track, &Phrase),
         at: u64,
-    ) -> Result<Played, Lack> {
-        let found = self.newest(library, song).ok_or(Lack::Song)?;
+        wanted: impl Fn() -> bool,
+    ) -> Result<Option<Played>, Lack> {
+        let mut found = self.newest(library, song).ok_or(Lack::Song)?;
         let mut places = found.places(track, phrase)?.into_iter();
         let start = places.find(|start| micros(start.at) == at);
         let start = start.ok_or(Lack::Phrase)?;
@@ -137,19 +140,22 @@ impl Takes {
         if left.as_secs_f64() < film {
             return Err(Lack::End);
         }
-        let piece = self.piece(&found.tape, start.at).map_err(|why| {
+        let piece = self.piece(&found.tape, start.at, wanted).map_err(|why| {
             warn!(song = song.number, why, "a recording cannot be heard");
             Lack::Files
         })?;
+        let Some(piece) = piece else {
+            return Ok(None);
+        };
         if piece.hall.peak(film) < NOTHING {
             return Err(Lack::Silence);
         }
-        Ok(Played {
+        Ok(Some(Played {
             piece,
             beat: start.beat,
             faster: start.faster,
             length,
-        })
+        }))
     }
 
     fn newest(&self, library: &Library, song: &Song) -> Option<Found> {
@@ -163,19 +169,16 @@ impl Takes {
             let is_song = |start: &Start| start.what != Heard::Words(Vec::new());
             starts.iter().any(is_song).then_some((tape, starts))
         })?;
-        let mut then = Then::new(library.path_of(song.number)?);
-        let starts = starts.into_iter().map(|start| {
-            let words = match &start.what {
-                Heard::Words(words) => words.clone(),
-                Heard::Phrase(track, number) => then.words(*track, *number, start.at),
-            };
-            (start, words)
-        });
-        let starts = starts.collect();
-        Some(Found { tape, starts })
+        let then = Then::new(library.path_of(song.number)?);
+        Some(Found { tape, starts, then })
     }
 
-    fn piece(&self, tape: &Tape, at: SystemTime) -> Result<Arc<Piece>, String> {
+    fn piece(
+        &self,
+        tape: &Tape,
+        at: SystemTime,
+        wanted: impl Fn() -> bool,
+    ) -> Result<Option<Arc<Piece>>, String> {
         let since = |at: SystemTime| at.duration_since(tape.from).unwrap_or_default();
         let from = since(at).as_secs_f64();
         let to = (from + film_seconds(f64::INFINITY)).min(since(tape.to()).as_secs_f64());
@@ -184,7 +187,11 @@ impl Takes {
         // One that was still being written has more by now.
         let same = |piece: &&Arc<Piece>| (piece.at, piece.to) == (at, to);
         if let Some(known) = last.as_ref().filter(same) {
-            return Ok(known.clone());
+            return Ok(Some(known.clone()));
+        }
+        // Whoever goes quickly through the places leaves questions behind that waited here.
+        if !wanted() {
+            return Ok(None);
         }
         let begin = Instant::now();
         let before = tape.cuts(Side::Motions, from - BEFORE, from);
@@ -199,29 +206,36 @@ impl Takes {
         info!(from, to, took_ms, "a piece of a recording was heard");
         let piece = Arc::new(piece);
         *last = Some(piece.clone());
-        Ok(piece)
+        Ok(Some(piece))
     }
 }
 
 impl Found {
     /// The places of one phrase. Ableton names it by its number, and then its words have to be
-    /// those of that time; a slide starts the phrase with the same words.
-    fn places(&self, track: Track, phrase: &Phrase) -> Result<Vec<&Start>, Lack> {
+    /// those of that time. A slide starts the phrase with the same words; when it had the words
+    /// that the phrase had then, the phrase was sung with those.
+    fn places(&mut self, track: Track, phrase: &Phrase) -> Result<Vec<Start>, Lack> {
         let its = words::of(&phrase.text);
-        let is_it = |(start, words): &&(Start, Vec<String>)| match start.what {
-            Heard::Phrase(of, number) => (of, number) == (track, phrase.number),
-            Heard::Words(_) => *words == its,
-        };
-        let all: Vec<_> = self.starts.iter().filter(is_it).collect();
-        if all.is_empty() {
-            return Err(Lack::Phrase);
+        let (mut places, mut lack) = (Vec::new(), Lack::Phrase);
+        for start in &self.starts {
+            let mut then = || self.then.words(track, phrase.number, start.at);
+            let sung = match &start.what {
+                Heard::Phrase(of, number) if (*of, *number) == (track, phrase.number) => then(),
+                Heard::Words(words) if *words == its => its.clone(),
+                Heard::Words(words) if !words.is_empty() && *words == then() => words.clone(),
+                _ => continue,
+            };
+            if sung == its {
+                places.push(start.clone());
+            } else {
+                lack = Lack::Words;
+            }
         }
-        let same = all.iter().filter(|(_, words)| *words == its);
-        let same: Vec<&Start> = same.map(|(start, _)| start).collect();
-        if same.is_empty() {
-            return Err(Lack::Words);
+        if places.is_empty() {
+            Err(lack)
+        } else {
+            Ok(places)
         }
-        Ok(same)
     }
 }
 

@@ -211,12 +211,12 @@ fn show(desk: Desk, number: u16, work: Work) {
     if place >= phrases {
         desk.place.set(0);
     }
+    // With other words a phrase is not the one of the recording any more.
+    sound::find(desk.sound, number, work.is_before());
     desk.motion.set(None);
     desk.trouble.set(None);
     desk.work.set(Some(work));
     desk.settle();
-    // With other words a phrase is not the one of the recording any more.
-    sound::find(desk.sound, number);
 }
 
 /// What the film on the page is about.
@@ -284,6 +284,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
             })
         })
     });
+    let is_found = Memo::new(move |_| desk.sound.takes.with(Option::is_some));
     // Counts the questions, so that an answer to an old one is not taken for the newest.
     let newest = StoredValue::new(0_u32);
     let running = StoredValue::new_local(None::<AbortController>);
@@ -310,7 +311,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
         }
         // Only then it is known where the phrase was played, and the film is drawn once.
         let is_phrase = matches!(question, Some(Subject::Phrase(_)));
-        if is_phrase && desk.sound.takes.with(Option::is_none) {
+        if is_phrase && !is_found.get() {
             desk.waiting.set(true);
             return before;
         }
@@ -522,8 +523,7 @@ async fn picture(answer: &Response) -> Result<(Sheet, ImageBitmap, Option<Lack>)
     let headers = answer.headers();
     let fact = |name: &str| headers.get(name).ok().flatten()?.parse().ok();
     let sheet = Sheet::new(fact).ok_or("no facts about the film")?;
-    let lack = headers.get(LACK).ok().flatten();
-    let lack = lack.and_then(|lack| serde_json::from_str(&lack).ok());
+    let lack = told(answer, LACK);
     let blob: Blob = JsFuture::from(answer.blob()?).await?.dyn_into()?;
     let bitmap = window().create_image_bitmap_with_blob(&blob)?;
     let bitmap = JsFuture::from(bitmap).await?.dyn_into()?;
@@ -623,13 +623,21 @@ async fn ask<T: Serialize>(
         409 => Err(Trouble::Stale),
         503 => Err(Trouble::Off),
         _ => {
-            let spot = answer.headers().get(ELSEWHERE).ok().flatten();
-            match spot.and_then(|spot| serde_json::from_str(&spot).ok()) {
-                Some(spot) => Err(Trouble::Elsewhere(spot)),
-                None => Err(Trouble::Refused(text(&answer).await?)),
+            if let Some(spot) = told(&answer, ELSEWHERE) {
+                Err(Trouble::Elsewhere(spot))
+            } else if let Some(lack) = told(&answer, LACK) {
+                Err(Trouble::Unheard(lack))
+            } else {
+                Err(Trouble::Refused(text(&answer).await?))
             }
         }
     }
+}
+
+/// What the service says in a header.
+fn told<T: DeserializeOwned>(answer: &Response, name: &str) -> Option<T> {
+    let value = answer.headers().get(name).ok().flatten()?;
+    serde_json::from_str(&value).ok()
 }
 
 async fn text(answer: &Response) -> Result<String, Trouble> {

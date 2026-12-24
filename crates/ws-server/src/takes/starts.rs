@@ -1,13 +1,16 @@
 //! When the phrases of a song began, by what wall-songs heard then: it goes through the notes and
 //! slides of that time in the same way as when it draws the wall.
 
-use crate::cues::{Began, Cues, Want, What};
+use crate::cues::{Began, Cue, Cues, Want, What};
 use crate::input::{Arrived, Input};
 use crate::library::Index;
 use crate::words;
 use std::time::{Duration, Instant, SystemTime};
 use ws_model::{SecondPlace, Song, Track};
 use ws_rig::ableset::Place;
+
+/// The note of a song and its first phrase come together, in any order.
+const TOGETHER: Duration = Duration::from_millis(100);
 
 /// What began.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,10 +50,19 @@ struct Open {
     what: Heard,
     at: Instant,
     place: Option<Place>,
-    /// Since when the song was on.
+    /// Since when the song was on. When it is played twice, the second time has another one.
     since: Instant,
     faster: f64,
     until: Option<Instant>,
+}
+
+impl Open {
+    /// After a restart Presenter tells again which slide is on, and that is written like a new
+    /// one. So the same words again are the slide that goes on.
+    fn is_told_again(&self, what: &Heard, at: Instant) -> bool {
+        let is_on = self.at <= at && self.until.is_none_or(|until| at < until);
+        is_on && matches!(what, Heard::Words(_)) && self.what == *what
+    }
 }
 
 /// Goes through what arrived, up to a moment, and returns everything that began while `song` was
@@ -72,6 +84,8 @@ pub fn starts(
     for (at, input) in arrived.into_iter().take_while(|(at, _)| *at <= until) {
         // The clock of the PC may have been set back.
         now = now.max(zero + at.duration_since(first).unwrap_or_default());
+        let names =
+            matches!(&input, Input::Note(note) if matches!(Cue::of(note), Some(Cue::Deck(_))));
         cues.push(Arrived { at: now, input });
         cues.advance(now, index);
         let want = cues.want(index);
@@ -82,31 +96,46 @@ pub fn starts(
             }
             continue;
         }
+        if names && since.replace(now).is_some() {
+            // It is played once more, from its beginning and perhaps in another tempo.
+            for open in &mut all {
+                if seconds(open.at, now) <= TOGETHER.as_secs_f64() {
+                    open.since = now;
+                }
+            }
+            end(&mut all, now, |open| open.since != now);
+        }
         let since = *since.get_or_insert(now);
         let faster = cues.tempo().map_or(1.0, |t| t.faster_than(song.bpm));
         for Began { what, at, place } in cues.began(&want) {
             let what = heard(&what, song);
             let mut known = all.iter_mut().rev();
-            match known.find(|open| open.at == at && open.what == what) {
+            if let Some(known) = known.find(|open| open.at == at && open.what == what) {
                 // AbleSet tells a little late where it was.
-                Some(known) => (known.place, known.faster) = (place, faster),
-                None => {
-                    end(&mut all, at, |open| goes(open, &what, song));
-                    all.push(Open {
-                        what,
-                        at,
-                        place,
-                        since,
-                        faster,
-                        until: None,
-                    });
+                if known.since == since {
+                    (known.place, known.faster) = (place, faster);
                 }
+                continue;
             }
+            if all.iter().any(|open| open.is_told_again(&what, at)) {
+                continue;
+            }
+            end(&mut all, at, |open| goes(open, &what, song));
+            all.push(Open {
+                what,
+                at,
+                place,
+                since,
+                faster,
+                until: None,
+            });
         }
     }
     let date = |at: Instant| first + (at - zero);
-    let starts = all.into_iter().map(|open| {
-        let place = open.place.filter(|place| place.song == song.number);
+    // The decks may have had other songs then. When AbleSet played another one, that was heard.
+    let its = |open: &Open| open.place.is_none_or(|place| place.song == song.number);
+    let starts = all.into_iter().filter(its).map(|open| {
+        let place = open.place;
         let by_place = place.filter(|place| place.bpm > 0.0);
         let second = by_place.map(|place| place.beat * 60.0 / place.bpm);
         let since = || seconds(open.since, open.at);
@@ -287,13 +316,9 @@ mod tests {
             let round = |seconds: f64| (seconds * 1000.0).round() / 1000.0;
             (start.beat.map(round), round(start.second))
         });
-        // The third began while AbleSet played another song, the last when it did not play.
-        let expected = [
-            (Some(10.0), 10.0),
-            (Some(100.0), 100.0),
-            (None, 31.0),
-            (None, 41.0),
-        ];
+        // The third began while AbleSet played another song: the deck was that one's then. At
+        // the last one it did not play.
+        let expected = [(Some(10.0), 10.0), (Some(100.0), 100.0), (None, 41.0)];
         assert_eq!(places.collect::<Vec<_>>(), expected);
         // Without a tempo a beat has no length.
         let still = starts_of(SONG, "0 deck 6\n1 at 900 8 0\n2 main 1", 9.0);
@@ -328,6 +353,93 @@ mod tests {
         assert_eq!(all.last().unwrap(), &one("", 9.0, Some(1.0)));
         // Song 900 is led by notes, so its slides are nothing here.
         assert_eq!(starts_of(SONG, "0 text 900 Narodil sa", 9.0), []);
+    }
+
+    #[test]
+    fn a_slide_that_is_told_again_after_a_restart_goes_on() {
+        let song = SONG.replace("900", "901");
+        let lines = "0 text 901 Haj\n2 text 901 Haj\n3 at -\n4 text 901 Narodil sa\n5 at -\n\
+                     6 text 901 Haj\n7 text 901\n8 text 901 Haj";
+        let expected = [
+            one("haj", 0.0, Some(4.0)),
+            one("narodil sa", 4.0, Some(2.0)),
+            one("haj", 6.0, Some(1.0)),
+            one("", 7.0, Some(1.0)),
+            one("haj", 8.0, None),
+        ];
+        assert_eq!(told(&starts_of(&song, lines, 100.0)), expected);
+        // A note is never told again: the phrase begins once more.
+        let twice = starts_of(SONG, "0 deck 6\n1 main 1\n3 main 1", 100.0);
+        let expected = [one("main 1", 1.0, Some(2.0)), one("main 1", 3.0, None)];
+        assert_eq!(told(&twice), expected);
+    }
+
+    #[test]
+    fn a_song_that_is_played_twice_begins_twice() {
+        let count = |from: f64, beat: f64| {
+            let tap = |tap: u32| format!("{:.2} 1 69 100\n", from + f64::from(tap) * beat);
+            (0..8).map(tap).collect::<String>()
+        };
+        // First 25 percent faster than the file, then as it says. The first phrase comes a
+        // moment before the note of the song.
+        let lines = [
+            "0 deck 6\n",
+            &count(0.0, 0.4),
+            "5 main 3\n59.9 main 1\n60 deck 6\n",
+            &count(60.0, 0.5),
+            "70 main 3\n70.2 deck 6\n71 at -",
+        ];
+        let all = starts_of(SONG, &lines.concat(), 100.0);
+        let expected = [
+            one("main 3", 5.0, Some(54.9)),
+            one("main 1", 59.9, Some(10.1)),
+            one("main 3", 70.0, Some(0.2)),
+        ];
+        assert_eq!(told(&all), expected);
+        let faster: Vec<f64> = all.iter().map(|s| (s.faster * 100.0).round()).collect();
+        assert_eq!(faster, [125.0, 100.0, 100.0]);
+        let seconds: Vec<f64> = all.iter().map(|s| s.second.round()).collect();
+        assert_eq!(seconds, [5.0, 0.0, 10.0]);
+    }
+
+    /// The end of a phrase is counted here once more, so it has to be the end on the wall.
+    #[test]
+    fn a_phrase_is_on_as_long_as_on_the_wall() {
+        let lines = "0 deck 6\n1 main 1\n2 second 1\n3 main 3\n4 main 9\n5 second 1\n\
+                     6 second 9\n7 main 1\n8 second 1\n9 main 9";
+        for place in ["centre", "below"] {
+            let text = format!("second_place = \"{place}\"\n{SONG}");
+            let song = Song::from_toml(&text).unwrap();
+            let zero = Instant::now();
+            let mut cues = Cues::default();
+            for (second, line) in lines.lines().enumerate() {
+                let until = second as f64;
+                let line = format!("2026-12-22T18:00:0{line}").replacen(' ', "Z ", 1);
+                let (_, input) = dated(&line, &mut Vec::new()).unwrap();
+                let at = zero + Duration::from_secs(second as u64);
+                cues.push(Arrived { at, input });
+                // Late enough that what had to leave is gone.
+                let now = at + Duration::from_millis(990);
+                cues.advance(now, &index());
+                let stage = cues.stage(&cues.want(&index()), &song, now);
+                let on_wall = Track::ALL.map(|track| {
+                    let playing = stage[track as usize].as_ref()?;
+                    let phrase = &song.track(track)[playing.phrase];
+                    playing.leaving.is_none().then_some(phrase.number)
+                });
+                let all = starts_of(&text, lines, until);
+                let here = Track::ALL.map(|track| {
+                    let open = |start: &&Start| start.lasts.is_none();
+                    let mut open = all.iter().filter(open).map(|start| &start.what);
+                    open.find_map(|what| match what {
+                        Heard::Phrase(of, 9) if *of == track => None,
+                        Heard::Phrase(of, number) if *of == track => Some(*number),
+                        _ => None,
+                    })
+                });
+                assert_eq!(here, on_wall, "{place} {line}");
+            }
+        }
     }
 
     #[test]

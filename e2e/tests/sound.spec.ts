@@ -53,20 +53,20 @@ function wav(seconds: number, sample: (i: number) => number): Buffer {
   return file;
 }
 
-async function start(service: Service) {
-  service.write("songs/900.toml", SONG);
+async function start(service: Service, song = SONG) {
+  service.write("songs/900.toml", song);
   service.write("decks.toml", "6 = 900\n");
   service.start();
   await drawing(service);
 }
 
-/** The band has played the song. */
-function record(service: Service) {
-  const name = "recordings/2026-12-22T18-00-00.000000Z";
+/** The band has played the song on this day of December, at 18:00. */
+function record(service: Service, notes = NOTES, day = "22") {
+  const name = `recordings/2026-12-${day}T18-00-00.000000Z`;
   const drum = (i: number) => 16_000 * Math.sin((i / RATE) * 60 * 2 * Math.PI);
-  service.write(`${name}.wav`, wav(20, (i) => loud(Math.floor(i / RATE))));
   service.write(`${name}.motions.wav`, wav(20, drum));
-  service.write("logs/notes.2026-12-22.txt", NOTES);
+  service.write(`logs/notes.2026-12-${day}.txt`, notes.replaceAll("12-22T", `12-${day}T`));
+  service.write(`${name}.wav`, wav(20, (i) => loud(Math.floor(i / RATE))));
 }
 
 const state = (page: Page) => page.getByTestId("film-state");
@@ -80,7 +80,9 @@ const MADE_UP = "Bubon v ukážke je vymyslený.";
 
 /** What the player does, and where the film is, in the same moment. */
 const player = (page: Page) =>
-  page.getByTestId("player").evaluate((audio: HTMLAudioElement) => {
+  page.getByTestId("player").evaluate(async (audio: HTMLAudioElement) => {
+    // The page moves the film before each of its own pictures, however long the last one took.
+    await new Promise((done) => requestAnimationFrame(done));
     const film = document.querySelector<HTMLInputElement>("[data-testid=time]");
     const { paused, currentTime, duration } = audio;
     return { paused, currentTime, duration, film: Number(film?.value) };
@@ -93,9 +95,9 @@ async function plays(page: Page) {
   for (let i = 0; i < 10; i++) {
     const now = await player(page);
     expect(now.paused).toBe(false);
-    // The film is drawn before the next picture of the page, and both begin again at the end.
+    // Both begin again at the end.
     const apart = Math.abs(now.film - now.currentTime);
-    expect(Math.min(apart, now.duration - apart)).toBeLessThan(0.25);
+    expect(Math.min(apart, now.duration - apart)).toBeLessThan(0.1);
     await page.waitForTimeout(70);
   }
 }
@@ -150,11 +152,15 @@ test("a phrase is seen and heard as the band played it", async ({ page, idle }) 
   const from = await page.getByTestId("player").evaluate(
     (audio: HTMLAudioElement) =>
       new Promise<number>((done) => {
-        audio.addEventListener("playing", () => done(audio.currentTime), { once: true });
+        const play = audio.play.bind(audio);
+        audio.play = () => {
+          done(audio.currentTime);
+          return play();
+        };
         document.querySelector<HTMLButtonElement>("[data-testid=play]")!.click();
       }),
   );
-  expect(from).toBeGreaterThanOrEqual(1.2);
+  expect(from).toBeCloseTo(1.2, 2);
   await plays(page);
 
   // A phrase that was not played has no sound, and the first one still has its place.
@@ -202,4 +208,82 @@ test("a song without a recording has a made-up drum and says so", async ({ page,
   await expect(place(page)).toHaveText("V piesni 0:11 (1. z 3)");
   await expect(state(page)).toHaveText(REAL);
   expect(heard).toEqual([]);
+});
+
+test("a song led by the slides says that its text is another one, and draws once", async ({
+  page,
+  idle,
+}) => {
+  const heard = complaints(page);
+  const films: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/film")) films.push(request.url());
+  });
+  record(
+    idle,
+    "2026-12-22T18:00:01Z text 900 Narodil sa Kristus Pán\n2026-12-22T18:00:04Z text 900 Haj\n",
+  );
+  await start(idle, SONG.replace("bpm", 'led_by = "presenter"\nbpm'));
+  await page.goto(`${idle.url}/prepare/900`);
+  await expect(place(page)).toHaveText("V piesni 0:00");
+  await expect(page.getByTestId("later")).toHaveCount(0);
+  await expect(state(page)).toHaveText(REAL);
+
+  const before = films.length;
+  await page.getByTestId("text").fill("Narodil sa nám");
+  await expect(page.getByTestId("no-sound")).toContainText("iný text");
+  await expect(state(page)).toHaveText(MADE_UP);
+  // More would come by themselves within this time.
+  await page.waitForTimeout(3_000);
+  expect(films.length).toBe(before + 1);
+
+  // A place that is not there makes the page ask for the places again. When they are the same,
+  // the film is not drawn again for that.
+  await page.route("**/film", async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({
+      response: answer,
+      headers: { ...answer.headers(), "x-sound-lack": '"phrase"' },
+    });
+  });
+  const again = page.waitForRequest("**/takes");
+  await page.getByTestId("text").fill("Narodil sa vám");
+  await again;
+  await expect(page.getByTestId("no-sound")).toContainText("nezaznela");
+  await page.waitForTimeout(3_000);
+  expect(films.length).toBe(before + 2);
+  expect(heard).toEqual([]);
+});
+
+test("the sound that did not come can be asked for again", async ({ page, idle }) => {
+  const heard = complaints(page);
+  record(idle);
+  await start(idle);
+  await page.goto(`${idle.url}/prepare/900`);
+  await expect(state(page)).toHaveText(REAL);
+  await page.route("**/sound", (route) => route.abort(), { times: 1 });
+  await sound(page).click();
+  await expect(page.getByTestId("no-sound")).toContainText("nepodarilo načítať");
+  await expect(sound(page)).toHaveText("Pustiť zvuk");
+  await sound(page).click();
+  await expect(sound(page)).toHaveText("Vypnúť zvuk");
+  await expect(page.getByTestId("no-sound")).toHaveCount(0);
+  await plays(page);
+  const expected = /ERR_FAILED|the sound did not come/;
+  expect(heard.filter((line) => !expected.test(line))).toEqual([]);
+
+  // The band plays the song again while the page is open: the newest recording counts.
+  await sound(page).click();
+  await page.getByTestId("later").click();
+  await expect(state(page)).toHaveText(REAL);
+  const again = "2026-12-22T17:59:50Z 12 4 100\n2026-12-22T18:00:03Z 14 0 100\n";
+  record(idle, again, "23");
+  await sound(page).click();
+  await expect(place(page)).toHaveText("V piesni 0:13");
+  await expect(state(page)).toHaveText(REAL);
+  await expect(sound(page)).toHaveText("Vypnúť zvuk");
+  await plays(page);
+  expect(Math.abs((await begins(page)) - loud(3))).toBeLessThan(20);
+  const refused = /ERR_FAILED|the sound did not come|422/;
+  expect(heard.filter((line) => !refused.test(line))).toEqual([]);
 });
