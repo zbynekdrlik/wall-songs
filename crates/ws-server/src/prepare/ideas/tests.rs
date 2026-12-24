@@ -227,8 +227,12 @@ async fn the_ai_gets_the_song_as_it_is_on_the_page_and_the_form_of_an_answer() {
     let text = said(1);
     assert!(text.contains("\"Koleda\", 120 beats a minute"), "{text}");
     assert!(text.contains("- `land` (comes, strong): "), "{text}");
-    let third = "- main 3, 6 beats: \"Radujme sa!\" [{";
-    assert!(text.contains(third), "{text}");
+    let has = json!([
+        { "use": "land", "strength": 1.0, "speed": 2.0, "delay": 0.0 },
+        { "use": "leave", "strength": 1.0, "speed": 1.0, "delay": 0.0 },
+    ]);
+    let third = format!("- main 3, 6 beats: \"Radujme sa!\" {has}\n");
+    assert!(text.contains(&third), "{third} in {text}");
     assert!(
         text.contains("- second 1, 4 beats: \"Veseľme sa!\" []"),
         "{text}"
