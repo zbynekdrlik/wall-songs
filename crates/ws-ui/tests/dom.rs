@@ -77,6 +77,7 @@ async fn the_page_follows_the_state() {
             unknown: vec!["Bez čísla".into()],
         },
         https: None,
+        wall: None,
     }));
     leptos::task::tick().await;
     assert_eq!(text("version"), "v9.8.7");

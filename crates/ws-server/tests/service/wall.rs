@@ -37,3 +37,53 @@ fn what_somebody_chose_for_the_wall_lasts_over_a_restart() {
     let told = status.troubles();
     assert!(told.iter().any(|one| one.what == "Prepínač steny nebeží"));
 }
+
+/// Whoever ends the service sees no hole on the wall either.
+#[cfg(unix)]
+#[test]
+fn at_its_end_the_wall_leaves_before_the_streams_stop() {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    use ws_wire::wall::{PATH, Told};
+
+    let root = Root::new("wall-end");
+    let config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    root.write("config.toml", &format!("{config}\n[wall]"));
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let shows = |show| {
+        let told = Told {
+            shows: Some(show),
+            receivers: [1, 1],
+            error: None,
+        };
+        Message::text(serde_json::to_string(&told).unwrap())
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let url = format!("ws://127.0.0.1:{}{PATH}", service.port);
+    // A switch that takes its time to leave.
+    let mut switch = runtime.block_on(async {
+        let (mut switch, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        switch.send(shows(Show::WallSongs)).await.unwrap();
+        switch
+    });
+    service.until(|s| {
+        s.wall
+            .as_ref()
+            .is_some_and(|wall| wall.shows == Some(Show::WallSongs))
+    });
+    service.interrupt().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let before = log_of(&root.path);
+    assert!(!before.contains("engine stopped"), "{before}");
+    runtime
+        .block_on(switch.send(shows(Show::Resolume)))
+        .unwrap();
+    assert_eq!(service.child.wait().unwrap().code(), Some(0));
+    let log = log_of(&root.path);
+    assert!(log.contains("engine stopped"), "{log}");
+    assert!(!log.contains("the wall still has them"), "{log}");
+}
