@@ -9,7 +9,7 @@ use ws_api::prepare::{Block, Change};
 use ws_rig::ableset;
 use ws_rig::presenter::{Page, Presentation};
 
-const SONG: &str = r#"
+pub(super) const SONG: &str = r#"
 number = 900
 title = "Koleda"
 bpm = 120
@@ -34,7 +34,7 @@ motion = []
 about = "It shines."
 "#;
 
-fn root(name: &str) -> (Folder, Bench) {
+pub(super) fn root(name: &str) -> (Folder, Bench) {
     let root = Folder::new(&format!("prepare-{name}"));
     root.write("songs/900.toml", SONG);
     let bench = Bench::new(root.0.clone());
@@ -42,7 +42,7 @@ fn root(name: &str) -> (Folder, Bench) {
 }
 
 /// With what arrived in the queue of the notes.
-fn shared(bench: Bench) -> (Shared, Arc<Mutex<Vec<Input>>>) {
+pub(super) fn shared(bench: Bench) -> (Shared, Arc<Mutex<Vec<Input>>>) {
     let arrived = Arc::new(Mutex::new(Vec::new()));
     let queue = arrived.clone();
     let inlet: Inlet = Arc::new(move |one: Arrived| queue.lock().unwrap().push(one.input));
@@ -51,11 +51,12 @@ fn shared(bench: Bench) -> (Shared, Arc<Mutex<Vec<Input>>>) {
         board,
         bench,
         inlet,
+        asking: Arc::default(),
     };
     (shared, arrived)
 }
 
-fn beats(number: u16, beats: f64) -> Vec<Change> {
+pub(super) fn beats(number: u16, beats: f64) -> Vec<Change> {
     vec![Change {
         number,
         beats: Some(beats),
@@ -63,7 +64,7 @@ fn beats(number: u16, beats: f64) -> Vec<Change> {
     }]
 }
 
-fn draft(version: &str, changes: Vec<Change>) -> Draft {
+pub(super) fn draft(version: &str, changes: Vec<Change>) -> Draft {
     Draft {
         version: version.into(),
         before: false,

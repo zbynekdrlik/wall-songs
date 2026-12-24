@@ -23,10 +23,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use time::OffsetDateTime;
-use tracing::info;
+use tracing::{info, warn};
+use ws_ai::Model;
 use ws_api::PowerState;
 use ws_api::prepare::LETTERS;
 use ws_engine::{GpuError, Mixer, Renderer, Still};
+use ws_https::{Store, Token};
 use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Sound, Track, What};
 use ws_wire::file;
 
@@ -261,6 +263,21 @@ impl Bench {
         let config = Config::load(&self.root)?;
         let library = Library::open(&self.root, &config)?;
         Ok((config, library))
+    }
+
+    /// Who can be asked for drafts, and the key for it.
+    pub fn ai(&self) -> Option<(Model, Token)> {
+        let config = Config::load(&self.root).ok()?.ai;
+        let key = Store::new(&self.root).ai_key();
+        let key = key.unwrap_or_else(|why| {
+            warn!(why, "the key of the AI cannot be used");
+            None
+        });
+        let model = Model {
+            address: config.address,
+            name: config.model,
+        };
+        Some((model, key?))
     }
 
     /// The types of animation that the operator chose.

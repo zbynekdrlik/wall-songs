@@ -262,6 +262,17 @@ fn the_public_name_neither_comes_nor_goes_from_outside() {
 }
 
 #[test]
+fn the_key_of_the_ai_goes_nowhere_else_from_outside() {
+    let now = full();
+    let mut new = now.clone();
+    new.ai.model = "maker/other".into();
+    assert_eq!(asked(Path::new("/root"), &now, json_of(&new)).unwrap(), new);
+    new.ai.address = "https://ai.example.org".into();
+    let error = asked(Path::new("/root"), &now, json_of(&new)).unwrap_err();
+    assert!(error.starts_with("ai.address is read only"), "{error}");
+}
+
+#[test]
 fn only_files_of_its_folder_can_be_named_from_outside() {
     let root = Folder::new("named");
     root.write("themes/good.toml", crate::library::SAMPLE_THEME);

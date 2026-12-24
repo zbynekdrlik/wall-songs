@@ -186,12 +186,17 @@ mod tests {
     }
 
     #[test]
-    fn a_token_is_never_an_argument() {
-        let kept = read("cloudflare-token --root /x").unwrap();
-        assert_eq!(kept.command, Command::CloudflareToken);
-        assert_eq!(kept.root, Some("/x".into()));
-        assert!(read("cloudflare-token abc").is_err());
-        assert!(read("cloudflare-token --token abc").is_err());
+    fn a_secret_is_never_an_argument() {
+        for (word, command) in [
+            ("cloudflare-token", Command::CloudflareToken),
+            ("ai-key", Command::AiKey),
+        ] {
+            let kept = read(&format!("{word} --root /x")).unwrap();
+            assert_eq!(kept.command, command);
+            assert_eq!(kept.root, Some("/x".into()));
+            assert!(read(&format!("{word} abc")).is_err());
+            assert!(read(&format!("{word} --token abc")).is_err());
+        }
     }
 
     #[test]
