@@ -39,6 +39,7 @@ It is no trouble in `health`: the wall and the page on its own port do not depen
 - After a failure it is tried again after a minute, then after two, and so on up to six hours. While there is no token, every five minutes. A start tries at once.
 - When another program has the port, it is tried again every minute.
 - `/mcp`, the tools for an AI, is not there under the public name, over HTTPS either.
+- wall-songs answers only under names of ours: an address, a name without a dot, one that ends with `.lan` or `.local`, and `name`. Under any other it says 421, so a tunnel has to leave `name` in `Host`.
 - `tls` is changed only in the file: `PUT /api/config` refuses it.
 
 ## What is kept

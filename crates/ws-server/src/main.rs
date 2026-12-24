@@ -151,6 +151,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
     switch.begin(config).await?;
     let web = web::router(board.clone(), service, switch.inlet(), bench);
     let web = web.merge(contract::router(switch.clone()));
+    let web = web::under_our_names(web, tls.as_ref().map(|tls| tls.name.clone()));
     let public = public(root, tls, web.clone(), board);
     let web = web.into_make_service_with_connect_info::<SocketAddr>();
     info!(port, "the page is served");
