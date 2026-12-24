@@ -89,6 +89,9 @@ pub fn starts(
         now = now.max(zero + at.duration_since(first).unwrap_or_default());
         let names =
             matches!(&input, Input::Note(note) if matches!(Cue::of(note), Some(Cue::Deck(_))));
+        // A slide can have waited until the song before was over, and be on since then.
+        cues.advance(now, index);
+        let was_on = is_on(&cues.want(index), song);
         cues.push(Arrived { at: now, input });
         cues.advance(now, index);
         let want = cues.want(index);
@@ -101,7 +104,7 @@ pub fn starts(
             continue;
         }
         if names {
-            if since.is_none() {
+            if !was_on {
                 brought = now;
             }
             // What is on now belongs to the time that begins. When the song was played already
@@ -337,6 +340,12 @@ mod tests {
         // Without a tempo a beat has no length.
         let still = starts_of(SONG, "0 deck 6\n1 at 900 8 0\n2 main 1", 9.0);
         assert_eq!((still[0].beat, still[0].second), (Some(8.0), 2.0));
+        let first = starts_of(SONG, "0 at 900 8 60\n1 deck 6\n1 main 1", 9.0);
+        assert_eq!(
+            first[0].beat,
+            Some(9.0),
+            "together with the note of its song"
+        );
         let early = starts_of(SONG, "0 deck 6\n2 main 1\n2.5 at 900 0 60", 9.0);
         assert_eq!((early[0].beat, early[0].second), (Some(-0.5), 0.0));
     }
@@ -450,6 +459,10 @@ mod tests {
         assert_eq!(told(&all), expected);
         let seconds: Vec<_> = all.iter().map(|s| (s.second * 10.0).round()).collect();
         assert_eq!(seconds, [0.0, 80.0]);
+        // But not longer than 20 seconds after the last note, also when nothing else came then.
+        let late = "0 deck 6\n5 main 1\n8 text 901 Haj\n40 deck 7";
+        let expected = [one("haj", 25.0, None)];
+        assert_eq!(told(&starts_of(&song, late, 100.0)), expected);
     }
 
     /// The end of a phrase is counted here once more, so it has to be the end on the wall.
