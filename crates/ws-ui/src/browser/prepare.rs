@@ -261,7 +261,7 @@ fn show(desk: Desk, number: u16, work: Work) {
 /// What the film on the page is about.
 #[derive(Debug, Clone, PartialEq)]
 enum Subject {
-    Phrase(Question),
+    Phrase(Box<Question>),
     /// A background by its number, as it is on the page.
     Behind(u16, Alone),
 }
@@ -314,7 +314,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 Side::Texts | Side::Look => {
                     let mut question = work.question(place, desk.behind.get())?;
                     question.take = desk.sound.take(&question);
-                    Subject::Phrase(question)
+                    Subject::Phrase(question.into())
                 }
                 Side::Backgrounds => Subject::Behind(number, work.alone(number)?),
             })
@@ -400,7 +400,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                             }
                         });
                         let about = match &asked {
-                            Subject::Phrase(question) => Some(question),
+                            Subject::Phrase(question) => Some(&**question),
                             Subject::Behind(..) => None,
                         };
                         let is_other = sound::shown(desk.sound, number, about, sheet.count, lack);
