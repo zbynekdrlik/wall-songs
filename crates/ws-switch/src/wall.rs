@@ -136,8 +136,9 @@ pub trait Net {
     /// Whether pictures of these two come, `None` while it only begins to look. A program that
     /// hangs, or has ended badly, can still have its sources (seen on #23).
     ///
-    /// `ours` get a receiver that stays. When the wall came to a stream that nobody received, NDI
-    /// sometimes held the sender for 2.5 seconds (#23).
+    /// `ours` get a receiver that stays, so that the wall never comes to a stream that nobody
+    /// received. It was to keep the closed NDI library from holding the sender for 2.5 seconds now
+    /// and then, and does not (#23).
     fn moves(&mut self, sources: [Option<&Seen>; 2], ours: [Option<&Seen>; 2])
     -> [Option<bool>; 2];
 }
@@ -749,8 +750,6 @@ pub mod tests {
         }
     }
 
-    /// The sending of a stream stood for 2.5 seconds, three times in 430 changes, when the wall
-    /// came to it and nobody had received it before (#23).
     #[test]
     fn the_streams_of_wall_songs_always_have_a_receiver() {
         let root = Folder::new("kept");
