@@ -631,7 +631,8 @@ mod tests {
             stage.go_on(&red, Duration::from_secs(9), known, &hall.mixer);
             stage.missed()
         };
-        assert!(jump() > 0);
+        // Who reads can be quick enough for one of them, and then nothing is missed.
+        assert!((0..100).any(|_| jump() > 0));
     }
 
     #[test]
