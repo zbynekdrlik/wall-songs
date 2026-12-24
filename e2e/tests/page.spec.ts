@@ -148,7 +148,8 @@ test("the page says how ready every song of the next event is", async ({ page, i
     `number = ${number}\ntitle = "Koleda"\nbpm = 90\n[[main]]\nnumber = 1\ntext = "${text}"\n`;
   idle.write("songs/900.toml", song(900, "Narodil sa Kristus Pán"));
   idle.write("songs/901.toml", song(901, "Radujme sa dnes"));
-  idle.write("decks.toml", "6 = 900\n7 = 901\n");
+  // The deck where a song 54 would be belongs to another one.
+  idle.write("decks.toml", "6 = 900\n7 = 901\n55 = 902\n");
   site.setlist = [
     "MODE GO LIVE 1 !!!",
     "900 Narodil sa {A 127 4/4}",
@@ -200,7 +201,7 @@ test("the page says how ready every song of the next event is", async ({ page, i
     "054Bez textuMá animovaný text, ale chýba v decks.toml, takže ju nota z Abletonu nespustí.",
   );
   await expect(songs.last()).toHaveClass("bad");
-  idle.write("decks.toml", "6 = 900\n7 = 901\n8 = 54\n");
+  idle.write("decks.toml", "6 = 900\n7 = 901\n");
   await expect(songs.last()).toHaveText(
     "054Bez textuPripravená, slová sa nedali porovnať s Presenterom.",
   );
