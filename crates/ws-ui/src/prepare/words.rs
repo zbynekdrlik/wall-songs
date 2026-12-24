@@ -2,7 +2,7 @@
 
 use super::work::Work;
 use crate::LOST;
-use ws_api::prepare::{Block, Feel, Kind, Phrase, Track};
+use ws_api::prepare::{Block, Feel, Kind, Pace, Phrase, Shade, Spot};
 
 /// What the picture may lack: all that an engine notes about a phrase is about its letters.
 pub const LETTERS_LACK: &str = "Na stene to bude vyzerať inak: písmo skladby tu chýba alebo \
@@ -18,8 +18,8 @@ pub enum Trouble {
     Off,
     /// There is no file of this song.
     Missing,
-    /// This phrase can be changed like that only in the song file.
-    Elsewhere(Track, u16),
+    /// This can be changed like that only in the song file.
+    Elsewhere(Spot),
     /// The service says why.
     Refused(String),
 }
@@ -37,10 +37,15 @@ impl Trouble {
                              stavu."
                 .into(),
             Trouble::Missing => "Táto skladba nemá súbor. Pripraví ho AI.".into(),
-            Trouble::Elsewhere(_, phrase) => format!(
+            Trouble::Elsewhere(Spot::Phrase(_, phrase)) => format!(
                 "Toto sa vo fráze {phrase} dá zmeniť len priamo v súbore skladby. \
                  Vráť to späť a popros o to AI."
             ),
+            Trouble::Elsewhere(Spot::Backgrounds) => {
+                "Toto sa na pozadiach dá zmeniť len priamo v súbore skladby. Vráť to späť a \
+                 popros o to AI."
+                    .into()
+            }
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
         }
     }
@@ -100,6 +105,41 @@ pub fn feel(feel: Option<Feel>) -> &'static str {
     }
 }
 
+/// How much moves in a loop.
+pub fn pace(pace: Pace) -> &'static str {
+    match pace {
+        Pace::Subtle => "Jemné",
+        Pace::Slow => "Pomalé",
+        Pace::Medium => "Stredné",
+        Pace::Fast => "Rýchle",
+        Pace::Hyper => "Divoké",
+    }
+}
+
+/// The colour of a loop.
+pub fn shade(shade: Shade) -> &'static str {
+    match shade {
+        Shade::Red => "Červené",
+        Shade::Gold => "Zlaté",
+        Shade::Green => "Zelené",
+        Shade::Blue => "Modré",
+        Shade::Violet => "Fialové",
+        Shade::Pink => "Ružové",
+        Shade::Many => "Farebné",
+        Shade::None => "Biele a sivé",
+    }
+}
+
+/// 1 slučka, 2 slučky, 5 slučiek.
+pub fn loops(count: usize) -> String {
+    let name = match count {
+        1 => "slučka",
+        2..=4 => "slučky",
+        _ => "slučiek",
+    };
+    format!("{count} {name}")
+}
+
 /// When a motion works, in a word.
 pub fn kind(kind: Option<Kind>) -> &'static str {
     match kind {
@@ -123,7 +163,7 @@ pub fn block(block: &Block) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::prepare::{Shape, Song};
+    use ws_api::prepare::{Shape, Song, Track};
 
     #[test]
     fn a_length_is_said_as_a_person_says_it() {
@@ -166,6 +206,27 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_is_told_in_words() {
+        let paces = [
+            Pace::Subtle,
+            Pace::Slow,
+            Pace::Medium,
+            Pace::Fast,
+            Pace::Hyper,
+        ];
+        let said = paces.map(pace);
+        assert_eq!(said, ["Jemné", "Pomalé", "Stredné", "Rýchle", "Divoké"]);
+        let shades = [Shade::Red, Shade::Gold, Shade::Green, Shade::Blue];
+        assert_eq!(shades.map(shade), ["Červené", "Zlaté", "Zelené", "Modré"]);
+        let shades = [Shade::Violet, Shade::Pink, Shade::Many, Shade::None];
+        let said = ["Fialové", "Ružové", "Farebné", "Biele a sivé"];
+        assert_eq!(shades.map(shade), said);
+        let counts = [0, 1, 2, 4, 5].map(loops);
+        let said = ["0 slučiek", "1 slučka", "2 slučky", "4 slučky", "5 slučiek"];
+        assert_eq!(counts, said);
+    }
+
+    #[test]
     fn the_page_says_what_is_not_saved() {
         let song = Song {
             phrases: vec![Phrase {
@@ -195,9 +256,11 @@ mod tests {
         assert_eq!(Trouble::Lost.text(), "Služba neodpovedá. Skúša sa znova.");
         assert!(Trouble::Off.text().contains("Zapneš ho"));
         assert!(Trouble::Missing.text().contains("nemá súbor"));
-        let elsewhere = Trouble::Elsewhere(Track::Second, 3).text();
+        let elsewhere = Trouble::Elsewhere(Spot::Phrase(Track::Second, 3)).text();
         assert!(elsewhere.contains("vo fráze 3 "), "{elsewhere}");
         assert!(elsewhere.contains("popros o to AI"), "{elsewhere}");
+        let elsewhere = Trouble::Elsewhere(Spot::Backgrounds).text();
+        assert!(elsewhere.contains("na pozadiach"), "{elsewhere}");
         let refused = Trouble::Refused("the text is empty".into());
         assert_eq!(refused.text(), "Takto to nejde: the text is empty");
     }

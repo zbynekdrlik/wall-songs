@@ -1,8 +1,9 @@
 //! The pages for preparation: `/prepare` with all songs, `/prepare/<number>` with the phrases of
-//! one song, a film of a phrase and its timeline. Here is what they know and count; what they
+//! one song, a film of a phrase and its timeline, and the backgrounds of the song. Here is what they know and count; what they
 //! look like, and the finger on them, is in `browser::prepare`.
 
 pub mod film;
+pub mod loops;
 pub mod songs;
 pub mod timeline;
 pub mod words;
