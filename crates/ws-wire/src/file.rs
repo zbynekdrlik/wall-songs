@@ -2,6 +2,7 @@
 
 use std::io::{Result, Write};
 use std::path::Path;
+use time::OffsetDateTime;
 
 /// Replaces a file in one step, as far as the disk: whoever reads it sees the old one or the new
 /// one, never a half of it, not even after the computer was switched off.
@@ -23,9 +24,22 @@ pub fn write(file: &Path, text: &[u8]) -> Result<()> {
     file.sync_all()
 }
 
+/// A time that can stand in the name of a file on every system; a later one is sorted after it.
+pub fn stamp(at: OffsetDateTime) -> String {
+    let (hour, minute, second, micro) = at.time().as_hms_micro();
+    let date = at.date();
+    format!("{date}T{hour:02}-{minute:02}-{second:02}.{micro:06}Z")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_can_be_the_name_of_a_file() {
+        let at = OffsetDateTime::from_unix_timestamp_nanos(1_000_000_000_000_042_000).unwrap();
+        assert_eq!(stamp(at), "2001-09-09T01-46-40.000042Z");
+    }
 
     #[test]
     fn a_failed_attempt_leaves_nothing_behind() {

@@ -22,7 +22,7 @@ use std::sync::Arc;
 use tracing::info;
 use ws_api::Readiness;
 use ws_api::prepare::{
-    self as api, Draft, ELSEWHERE, File, Kind, Looked, Motion, Question, Shape, Songs, Used,
+    self as api, Draft, ELSEWHERE, Feel, File, Kind, Looked, Motion, Question, Shape, Songs, Used,
     film as names,
 };
 use ws_model::{Block, Blocks, Song, Theme, Track};
@@ -158,6 +158,7 @@ async fn film(
             draft: Some(text),
             track: track(question.track),
             number: question.number,
+            beat: None,
         };
         Ok(bench.film(&phrase, turn)?)
     });
@@ -280,10 +281,18 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
             });
         }
     }
-    let motions = song.library(theme);
-    let motions = motions.all().map(|(name, about)| Motion {
+    let library = song.library(theme);
+    let motions = library.all().map(|(name, one)| Motion {
         name: name.into(),
-        about: about.into(),
+        label: or(&one.label, name),
+        about: or(&one.says, &one.about),
+        feel: one.feel.map(|feel| match feel {
+            ws_model::Feel::Calm => Feel::Calm,
+            ws_model::Feel::Joyful => Feel::Joyful,
+            ws_model::Feel::Strong => Feel::Strong,
+            ws_model::Feel::Hard => Feel::Hard,
+        }),
+        kind: library.kind(name).map(kind),
     });
     Ok(api::Song {
         number: song.number,
@@ -296,8 +305,21 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
     })
 }
 
+/// The text, or the other one when it is empty.
+fn or(text: &str, other: &str) -> String {
+    (if text.is_empty() { other } else { text }).into()
+}
+
+fn kind(kind: ws_model::Kind) -> Kind {
+    match kind {
+        ws_model::Kind::Comes => Kind::Comes,
+        ws_model::Kind::Lasts => Kind::Lasts,
+        ws_model::Kind::Leaves => Kind::Leaves,
+    }
+}
+
 fn motion(song: &Song, theme: &Theme, phrase: &ws_model::Phrase) -> Vec<Used> {
-    let uses = song.uses(theme, phrase).0.iter().enumerate();
+    let uses = song.uses(theme, phrase, None).0.iter().enumerate();
     let used = uses.map(|(was, used)| Used {
         was: Some(was),
         name: used.name.clone(),
@@ -315,11 +337,7 @@ fn shape(song: &Song, theme: &Theme, track: Track, place: usize) -> Result<Shape
     let block = |block: Block| api::Block {
         from: beats(block.from),
         to: beats(block.to),
-        kind: match block.kind {
-            ws_model::Kind::Comes => Kind::Comes,
-            ws_model::Kind::Lasts => Kind::Lasts,
-            ws_model::Kind::Leaves => Kind::Leaves,
-        },
+        kind: kind(block.kind),
         shifts: block.shifts,
     };
     Ok(Shape {

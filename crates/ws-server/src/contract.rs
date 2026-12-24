@@ -16,12 +16,16 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, put};
 use rig_service::{PowerState, etag, state_from_json};
+use serde::Deserialize;
 use serde_json::json;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 use tokio::task::spawn_blocking;
-use tracing::warn;
+use tracing::{info, warn};
 use ws_midi::{Inputs, System};
+use ws_wire::recording;
 
 const JSON: (header::HeaderName, &str) = (header::CONTENT_TYPE, "application/json");
 
@@ -51,6 +55,7 @@ impl IntoResponse for Refused {
 pub fn router(switch: Arc<Switch>) -> Router {
     Router::new()
         .route("/api/state", put(turn))
+        .route("/api/recording", put(record))
         .route("/api/config", get(config).put(configure))
         .route("/api/schema", get(async || ([JSON], settings::SCHEMA)))
         .route("/api/sources", get(sources))
@@ -76,6 +81,53 @@ async fn turn(
     };
     done.inspect_err(|why| warn!(?why, %from, "the switch is refused"))?;
     Ok((StatusCode::ACCEPTED, Json(switch.report())).into_response())
+}
+
+/// For how long the real sound of the songs is recorded from now on.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    /// 0 ends it.
+    minutes: u64,
+}
+
+/// Nobody forgets a recording for longer than this.
+const LONGEST: u64 = 12 * 60;
+
+/// The status shows a second later how it goes.
+async fn record(
+    State(switch): State<Arc<Switch>>,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    let done = match serde_json::from_slice(&body) {
+        _ if is_page(&headers) => Err(Refused::Page),
+        Ok(Record { minutes }) if minutes <= LONGEST => {
+            let recorded = spawn_blocking(move || wish(switch.root(), minutes, from)).await;
+            recorded.unwrap_or_else(|e| Err(Refused::Failed(e.to_string())))
+        }
+        Ok(_) => Err(Refused::Wrong(format!("minutes: at most {LONGEST}"))),
+        Err(e) => Err(Refused::Wrong(format!("what to record: {e}"))),
+    };
+    let until = done.inspect_err(|why| warn!(?why, %from, "the recording is refused"))?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "until": until }))).into_response())
+}
+
+/// Writes down for the ears until when they record. Returns it in seconds since 1970.
+fn wish(root: &Path, minutes: u64, from: SocketAddr) -> Result<u64, Refused> {
+    let (_, config) = Config::written(root).map_err(Refused::Failed)?;
+    if !config.sound.is_some_and(|sound| !sound.record.is_empty()) {
+        let why = "the configuration has no channels for it: `record` in [sound]";
+        return Err(Refused::Wrong(why.into()));
+    }
+    let until = SystemTime::now() + Duration::from_secs(60 * minutes);
+    recording::write(root, until).map_err(Refused::Failed)?;
+    info!(minutes, %from, "the sound of the songs is recorded");
+    let since = until.duration_since(SystemTime::UNIX_EPOCH);
+    since
+        .map(|since| since.as_secs())
+        .map_err(|e| Refused::Failed(e.to_string()))
 }
 
 async fn config(State(switch): State<Arc<Switch>>) -> Result<Response, Refused> {

@@ -28,6 +28,22 @@ pub enum State {
     Hearing,
 }
 
+/// How the recording of the real sound of the songs goes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Tape {
+    /// Whether anybody sends it.
+    pub connected: bool,
+    /// Until when somebody wants it, in seconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+    /// The name of the file that is written now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Why none is written although somebody wants it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Message {
     pub state: State,
@@ -35,6 +51,8 @@ pub struct Message {
     pub device: Option<String>,
     /// The sound with its moment by [`crate::clock`]; none while nothing runs.
     pub sound: Option<(i64, Sound)>,
+    /// None when there are no channels for it.
+    pub tape: Option<Tape>,
 }
 
 /// As it is written: short names, 375 of them go by in a second.
@@ -46,6 +64,8 @@ struct Written {
     device: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sound: Option<WrittenSound>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tape: Option<Tape>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -70,6 +90,7 @@ impl Message {
         let written = Written {
             version: VERSION,
             state: self.state.clone(),
+            tape: self.tape.clone(),
             device: self.device.clone(),
             sound: self.sound.map(|(at, sound)| WrittenSound {
                 at,
@@ -108,6 +129,7 @@ impl Message {
         Ok(Message {
             state: written.state,
             device: written.device,
+            tape: written.tape,
             sound: written.sound.map(|sound| {
                 let WrittenSound {
                     at,
@@ -153,6 +175,7 @@ mod tests {
             state: State::Hearing,
             device: Some("wall".into()),
             sound: Some((123_456_789_012_345, sound)),
+            tape: None,
         }
     }
 
@@ -172,7 +195,19 @@ mod tests {
             assert_eq!(Message::read(&message.write()), Ok(message.clone()));
         }
         (message.device, message.sound) = (None, None);
-        assert_eq!(Message::read(&message.write()), Ok(message));
+        for (connected, file, error) in [
+            (false, None, None),
+            (true, Some("x.wav"), None),
+            (true, None, Some("no room")),
+        ] {
+            message.tape = Some(Tape {
+                connected,
+                until: connected.then_some(1_798_000_000),
+                file: file.map(String::from),
+                error: error.map(String::from),
+            });
+            assert_eq!(Message::read(&message.write()), Ok(message.clone()));
+        }
     }
 
     /// The two programs are not always updated together, so this text must not change without a
@@ -185,6 +220,7 @@ mod tests {
             state: State::Failed("x".into()),
             device: None,
             sound: None,
+            tape: None,
         };
         let written = r#"{"version":1,"state":{"failed":"x"}}"#;
         assert_eq!(String::from_utf8(failed.write()).unwrap(), written);
@@ -211,6 +247,16 @@ mod tests {
 
     #[test]
     fn it_fits_into_one_datagram_of_every_network_card() {
-        assert!(message().write().len() < 1_000);
+        let tape = Tape {
+            connected: true,
+            until: Some(1_798_000_000),
+            file: Some("2026-12-24T05-00-00.000000Z.wav".into()),
+            error: Some("x".repeat(200)),
+        };
+        let message = Message {
+            tape: Some(tape),
+            ..message()
+        };
+        assert!(message.write().len() < 1_000);
     }
 }

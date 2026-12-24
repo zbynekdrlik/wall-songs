@@ -60,8 +60,24 @@ pub struct Song {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Motion {
     pub name: String,
+    /// What a person calls it.
+    pub label: String,
     /// What it looks like.
     pub about: String,
+    /// `None` when its file does not say it.
+    pub feel: Option<Feel>,
+    /// `None` when it does nothing.
+    pub kind: Option<Kind>,
+}
+
+/// The feeling that a motion gives to the words, from the softest to the hardest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Feel {
+    Calm,
+    Joyful,
+    Strong,
+    Hard,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

@@ -102,7 +102,7 @@ test("a phrase is moved by hand, looked at and saved", async ({ page, idle, site
   await expect(page.getByTestId("phrases").getByRole("button")).toHaveText([
     /^1Narodil sa Kristus Pán4 doby/,
     /^1Veseľme sa!do ďalšej frázy/,
-    /^2Radujme sa!8 dôb · rise, pulse, leave$/,
+    /^2Radujme sa!8 dôb · Zdola, Pulz, Zhasnutie$/,
   ]);
   await filmed(page);
   const first = await picture(page);
@@ -123,7 +123,7 @@ test("a phrase is moved by hand, looked at and saved", async ({ page, idle, site
   const pixels = await beat(page, 8);
   await drag(page, rise, 3 * pixels);
   await expect(saved(page)).toHaveText("Máš neuložené zmeny.");
-  await expect(page.getByTestId("motion").getByRole("heading")).toHaveText("rise");
+  await expect(page.getByTestId("motion").getByRole("heading")).toHaveText("Zdola");
   await expect(async () => {
     await filmed(page);
     expect(await picture(page)).not.toBe(there);
@@ -213,7 +213,7 @@ test.describe("on a tablet", () => {
     // The browser must not take that for a throw: it would swallow the next tap.
     const motion = page.getByTestId("motion");
     await page.getByTestId("lane-rise").getByRole("button").tap();
-    await expect(motion.getByRole("heading")).toHaveText("rise");
+    await expect(motion.getByRole("heading")).toHaveText("Zdola");
     // The same with the beginning of a block that cannot be moved as a whole.
     const leaves = page.getByTestId("lane-leave").locator(".block");
     const late = (await leaves.boundingBox())!;
@@ -223,7 +223,7 @@ test.describe("on a tablet", () => {
     for (let i = 1; i <= 8; i++) await touch("touchMove", gx - (i * pixels) / 8, gy + i * 4);
     await touch("touchEnd");
     await page.getByTestId("lane-rise").getByRole("button").tap();
-    await expect(motion.getByRole("heading")).toHaveText("rise");
+    await expect(motion.getByRole("heading")).toHaveText("Zdola");
     await expect
       .poll(async () => late.x - (await leaves.boundingBox())!.x)
       .toBeGreaterThan(0.7 * pixels);
@@ -243,23 +243,28 @@ test.describe("on a tablet", () => {
 
     // Weaker, then another one instead of the first.
     await pulse.tap();
-    await expect(motion.getByRole("heading")).toHaveText("pulse");
+    await expect(motion.getByRole("heading")).toHaveText("Pulz");
     await page.getByTestId("strength").fill("0.3");
     await expect(motion).toContainText("30 %");
     await page.getByTestId("lane-rise").getByRole("button").tap();
-    await expect(motion.getByRole("heading")).toHaveText("rise");
+    await expect(motion.getByRole("heading")).toHaveText("Zdola");
     await page.getByTestId("another").tap();
     const motions = page.getByTestId("motions").getByRole("button");
-    await motions.filter({ has: page.getByText("drop", { exact: true }) }).tap();
-    await expect(lanes.locator(".name")).toHaveText(["drop", "pulse", "leave"]);
+    // By their feeling, and instead of one that brings the text only such that do the same.
+    const feelings = page.getByTestId("motions").getByRole("heading");
+    await expect(feelings).toHaveText(["Pokojné", "Radostné", "Silné"]);
+    await expect(motions.filter({ hasText: "príchod" })).toHaveCount(await motions.count());
+    await motions.filter({ has: page.getByText("Zhora", { exact: true }) }).tap();
+    await expect(lanes.locator(".name")).toHaveText(["Zhora", "Pulz", "Zhasnutie"]);
     await expect(page.getByTestId("lane-drop").locator(".block")).toBeVisible();
     // One goes away and a new one comes.
     await page.getByTestId("lane-leave").getByRole("button").tap();
     await page.getByTestId("away").tap();
     await expect(lanes).toHaveCount(2);
     await page.getByTestId("add").tap();
-    await motions.filter({ has: page.getByText("glitch", { exact: true }) }).tap();
-    await expect(motion.getByRole("heading")).toHaveText("glitch");
+    await expect(feelings).toHaveText(["Pokojné", "Radostné", "Silné", "Tvrdé"]);
+    await motions.filter({ has: page.getByText("Porucha", { exact: true }) }).tap();
+    await expect(motion.getByRole("heading")).toHaveText("Porucha");
     await expect(page.getByTestId("lane-glitch").locator(".block")).toBeVisible();
     // A word is corrected; without any it cannot be saved.
     await page.getByTestId("text").fill("");

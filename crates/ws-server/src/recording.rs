@@ -14,6 +14,9 @@
 //! starts a new line and `\\` is a `\`. Without a text nothing is on. A word instead of the number
 //! is a presentation that is not a song of the band, `text -` is none at all.
 //!
+//! `at 143 452.5 127` says where AbleSet is: the song, the beat since its start and the beats a
+//! minute with which it goes on. `at -` is when nothing plays.
+//!
 //! What the operator does on the page `/live` begins with `tap`: `tap main 3`, `tap second 2` and
 //! `tap text 163 Radujme sa!` start a phrase or a slide, `tap source notes` and `tap source
 //! presenter` say where the song has its text from, `tap off` and `tap on` are for the text,
@@ -36,6 +39,7 @@ use time::format_description::well_known::Rfc3339;
 use ws_api::Source;
 use ws_midi::Note;
 use ws_model::Track;
+use ws_rig::ableset::Place;
 use ws_rig::presenter::{Page, Presentation, Slide};
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -63,11 +67,9 @@ impl Recording {
             if time.is_empty() || time.starts_with('#') {
                 continue;
             }
+            let before = list.last().map(|(before, _)| *before).unwrap_or_default();
             let entry = Time::parse(time).and_then(|time| {
-                let at = time.since(*first.get_or_insert(time))?;
-                if list.last().is_some_and(|(before, _)| at < *before) {
-                    return Err("this is earlier than the line before".into());
-                }
+                let at = time.since(*first.get_or_insert(time), before)?;
                 Ok((at, input(what, &mut texts)?))
             });
             list.push(entry.map_err(|e| format!("line {}: {e}", i + 1))?);
@@ -91,8 +93,29 @@ fn input(written: &str, texts: &mut Vec<Presentation>) -> Result<Input, String> 
     Ok(match word(written) {
         ("text", text) => Input::Slide(slide(text, texts)?),
         ("tap", what) => Input::Tap(tap(what, texts)?),
+        ("at", place) => Input::Place(self::place(place)?),
         _ => Input::Note(note(written)?),
     })
+}
+
+/// What follows the word `at`.
+fn place(written: &str) -> Result<Option<Place>, String> {
+    let plain = written.split('#').next().unwrap_or_default();
+    let words: Vec<&str> = plain.split_whitespace().collect();
+    let place = match words[..] {
+        ["-"] => Some(None),
+        [song, beat, bpm] => number(song, beat, bpm).map(Some),
+        _ => None,
+    };
+    fn number(song: &str, beat: &str, bpm: &str) -> Option<Place> {
+        let finite = |written: &str| written.parse().ok().filter(|n: &f64| n.is_finite());
+        Some(Place {
+            song: song.parse().ok()?,
+            beat: finite(beat)?,
+            bpm: finite(bpm)?,
+        })
+    }
+    place.ok_or_else(|| format!("{written:?} is not a place; see docs/notes.md"))
 }
 
 /// What follows the word `tap`.
@@ -178,6 +201,9 @@ fn unescape(text: &str) -> String {
     parts.fold(first, |text, part| text + "\\" + &part)
 }
 
+/// What wall-songs writes comes on several ways, and two lines can cross. They came together then.
+const CROSSED: time::Duration = time::Duration::milliseconds(100);
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Time {
     Date(OffsetDateTime),
@@ -204,13 +230,22 @@ impl Time {
             .map_err(|_| wrong())
     }
 
-    /// The time from the start of a file whose first line has the time `first`.
-    fn since(self, first: Time) -> Result<Duration, String> {
+    /// The time from the start of a file whose first line has the time `first`. The line before
+    /// this one has the time `before`.
+    fn since(self, first: Time, before: Duration) -> Result<Duration, String> {
+        let earlier = || String::from("this is earlier than the line before");
         match (self, first) {
-            (Time::FromStart(time), Time::FromStart(_)) => Ok(time),
-            (Time::Date(date), Time::Date(first)) => (date - first)
-                .try_into()
-                .map_err(|_| "this is earlier than the first line".into()),
+            (Time::FromStart(time), Time::FromStart(_)) => {
+                (time >= before).then_some(time).ok_or_else(earlier)
+            }
+            (Time::Date(date), Time::Date(first)) => {
+                let since = date - first;
+                let back = before - since;
+                if back > CROSSED {
+                    return Err(earlier());
+                }
+                Ok(Duration::try_from(since).unwrap_or_default().max(before))
+            }
             _ => Err("dates and times from the start cannot be mixed in one file".into()),
         }
     }
@@ -302,6 +337,10 @@ pub fn line(time: &str, input: &Input) -> Option<String> {
             }
         }
         Input::Slide(slide) => format!("{time} {}", text_line(slide)),
+        Input::Place(None) => format!("{time} at -"),
+        Input::Place(Some(Place { song, beat, bpm })) => {
+            format!("{time} at {song} {beat:.2} {bpm}")
+        }
         Input::Tap(tap) => format!("{time} tap {}", tap_line(tap)),
         Input::Live(_) | Input::Ahead(_) => return None,
     };
@@ -373,6 +412,27 @@ mod tests {
             cues("2 main 1")[0].0,
             MS(2000),
             "the pause before it counts"
+        );
+    }
+
+    /// Notes, slides and places come on threads of their own, so two of them can be written in
+    /// the other order than they came.
+    #[test]
+    fn recorded_lines_that_crossed_are_read() {
+        let line =
+            |micros: u32, note: u8| format!("2026-12-22T18:00:00.{micros:06}Z 14 {note} 100");
+        let text = [line(500, 0), line(480, 1), line(900, 2), line(899, 3)].join("\n");
+        let list = Recording::parse(&text).unwrap().list;
+        let times: Vec<_> = list.iter().map(|(at, _)| at.as_micros()).collect();
+        assert_eq!(times, [0, 0, 400, 400]);
+        let most = [line(0, 0), line(500_000, 1), line(400_000, 2)].join("\n");
+        assert_eq!(Recording::parse(&most).unwrap().list.len(), 3);
+        let much = [line(0, 0), line(500_000, 1), line(399_999, 2)].join("\n");
+        let error = Recording::parse(&much).unwrap_err();
+        assert!(error.starts_with("line 3: "), "{error}");
+        assert!(
+            Recording::parse("1 main 1\n0.9999 main 2").is_err(),
+            "written by hand"
         );
     }
 
@@ -578,5 +638,30 @@ mod tests {
         assert_eq!(Recording::parse("# nothing\n"), Ok(Recording::default()));
         let error = Recording::read(Path::new("/nowhere/notes.txt")).unwrap_err();
         assert!(error.contains("notes.txt"), "{error}");
+    }
+
+    #[test]
+    fn a_place_is_written_and_read() {
+        let text = "0 at 143 452.5 127  # the last chorus\n1.5 at -\n2 at 20 0 104.5";
+        let place = |song, beat, bpm| Some(Place { song, beat, bpm });
+        let expected = [place(143, 452.5, 127.0), None, place(20, 0.0, 104.5)];
+        let read = Recording::parse(text).unwrap().list;
+        let read: Vec<_> = read.into_iter().map(|(_, input)| input).collect();
+        assert_eq!(read, expected.map(Input::Place));
+        assert_eq!(line("7", &read[0]).unwrap(), "7 at 143 452.50 127\n");
+        assert_eq!(line("7", &read[1]).unwrap(), "7 at -\n");
+        for wrong in [
+            "",
+            "143",
+            "143 1",
+            "143 1 2 3",
+            "x 1 2",
+            "143 inf 2",
+            "143 1 nan",
+            "- -",
+        ] {
+            let error = Recording::parse(&format!("0 at {wrong}")).unwrap_err();
+            assert!(error.contains("is not a place"), "{error}");
+        }
     }
 }

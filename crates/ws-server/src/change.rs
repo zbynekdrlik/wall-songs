@@ -87,7 +87,7 @@ fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, Refused> {
         edits.set("beats", number(new).to_string());
     }
     if let Some(new) = &change.motion {
-        let old = before.uses(theme, phrase);
+        let old = before.uses(theme, phrase, None);
         let new = uses(&old.0, new, before.bpm)?;
         if new.iter().map(|(_, used)| used).ne(&old.0) {
             let list = match written.span("motion") {

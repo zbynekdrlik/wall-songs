@@ -335,9 +335,14 @@ impl Library {
                 let file = file.and_then(|path| self.files[&path].item.song());
                 let (_, motion, by) = self.type_for(&text.presentation, file);
                 let tuned = tuned(file, by);
+                // The passages belong to the motions of the file: a type that the operator chose
+                // instead of those is meant for the whole song.
+                let as_written = by == ChosenBy::Nobody || !tuned.is_empty();
+                let parts = file.filter(|_| as_written).map(|file| &file.part[..]);
+                let parts = parts.unwrap_or_default();
                 (
                     id.clone(),
-                    song_of(&text.presentation, file, motion, &tuned),
+                    song_of(&text.presentation, file, motion, &tuned, parts),
                 )
             })
             .collect();
@@ -1494,5 +1499,41 @@ pub(crate) mod tests {
         );
         let song = library.prepared(&Key::Text("p".into())).unwrap();
         assert_eq!(song.song().motion, Some(Uses(vec![Use::of("pop")])));
+    }
+
+    #[test]
+    fn the_passages_of_a_file_count_unless_the_operator_chose_a_type_instead() {
+        let root = Root::with_songs("parts");
+        let head = "title = \"x\"\nbpm = 60\nmotion = \"wipe\"\n";
+        let part = "[[part]]\nfrom = 4\nto = 8\nmotion = \"rise\"\n";
+        // The slides of the first one have no phrases, those of the other one have.
+        root.write("songs/12.toml", &format!("number = 12\n{head}{part}"));
+        let phrase = "[[main]]\nnumber = 1\ntext = \"Haj\"\n";
+        root.write(
+            "songs/13.toml",
+            &format!("number = 13\nled_by = \"presenter\"\n{head}{part}{phrase}"),
+        );
+        let mut library = root.open(&Config::default());
+        let mut texts = Texts {
+            ahead: [12, 13]
+                .map(|n| presentation(&format!("p{n}"), Some(n), &["Haj"]))
+                .into(),
+            ..Texts::default()
+        };
+        let mut parts = |choose: Option<Choose>| {
+            choose.iter().for_each(|choose| texts.choices.set(choose));
+            library.set_texts(&texts);
+            ["p12", "p13"].map(|id| {
+                let song = library.prepared(&Key::Text(id.into())).unwrap();
+                song.song().part.len()
+            })
+        };
+        assert_eq!(parts(None), [1, 1]);
+        assert_eq!(parts(Some(choose(None, "Zdola"))), [0, 1], "for all songs");
+        assert_eq!(
+            parts(Some(choose(Some("13"), "Zdola"))),
+            [0, 0],
+            "for this one"
+        );
     }
 }

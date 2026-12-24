@@ -19,7 +19,7 @@ use tracing::info;
 use ws_api::PowerState;
 use ws_api::prepare::LETTERS;
 use ws_engine::{GpuError, Renderer, Still};
-use ws_model::{Song, Track};
+use ws_model::{Playing, Song, Track};
 use ws_wire::file;
 
 /// The width of one picture alone, and of one in a row.
@@ -88,13 +88,15 @@ pub struct Written {
 }
 
 /// A phrase to look at.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Phrase {
     pub song: u16,
     /// The text of a song that is not saved, instead of the saved one.
     pub draft: Option<String>,
     pub track: Track,
     pub number: u16,
+    /// The beat of the song at which it starts, for a song that has passages.
+    pub beat: Option<f64>,
 }
 
 /// All pictures of a phrase on one sheet, in reading order without gaps.
@@ -150,7 +152,7 @@ impl Bench {
         let sizes = WIDTH.map(|width| [width, height(&config, width)]);
         cards.open.retain(|size, _| sizes.contains(size));
         for size in sizes {
-            let scene = show::phrase(&song, (Track::Main, 0), 1.0, None);
+            let scene = show::phrase(&song, Track::Main, Playing::new(0, 1.0), None);
             with_card(&mut cards, size, &song, |card| card.still(&scene))?;
         }
         Ok(())
@@ -287,6 +289,7 @@ impl Bench {
         let index = show::place(&song, phrase.track, phrase.number)?;
         let song = alone(song, phrase.track, index);
         let length = song.track(phrase.track)[0].seconds_alone(song.bpm);
+        let part = phrase.beat.and_then(|beat| song.part_at(beat));
         let prepared = library.check(song)?;
         let count = pictures_in(length);
         let size = [WIDTH[1], height(&config, WIDTH[1])];
@@ -297,7 +300,11 @@ impl Bench {
                     return Ok(false);
                 }
                 let seconds = f64::from(i) / f64::from(RATE);
-                let scene = show::phrase(&prepared, (phrase.track, 0), seconds, None);
+                let playing = Playing {
+                    part,
+                    ..Playing::new(0, seconds)
+                };
+                let scene = show::phrase(&prepared, phrase.track, playing, None);
                 sheet.put(i as usize, &card.still(&scene)?.on_black());
             }
             Ok(true)
@@ -340,12 +347,17 @@ impl Bench {
         let song = prepared.song();
         let index = show::place(song, phrase.track, phrase.number)?;
         let seconds = times(song.track(phrase.track)[index].seconds_alone(song.bpm))?;
+        let part = phrase.beat.and_then(|beat| song.part_at(beat));
         let height = height(&config, width);
         let size = [width, height];
         let mut sheet = Sheet::new(seconds.len(), COLUMNS, size, GAP);
         with_card(&mut cards, size, &prepared, |card| {
             for (i, at) in seconds.iter().enumerate() {
-                let scene = show::phrase(&prepared, (phrase.track, index), *at, None);
+                let playing = Playing {
+                    part,
+                    ..Playing::new(index, *at)
+                };
+                let scene = show::phrase(&prepared, phrase.track, playing, None);
                 sheet.put(i, &card.still(&scene)?.on_black());
             }
             Ok(())
@@ -460,7 +472,7 @@ fn replace(path: &Path, before: Option<&[u8]>, text: &str) -> std::io::Result<Op
         name.push(end);
         PathBuf::from(name)
     };
-    let kept = before.map(|_| beside(&format!(".{}", stamp(OffsetDateTime::now_utc()))));
+    let kept = before.map(|_| beside(&format!(".{}", file::stamp(OffsetDateTime::now_utc()))));
     let written = match (&kept, before) {
         (Some(kept), Some(before)) => file::write(kept, before),
         _ => Ok(()),
@@ -472,13 +484,6 @@ fn replace(path: &Path, before: Option<&[u8]>, text: &str) -> std::io::Result<Op
         let _ = std::fs::remove_file(kept);
     }
     replaced.map(|()| kept)
-}
-
-/// A time that can stand in the name of a file on every system; a later one is sorted after it.
-fn stamp(at: OffsetDateTime) -> String {
-    let (hour, minute, second, micro) = at.time().as_hms_micro();
-    let date = at.date();
-    format!("{date}T{hour:02}-{minute:02}-{second:02}.{micro:06}Z")
 }
 
 /// The height that belongs to a width in the shape of the wall. A graphics card has its limits,

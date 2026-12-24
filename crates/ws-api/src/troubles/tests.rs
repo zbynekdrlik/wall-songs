@@ -1,6 +1,6 @@
 use super::*;
 use crate::SoundState;
-use crate::{Engine, Event, Link, Midi, Output, PowerState, Presenter, Sound};
+use crate::{Engine, Event, Link, Midi, Output, PowerState, Presenter, Recording, Sound};
 
 /// Everything as it should be.
 fn fine() -> Status {
@@ -260,6 +260,33 @@ fn a_band_that_is_not_heard_is_told() {
     let failed = "Nepočuť kapelu: nedá sa spustiť, skúša sa znova: no device";
     let expected = one(Health::Warn, failed);
     assert_eq!(told(S::Failed, Some("no device")), expected);
+}
+
+#[test]
+fn a_recording_that_somebody_wants_and_does_not_get_is_told() {
+    let told = |connected, until, error: Option<&str>| {
+        after(|s| {
+            s.sound.recording = Some(Recording {
+                connected,
+                until,
+                file: None,
+                error: error.map(str::to_string),
+            });
+        })
+    };
+    // Nobody wants it, or it goes.
+    assert_eq!(told(false, None, None), []);
+    assert_eq!(told(true, Some(7), None), []);
+    let what = "Zvuk piesní sa nenahráva";
+    let expected = |why| one(Health::Warn, &format!("{what}: {why}"));
+    let nobody = expected("v Dante Controlleri ho nikto neposiela");
+    assert_eq!(told(false, Some(7), None), nobody);
+    for connected in [false, true] {
+        assert_eq!(
+            told(connected, Some(7), Some("no room")),
+            expected("no room")
+        );
+    }
 }
 
 #[test]

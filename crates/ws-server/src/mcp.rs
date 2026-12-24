@@ -28,7 +28,7 @@ const MOTIONS: &str = include_str!("../../../assets/motions.toml");
 const INSTRUCTIONS: &str = "wall-songs draws the animated song texts of a band on an LED wall. \
     Start with `event`: it says which songs the band plays next and which of them have no \
     animated text, or other words than the slides of Presenter. `slides` gives the texts for a \
-    new song, `guide` says how a song file is written. Work on a draft and look at it with `draw_phrase` and `draw_row`. The owner decides \
+    new song, `passages` its parts in AbleSet, `guide` says how a song file is written. Work on a draft and look at it with `draw_phrase` and `draw_row`. The owner decides \
     about the texts: show him the pictures before you save anything, because `write_song` puts it \
     on the wall within seconds, also when the song is just being played.";
 
@@ -53,7 +53,7 @@ pub fn service(
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct Slides {
+pub struct OfEvent {
     /// The number of a song of the event.
     number: u16,
 }
@@ -92,6 +92,9 @@ pub struct Which {
     track: TrackName,
     /// A whole song file (TOML) that is not saved, to draw this instead of the saved one.
     draft: Option<String>,
+    /// The beat of the song at which the phrase starts, for a song file with passages
+    /// (`[[part]]`). Without it the phrase is as in the rest of the song.
+    beat: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -130,6 +133,7 @@ impl From<Which> for Phrase {
                 TrackName::Second => Track::Second,
             },
             number: which.phrase,
+            beat: which.beat,
         }
     }
 }
@@ -154,7 +158,7 @@ impl Tools {
     #[tool(annotations(read_only_hint = true))]
     async fn slides(
         &self,
-        Parameters(Slides { number }): Parameters<Slides>,
+        Parameters(OfEvent { number }): Parameters<OfEvent>,
     ) -> Result<String, String> {
         self.status()?;
         let of = |presentation: &Presentation| {
@@ -166,6 +170,26 @@ impl Tools {
             &slides
                 .ok_or_else(|| format!("no slides of song {number} are known: `event` says why"))?,
         )
+    }
+
+    /// The passages of a song of the event, as AbleSet names them, with the beats of the song from
+    /// which and up to which each of them goes: the beats of `[[part]]` in a song file. A phrase
+    /// often starts a beat or two before the passage it belongs to.
+    #[tool(annotations(read_only_hint = true))]
+    async fn passages(
+        &self,
+        Parameters(OfEvent { number }): Parameters<OfEvent>,
+    ) -> Result<String, String> {
+        self.status()?;
+        let passages = self
+            .board
+            .event(|desk| desk.passages(number).map(<[_]>::to_vec));
+        let passages = passages.ok_or_else(|| format!("song {number} is not in the event"))?;
+        let ends = passages.iter().skip(1).map(|next| Some(next.beat));
+        let lines = passages.iter().zip(ends.chain([None]));
+        let lines = lines
+            .map(|(passage, to)| json!({ "name": passage.name, "from": passage.beat, "to": to }));
+        pretty(&lines.collect::<Vec<_>>())
     }
 
     /// The song files, and everything that the service cannot use, with the reason.

@@ -2,7 +2,7 @@
 
 use super::work::Work;
 use crate::LOST;
-use ws_api::prepare::{Block, Kind, Phrase, Track};
+use ws_api::prepare::{Block, Feel, Kind, Phrase, Track};
 
 /// What the picture may lack: all that an engine notes about a phrase is about its letters.
 pub const LETTERS_LACK: &str = "Na stene to bude vyzerať inak: písmo skladby tu chýba alebo \
@@ -89,6 +89,27 @@ pub fn length(phrase: &Phrase) -> String {
     }
 }
 
+/// The feeling that a group of motions gives.
+pub fn feel(feel: Option<Feel>) -> &'static str {
+    match feel {
+        Some(Feel::Calm) => "Pokojné",
+        Some(Feel::Joyful) => "Radostné",
+        Some(Feel::Strong) => "Silné",
+        Some(Feel::Hard) => "Tvrdé",
+        None => "Ostatné",
+    }
+}
+
+/// When a motion works, in a word.
+pub fn kind(kind: Option<Kind>) -> &'static str {
+    match kind {
+        Some(Kind::Comes) => "príchod",
+        Some(Kind::Lasts) => "trvá",
+        Some(Kind::Leaves) => "odchod",
+        None => "",
+    }
+}
+
 /// What a block is about, and what of it can be dragged.
 pub fn block(block: &Block) -> &'static str {
     match (block.kind, block.shifts) {
@@ -131,6 +152,17 @@ mod tests {
         assert_eq!(length(&phrase), "do ďalšej frázy");
         phrase.beats = Some(8.0);
         assert_eq!(length(&phrase), "8 dôb");
+    }
+
+    #[test]
+    fn every_group_and_kind_of_motions_has_a_word() {
+        let feelings = [Feel::Calm, Feel::Joyful, Feel::Strong, Feel::Hard].map(Some);
+        let said = feelings.map(feel);
+        assert_eq!(said, ["Pokojné", "Radostné", "Silné", "Tvrdé"]);
+        assert_eq!(feel(None), "Ostatné");
+        let said = [Kind::Comes, Kind::Lasts, Kind::Leaves].map(|one| kind(Some(one)));
+        assert_eq!(said, ["príchod", "trvá", "odchod"]);
+        assert_eq!(kind(None), "");
     }
 
     #[test]

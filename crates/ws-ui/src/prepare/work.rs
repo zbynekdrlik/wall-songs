@@ -1,7 +1,9 @@
 //! A song while somebody works on it: what the service told, what is different by now, and what
 //! has to be sent to look at it or to save it.
 
-use ws_api::prepare::{Block, Change, Draft, Kind, Phrase, Question, Shape, Song, Track, Used};
+use ws_api::prepare::{
+    Block, Change, Draft, Feel, Kind, Motion, Phrase, Question, Shape, Song, Track, Used,
+};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Work {
@@ -42,6 +44,36 @@ impl Work {
 
     pub fn phrases(&self) -> &[Phrase] {
         &self.phrases
+    }
+
+    fn motion(&self, name: &str) -> Option<&Motion> {
+        self.base.motions.iter().find(|motion| motion.name == name)
+    }
+
+    /// What the page calls a motion.
+    pub fn label(&self, name: &str) -> String {
+        let motion = self.motion(name);
+        motion.map_or(name, |motion| &motion.label).into()
+    }
+
+    /// The motions to choose from, by the feeling they give, the softest first. The one `instead`
+    /// is replaced by one that works at the same time: a text that comes needs something else that
+    /// brings it.
+    pub fn choice(&self, instead: Option<&str>) -> Vec<(Option<Feel>, Vec<Motion>)> {
+        let kind = instead.and_then(|name| self.motion(name)?.kind);
+        let fits = |motion: &&Motion| {
+            kind.is_none() || (motion.kind == kind && Some(&*motion.name) != instead)
+        };
+        let feels = [Feel::Calm, Feel::Joyful, Feel::Strong, Feel::Hard];
+        let feels = feels.map(Some).into_iter().chain([None]);
+        let groups = feels.map(|feel| {
+            let motions = self.base.motions.iter().filter(fits);
+            let mut motions: Vec<_> = motions.filter(|one| one.feel == feel).cloned().collect();
+            // What brings a text, what goes on while it is there, what takes it away.
+            motions.sort_by_key(|one| one.kind.map(|kind| kind as u8));
+            (feel, motions)
+        });
+        groups.filter(|(_, motions)| !motions.is_empty()).collect()
     }
 
     /// Somebody would lose something.
@@ -434,6 +466,53 @@ mod tests {
         work.restore(Track::Main, 3);
         assert_eq!(lengths(&work), [Some(6.0), None, None]);
         assert_eq!(work.phrases()[1..], song().phrases[1..]);
+    }
+
+    #[test]
+    fn motions_are_offered_by_their_feeling_and_for_the_same_time() {
+        let motion = |name: &str, feel, kind| Motion {
+            name: name.into(),
+            label: name.to_uppercase(),
+            about: String::new(),
+            feel,
+            kind,
+        };
+        let (comes, lasts) = (Some(Kind::Comes), Some(Kind::Lasts));
+        let work = Work::new(Song {
+            motions: vec![
+                motion("crack", Some(Feel::Hard), lasts),
+                motion("float", Some(Feel::Calm), lasts),
+                motion("mine", None, comes),
+                motion("nothing", None, None),
+                motion("rise", Some(Feel::Calm), comes),
+                motion("slam", Some(Feel::Strong), comes),
+            ],
+            ..Song::default()
+        });
+        let names = |instead| {
+            let choice = work.choice(instead).into_iter();
+            let names = |motions: Vec<Motion>| {
+                let names = motions.into_iter().map(|motion| motion.name);
+                names.collect::<Vec<_>>().join(" ")
+            };
+            choice
+                .map(|(feel, motions)| (feel, names(motions)))
+                .collect::<Vec<_>>()
+        };
+        let group = |feel, names: &str| (feel, names.to_string());
+        let (calm, strong, hard) = (Some(Feel::Calm), Some(Feel::Strong), Some(Feel::Hard));
+        let all = [
+            group(calm, "rise float"),
+            group(strong, "slam"),
+            group(hard, "crack"),
+            group(None, "nothing mine"),
+        ];
+        assert_eq!(names(None), all);
+        assert_eq!(names(Some("nothing")), all, "nobody knows what it does");
+        let instead = [group(calm, "rise"), group(None, "mine")];
+        assert_eq!(names(Some("slam")), instead);
+        assert_eq!(names(Some("crack")), [group(calm, "float")]);
+        assert_eq!([work.label("slam"), work.label("x")], ["SLAM", "x"]);
     }
 
     #[test]

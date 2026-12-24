@@ -12,16 +12,19 @@ use crate::prepare;
 use crate::report::Service;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
+use axum::http::uri::Authority;
 use axum::http::{StatusCode, header};
+use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use rust_embed::RustEmbed;
 use serde::Serialize;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 use ws_api::{PowerState, Tap};
 
 /// How often a page gets the state, or at least a sign that the service is there.
@@ -46,6 +49,8 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
     let prepare = prepare::router(board.clone(), bench.clone());
     Router::new()
         .route_service("/mcp", mcp::service(board.clone(), bench))
+        // Only what is above.
+        .route_layer(from_fn(at_home))
         .route("/api/status", get(status))
         .route("/api/ws", get(follow))
         .route("/api/live/ws", get(follow_live))
@@ -64,6 +69,32 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
             inlet,
         })
         .merge(prepare)
+}
+
+/// The tools for an AI write songs and have no login, so they are only for the network of the site.
+/// The pages can be read from the internet as well, through a tunnel that asks who comes; it leaves
+/// the public name in `Host`. Under such a name there are no tools here.
+async fn at_home(request: Request, next: Next) -> Response {
+    let host = request.headers().get(header::HOST);
+    let host: Option<Authority> = host.and_then(|host| host.to_str().ok()?.parse().ok());
+    if host.as_ref().is_some_and(|host| is_near(host.host())) {
+        return next.run(request).await;
+    }
+    warn!(
+        ?host,
+        "the tools for an AI are only for the network of the site"
+    );
+    StatusCode::NOT_FOUND.into_response()
+}
+
+/// Whether a name can only be one of a local network: an address, a name without a dot, or one
+/// with an ending that the internet does not have.
+fn is_near(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let address = host.trim_start_matches('[').trim_end_matches(']');
+    address.parse::<IpAddr>().is_ok()
+        || !host.contains('.')
+        || [".lan", ".local"].iter().any(|end| host.ends_with(end))
 }
 
 async fn status(State(shared): State<Shared>) -> Response {
@@ -170,5 +201,32 @@ fn file(path: &str) -> Response {
         )
             .into_response(),
         None => (StatusCode::NOT_FOUND, "nič tu nie je").into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_public_name_is_told_from_one_of_the_site() {
+        for near in [
+            "songs",
+            "SONGS.lan",
+            "songs.lan.",
+            "songs.local",
+            "10.0.0.7",
+            "[::1]",
+        ] {
+            assert!(is_near(near), "{near}");
+        }
+        for far in [
+            "songs.example.com",
+            "lan.example",
+            "songs.lan.example.com",
+            "10.0.0.7.example",
+        ] {
+            assert!(!is_near(far), "{far}");
+        }
     }
 }

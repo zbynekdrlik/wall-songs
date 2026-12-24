@@ -2,6 +2,7 @@
 //! song, then that of the event, then the one that comes with wall-songs.
 
 use crate::lane::{At, Lane, Property};
+use crate::moves::{Blocks, Frame, Kind};
 use serde::de::value::MapAccessDeserializer;
 use serde::{Deserialize, Deserializer};
 use serde_untagged::UntaggedEnumVisitor;
@@ -25,11 +26,29 @@ pub struct Lanes {
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Motion {
-    /// What it looks like and what it is good for, for the one who chooses.
+    /// What it looks like and what it is good for, for the one who writes songs.
     pub about: String,
+    /// What the page calls it where a person changes a phrase; its own name without one.
+    pub label: String,
+    /// What a person sees, in the words of the page; `about` without it.
+    pub says: String,
+    pub feel: Option<Feel>,
+    /// For one that reaches its place and stays there: its keys look like those of an arrival.
+    pub when: Option<Kind>,
     pub whole: Vec<Lane>,
     pub words: Vec<Lane>,
     pub letters: Vec<Lane>,
+}
+
+/// The feeling that a motion gives to the words. It is what a person chooses by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Feel {
+    Calm,
+    Joyful,
+    Strong,
+    /// It tears or breaks something.
+    Hard,
 }
 
 /// Motions by name, as one file defines them.
@@ -147,10 +166,27 @@ impl Library {
         self
     }
 
-    /// The name of every motion and what it looks like, by the alphabet.
-    pub fn all(&self) -> impl Iterator<Item = (&str, &str)> {
+    /// Every motion with its name, by the alphabet.
+    pub fn all(&self) -> impl Iterator<Item = (&str, &Motion)> {
         let motions = self.0.iter();
-        motions.map(|(name, motion)| (name.as_str(), motion.about.as_str()))
+        motions.map(|(name, motion)| (name.as_str(), motion))
+    }
+
+    /// How a motion goes with the length of a phrase. `None` when it does nothing or is wrong.
+    pub fn kind(&self, name: &str) -> Option<Kind> {
+        /// A phrase in which everything has something to move and an end to leave with.
+        const PHRASE: Frame = Frame {
+            words: 3,
+            letters: 12,
+            bpm: 60.0,
+            seconds: Some(16.0),
+        };
+        if let Some(when) = self.find(name).ok()?.when {
+            return Some(when);
+        }
+        let uses = Uses(vec![Use::of(name)]);
+        let blocks = Blocks::new(&uses, self, &Lanes::default(), &PHRASE, 16.0);
+        blocks.ok()?.named[0].map(|block| block.kind)
     }
 
     pub(crate) fn find(&self, name: &str) -> Result<&Motion, String> {
@@ -255,7 +291,8 @@ mod tests {
         let about = |name: &str| library.find(name).unwrap().about.as_str();
         assert_eq!([about("fade"), about("mine")], ["event", "song"]);
         assert_ne!(about("slam"), "event");
-        let all: Vec<_> = library.all().collect();
+        let all = library.all().map(|(name, one)| (name, one.about.as_str()));
+        let all: Vec<_> = all.collect();
         assert!(all.is_sorted(), "{all:?}");
         assert!(all.contains(&("fade", "event")) && all.contains(&("mine", "song")));
         let error = library.find("slma").unwrap_err();
@@ -389,8 +426,23 @@ mod tests {
 
     #[test]
     fn every_shipped_motion_does_something_and_says_what() {
-        for (name, motion) in &Library::shipped().0 {
+        let library = Library::shipped();
+        for (name, motion) in &library.0 {
             assert!(motion.about.len() > 20, "{name}");
+            let begins = match motion.about.split(' ').next().unwrap() {
+                "Comes:" => Kind::Comes,
+                "Leaves:" => Kind::Leaves,
+                _ => Kind::Lasts,
+            };
+            assert_eq!(library.kind(name), Some(begins), "{name}");
+            // The page has them in the words of the owner.
+            assert!(
+                motion.says.ends_with('.') && motion.feel.is_some(),
+                "{name}"
+            );
+            let label = &motion.label;
+            let same = library.all().filter(|(_, one)| one.label == *label);
+            assert!(!label.is_empty() && same.count() == 1, "{name}: {label:?}");
             let lanes = motion.whole.len() + motion.words.len() + motion.letters.len();
             assert!(lanes > 0, "{name}");
         }

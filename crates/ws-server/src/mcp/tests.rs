@@ -111,6 +111,7 @@ async fn an_ai_reads_what_it_can_do_here() {
         "draw_row",
         "event",
         "guide",
+        "passages",
         "read_song",
         "slides",
         "songs",
@@ -142,6 +143,12 @@ async fn the_event_and_the_songs_are_told() {
         number,
         title: "Koleda".into(),
         bpm: Some(90.0),
+        passages: [("Verse 1", 2.0), ("Chorus", 34.0)]
+            .map(|(name, beat)| ableset::Passage {
+                name: name.into(),
+                beat,
+            })
+            .into(),
     };
     let event = ableset::Event {
         songs: vec![song(900), song(901)],
@@ -189,6 +196,14 @@ async fn the_event_and_the_songs_are_told() {
         let why = why.unwrap_err();
         assert!(why.contains(&format!("song {number} ")), "{why}");
     }
+
+    let passages = site.told("passages", json!({ "number": 901 })).await;
+    let passages: Value = serde_json::from_str(&passages).unwrap();
+    let expected = json!([{ "name": "Verse 1", "from": 2.0, "to": 34.0 },
+                          { "name": "Chorus", "from": 34.0, "to": null }]);
+    assert_eq!(passages, expected);
+    let why = site.call("passages", json!({ "number": 902 })).await;
+    assert_eq!(why, Err("song 902 is not in the event".into()));
 
     std::fs::write(site.root.join("songs/900.toml"), SONG).unwrap();
     let broken = vec!["songs/901.toml: x".to_string()];
@@ -290,6 +305,18 @@ async fn a_phrase_can_be_looked_at() {
     // Both tracks stand in the same place, so the same text is the same picture. The draft has
     // the two texts swapped and with that the same letters.
     assert!(main != second && second == draft);
+
+    // In a passage the same phrase moves in another way, but only where it starts there.
+    let part = "[[part]]\nfrom = 8\nto = 16\nmotion = { use = \"float\", strength = 3 }\n[[main]]";
+    let parts = SONG.replacen("[[main]]", part, 1);
+    let mut at = Vec::new();
+    for beat in [json!(null), json!(7.4), json!(8), json!(16)] {
+        let draft =
+            json!({ "song": 900, "phrase": 1, "second": 1.5, "draft": parts, "beat": beat });
+        at.push(site.drawn("draw_phrase", draft).await.0);
+    }
+    assert!(at[0] == main && at[1] == main && at[3] == main);
+    assert!(at[2] != main);
 
     let row = json!({ "song": 900, "phrase": 1 });
     let (_, told) = site.drawn("draw_row", row).await;

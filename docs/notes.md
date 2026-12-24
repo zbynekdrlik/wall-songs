@@ -94,15 +94,18 @@ Notes and sound start together: second 0 of the WAV is second 0 of the notes, fo
 1:20    text 163 Radujme sa!\nVeseľme sa!
 1:30    text 163
 1:40    text -
+1:50    at 163 98.5 73  # AbleSet is at beat 98.5 of song 163 and goes on with 73 beats a minute
 ```
 
 `tap` before a line is the same thing done on the page of the operator: `tap main 3`, `tap second 2`, `tap text 163 Radujme sa!`. The other taps are `tap source presenter`, `tap source notes`, `tap off`, `tap on`, `tap black on`, `tap black off`, `tap type all Silno` and `tap type 163 Silno`; `-` instead of the type takes the choice back.
+
+`at` is the place in the song, from which it goes on until the next such line; `at -` is when AbleSet does not play. The [passages of a song](songs.md) go by it, and nothing else. The service asks AbleSet four times a second and writes a line only when it stops, jumps or changes its tempo.
 
 `text` is a slide of Presenter: the number of its song and its text up to the end of the line. `\n` starts a new line, `\\` is a `\`, and a `#` belongs to the text. Without a text the slide is empty; `text -` means that nothing is chosen in Presenter. A word instead of the number stands for a presentation that is not a song of the band. The texts of the file are prepared before it starts.
 
 The complete example is [`assets/sample/notes.txt`](../assets/sample/notes.txt).
 
-Every note, slide and tap that arrives is recorded in `logs/notes.<date>.txt`, with the full date. A note is there as it came: channel, number, velocity; velocity 0 is a released key. After a restart in the middle of a song the service reads there what was on: the song, its tempo, its phrases or the slide, and what the operator tapped go on as if it had not been away, when the last line is not older than ten minutes.
+Every note, slide, place and tap that arrives is recorded in `logs/notes.<date>.txt`, with the full date. A note is there as it came: channel, number, velocity; velocity 0 is a released key. After a restart in the middle of a song the service reads there what was on: the song, its tempo, its phrases or the slide, and what the operator tapped go on as if it had not been away, when the last line is not older than ten minutes.
 
 ```text
 2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6

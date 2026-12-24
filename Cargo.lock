@@ -1115,6 +1115,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fs4"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ef21c1191fc66f6f0b6d38ce4b22d589e42980abb4e27bb6c94e4ff4076d5a"
+dependencies = [
+ "rustix",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5405,7 +5415,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-api"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "rig-service",
  "serde",
@@ -5414,10 +5424,12 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "dlink",
  "dstack",
+ "fs4",
+ "hound",
  "serde",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -5430,7 +5442,7 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "bytemuck",
  "glam",
@@ -5446,7 +5458,7 @@ dependencies = [
 
 [[package]]
 name = "ws-logs"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -5454,14 +5466,14 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "midir",
 ]
 
 [[package]]
 name = "ws-model"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -5473,7 +5485,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "grafton-ndi",
  "png",
@@ -5482,7 +5494,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "axum",
  "futures-util",
@@ -5498,7 +5510,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5536,7 +5548,7 @@ dependencies = [
 
 [[package]]
 name = "ws-sound"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "hound",
  "ws-model",
@@ -5544,7 +5556,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "arboard",
  "serde",
@@ -5561,7 +5573,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -5579,12 +5591,13 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "rig-service",
  "rustix",
  "serde",
  "serde_json",
+ "time",
  "toml 1.2.3+spec-1.1.0",
  "windows 0.62.2",
  "ws-model",

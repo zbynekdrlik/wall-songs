@@ -6,6 +6,7 @@
 
 mod device;
 mod file;
+mod tape;
 
 use device::{Device, Heard};
 use file::File;
@@ -14,10 +15,10 @@ use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{SyncSender, sync_channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tracing::{error, info, warn};
 use ws_wire::power::{self, PowerState};
-use ws_wire::{EVERY, Message, State, default_root};
+use ws_wire::{EVERY, Message, State, Tape, default_root, recording};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const USAGE: &str = "wall-songs-ears [--root DIR]\nwall-songs-ears --version";
@@ -90,6 +91,7 @@ fn listen(root: &Path) -> Result<(), String> {
         file: File::default(),
         device: None,
         state: State::Unset,
+        tape: None,
         trouble: None,
         switch: PowerState::On,
         unread: None,
@@ -105,6 +107,7 @@ fn listen(root: &Path) -> Result<(), String> {
         if sound.is_some() || due(&mut tell, EVERY, now) {
             let message = Message {
                 state: ears.state.clone(),
+                tape: ears.tape.clone(),
                 device: ears.file.sound.as_ref().map(|sound| sound.device.clone()),
                 sound,
             };
@@ -145,6 +148,7 @@ struct Ears {
     file: File,
     device: Option<Device>,
     state: State,
+    tape: Option<Tape>,
     /// Why the configuration cannot be taken over, or why there is no device for it.
     trouble: Option<String>,
     /// Whether wall-songs is on, as it could be read the last time.
@@ -165,11 +169,12 @@ impl Ears {
             self.trouble.clone_from(&trouble);
         }
         // A device that runs goes on with what it was told before the file was broken.
-        let state = match (&self.device, trouble) {
+        let (state, tape) = match (&self.device, trouble) {
             (Some(device), _) => device.state(),
-            (None, Some(why)) => State::Failed(why),
-            (None, None) => State::Unset,
+            (None, Some(why)) => (State::Failed(why), None),
+            (None, None) => (State::Unset, None),
         };
+        self.tape = tape;
         if state != self.state {
             info!(?state, "now");
             self.state = state;
@@ -209,8 +214,13 @@ impl Ears {
         }
         self.file = file;
         if let (Some(settings), None) = (&self.file.sound, &self.device) {
-            let device = Device::start(settings, &self.folder, self.hear.clone())?;
+            let recordings = self.root.join("recordings");
+            let device = Device::start(settings, &self.folder, &recordings, self.hear.clone())?;
             self.device = Some(device);
+        }
+        if let Some(device) = &self.device {
+            let until = recording::read(&self.root)?;
+            device.record(until.filter(|until| until.duration_since(SystemTime::now()).is_ok()));
         }
         Ok(())
     }

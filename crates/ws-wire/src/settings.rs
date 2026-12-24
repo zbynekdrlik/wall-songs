@@ -16,6 +16,10 @@ pub struct Settings {
     /// The names of its receiving channels. What they receive is patched in Dante Controller.
     #[serde(default = "channels")]
     pub channels: Vec<String>,
+    /// The names of more receiving channels, for the real sound of the songs. Nothing moves by them;
+    /// they are only recorded, when somebody wants it.
+    #[serde(default)]
+    pub record: Vec<String>,
     /// The samples a second of the Dante network.
     #[serde(default = "rate")]
     pub rate: u32,
@@ -45,14 +49,18 @@ mod tests {
             device: "wall".into(),
             interface: "Dante".into(),
             channels: vec!["L".into(), "R".into()],
+            record: Vec::new(),
             rate: 96_000,
             slot: None,
         };
         assert_eq!(settings, expected);
-        let all = format!("{least}\nchannels = [\"a\"]\nrate = 48000\nslot = 3");
+        let all = format!("{least}\nchannels = [\"a\"]\nrecord = [\"b\"]\nrate = 48000\nslot = 3");
         let settings: Settings = toml::from_str(&all).unwrap();
         assert_eq!((settings.rate, settings.slot), (48_000, Some(3)));
-        assert_eq!(settings.channels, ["a"]);
+        assert_eq!(
+            (settings.channels, settings.record),
+            (vec!["a".into()], vec!["b".into()])
+        );
         for wrong in [
             "device = \"wall\"",
             "interface = \"x\"",

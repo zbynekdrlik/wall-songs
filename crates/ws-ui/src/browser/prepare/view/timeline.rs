@@ -332,14 +332,16 @@ fn Row(board: Board, motion: usize, name: String) -> impl IntoView {
             .into_any()
         }
     };
+    let test_id = format!("lane-{name}");
+    let label = board.desk.part(move |work| work.label(&name));
     view! {
-        <div class="lane" class:chosen=chosen data-testid=format!("lane-{name}")>
+        <div class="lane" class:chosen=chosen data-testid=test_id>
             <button
                 class="name"
                 aria-pressed=move || chosen().to_string()
                 on:click=move |_| board.desk.motion.set(Some(motion))
             >
-                {name.clone()}
+                {move || label.get()}
             </button>
             <div class="rail">{inside}</div>
         </div>

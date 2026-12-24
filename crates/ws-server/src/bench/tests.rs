@@ -201,12 +201,6 @@ fn a_song_goes_into_its_own_file_and_never_out_of_the_folder() {
 }
 
 #[test]
-fn a_time_can_be_the_name_of_a_file() {
-    let at = OffsetDateTime::from_unix_timestamp_nanos(1_000_000_000_000_042_000).unwrap();
-    assert_eq!(stamp(at), "2001-09-09T01-46-40.000042Z");
-}
-
-#[test]
 fn a_picture_has_the_shape_of_the_wall() {
     let config = |width, height| Config {
         width,
@@ -287,6 +281,7 @@ fn phrase(track: Track, number: u16) -> Phrase {
         draft: None,
         track,
         number,
+        beat: None,
     }
 }
 
@@ -567,6 +562,28 @@ fn a_film_shows_the_whole_phrase_picture_by_picture() {
     };
     let film = bench.film(&draft, bench.turn(false)).unwrap().unwrap();
     assert_eq!((film.count, film.columns), (13, 13));
+}
+
+#[test]
+fn a_film_shows_the_phrase_as_its_passage_moves_it() {
+    let root = Root::new("film-passage");
+    root.write("config.toml", WALL);
+    let passage = "number = 900\ntitle = \"Koleda\"\nbpm = 120\nmotion = []\n\
+                   [[motions.dark.whole]]\nset = \"opacity\"\nkeys = [{ beat = 0, to = 0 }]\n\
+                   [[part]]\nfrom = 8\nto = 16\nmotion = \"dark\"\n\
+                   [[main]]\nnumber = 1\ntext = \"Radujme sa!\"\nbeats = 1";
+    root.write("songs/900.toml", passage);
+    let bench = root.bench();
+    let light_at = |beat| {
+        let phrase = Phrase {
+            beat,
+            ..phrase(Track::Main, 1)
+        };
+        let film = bench.film(&phrase, bench.turn(false)).unwrap().unwrap();
+        light(&picture_of(&film, 5), [0, 0, 480, 72])
+    };
+    assert_eq!(light_at(Some(9.0)), 0);
+    assert!(light_at(None) > 0 && light_at(Some(16.0)) > 0);
 }
 
 #[test]

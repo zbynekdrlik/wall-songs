@@ -14,7 +14,7 @@ wall-songs finds the songs of the next event in AbleSet by itself, and shows a s
 
 - The tempo is the first number in the braces of its name in AbleSet; `event` gives it as `bpm`.
 - The style of the event comes from the theme. The song gets only what makes it different: its font, its colour.
-- The motion follows the song, not the list of motions: a quiet verse comes and stays (`rise`, `breathe`), the chorus lands and hits with the drums (`slam`, `punch`, `flash`, `crack`), a long note grows. The same chorus the third time may be stronger, where notes start it.
+- The motion follows the song, not the list of motions: a quiet verse comes and stays (`rise`, `breathe`), the chorus lands and hits with the drums (`slam`, `punch`, `flash`), a long note grows. The words decide before the loudness: "Which motion fits the words" in [songs](songs.md). `crack` belongs to a fight or a victory, once or twice in a song. The same chorus the third time may be stronger, where notes start it, and where it comes back quiet it gets a passage (`[[part]]`).
 - Words carry the picture: a lane on one word (`only`) does what the word says. "Empty" loses its fill and keeps its line, "blood" turns red, "you open" opens.
 - The drums are silent for long parts of many songs. Every phrase needs a motion that lives by itself next to those that hit (`breathe`, `drift`, `float`), or it stands still there.
 - A line as wide as the picture touches its edge at every strong hit: give it `{ use = "punch", strength = 0.6 }`.

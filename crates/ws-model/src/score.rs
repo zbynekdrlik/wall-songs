@@ -15,6 +15,8 @@ pub struct Playing {
     pub strength: f32,
     /// How much of its way out is done, from 0 to 1, when its motions that leave run now.
     pub leaving: Option<f64>,
+    /// The passage of the song it began in, by its place in the list.
+    pub part: Option<usize>,
 }
 
 impl Playing {
@@ -25,6 +27,7 @@ impl Playing {
             seconds,
             strength: 1.0,
             leaving: None,
+            part: None,
         }
     }
 }

@@ -201,6 +201,7 @@ fn write_down(
             Input::Slide(slide) => {
                 info!(arrived, number = slide.number, text = slide.text, "slide");
             }
+            Input::Place(place) => info!(arrived, ?place, "where AbleSet is"),
             Input::Tap(tap) => info!(arrived, ?tap, "a tap on the page"),
             Input::Live(_) | Input::Ahead(_) => {}
         }

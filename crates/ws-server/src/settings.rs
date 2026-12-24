@@ -86,6 +86,11 @@ fn sensible(now: &Config, new: &Config) -> Result<(), String> {
     if sound.channels.is_empty() || sound.channels.iter().any(|name| blank(name)) {
         return Err("sound.channels: there is no channel, or one has no name".into());
     }
+    let mut names: Vec<_> = sound.channels.iter().chain(&sound.record).collect();
+    names.sort();
+    if names.iter().any(|name| blank(name)) || names.windows(2).any(|two| two[0] == two[1]) {
+        return Err("sound.record: a channel has no name, or two have the same".into());
+    }
     if !RATES.contains(&sound.rate) {
         return Err(format!(
             "sound.rate = {} is not one of {RATES:?}",

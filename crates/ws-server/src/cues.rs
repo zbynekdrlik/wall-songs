@@ -14,6 +14,7 @@ use ws_api::Source;
 use ws_midi::{Heard, Note};
 use ws_model::moves::LEAVE_SECONDS;
 use ws_model::{Playing, SecondPlace, Song, Stage, Track};
+use ws_rig::ableset::Place;
 use ws_rig::presenter::Slide;
 
 /// While Ableton plays a song by its notes, a slide of another song waits until no note has come
@@ -21,6 +22,9 @@ use ws_rig::presenter::Slide;
 /// Presenter changes nothing on the stage; and who goes on by hand after the song waits no longer
 /// than this.
 const SILENCE: Duration = Duration::from_secs(20);
+
+/// Where AbleSet is after a jump is known so long after the note of the phrase that started with it.
+const LATE: Duration = Duration::from_millis(600);
 
 /// What a note asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +129,8 @@ struct Begun {
     at: Instant,
     /// When the operator turned the text off. At once with `at`: nobody has seen it.
     until: Option<Instant>,
+    /// Where AbleSet was at `at`.
+    place: Option<Place>,
 }
 
 /// A slide that is or was on.
@@ -134,6 +140,8 @@ struct Shown {
     at: Instant,
     /// When the next one came or the operator turned the text off.
     until: Option<Instant>,
+    /// Where AbleSet was at `at`.
+    place: Option<Place>,
 }
 
 /// Who named the song that is on, and how.
@@ -198,6 +206,8 @@ pub struct Cues {
     tempo: Option<Tempo>,
     /// The song that is on is that of the deck.
     in_tempo: bool,
+    /// Where AbleSet was, and when.
+    place: Option<(Place, Instant)>,
 }
 
 /// Arena's tempo tap in the same MIDI preset.
@@ -237,6 +247,7 @@ impl Cues {
                     self.tap(&tap, at, index);
                     due.push(Due::Tap(at, tap));
                 }
+                Input::Place(place) => self.move_to(place, at),
                 Input::Live(_) | Input::Ahead(_) => {}
             }
         }
@@ -280,6 +291,7 @@ impl Cues {
             number,
             at,
             until: self.hidden.then_some(at),
+            place: self.place_at(at),
         });
         // What was before the last phrase of the other track cannot be seen any more.
         let other = self.begun.iter().rposition(|b| b.track != track);
@@ -296,6 +308,7 @@ impl Cues {
                 (self.noted, self.claim) = (Some(at), None);
             }
         }
+        let place = self.place_at(at);
         match tap {
             Tap::Phrase(track, number) if has_phrases => self.begin(*track, *number, at),
             Tap::Slide(slide) if self.song.is_some() => self.put(slide.clone(), at),
@@ -304,6 +317,7 @@ impl Cues {
                 if let (Source::Presenter, Some(on)) = (source, &mut self.slide) {
                     // The text comes now, whenever it was put on in Presenter.
                     (on.at, on.until) = (at, self.hidden.then_some(at));
+                    on.place = place;
                     self.before = None;
                 }
             }
@@ -326,7 +340,14 @@ impl Cues {
     /// This slide takes the place of the one that is on.
     fn put(&mut self, slide: Slide, at: Instant) {
         let until = self.hidden.then_some(at);
-        let before = self.slide.replace(Shown { slide, at, until });
+        let place = self.place_at(at);
+        let now = Shown {
+            slide,
+            at,
+            until,
+            place,
+        };
+        let before = self.slide.replace(now);
         self.before = before.map(|mut before| {
             before.until.get_or_insert(at);
             before
@@ -385,8 +406,10 @@ impl Cues {
     fn settle(&mut self, now: Instant, index: &Index) {
         if let Some((song, from)) = self.claim.take_if(|(_, from)| *from <= now) {
             self.name(song, index);
+            let place = self.place;
             if let Some(on) = &mut self.slide {
                 on.at = from.max(on.at);
+                on.place = place.map(|place| place_at(place, on.at));
                 on.until = self.hidden.then_some(on.at);
             }
         }
@@ -472,7 +495,13 @@ impl Cues {
 
     /// The slide that is on, on the main track, and beside it the one that has just gone.
     fn slides(&self, id: &str, song: &Song, now: Instant) -> Stage {
-        let playing = |Shown { slide, at, until }: &Shown| {
+        let playing = |shown: &Shown| {
+            let Shown {
+                slide,
+                at,
+                until,
+                place,
+            } = shown;
             let is_it = slide.presentation.as_deref() == Some(id);
             // A slide that was changed a moment ago is on as soon as its text is prepared.
             let mut phrases = song.main.iter();
@@ -481,10 +510,28 @@ impl Cues {
             Some(Playing {
                 strength: (1.0 - left.unwrap_or(0.0)) as f32,
                 leaving: left,
+                part: part(song, *place),
                 ..Playing::new(phrase, self.written(song, *at, now))
             })
         };
         [&self.slide, &self.before].map(|shown| shown.as_ref().and_then(playing))
+    }
+
+    /// AbleSet says where it is. What has just begun gets its place from there.
+    fn move_to(&mut self, place: Option<Place>, at: Instant) {
+        self.place = place.map(|place| (place, at));
+        let Some(place) = place else { return };
+        let begun = self.begun.iter_mut().map(|b| (b.at, &mut b.place));
+        let slides = [&mut self.slide, &mut self.before].into_iter().flatten();
+        for (began, its) in begun.chain(slides.map(|on| (on.at, &mut on.place))) {
+            if at.saturating_duration_since(began) <= LATE {
+                *its = Some(place.after(-seconds(began, at)));
+            }
+        }
+    }
+
+    fn place_at(&self, at: Instant) -> Option<Place> {
+        self.place.map(|place| place_at(place, at))
     }
 
     /// The tempo that Ableton tapped for the song that is on, or before it named any.
@@ -520,6 +567,7 @@ impl Cues {
             let until = begun.until.into_iter().chain(until).min();
             Some(Playing {
                 strength: (1.0 - left(begun.at, until, now)?.unwrap_or(0.0)) as f32,
+                part: part(song, begun.place),
                 ..Playing::new(phrase, seconds)
             })
         })
@@ -549,6 +597,17 @@ impl Cues {
             .map(|begun| Cue::Phrase(begun.track, begun.number))
             .collect()
     }
+}
+
+/// Where AbleSet is at `at` when nothing was told since.
+fn place_at((place, told): (Place, Instant), at: Instant) -> Place {
+    place.after(seconds(told, at))
+}
+
+/// The passage of `song` that begins or goes on at this place. AbleSet may play another song.
+fn part(song: &Song, place: Option<Place>) -> Option<usize> {
+    let place = place.filter(|place| place.song == song.number)?;
+    song.part_at(place.beat)
 }
 
 fn position(song: &Song, begun: &Begun) -> Option<usize> {
@@ -586,6 +645,8 @@ mod tests {
     use crate::decks::Decks;
     use crate::library::{InFile, Key};
     use std::time::Duration;
+    use ws_model::Part;
+    use ws_model::motion::Uses;
 
     const MS: fn(u64) -> Duration = Duration::from_millis;
 
@@ -1119,6 +1180,128 @@ mod tests {
                 Some((TEXTS[on.phrase], ms(on.seconds), strength))
             })
         }
+    }
+
+    /// The passages of the songs in these tests: from beat 10 and from beat 20, ten beats each.
+    fn with_parts(song: Song) -> Song {
+        let part = |from: f64| Part {
+            to: from + 10.0,
+            from,
+            motion: Uses::default(),
+        };
+        Song {
+            part: vec![part(10.0), part(20.0)],
+            ..song
+        }
+    }
+
+    impl Run {
+        /// Two beats a second.
+        fn place(&mut self, at: u64, song: u16, beat: f64) {
+            let bpm = 120.0;
+            self.push_input(at, Input::Place(Some(Place { song, beat, bpm })));
+        }
+
+        /// The passages of what is on of song 900, main and second.
+        fn parts(&mut self, at: u64) -> [Option<Option<usize>>; 2] {
+            assert_eq!(self.want(at), NOTES);
+            let song = with_parts(song("centre"));
+            let stage = self.cues.stage(&NOTES, &song, self.start + MS(at));
+            stage.map(|on| on.map(|on| on.part))
+        }
+    }
+
+    #[test]
+    fn a_phrase_belongs_to_the_passage_in_which_it_begins() {
+        let mut run = Run::new(&[(0, Cue::Deck(6)), (0, main(3))]);
+        assert_eq!(
+            run.parts(100),
+            [Some(None), None],
+            "nobody said where it is"
+        );
+        run.place(1_000, 900, 0.0);
+        run.push(5_700, main(3));
+        assert_eq!(run.parts(5_750), [Some(None), None], "beat 9.4");
+        run.push(5_900, main(3));
+        assert_eq!(run.parts(5_950), [Some(Some(0)), None], "beat 9.8");
+        run.push(6_000, main(3));
+        assert_eq!(run.parts(6_050), [Some(Some(0)), None], "beat 10");
+        assert_eq!(run.parts(12_000), [Some(Some(0)), None], "it stays with it");
+        run.push(12_000, second(1));
+        assert_eq!(run.parts(12_050), [Some(Some(0)), Some(Some(1))]);
+
+        // A jump back, then another song on the line of AbleSet, then a stop.
+        run.place(13_000, 900, 12.0);
+        run.push(13_100, main(3));
+        assert_eq!(run.parts(14_000), [Some(Some(0)), None]);
+        run.place(14_500, 901, 12.0);
+        run.push(14_600, main(3));
+        assert_eq!(run.parts(15_000), [Some(None), None]);
+        run.place(15_500, 900, 22.0);
+        run.push(15_600, main(3));
+        assert_eq!(run.parts(16_000), [Some(Some(1)), None]);
+        run.push_input(16_500, Input::Place(None));
+        run.push(16_600, main(3));
+        assert_eq!(run.parts(17_000), [Some(None), None]);
+    }
+
+    #[test]
+    fn a_jump_that_is_told_late_counts_for_the_phrase_that_began_with_it() {
+        let mut run = Run::new(&[(0, Cue::Deck(6)), (0, main(3))]);
+        run.place(500, 900, 12.0);
+        assert_eq!(run.parts(550), [Some(Some(0)), None], "it began at beat 11");
+        // It plays on, and the note comes before AbleSet says that it has jumped.
+        run.push(2_000, main(3));
+        assert_eq!(run.parts(2_050), [Some(Some(0)), None]);
+        run.place(2_400, 900, 20.8);
+        assert_eq!(run.parts(2_450), [Some(Some(1)), None]);
+        // What has been on for longer stays as it is, and a stop says nothing about it.
+        run.place(2_700, 900, 0.0);
+        assert_eq!(run.parts(2_750), [Some(Some(1)), None]);
+        run.push(3_000, main(3));
+        run.push_input(3_100, Input::Place(None));
+        run.place(3_300, 900, 12.0);
+        run.push_input(3_400, Input::Place(None));
+        assert_eq!(run.parts(3_450), [Some(Some(0)), None]);
+        // Now it is in the next passage, but the phrase began before the edge.
+        run.push(4_000, main(3));
+        run.place(4_400, 900, 20.2);
+        assert_eq!(run.parts(4_450), [Some(Some(0)), None]);
+    }
+
+    #[test]
+    fn a_slide_belongs_to_the_passage_in_which_it_comes() {
+        let mut run = Run::silent();
+        let song = |main: &str| {
+            let mut phrases = [
+                ws_model::Phrase::new(1, "Haj"),
+                ws_model::Phrase::new(2, main),
+            ];
+            phrases[1].text = main.into();
+            with_parts(Song {
+                number: 163,
+                main: phrases.to_vec(),
+                second: phrases.to_vec(),
+                ..song("centre")
+            })
+        };
+        let song = song("Radujme sa!");
+        let parts = |run: &mut Run, at: u64| {
+            let want = run.want(at);
+            let stage = run.cues.stage(&want, &song, run.start + MS(at));
+            stage.map(|on| on.map(|on| on.part))
+        };
+        run.place(0, 163, 12.0);
+        run.slide(0, Some("163"), "Haj");
+        assert_eq!(parts(&mut run, 50), [Some(Some(0)), None]);
+        run.slide(5_000, Some("163"), "Radujme sa!");
+        let both = [Some(Some(1)), Some(Some(0))];
+        assert_eq!(
+            parts(&mut run, 5_050),
+            both,
+            "the first one leaves as it came"
+        );
+        assert_eq!(parts(&mut run, 9_000), [Some(Some(1)), None]);
     }
 
     fn text(id: Option<&str>, number: Option<u16>) -> Want {

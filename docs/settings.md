@@ -11,6 +11,7 @@ This is for programs. A page in a browser can only turn it on, because any page 
 | `GET /api/schema` | what they are called, what they may be, and which can only be read |
 | `GET /api/sources` | what there is to choose from: the MIDI ports and the themes; in `errors` which list could not be made and why |
 | `PUT /api/state` | the state, as from `GET /api/status` |
+| `PUT /api/recording` | until when the real sound of the songs is recorded, in seconds since 1970 ([`sound.md`](sound.md#the-real-sound-of-the-songs)) |
 
 ## Change a setting
 

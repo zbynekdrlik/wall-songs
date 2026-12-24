@@ -126,15 +126,17 @@ impl Work {
 /// Without an inlet only the event is followed, for the page.
 fn follow(config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<()> {
     let mut followers = JoinSet::new();
-    let (event, desk, ahead) = (config.clone(), board.clone(), inlet.clone());
+    let (event, desk, inlet_of_event) = (config.clone(), board.clone(), inlet.clone());
     followers.spawn(async move {
-        let ahead = |texts| {
-            if let Some(inlet) = &ahead {
-                let (at, input) = (Instant::now(), Input::Ahead(texts));
+        let take = |input| {
+            if let Some(inlet) = &inlet_of_event {
+                let at = Instant::now();
                 inlet(Arrived { at, input });
             }
         };
-        match event::follow(&event, &desk, ahead).await {}
+        let ahead = |texts| take(Input::Ahead(texts));
+        let place = |place| take(Input::Place(place));
+        match event::follow(&event, &desk, ahead, place).await {}
     });
     if let Some(inlet) = inlet {
         let (from, board_of_link) = (config.midi.from.clone(), board.clone());

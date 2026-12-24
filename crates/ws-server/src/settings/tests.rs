@@ -293,3 +293,19 @@ fn a_slip_in_the_file_keeps_no_other_change_away() {
     let refused = ask(&body).unwrap_err();
     assert!(refused.starts_with("sound.rate = 32000 "), "{refused}");
 }
+
+#[test]
+fn channels_that_are_recorded_have_names_of_their_own() {
+    let record = |names: &[&str]| {
+        let path = ["sound", "record"].map(String::from);
+        with(&path, json!(names)).map(|config| config.sound.unwrap().record)
+    };
+    let names = ["PA L", "PA R"];
+    assert_eq!(record(&names).unwrap(), names);
+    assert!(record(&[]).unwrap().is_empty());
+    // The first of the others is "L".
+    for wrong in [["PA L", " "], ["PA L", "PA L"], ["PA L", "L"]] {
+        let refused = record(&wrong).unwrap_err();
+        assert!(refused.starts_with("sound.record: "), "{wrong:?} {refused}");
+    }
+}

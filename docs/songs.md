@@ -42,6 +42,28 @@ motion = ["slam", "punch", "leave"]
 
 A slide of Presenter with the words of a phrase then moves and looks as that phrase does; case, punctuation and line breaks do not matter. What the phrase says of single words and letters (`only`) counts only while they stand in the same places on the slide, so that no other word does it. The text itself and its lines are those of the slide, and it stays as long as the slide; `beats` is only for pictures of the phrase alone. A slide that no phrase has gets the type of animation. Of two phrases with the same words the first one counts, and there is no `[[second]]`.
 
+### The same phrase in a loud and in a quiet part
+
+Ableton starts the same phrase in the last chorus with the whole band and again when only a guitar is left. What hits right the first time is wrong the second time. A passage says how its phrases move instead:
+
+```toml
+number = 900
+title = "Narodil sa Kristus Pán"
+bpm = 120
+
+[[main]]
+number = 1
+text = "Radujme sa!"
+motion = ["slam", "breathe", "punch", "leave"]
+
+[[part]]                                # the quiet chorus
+from = 450                              # beats of the song in AbleSet
+to = 500
+motion = ["settle", "breathe", "leave"]
+```
+
+It counts for every phrase that starts there, before the motion of the phrase and that of the song; what the phrase says of its own words and letters stays. The tool `passages` gives the beats of the verses and choruses as AbleSet has them. A phrase often starts a beat or two before its chorus, so begin the passage that much earlier; a phrase that starts exactly with it belongs to it. The beats are those of the line in AbleSet, so they stay right when the band jumps or repeats. When AbleSet does not play, there are no passages. A type of animation chosen for all songs leaves what was prepared for a song, its phrases and its passages; one chosen for this song takes their place.
+
 ## Motions with a name
 
 A motion is made once and used by name. Most phrases need nothing more: one motion for how the text comes, one for while it is on, one for how it leaves. The motions that come with wall-songs, each with a sentence on what it looks like, are in [`assets/motions.toml`](../assets/motions.toml).
@@ -69,6 +91,21 @@ number = 1
 text = "Radujme sa!"
 motion = { use = "knock", speed = 2 }
 ```
+
+A person chooses motions on the page `/prepare`, in Slovak and by their feeling. A motion of the song's own can say the same three things there, `label = "Klopanie"`, `says = "Každé slovo zaklope na stenu."` and `feel = "strong"` (`calm`, `joyful`, `strong` or `hard`); without them it has its name and stands under `Ostatné`. `when = "lasts"` is for one that reaches its place and stays there, so that it is not offered as an arrival.
+
+### Which motion fits the words
+
+The loudness of the band is not enough: it plays most of a song with full force, and then everything would hit. The words decide first, the band second.
+
+| Words | Motions |
+|---|---|
+| Tender or holy: the cross, a lamb, bread, rest, a quiet prayer | `settle`, `rise`, `focus`, `write` to come; `breathe`; no `slam`, no `crack`, `punch` at 0.4 at most |
+| Joy, dance, thanks | `pop`, `drop`, `cascade`; `ripple`, `sparkle` |
+| Praise and a call with the whole band | `slam` or `land`; `punch`; `flash` on the first phrase of the part, not on each |
+| A fight, a wall that falls, a victory over death | `slam` with `crack`. Only here, once or twice in a song: in every chorus it says nothing any more |
+
+Where the band falls silent under words that were loud before, give that part a [passage](#the-same-phrase-in-a-loud-and-in-a-quiet-part).
 
 What a phrase can change about a motion it uses:
 

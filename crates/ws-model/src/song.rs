@@ -73,10 +73,25 @@ pub struct Song {
     pub motions: Motions,
     #[serde(default)]
     pub second_place: SecondPlace,
+    /// Where its phrases move in another way.
+    #[serde(default)]
+    pub part: Vec<Part>,
     #[serde(default)]
     pub main: Vec<Phrase>,
     #[serde(default)]
     pub second: Vec<Phrase>,
+}
+
+/// A passage of the song. Ableton starts the same phrase in a loud part and in a quiet one, and
+/// what fits the one is wrong for the other.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    /// The beats of the song in AbleSet from which and up to which a phrase has to start.
+    pub from: f64,
+    pub to: f64,
+    /// Instead of the motions of the song and of its phrases.
+    pub motion: Uses,
 }
 
 /// One text shown at once, with its motion.
@@ -139,31 +154,53 @@ impl Song {
         Library::shipped().with(&theme.motions).with(&self.motions)
     }
 
-    /// The motions that a phrase uses: its own, else those of the song, else those of the event.
-    pub fn uses<'a>(&'a self, theme: &'a Theme, phrase: &'a Phrase) -> &'a Uses {
+    /// The passage that a phrase belongs to when it starts at this beat of the song, by its place
+    /// in the list. Phrases start with their passage, and the beat is only known to a quarter, so
+    /// half a beat before the edge counts for what begins there.
+    pub fn part_at(&self, beat: f64) -> Option<usize> {
+        let beat = beat + 0.5;
+        let mut parts = self.part.iter();
+        parts.position(|part| (part.from..part.to).contains(&beat))
+    }
+
+    /// The motions that a phrase uses: those of the passage, else its own, else those of the song,
+    /// else those of the event.
+    pub fn uses<'a>(
+        &'a self,
+        theme: &'a Theme,
+        phrase: &'a Phrase,
+        part: Option<usize>,
+    ) -> &'a Uses {
         static NOTHING: Uses = Uses(Vec::new());
+        let part = part.map(|part| &self.part[part].motion);
         let usual = self.motion.as_ref().or(theme.motion.as_ref());
-        phrase.motion.as_ref().or(usual).unwrap_or(&NOTHING)
+        let own = phrase.motion.as_ref().or(usual);
+        part.or(own).unwrap_or(&NOTHING)
     }
 
     /// When the motions of a phrase work, by its place in its track.
     pub fn blocks(&self, theme: &Theme, track: Track, place: usize) -> Result<Blocks, SongError> {
         let phrase = &self.track(track)[place];
-        let uses = self.uses(theme, phrase);
+        let uses = self.uses(theme, phrase, None);
         let (library, frame) = (self.library(theme), phrase.frame(self.bpm));
         let length = phrase.seconds_alone(self.bpm);
         Blocks::new(uses, &library, &phrase.lanes(), &frame, length)
             .map_err(|problem| self.problem(track, phrase, problem))
     }
 
-    /// The motion of every phrase, by track, with the motions of the event and of the song.
-    pub fn moves(&self, theme: &Theme) -> Result<[Vec<Moves>; 2], SongError> {
+    /// The motion of every phrase, by track, with the motions of the event and of the song: how
+    /// it is in this passage, or in the rest of the song.
+    pub fn moves(&self, theme: &Theme, part: Option<usize>) -> Result<[Vec<Moves>; 2], SongError> {
         let library = self.library(theme);
         let of = |track: Track| {
             let phrases = self.track(track).iter();
             let moves = phrases.map(|phrase| {
-                let uses = self.uses(theme, phrase);
+                let uses = self.uses(theme, phrase, part);
                 Moves::new(uses, &library, &phrase.lanes(), &phrase.frame(self.bpm))
+                    .map_err(|problem| match part {
+                        Some(part) => format!("in part {}: {problem}", part + 1),
+                        None => problem,
+                    })
                     .map_err(|problem| self.problem(track, phrase, problem))
             });
             moves.collect::<Result<Vec<Moves>, SongError>>()
@@ -194,6 +231,12 @@ impl Song {
                 problem: "Presenter shows one text at a time, so it leads only [[main]]".into(),
             });
         }
+        if let Some(problem) = self.problem_of_parts() {
+            return Err(SongError::Song {
+                song: self.number,
+                problem,
+            });
+        }
         for track in Track::ALL {
             let phrases = self.track(track);
             for (i, phrase) in phrases.iter().enumerate() {
@@ -209,6 +252,24 @@ impl Song {
             }
         }
         Ok(())
+    }
+
+    fn problem_of_parts(&self) -> Option<String> {
+        for (i, Part { from, to, .. }) in self.part.iter().enumerate() {
+            let number = i + 1;
+            if !(*from >= 0.0 && from < to && to.is_finite()) {
+                return Some(format!("part {number} goes from beat {from} to beat {to}"));
+            }
+            // Nobody could say which one counts.
+            let before = self.part[..i].iter();
+            let mut others = before
+                .zip(1..)
+                .filter(|(other, _)| other.from < *to && *from < other.to);
+            if let Some((_, other)) = others.next() {
+                return Some(format!("parts {other} and {number} overlap"));
+            }
+        }
+        None
     }
 }
 
@@ -400,7 +461,7 @@ mod tests {
         let refused = |lane: &str| {
             let text = "[[main]]\nnumber = 4\ntext = \"Radujme sa!\"";
             let song = song(&format!("{text}\n{lane}")).unwrap();
-            song.moves(&theme("")).unwrap_err().to_string()
+            song.moves(&theme(""), None).unwrap_err().to_string()
         };
         let keys = "keys = [{ beat = 0, to = 1 }]";
         assert_eq!(
@@ -430,7 +491,7 @@ mod tests {
                  [[second]]\nnumber = 1\ntext = \"x\"\nmotion = []",
                 motion("b", 4)
             );
-            let [main, second] = song(&text).unwrap().moves(theme).unwrap();
+            let [main, second] = song(&text).unwrap().moves(theme, None).unwrap();
             let moment = crate::Moment {
                 seconds: 0.0,
                 sound: crate::Sound::SILENCE,
@@ -446,6 +507,69 @@ mod tests {
             [5.0, 4.0, 0.0],
             "the song's own b counts, not that of the event"
         );
+    }
+
+    #[test]
+    fn a_passage_has_motions_of_its_own_for_every_phrase_that_starts_in_it() {
+        let glow = |name: &str, glow: u8| {
+            format!(
+                "[[motions.{name}.whole]]\nset = \"glow\"\nkeys = [{{ beat = 0, to = {glow} }}]\n"
+            )
+        };
+        let part = |from: &str, to: &str, motion: &str| {
+            format!("[[part]]\nfrom = {from}\nto = {to}\nmotion = {motion}\n")
+        };
+        let phrases = "[[main]]\nnumber = 1\ntext = \"x\"\n\
+                       [[main]]\nnumber = 2\ntext = \"x\"\nmotion = \"a\"\n\
+                       [[main.whole]]\nset = \"glow\"\nkeys = [{ beat = 0, to = 8 }]\n";
+        let written = |parts: &str| {
+            let motions = [glow("a", 1), glow("b", 2)].concat();
+            song(&format!("motion = \"b\"\n{motions}{parts}{phrases}"))
+        };
+        let two = part("16", "32", "\"a\"") + &part("32", "40.5", "[]");
+        let song = written(&two).unwrap();
+        // A phrase on the edge belongs to what begins there, also when the place in the song is
+        // told a little too early or too late.
+        let parts = [15.4, 15.6, 16.4, 31.4, 31.6, 39.9, 40.1].map(|beat| song.part_at(beat));
+        let expected = [None, Some(0), Some(0), Some(0), Some(1), Some(1), None];
+        assert_eq!(parts, expected);
+        let glows = |part| {
+            let [main, _] = song.moves(&theme(""), part).unwrap();
+            let moment = crate::Moment {
+                seconds: 0.0,
+                sound: crate::Sound::SILENCE,
+                leaving: None,
+            };
+            [0, 1].map(|phrase: usize| main[phrase].whole(&moment).paint.glow)
+        };
+        assert_eq!(glows(None), [2.0, 9.0]);
+        assert_eq!(
+            glows(Some(0)),
+            [1.0, 9.0],
+            "what is said of its words stays"
+        );
+        assert_eq!(glows(Some(1)), [0.0, 8.0]);
+
+        let unknown = written(&part("0", "4", "\"slm\"")).unwrap();
+        let error = unknown.moves(&theme(""), Some(0)).unwrap_err().to_string();
+        let told = "song 900, main track, phrase 1: in part 1: there is no motion \"slm\"";
+        assert!(error.starts_with(told), "{error}");
+        for (from, to) in [
+            ("4", "4"),
+            ("5", "4"),
+            ("-1", "4"),
+            ("nan", "4"),
+            ("0", "inf"),
+        ] {
+            let error = written(&part(from, to, "[]")).unwrap_err().to_string();
+            assert!(error.contains("part 1 goes from beat"), "{error}");
+        }
+        for (from, to) in [("0", "17"), ("31", "33"), ("20", "21"), ("0", "99")] {
+            let error = written(&(two.clone() + &part(from, to, "[]"))).unwrap_err();
+            let told = error.to_string();
+            assert!(told.ends_with("and 3 overlap"), "{told}");
+        }
+        assert!(written(&(two + &part("0", "16", "[]"))).is_ok());
     }
 
     #[test]
@@ -481,7 +605,7 @@ mod tests {
     fn a_phrase_ends_after_its_beats() {
         let text = "[[main]]\nnumber = 1\ntext = \"x\"\nbeats = 4\n[[main.whole]]\n\
                     set = \"glow\"\nleave = [{ beat = -1, to = 0 }, { beat = 0, to = 1 }]";
-        let [main, _] = song(text).unwrap().moves(&theme("")).unwrap();
+        let [main, _] = song(text).unwrap().moves(&theme(""), None).unwrap();
         let glow = |seconds| {
             let moment = crate::Moment {
                 seconds,
