@@ -79,10 +79,12 @@ impl Drop for Running {
 }
 
 /// Starts the engine and keeps it running: after a failure it reads its files and opens the
-/// graphics card again. What `outside` said stays known over a failure. What is to be behind the
+/// graphics card again. Only the stream has the same `name` as before, because the switch of the
+/// wall knows it by that. What `outside` said stays known over a failure. What is to be behind the
 /// texts goes to `behind`.
 pub fn start(
     root: PathBuf,
+    name: String,
     board: Arc<Board>,
     mut outside: Outside,
     behind: Option<Asker>,
@@ -90,7 +92,7 @@ pub fn start(
     let desk = board.clone();
     let work = move |stop: &AtomicBool| {
         board.starting();
-        run(&root, &board, stop, &mut outside, behind.as_ref())
+        run(&root, &name, &board, stop, &mut outside, behind.as_ref())
     };
     Running::start("engine", work, move |e| desk.failed(e))
 }
@@ -107,6 +109,7 @@ pub struct Outside {
 
 fn run(
     root: &Path,
+    name: &str,
     board: &Arc<Board>,
     stop: &AtomicBool,
     outside: &mut Outside,
@@ -132,7 +135,7 @@ fn run(
         fps = config.fps,
         "engine ready"
     );
-    let output = output::open(&config.ndi.name, &config, &board.texts)?;
+    let output = output::open(name, &config, &board.texts)?;
 
     board.engine(|engine| {
         engine.state = EngineState::Drawing;

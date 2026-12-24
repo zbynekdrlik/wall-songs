@@ -2,7 +2,7 @@
 //! the picture. They take it straight from there, so nothing of it goes through this program, and
 //! they go on when it ends.
 
-use crate::name::beside;
+use crate::name::{beside, is};
 use crate::ports::Apart;
 use crate::stream::{NdiError, start};
 use grafton_ndi::routing::{Router, RouterOptions};
@@ -16,7 +16,8 @@ pub struct Route {
 }
 
 impl Route {
-    /// Makes the source `name` that points to the source `to` of this computer. Its receivers
+    /// Makes the source `name` that points to the source `to` of this computer. Two programs of
+    /// one computer cannot have a source of the same name: the second one gets none. Its receivers
     /// find it at `port` again. The runtime is `library` when given, otherwise the installed one.
     pub fn open(
         name: &str,
@@ -32,6 +33,10 @@ impl Route {
         };
         let router = Router::new(&ndi, &RouterOptions::new(name)).map_err(open)?;
         let own = router.source().map_err(open)?.name().to_string();
+        if !is(&own, name) {
+            let name = name.into();
+            return Err(NdiError::Taken { name, got: own });
+        }
         let mut route = Route { router, own };
         // At once: whoever receives it before gets an empty picture.
         route.point(to)?;

@@ -8,6 +8,9 @@ pub fn said(wall: &Wall) -> &'static str {
     match wall.shows {
         None if wall.direct => "Stena berie Resolume priamo. Prepnúť sa zatiaľ nedá.",
         None if wall.error.is_some() => "Prepnúť sa teraz nedá. Na stene ostáva to, čo tam je.",
+        None if wall.resolume == Some(false) => {
+            "Resolume neposiela obraz. Na stene ostáva to, čo tam bolo naposledy."
+        }
         None => "Prepínač nebeží. Na stene ostáva to, čo tam bolo naposledy.",
         // The lights may take what is behind the texts from there on their own.
         Some(_) if wall.receivers[0] == 0 => {
@@ -24,13 +27,16 @@ pub fn said(wall: &Wall) -> &'static str {
     }
 }
 
-/// Whether there is something to see after a tap on this one.
-fn sends(wall: &Wall, one: Show) -> Option<&'static str> {
+/// Whether there is something to see after a tap on this one, and how that looks.
+fn sends(wall: &Wall, one: Show) -> Option<(&'static str, &'static str)> {
     let sends = match one {
         Show::Resolume => wall.resolume?,
         Show::WallSongs => wall.ours?,
     };
-    Some(if sends { "vysiela" } else { "nevysiela" })
+    Some(match sends {
+        true => ("vysiela", "good"),
+        false => ("nevysiela", "bad"),
+    })
 }
 
 /// Two buttons, and what is on the wall now. Nothing when the service has no sources for it.
@@ -44,22 +50,21 @@ pub fn OnTheWall(
     let there = Memo::new(move |_| wall.with(Option::is_some));
     let wish = Memo::new(move |_| wall.with(|wall| wall.as_ref().map(|wall| wall.wish)));
     let said = move || wall.with(|wall| wall.as_ref().map(said));
-    // A tap would only count later, when nobody thinks of it any more.
     let direct = Memo::new(move |_| wall.with(|wall| wall.as_ref().is_some_and(|w| w.direct)));
     let button = move |name: &'static str, one: Show| {
         let sends = Memo::new(move |_| wall.with(|wall| sends(wall.as_ref()?, one)));
-        let class = move || match sends.get() {
-            Some("nevysiela") => "bad",
-            _ => "good",
-        };
         view! {
             <button
-                disabled=direct
+                // It would only count later, when nobody thinks of it any more. A tap that did
+                // can be taken back.
+                disabled=move || one == Show::WallSongs && direct.get()
                 aria-pressed=move || if wish.get() == Some(one) { "true" } else { "false" }
                 on:click=move |_| show.run(one)
             >
                 {name}
-                <small class=class>{sends}</small>
+                <small class=move || sends.get().map(|(_, class)| class)>
+                    {move || sends.get().map(|(text, _)| text)}
+                </small>
             </button>
         }
     };
@@ -100,6 +105,13 @@ mod tests {
                     ..Wall::default()
                 },
                 "Stena berie Resolume priamo.",
+            ),
+            (
+                Wall {
+                    resolume: Some(false),
+                    ..Wall::default()
+                },
+                "Resolume neposiela obraz.",
             ),
             (
                 Wall {
@@ -154,8 +166,8 @@ mod tests {
             ours: Some(false),
             ..Wall::default()
         };
-        assert_eq!(sends(&wall, Show::Resolume), Some("vysiela"));
-        assert_eq!(sends(&wall, Show::WallSongs), Some("nevysiela"));
+        assert_eq!(sends(&wall, Show::Resolume), Some(("vysiela", "good")));
+        assert_eq!(sends(&wall, Show::WallSongs), Some(("nevysiela", "bad")));
         assert_eq!(sends(&Wall::default(), Show::Resolume), None);
     }
 }

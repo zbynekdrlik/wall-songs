@@ -2,7 +2,6 @@
 
 use crate::wall::{Net, Wall};
 use futures_util::{SinkExt, StreamExt};
-use std::convert::Infallible;
 use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout};
@@ -20,8 +19,9 @@ const AGAIN: Duration = Duration::from_millis(500);
 
 type Socket = WebSocketStream<TcpStream>;
 
-/// Does what the service says for as long as it is there, and shows Resolume without it.
-pub async fn follow<N: Net>(wall: &mut Wall<N>) -> Infallible {
+/// Does what the service says for as long as it is there, and shows Resolume without it. Returns
+/// why this program has to start again.
+pub async fn follow<N: Net>(wall: &mut Wall<N>) -> &'static str {
     loop {
         wall.look();
         let lost = match timeout(PATIENCE, connect(wall.port)).await {
@@ -35,6 +35,9 @@ pub async fn follow<N: Net>(wall: &mut Wall<N>) -> Infallible {
         wall.show(Show::Resolume);
         if let Some(why) = lost {
             warn!(why, shows = ?wall.shows(), "the service is not there");
+        }
+        if let Some(why) = wall.over() {
+            return why;
         }
         sleep(AGAIN).await;
     }
@@ -62,6 +65,9 @@ async fn talk<N: Net>(mut socket: Socket, wall: &mut Wall<N>) -> String {
                         Ok(order) => {
                             let before = wall.shows();
                             wall.obey(order);
+                            if let Some(why) = wall.over() {
+                                return why.into();
+                            }
                             if wall.shows() != before {
                                 info!(shows = ?wall.shows(), "the wall");
                             }
@@ -95,7 +101,7 @@ mod tests {
     use crate::wall::tests::{self, Folder, log};
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
-    use ws_wire::wall::{Sources, Told};
+    use ws_wire::wall::{Order, Sources, Told};
 
     /// A service that does what the test says, and the switch beside it.
     struct Service {
@@ -139,7 +145,7 @@ mod tests {
     async fn beside(service: &Service, test: impl Future<Output = ()>) {
         let mut wall = Wall::new(service.root.0.clone(), tests::net());
         tokio::select! {
-            never = follow(&mut wall) => match never {},
+            why = follow(&mut wall) => panic!("{why}"),
             done = timeout(Duration::from_secs(20), test) => done.expect("in time"),
         }
     }
@@ -154,21 +160,21 @@ mod tests {
             order(&mut socket, Show::WallSongs).await;
             let told = says(&mut socket, Some(Show::WallSongs)).await;
             assert_eq!(told.receivers, [2, 1]);
-            assert_eq!(log(), ["open TXT, Arena - Resolume BG"]);
+            assert_eq!(log(), ["texts: TXT", "background: Arena - Resolume BG"]);
             // It dies.
             drop(socket);
             let lost = Instant::now();
-            while log().len() < 2 {
+            while log().len() < 3 {
                 sleep(Duration::from_millis(1)).await;
             }
             assert!(lost.elapsed() < Duration::from_millis(400), "at once");
-            assert_eq!(log()[1], "point Arena - Resolume TXT, Arena - Resolume BG");
+            assert_eq!(log()[2], "texts -> Arena - Resolume TXT");
             // The next one finds the wall as it is.
             let mut socket = service.met().await;
             says(&mut socket, Some(Show::Resolume)).await;
             order(&mut socket, Show::WallSongs).await;
             says(&mut socket, Some(Show::WallSongs)).await;
-            assert_eq!(log()[2..], ["point TXT, Arena - Resolume BG"]);
+            assert_eq!(log()[3..], ["texts -> TXT"]);
         };
         beside(&service, test).await;
     }
@@ -184,12 +190,27 @@ mod tests {
             while let Some(Ok(_)) = socket.next().await {}
             assert!(said.elapsed() > SILENCE, "a short pause is no silence");
             assert!(said.elapsed() < SILENCE + 3 * EVERY);
-            assert_eq!(
-                log().last().unwrap(),
-                "point Arena - Resolume TXT, Arena - Resolume BG"
-            );
+            assert_eq!(log().last().unwrap(), "texts -> Arena - Resolume TXT");
         };
         beside(&service, test).await;
+    }
+
+    #[tokio::test]
+    async fn with_another_runtime_it_ends_to_start_again() {
+        let service = Service::new("talk-runtime").await;
+        let mut wall = Wall::new(service.root.0.clone(), tests::net());
+        let test = async {
+            let mut socket = service.met().await;
+            order(&mut socket, Show::Resolume).await;
+            says(&mut socket, Some(Show::Resolume)).await;
+            let names = Sources::default().names("TXT".into(), None, Some("ndi.so".into()));
+            let (show, names) = (Show::Resolume, Some(names));
+            let text = serde_json::to_string(&Order { show, names }).unwrap();
+            socket.send(Message::text(text)).await.unwrap();
+        };
+        let both = async { tokio::join!(follow(&mut wall), test).0 };
+        let why = timeout(Duration::from_secs(20), both).await.unwrap();
+        assert!(why.contains("runtime"), "{why}");
     }
 
     #[tokio::test]
@@ -215,11 +236,15 @@ mod tests {
         let mut wall = Wall::new(root.0.clone(), tests::net());
         let waited = timeout(PATIENCE + AGAIN, follow(&mut wall)).await;
         assert!(waited.is_err());
-        assert_eq!(log(), ["open Arena - Resolume TXT, Arena - Resolume BG"]);
+        let resolume = [
+            "texts: Arena - Resolume TXT",
+            "background: Arena - Resolume BG",
+        ];
+        assert_eq!(log(), resolume);
         // The next connection goes where the file says.
         root.config("[wall]\nresolume_texts = \"A\"");
         let _ = timeout(PATIENCE + AGAIN, follow(&mut wall)).await;
-        assert_eq!(log().len(), 1, "nobody has said that it counts already");
+        assert_eq!(log(), resolume, "nobody has said that it counts already");
         assert_eq!(wall.port, ws_api::DEFAULT_PORT);
     }
 }

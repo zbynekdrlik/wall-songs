@@ -143,7 +143,10 @@ impl Switch {
             let root = self.root.clone();
             let loaded = spawn_blocking(move || Config::load(&root)).await;
             let started = match loaded.map_err(|e| e.to_string()).flatten() {
-                Ok(config) => self.start(&mut work, config).await,
+                Ok(config) => {
+                    self.known(&config);
+                    self.start(&mut work, config).await
+                }
                 Err(e) => Err(self.broken(e)),
             };
             match started {

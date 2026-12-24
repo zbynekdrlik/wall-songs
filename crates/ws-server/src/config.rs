@@ -565,6 +565,18 @@ mod tests {
     }
 
     #[test]
+    fn the_wall_takes_both_streams_only_when_there_are_both() {
+        let ours = |text: &str| {
+            let config: Config = toml::from_str(text).unwrap();
+            config.names().map(|names| names.ours)
+        };
+        assert_eq!(ours(""), None);
+        assert_eq!(ours("[wall]").unwrap(), ["TXT", "Arena - Resolume BG"]);
+        let both = "[wall]\n[ndi]\nname = \"A\"\n[backgrounds]\nname = \"B\"\nfolders = [\"x\"]";
+        assert_eq!(ours(both).unwrap(), ["A", "B"]);
+    }
+
+    #[test]
     fn a_missing_file_is_the_default_and_a_broken_one_names_itself() {
         let root = std::env::temp_dir().join(format!("ws-config-{}", std::process::id()));
         assert_eq!(Config::load(&root), Ok(Config::default()));

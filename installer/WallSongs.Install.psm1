@@ -288,8 +288,10 @@ function Register-Version([string]$Root, [string]$Version, [string]$User) {
 # Everything that is registered; the watchdog comes by itself within a minute.
 # Stop-WallSongs has turned the tasks off, and only those that were registered anew are on again.
 function Start-WallSongs {
-    Get-ScheduledTask -TaskPath $script:TaskPath | Enable-ScheduledTask | Out-Null
-    Get-ScheduledTask -TaskPath $script:TaskPath | Where-Object { $_.TaskName -ne $script:WatchdogTask } |
+    $tasks = Get-ScheduledTask -TaskPath $script:TaskPath -ErrorAction SilentlyContinue
+    if (-not $tasks) { return }
+    $tasks | Enable-ScheduledTask | Out-Null
+    $tasks | Where-Object { $_.TaskName -ne $script:WatchdogTask } |
         ForEach-Object { Start-ScheduledTask -TaskPath $script:TaskPath -TaskName $_.TaskName }
 }
 
@@ -327,13 +329,14 @@ function Get-SoundText($Status) {
 }
 
 # What the service says about the switch of the wall: what it shows, or why it cannot; 'missing'
-# until it answers. '' without sources for the wall.
+# until it answers. '' without sources for the wall. There are none while Resolume does not run.
 function Get-WallText($Status) {
     if (-not $Status.PSObject.Properties['wall'] -or -not $Status.wall) { return '' }
     foreach ($text in $Status.wall.shows, $Status.wall.error) {
         if ($text) { return "$text" }
     }
     if ($Status.wall.PSObject.Properties['direct'] -and $Status.wall.direct) { return 'takes Resolume itself' }
+    if ($Status.wall.PSObject.Properties['resolume'] -and $Status.wall.resolume -eq $false) { return 'Resolume does not send' }
     'missing'
 }
 
@@ -387,18 +390,20 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
         Start-WallSongs
         $status = Wait-WallSongs -Root $Root -Version $version -WaitS $WaitS
     } catch {
-        Write-InstallLog $Root "the installation of $version failed: $($_.Exception.Message)"
-        if ($previous -and (Test-Path (Join-Path $Root "app\$previous\wall-songs.exe"))) {
-            Write-InstallLog $Root "going back to $previous"
-            try {
+        $why = $_
+        try {
+            Write-InstallLog $Root "the installation of $version failed: $($why.Exception.Message)"
+            if ($previous -and (Test-Path (Join-Path $Root "app\$previous\wall-songs.exe"))) {
+                Write-InstallLog $Root "going back to $previous"
                 Stop-WallSongs $Root
                 Install-Ears -Source (Join-Path $Root "app\$previous") -Root $Root
                 Register-Version -Root $Root -Version $previous -User $User
-            } finally {
-                Start-WallSongs
             }
+        } finally {
+            # Also with a full disk, where not even the log can be written.
+            Start-WallSongs
         }
-        throw
+        throw $why
     }
     Complete-Install -Root $Root -Version $version
     if (Test-IsOff $status) {

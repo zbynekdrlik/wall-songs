@@ -19,6 +19,8 @@ pub enum NdiError {
         name: String,
         source: grafton_ndi::Error,
     },
+    #[error("NDI calls the source {got:?} and not {name:?}: another program has that name")]
+    Taken { name: String, got: String },
     #[error("the NDI stream {name:?} cannot be pointed to: {source}")]
     Point {
         name: String,

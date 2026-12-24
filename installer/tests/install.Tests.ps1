@@ -308,6 +308,11 @@ Describe 'Wait-WallSongs' {
         Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null; direct = $true }
         Get-WallText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be 'takes Resolume itself'
     }
+    It 'does not wait for the switch while Resolume does not run' {
+        Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null; direct = $false; resolume = $null }
+        Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null; direct = $false; resolume = $false }
+        Get-WallText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be 'Resolume does not send'
+    }
     It 'does not ask a version from before the ears about them' {
         Add-Answer ''
         Get-SoundText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be ''
@@ -370,5 +375,19 @@ Describe 'Install-WallSongs' {
         Get-CurrentVersion $root | Should -Be '0.1.0'
         Get-Content (Join-Path $root 'ears\wall-songs-ears.exe') | Should -Be 'old'
         Get-Content (Join-Path $root 'logs\install.log') -Raw | Should -Match 'going back to 0\.1\.0'
+    }
+    It 'starts everything again when it cannot even write its log' {
+        $root = Join-Path $TestDrive 'full'
+        $source = Join-Path $TestDrive 'full-new'
+        New-Item -ItemType Directory -Force $source, $root | Out-Null
+        foreach ($exe in 'wall-songs.exe', 'wall-songs-ears.exe', 'wall-songs-switch.exe', 'wall-songs-tray.exe') {
+            Set-Content (Join-Path $source $exe) 'new'
+        }
+        Mock -ModuleName WallSongs.Install Get-ExeVersion { '0.2.0' }
+        Mock -ModuleName WallSongs.Install Write-InstallLog { if ($Message -match 'failed') { throw 'the disk is full' } }
+        Mock -ModuleName WallSongs.Install Stop-WallSongs { throw 'it does not end' }
+        Mock -ModuleName WallSongs.Install Start-WallSongs {}
+        { Install-WallSongs -Source $source -Root $root -User $env:USERNAME } | Should -Throw 'the disk is full'
+        Should -Invoke -ModuleName WallSongs.Install Start-WallSongs -Times 1 -Exactly
     }
 }

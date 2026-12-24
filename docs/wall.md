@@ -8,8 +8,10 @@ Both programs run on the songs PC side by side, whole, for as long as anybody wa
 
 - The picture goes straight from Resolume or from wall-songs to the receiver, never through the switch. So it costs no time, and when the switch ends the receivers keep the picture that they have. After its return they follow it again.
 - At a change nothing is lost and nothing is black. On the songs PC, with both programs at work, the longest time between two pictures over eight changes was 46 ms for the texts and 48 ms for what is behind them; without a change it is 17 ms. When the service of wall-songs is killed, the wall has Resolume 0.2 s later; when the switch is, nothing is seen.
-- Before the program knows where to point, it makes no source. A receiver would get an empty picture.
-- While somebody else sends under one of its two names, it makes no source either. So when Resolume still has its old names, or gets them back, the wall takes Resolume directly as before, and the page says that there is no switching yet.
+- NDI gives a name on one computer only once, to whoever is first; the second program gets no source at all (measured). Resolume had these two names before, so the switch must never be in its way. It makes each of its sources only when it sees Resolume under the other name, and gives them up 2 seconds after Resolume is gone. Resolume takes longer than that to start, so it always finds its place free, under whichever names.
+- So while Resolume has the old names, or has them again, the wall takes it directly as before, and the page says that there is no switching. The texts and what is behind them each stand for themselves: when only one screen has its new name, the wall still has both.
+- The one exception: wall-songs is on the wall, or somebody chose it and Resolume had its new names when it was seen last. Then the sources are there without Resolume too. Whoever gives Resolume its old names back meanwhile has to choose Resolume on the page first; otherwise it gets no source until it is started once more.
+- While Resolume does not run, the receivers keep the last picture, with the switch and without it.
 - The two sources have their own two ports, 5990 and 5995, after every start. NDI deals out the first free one from 5961 up, and a receiver that has lost its source goes back to the port where it was: with the ports in another order it got the backgrounds for the texts. So the switch keeps the ports before its own busy for the moment in which it makes them, and the engine makes its sources before or after that moment. Only another program that makes a source in the very same milliseconds could still get one of the two; then the next port is taken. `Get-NetTCPConnection -OwningProcess (Get-Process wall-songs-switch).Id` says which ones they have.
 
 What somebody chose is in `wall.json` and lasts over a restart. The wall gets wall-songs when
@@ -40,9 +42,11 @@ resolume_background = "Arena - Resolume BG"
 
 All four have these values without a line, so `[wall]` alone is enough. Without `[wall]` there are no such sources and no buttons.
 
-The way back to a wall without any wall-songs is the same in the other order: put a `#` before `[wall]`, turn wall-songs off and on, and give the two screens their old names.
+The names of the screens count when Resolume is started again, also when they are changed in its file `Documents\Resolume Arena\Presets\Advanced Output\SONGS NDI.xml` while it does not run.
 
-The service tells the switch the names, so what somebody writes into the file counts for both programs at the same time. When the file cannot be read at a start, the switch takes the names of the last time (`wall-names.json`), and the wall has Resolume.
+The way back to a wall without any wall-songs: choose Resolume on the page and give the two screens their old names. That is enough. To take the buttons away as well, delete `[wall]` with all its lines and turn wall-songs off and on.
+
+The service tells the switch the names, so what somebody writes into the file counts for both programs at the same time. When the file cannot be read at a start, the switch takes the names of the last time (`wall-names.json`), and the wall has Resolume. With another `[ndi] runtime` the switch ends, because a program cannot load a second one, and the watchdog starts it within a minute.
 
 ## For programs
 
@@ -52,9 +56,9 @@ The service tells the switch the names, so what somebody writes into the file co
 |---|---|
 | `wish` | what somebody chose |
 | `waits` | `true`: chosen is wall-songs, but its streams have not gone out for long enough |
-| `shows` | where the two sources point now; `null` while the switch does not run or cannot make them |
+| `shows` | where the two sources point now; `null` while there are not both of them |
 | `resolume`, `ours` | whether both streams of Resolume and both of wall-songs go out; `null` while nobody can say |
-| `direct` | `true`: Resolume still has the names of the wall, so the wall takes it directly and there is nothing to switch |
+| `direct` | `true`: Resolume has a name of the wall, so the wall takes it directly and there is nothing to switch |
 | `receivers` | how many take the texts and what is behind them from there, as NDI counts them: one on the same PC may count as two. `[0, 0]`: the wall does not use the switch |
 | `error` | why there are no sources |
 

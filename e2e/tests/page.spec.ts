@@ -390,6 +390,7 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   });
   await expect(wall).toContainText("Stena berie Resolume priamo");
   await expect(ours).toBeDisabled();
+  await expect(resolume).toBeEnabled();
 
   // Nobody takes the picture from there.
   await beside.evaluate(() => {

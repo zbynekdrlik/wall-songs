@@ -37,6 +37,8 @@ exclude_re = [
   "layout.rs.* replace > with >= in lay$",
   # Only a drawing that has come exactly so far, to the last bit, would tell them apart.
   "behind.rs.* replace < with <= in Stage::follow",
+  # The same for the end of a wait.
+  "ports.rs.* replace > with >= in turn_at",
   # Only how often a trouble is written into the log.
   "log_notes",
   "player.rs.* delete ! in read",

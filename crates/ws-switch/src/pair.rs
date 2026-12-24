@@ -13,10 +13,8 @@ const PORTS: [u16; 2] = [5990, 5995];
 #[derive(Default)]
 pub struct Ndi(Option<Sight>);
 
-pub struct Pair([Route; 2]);
-
 impl Net for Ndi {
-    type Pair = Pair;
+    type Source = Route;
 
     fn here(&mut self, names: &Names) -> Result<Option<Vec<String>>, String> {
         let sight = match self.0.take() {
@@ -26,23 +24,19 @@ impl Net for Ndi {
         self.0.insert(sight).here().map_err(|e| e.to_string())
     }
 
-    fn open(&mut self, names: &Names, to: &[String; 2]) -> Result<Pair, String> {
+    fn open(&mut self, names: &Names, which: usize, to: &str) -> Result<Route, String> {
         let library = names.runtime.as_deref();
-        let open = |i: usize| Route::open(&names.wall[i], PORTS[i], &to[i], library);
-        let pair = open(0).and_then(|texts| Ok(Pair([texts, open(1)?])));
-        pair.map_err(|e| e.to_string())
+        let route = Route::open(&names.wall[which], PORTS[which], to, library);
+        route.map_err(|e| e.to_string())
     }
 }
 
-impl Points for Pair {
-    fn point(&mut self, to: &[String; 2]) -> Result<(), String> {
-        for (route, to) in self.0.iter_mut().zip(to) {
-            route.point(to).map_err(|e| e.to_string())?;
-        }
-        Ok(())
+impl Points for Route {
+    fn point(&mut self, to: &str) -> Result<(), String> {
+        Route::point(self, to).map_err(|e| e.to_string())
     }
 
-    fn receivers(&self) -> [u32; 2] {
-        self.0.each_ref().map(Route::receivers)
+    fn receivers(&self) -> u32 {
+        Route::receivers(self)
     }
 }

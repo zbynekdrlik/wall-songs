@@ -358,14 +358,15 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
     assert_eq!(on(waits), warn(&format!("Na stene je Resolume: {why}")));
     // There is nothing to see after a tap back.
     for (shows, why) in [
-        (Show::Resolume, "Stena má z neho len posledný obrázok"),
+        (None, "Stena má len posledný obrázok"),
+        (Some(Show::Resolume), "Stena má len posledný obrázok"),
         (
-            Show::WallSongs,
+            Some(Show::WallSongs),
             "Keby wall-songs vypadol, stena nemá kam prejsť",
         ),
     ] {
         let wall = Wall {
-            shows: Some(shows),
+            shows,
             waits: true,
             resolume: Some(false),
             ..Wall::default()
