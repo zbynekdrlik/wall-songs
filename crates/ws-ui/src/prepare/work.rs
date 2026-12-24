@@ -866,6 +866,32 @@ mod tests {
     }
 
     #[test]
+    fn motions_of_both_tracks_change_and_come_back() {
+        let mut work = Work::new(song());
+        let before = work.motions();
+        let other = |track| Change {
+            track,
+            number: 1,
+            motion: Some(vec![fresh("pop")]),
+            ..Change::default()
+        };
+        work.moves([other(Track::Main), other(Track::Second)].iter());
+        let names = |work: &Work| {
+            let names =
+                |phrase: &Phrase| phrase.motion.iter().map(|one| one.name.clone()).collect();
+            work.phrases()
+                .iter()
+                .map(names)
+                .collect::<Vec<Vec<String>>>()
+        };
+        assert_eq!(names(&work), [vec!["pop"], vec!["rise"], vec!["pop"]]);
+        work.moves(before.iter());
+        let as_before = names(&Work::new(song()));
+        assert_eq!(names(&work), as_before);
+        assert_eq!(as_before[2], [""; 0]);
+    }
+
+    #[test]
     fn a_background_can_be_seen_alone() {
         let mut work = Work::new(behind());
         work.dim(3, 0, 0.5);
