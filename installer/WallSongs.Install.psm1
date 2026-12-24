@@ -179,6 +179,14 @@ function Grant-WriteAccess([string]$Root) {
     foreach ($name in 'logs', 'songs') { Grant-UserAccess (Join-Path $Root $name) }
 }
 
+# The certificate of the public name with its key, and the token for it. They are sealed for the
+# user who runs the engine; nobody but this user and administrators opens the folder. The installer
+# makes it, because what an administrator puts there would belong to administrators, and the engine
+# is none.
+function Grant-OwnAccess([string]$Folder, [string]$User) {
+    Set-Access $Folder '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${User}:(OI)(CI)M"
+}
+
 # The engine and the ears. In the session of the desktop user, because the graphics card belongs
 # to it. Priority 4 is the normal class: the default of a task is below normal, and high would
 # take time from Arena.
@@ -314,6 +322,7 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
     $previous = Get-CurrentVersion $Root
     Write-InstallLog $Root "installing $version for $User, before it: '$previous'"
     Grant-WriteAccess $Root
+    Grant-OwnAccess (Join-Path $Root 'tls') $User
     try {
         Stop-WallSongs $Root
         Install-AppFiles -Source $Source -Root $Root -Version $version | Out-Null
