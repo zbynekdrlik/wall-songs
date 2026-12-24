@@ -5802,7 +5802,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-ai"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "axum",
  "http-body-util",
@@ -5814,7 +5814,7 @@ dependencies = [
 
 [[package]]
 name = "ws-api"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "rig-service",
  "serde",
@@ -5823,7 +5823,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "dlink",
  "dstack",
@@ -5841,7 +5841,7 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "bytemuck",
  "glam",
@@ -5858,7 +5858,7 @@ dependencies = [
 
 [[package]]
 name = "ws-https"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "axum",
  "axum-server",
@@ -5885,7 +5885,7 @@ dependencies = [
 
 [[package]]
 name = "ws-logs"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -5893,7 +5893,7 @@ dependencies = [
 
 [[package]]
 name = "ws-loops"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "image",
  "tracing",
@@ -5901,14 +5901,14 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "midir",
 ]
 
 [[package]]
 name = "ws-model"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -5920,16 +5920,19 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "grafton-ndi",
+ "libloading 0.9.1",
  "png",
  "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
 name = "ws-rig"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "axum",
  "futures-util",
@@ -5945,7 +5948,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5988,7 +5991,7 @@ dependencies = [
 
 [[package]]
 name = "ws-sound"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "hound",
  "ws-model",
@@ -5996,7 +5999,7 @@ dependencies = [
 
 [[package]]
 name = "ws-switch"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "futures-util",
  "serde",
@@ -6012,7 +6015,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "arboard",
  "serde",
@@ -6029,7 +6032,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -6047,7 +6050,7 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "rig-service",
  "rustix",

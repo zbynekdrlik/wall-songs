@@ -7,6 +7,7 @@
 
 mod beat;
 mod name;
+mod notes;
 mod outbox;
 mod ports;
 mod pulse;

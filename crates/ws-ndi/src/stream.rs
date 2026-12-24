@@ -1,7 +1,7 @@
 //! One NDI source. The NDI runtime is loaded when the first stream opens; nothing of NDI is
 //! needed to build wall-songs or to start it.
 
-use crate::ports;
+use crate::{notes, ports};
 use grafton_ndi::{
     BorrowedVideoFrame, FrameRate, Ndi, PixelFormat, Runtime, RuntimeOptions, Sender, SenderOptions,
 };
@@ -28,6 +28,8 @@ pub enum NdiError {
     },
     #[error("NDI does not say which streams there are: {0}")]
     Look(#[source] grafton_ndi::Error),
+    #[error("nothing can listen whether pictures come: {0}")]
+    Thread(#[source] std::io::Error),
     #[error("NDI refused a picture: {0}")]
     Send(#[source] grafton_ndi::Error),
 }
@@ -50,6 +52,10 @@ pub(crate) fn start(library: Option<&Path>) -> Result<(Ndi, String), NdiError> {
         None => RuntimeOptions::new(),
     };
     let runtime = Runtime::select(&options).map_err(NdiError::NoRuntime)?;
+    // Before anything is made with it.
+    if let Some(path) = runtime.info().library_path() {
+        notes::hear(path);
+    }
     let ndi = runtime.initialize().map_err(NdiError::NoRuntime)?;
     Ok((ndi, runtime.info().raw_version().to_string()))
 }
