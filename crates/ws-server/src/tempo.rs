@@ -73,7 +73,10 @@ impl Tempo {
 
 /// So many beats a minute a song goes, by the `bpm` of its file and by what was tapped for it.
 pub fn of_song(file: Option<f64>, tapped: Option<f64>) -> Option<f64> {
-    tapped.or(file)
+    match (file, tapped) {
+        (Some(file), Some(bpm)) => Some(file * Tempo { bpm }.faster_than(file)),
+        (file, tapped) => tapped.or(file),
+    }
 }
 
 #[cfg(test)]
