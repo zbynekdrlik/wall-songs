@@ -424,14 +424,19 @@ fn the_look_of_the_song_is_told_and_changed() {
 
 /// The event has song 54 with slides, song 7 without them, and 900 with a file and slides.
 fn event(shared: &Shared) {
-    let song = |number| ableset::Song {
+    let song = |(number, title, bpm): (u16, &str, f32)| ableset::Song {
         number,
-        title: "Dobrá novina".into(),
-        bpm: Some(93.0),
+        title: title.into(),
+        bpm: Some(bpm),
         passages: Vec::new(),
     };
+    let songs = [
+        (7, "Tichá noc", 60.0),
+        (54, "Dobrá novina", 93.0),
+        (900, "Koleda", 120.0),
+    ];
     let told = ableset::Event {
-        songs: [54, 7, 900].map(song).to_vec(),
+        songs: songs.map(song).to_vec(),
         ..Default::default()
     };
     let page = |(i, text): (usize, &str)| Page {

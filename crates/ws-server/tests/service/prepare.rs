@@ -280,6 +280,20 @@ fn songs_are_seen_in_a_style_that_is_not_saved() {
     assert_eq!(white.fact(film::COUNT), 2);
     assert!(white.body.starts_with(&[0xff, 0xd8]), "a JPEG");
     assert!(white.body != look("#0000ff").body);
+
+    // The names of the fonts are written in their own letters.
+    assert!(!style.fonts.is_empty());
+    for one in &style.fonts {
+        let font = ask_for(&service, "GET", &format!("/fonts/{}", one.file), JSON, "");
+        assert!(font.is(200), "{}: {}", one.family, font.head);
+        assert!(
+            font.head.contains("content-type: font/sfnt"),
+            "{}",
+            font.head
+        );
+        assert!(font.body.starts_with(&[0, 1, 0, 0]), "{}", one.family);
+    }
+    assert!(ask_for(&service, "GET", "/fonts/none", JSON, "").is(404));
 }
 
 #[test]
@@ -380,7 +394,7 @@ fn the_card_is_open_before_somebody_asks_for_a_film() {
 fn the_wall_goes_on_while_a_film_is_drawn() {
     let root = root("beside");
     let mut service = root.start();
-    let first = service.until(|s| s.engine.pictures > 0).engine;
+    service.until(|s| s.engine.pictures > 0);
     let song: Song = get(&service, "/902").read();
     // Four seconds are 100 pictures.
     let question = json(&question(beats(&song.version, 8.0)));
@@ -389,13 +403,17 @@ fn the_wall_goes_on_while_a_film_is_drawn() {
     // The counters are told once a second.
     let told = service.status().unwrap().engine.pictures;
     let last = service.until(|s| s.engine.pictures > told).engine;
-    // The log says how long the card had work for the film. If it had none for the wall
-    // meanwhile, all pictures of that time would have come too late.
+    // The log says how long the card had work for the film. If the wall had to wait for all of
+    // it, one of its pictures would have taken as long. How many are late says more about the
+    // computer of the test: a software card is slow for both.
     let log = logged(&root.path, "a film was drawn");
     let (_, drawn) = log.split_once("drawn_ms=").unwrap();
-    let drawn: u64 = drawn.split(' ').next().unwrap().parse().unwrap();
-    let [late, all] = [last.late - first.late, drawn * u64::from(last.fps) / 1000];
-    assert!(3 * late < 2 * all, "{late} of {all} pictures were late");
+    let drawn: f32 = drawn.split(' ').next().unwrap().parse().unwrap();
+    let longest = last.draw.max;
+    assert!(
+        2.0 * longest < drawn,
+        "{longest} ms for one picture in {drawn} ms"
+    );
 }
 
 #[test]
