@@ -115,6 +115,14 @@ mod tests {
             ),
             (
                 Wall {
+                    direct: true,
+                    resolume: Some(false),
+                    ..Wall::default()
+                },
+                "Resolume neposiela obraz.",
+            ),
+            (
+                Wall {
                     error: Some("no NDI".into()),
                     ..Wall::default()
                 },

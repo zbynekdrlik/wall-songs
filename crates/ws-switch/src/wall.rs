@@ -132,6 +132,10 @@ pub trait Net {
 
     /// All sources of this computer, `None` while it only begins to look.
     fn here(&mut self, names: &Names) -> Result<Option<Vec<Seen>>, String>;
+
+    /// Whether pictures of these two come, `None` while it only begins to look. A program that
+    /// hangs, or has ended badly, can still have its sources (seen on #23).
+    fn moves(&mut self, sources: [Option<&Seen>; 2]) -> [Option<bool>; 2];
 }
 
 /// One of the two, the texts or what is behind them.
@@ -453,6 +457,10 @@ pub mod tests {
         static BROKEN: RefCell<Option<&'static str>> = const { RefCell::new(None) };
         /// What others send; nothing is known at the beginning.
         static HERE: RefCell<Option<Vec<Seen>>> = const { RefCell::new(None) };
+        /// Whether pictures come from a source with this name, when not.
+        static STILL: RefCell<Vec<(&'static str, Option<bool>)>> = const { RefCell::new(Vec::new()) };
+        /// Whose pictures were looked at last.
+        static WATCHED: RefCell<[Option<String>; 2]> = const { RefCell::new([None, None]) };
     }
 
     /// What was done with the sources in this test.
@@ -505,6 +513,16 @@ pub mod tests {
 
         fn here(&mut self, _: &Names) -> Result<Option<Vec<Seen>>, String> {
             Ok(HERE.with_borrow(Clone::clone))
+        }
+
+        fn moves(&mut self, sources: [Option<&Seen>; 2]) -> [Option<bool>; 2] {
+            WATCHED.set(sources.map(|seen| Some(seen?.name.clone())));
+            sources.map(|seen| {
+                let name = &seen?.name;
+                let still = STILL.with_borrow(Clone::clone);
+                let still = still.iter().find(|(still, _)| still == name);
+                still.map_or(Some(true), |(_, moves)| *moves)
+            })
         }
     }
 
@@ -665,6 +683,41 @@ pub mod tests {
         wall.show(Show::WallSongs);
         assert_eq!(state(&wall), (Some(Show::WallSongs), Some(true), false));
         assert_eq!(news(), [RESOLUME[1], "texts -> TXT"]);
+    }
+
+    #[test]
+    fn a_resolume_that_hangs_does_not_send() {
+        let root = Folder::new("still");
+        root.config("[wall]");
+        let mut wall = Wall::new(root.0.clone(), net());
+        wall.look();
+        let new = ["Arena - Resolume TXT", "Arena - Resolume BG"];
+        let old = ["Arena - TXT", "Arena - BG"];
+        for (names, is_direct) in [(new, false), (old, true)] {
+            sent(&names);
+            for (texts, background, expected) in [
+                (Some(true), Some(true), Some(true)),
+                (Some(false), Some(true), Some(false)),
+                (Some(true), Some(false), Some(false)),
+                (None, Some(false), Some(false)),
+                (None, Some(true), None),
+            ] {
+                STILL.set(vec![(names[0], texts), (names[1], background)]);
+                wall.show(Show::Resolume);
+                let told = wall.told();
+                assert_eq!((told.resolume, told.direct), (expected, is_direct));
+                assert_eq!(WATCHED.take(), names.map(|name| Some(name.into())));
+            }
+            // Its names alone say whether there are sources: a pause moves nothing on the wall.
+            let expected = if is_direct { &FREE[..] } else { &RESOLUME[..] };
+            assert_eq!(news(), expected);
+            // Its end is seen by the names, and nobody may be looked at who is not there.
+            sent(&[]);
+            wall.show(Show::Resolume);
+            assert_eq!(wall.told().resolume, Some(false));
+            assert_eq!(WATCHED.take(), [None, None]);
+            wall.show_at(Show::Resolume, Instant::now() + GONE);
+        }
     }
 
     #[test]

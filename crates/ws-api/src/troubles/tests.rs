@@ -374,6 +374,13 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
         let sentence = format!("Resolume neposiela obraz: {why}");
         assert_eq!(on(wall), warn(&sentence));
     }
+    let hung = Wall {
+        direct: true,
+        resolume: Some(false),
+        ..Wall::default()
+    };
+    let sentence = "Resolume neposiela obraz: Stena má len posledný obrázok";
+    assert_eq!(on(hung), warn(sentence));
     let direct = Wall {
         direct: true,
         resolume: Some(true),

@@ -24,6 +24,10 @@ impl Net for Ndi {
         self.0.insert(sight).here().map_err(|e| e.to_string())
     }
 
+    fn moves(&mut self, sources: [Option<&Seen>; 2]) -> [Option<bool>; 2] {
+        sources.map(|_| None)
+    }
+
     fn open(&mut self, names: &Names, which: usize, to: &str) -> Result<Route, String> {
         let library = names.runtime.as_deref();
         let route = Route::open(&names.wall[which], PORTS[which], to, library);
