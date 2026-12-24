@@ -541,6 +541,38 @@ fn a_damaged_head_never_ends_the_program() {
     }
 }
 
+/// The wall waits while a photo goes to the graphics card, and its lines would flicker there.
+#[test]
+fn a_photo_has_no_more_points_than_the_wall_needs() {
+    let folder = std::env::temp_dir();
+    for (name, size, expected) in [
+        ("large", [4800, 3600], [1920, 1440]),
+        // It fills the wall with its shorter side.
+        ("wide", [4320, 1620], [2880, 1080]),
+        ("tall", [2400, 3000], [1920, 2400]),
+        ("low", [4000, 900], [4000, 900]),
+        ("fitting", [1920, 1080], [1920, 1080]),
+    ] {
+        let file = format!("ws-loops-{}-{name}.png", std::process::id());
+        let file = Temporary(folder.join(file));
+        let [width, height] = size;
+        // Lines of black and white: seen from afar they are grey.
+        let line = |_, y: u32| image::Luma([if y % 2 == 0 { 0 } else { 255 }]);
+        let photo = image::GrayImage::from_fn(width, height, line);
+        photo.save(&file.0).unwrap();
+        let mut film = Film::open(&file.0).unwrap();
+        assert_eq!(film.facts().size, expected, "{name}");
+        let mut picture = Picture::default();
+        film.read(0, &mut picture).unwrap();
+        assert_eq!(picture.words.len() as u32, expected[0] * expected[1]);
+        let bytes = picture.words[picture.words.len() / 2 + 7].to_le_bytes();
+        if expected != size {
+            assert!((64..192).contains(&bytes[0]), "{name}: {bytes:?}");
+        }
+        assert_eq!(bytes[3], 255, "{name}");
+    }
+}
+
 #[test]
 fn a_photo_is_a_loop_of_one_picture() {
     let points = [[255, 0, 0, 255], [0, 128, 0, 64], [1, 2, 3, 0]];
