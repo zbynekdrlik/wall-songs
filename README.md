@@ -8,7 +8,7 @@ A service draws the lyrics, moved by the notes of Ableton, the slides of Present
 
 1. Install [NDI 6 Runtime](https://ndi.video). Without it wall-songs draws, but sends nothing and says so.
 2. Unpack the artefact `wall-songs-windows` of a green CI run and run `install.ps1` as administrator. It registers the engine and the icon next to the clock for the user who is logged on, waits until the engine draws, and starts the version before again when it does not.
-3. The page is at `http://<the PC>:8940/`, the state for programs at `/api/status` ([`docs/status.md`](docs/status.md)). The settings can be changed and wall-songs turned off and on while it runs, from dcontroller too ([`docs/settings.md`](docs/settings.md)). The operator has `/live` for a tablet: the texts of the song, and the types of animation ([`docs/notes.md`](docs/notes.md)). With a name of the internet in `config.toml` the page is there over HTTPS too ([`docs/https.md`](docs/https.md)).
+3. The page is at `http://<the PC>:8940/`, the state for programs at `/api/status` ([`docs/status.md`](docs/status.md)). The settings can be changed and wall-songs turned off and on while it runs, from dcontroller too ([`docs/settings.md`](docs/settings.md)). The operator has `/live` for a tablet: the texts of the song, and the types of animation ([`docs/notes.md`](docs/notes.md)), and with one tap the wall shows Resolume or wall-songs ([`docs/wall.md`](docs/wall.md)). With a name of the internet in `config.toml` the page is there over HTTPS too ([`docs/https.md`](docs/https.md)).
 
 Everything is in `C:\ProgramData\wall-songs`:
 
@@ -21,7 +21,7 @@ Everything is in `C:\ProgramData\wall-songs`:
 | The program that listens to the band ([`docs/sound.md`](docs/sound.md)) | `ears\` |
 | The certificate of the public name and the token for it, sealed ([`docs/https.md`](docs/https.md)) | `tls\` |
 
-What somebody writes into `config.toml` and new fonts are taken over when wall-songs starts or is turned off and on; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first, one from before 0.1.6 does not know that wall-songs can be off ([`docs/settings.md`](docs/settings.md)), one from before 0.1.7 cannot read a song file with `led_by`, and one from before 0.1.8 does not know `record` in `[sound]` and the part `[tls]`. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
+What somebody writes into `config.toml` and new fonts are taken over when wall-songs starts or is turned off and on; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first, one from before 0.1.6 does not know that wall-songs can be off ([`docs/settings.md`](docs/settings.md)), one from before 0.1.7 cannot read a song file with `led_by`, one from before 0.1.8 does not know `record` in `[sound]` and the part `[tls]`, and one from before 0.1.12 does not know `[wall]` and has no switch: the sources that the wall takes are then gone. `uninstall.ps1` stops everything and removes the tasks; the folder stays.
 
 ## Songs
 

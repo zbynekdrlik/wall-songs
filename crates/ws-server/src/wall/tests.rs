@@ -1,0 +1,333 @@
+use super::*;
+use crate::testing::Folder;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::Message as Said;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+fn told(shows: Show) -> Option<Told> {
+    Some(Told {
+        shows: Some(shows),
+        receivers: [2, 1],
+        error: None,
+    })
+}
+
+#[test]
+fn the_wall_gets_wall_songs_when_somebody_wants_it_and_it_goes_out_steadily() {
+    let wall = Wall::default();
+    let start = Instant::now();
+    let order = |seconds: f64, goes_out| {
+        wall.look(goes_out, start + Duration::from_secs_f64(seconds));
+        *wall.order.borrow()
+    };
+    assert_eq!(order(0.0, true), Show::Resolume);
+    assert_eq!(order(20.0, true), Show::Resolume, "nobody wants it");
+    let wish = |show, seconds| {
+        wall.wish(Wish { show }, start + Duration::from_secs(seconds));
+        *wall.order.borrow()
+    };
+    // It has gone out for long enough before the tap.
+    assert_eq!(wish(Show::WallSongs, 21), Show::WallSongs);
+    assert_eq!(wish(Show::Resolume, 22), Show::Resolume);
+    assert_eq!(wish(Show::WallSongs, 23), Show::WallSongs);
+    assert_eq!(order(24.0, true), Show::WallSongs);
+    // The first break takes it away, and only a steady stream gets it back.
+    assert_eq!(order(25.0, false), Show::Resolume);
+    assert_eq!(order(26.0, true), Show::Resolume);
+    assert_eq!(order(35.9, true), Show::Resolume);
+    assert_eq!(order(35.95, false), Show::Resolume);
+    assert_eq!(order(36.0, true), Show::Resolume);
+    assert_eq!(order(45.9, true), Show::Resolume);
+    assert_eq!(order(46.0, true), Show::WallSongs);
+}
+
+#[test]
+fn the_page_knows_what_is_wished_for_and_what_is_shown() {
+    let wall = Wall::default();
+    let start = Instant::now();
+    let mut page = wall.page();
+    assert_eq!(*page.borrow(), None);
+    let wish = Wish {
+        show: Show::WallSongs,
+    };
+    wall.wish(wish, start);
+    assert!(!page.has_changed().unwrap(), "there are no sources");
+    wall.is_there(true);
+    assert!(page.has_changed().unwrap());
+    let now = |page: &mut watch::Receiver<Option<ws_api::Wall>>| {
+        page.borrow_and_update().clone().unwrap()
+    };
+    let expected = ws_api::Wall {
+        wish: Show::WallSongs,
+        waits: true,
+        ..ws_api::Wall::default()
+    };
+    assert_eq!(now(&mut page), expected);
+    wall.told(told(Show::Resolume));
+    let there = now(&mut page);
+    assert_eq!(
+        (there.shows, there.receivers),
+        (Some(Show::Resolume), [2, 1])
+    );
+    assert!(there.waits);
+    wall.told(told(Show::Resolume));
+    assert!(!page.has_changed().unwrap(), "nothing new");
+    wall.look(true, start);
+    wall.look(true, start + STEADY);
+    assert!(!now(&mut page).waits);
+    let error = Some("no NDI".to_string());
+    wall.told(Some(Told {
+        error: error.clone(),
+        ..Told::default()
+    }));
+    let broken = now(&mut page);
+    assert_eq!((broken.shows, broken.error), (None, error));
+    wall.told(None);
+    assert_eq!(now(&mut page).error, None);
+}
+
+#[test]
+fn the_wish_lasts_in_a_file() {
+    let root = Folder::new("wall-wish");
+    assert_eq!(left(&root.0), Ok(Wish::default()));
+    for show in [Show::WallSongs, Show::Resolume] {
+        keep_wish(&root.0, Wish { show }).unwrap();
+        assert_eq!(left(&root.0), Ok(Wish { show }));
+    }
+    root.write(FILE, "{\"show\":\"arena\"}");
+    let nonsense = left(&root.0).unwrap_err();
+    std::fs::remove_file(root.0.join(FILE)).unwrap();
+    std::fs::create_dir(root.0.join(FILE)).unwrap();
+    for error in [
+        nonsense,
+        left(&root.0).unwrap_err(),
+        keep_wish(&root.0, Wish::default()).unwrap_err(),
+    ] {
+        assert!(error.starts_with("wall.json: "), "{error}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_streams_end_after_the_wall_has_left_them() {
+    let wall = Arc::new(Wall::default());
+    wall.is_there(true);
+    let start = Instant::now();
+    let show = Show::WallSongs;
+    wall.wish(Wish { show }, start);
+    wall.look(true, start);
+    wall.look(true, start + STEADY);
+    wall.told(told(show));
+    // The switch needs a moment.
+    let switch = tokio::spawn({
+        let (wall, mut order) = (wall.clone(), wall.order.subscribe());
+        async move {
+            order
+                .wait_for(|show| *show == Show::Resolume)
+                .await
+                .unwrap();
+            tokio::time::sleep(LEAVE / 2).await;
+            wall.told(told(Show::Resolume));
+        }
+    });
+    let before = tokio::time::Instant::now();
+    wall.leave().await;
+    assert_eq!(before.elapsed(), LEAVE / 2);
+    switch.await.unwrap();
+    // It is not there any more, or it does nothing.
+    wall.leave().await;
+    assert_eq!(before.elapsed(), LEAVE / 2, "nothing to wait for");
+    wall.told(told(show));
+    wall.leave().await;
+    assert!(before.elapsed() >= LEAVE + LEAVE / 2);
+    wall.told(None);
+    let before = tokio::time::Instant::now();
+    wall.leave().await;
+    assert_eq!(before.elapsed(), Duration::ZERO);
+}
+
+/// The part of the service that switches the wall, without an engine.
+struct Site {
+    board: Arc<Board>,
+    root: Folder,
+    port: u16,
+}
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+impl Site {
+    async fn new(name: &str) -> Site {
+        let root = Folder::new(name);
+        let board = Arc::new(Board::default());
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let web = router(board.clone(), root.0.clone());
+        let web = web.into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, web).await });
+        Site { board, root, port }
+    }
+
+    /// The number of the answer and what it says.
+    async fn choose(&self, body: &Value, more: &str) -> (u16, String) {
+        let mut connection = TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
+        let body = body.to_string();
+        let length = body.len();
+        let question = format!(
+            "PUT /api/wall HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{more}\
+             Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
+        );
+        connection.write_all(question.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).await.unwrap();
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        (
+            head.split(' ').nth(1).unwrap().parse().unwrap(),
+            body.into(),
+        )
+    }
+
+    async fn switch(&self) -> Socket {
+        let url = format!("ws://127.0.0.1:{}{PATH}", self.port);
+        connect_async(url).await.unwrap().0
+    }
+
+    fn wall(&self) -> ws_api::Wall {
+        self.board.status().wall.unwrap()
+    }
+}
+
+/// The next order, and how long it took to come.
+async fn order(switch: &mut Socket) -> (Show, Duration) {
+    let before = Instant::now();
+    let said = switch.next().await.unwrap().unwrap();
+    let Order { show } = serde_json::from_str(said.to_text().unwrap()).unwrap();
+    (show, before.elapsed())
+}
+
+async fn says(switch: &mut Socket, told: Option<Told>) {
+    let text = serde_json::to_string(&told).unwrap();
+    switch.send(Said::text(text)).await.unwrap();
+}
+
+/// Waits for what comes a moment later.
+async fn until(holds: impl Fn() -> bool) {
+    let soon = async {
+        while !holds() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(Duration::from_secs(5), soon).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tap_goes_to_the_switch_and_what_it_shows_comes_back() {
+    let site = Site::new("wall-tap").await;
+    let ours = json!({ "show": "wall-songs" });
+    let (code, why) = site.choose(&ours, "").await;
+    assert!(code == 400 && why.contains("[wall]"), "{code} {why}");
+    assert_eq!(left(&site.root.0), Ok(Wish::default()), "nothing is kept");
+
+    site.board.wall.is_there(true);
+    let long_ago = Instant::now() - STEADY;
+    site.board.wall.look(true, long_ago);
+    let mut switch = site.switch().await;
+    assert_eq!(order(&mut switch).await.0, Show::Resolume);
+    says(&mut switch, told(Show::Resolume)).await;
+    until(|| site.wall().shows.is_some()).await;
+    // It says the same again, for whoever only wants to know that it is there.
+    let (show, after) = order(&mut switch).await;
+    assert_eq!(show, Show::Resolume);
+    assert!(after > EVERY / 2, "{after:?}");
+
+    let (code, answer) = site.choose(&ours, "").await;
+    let answer: ws_api::Wall = serde_json::from_str(&answer).unwrap();
+    assert_eq!(
+        (code, answer.wish, answer.waits),
+        (202, Show::WallSongs, false)
+    );
+    assert_eq!(order(&mut switch).await.0, Show::WallSongs);
+    let show = Show::WallSongs;
+    assert_eq!(left(&site.root.0), Ok(Wish { show }));
+    says(&mut switch, told(show)).await;
+    until(|| site.wall().shows == Some(show)).await;
+    assert_eq!(site.wall().receivers, [2, 1]);
+
+    // The switch ends, and one that says nonsense is none.
+    drop(switch);
+    until(|| site.wall().shows.is_none()).await;
+    let mut switch = site.switch().await;
+    says(&mut switch, told(show)).await;
+    until(|| site.wall().shows.is_some()).await;
+    switch.send(Said::text("[]")).await.unwrap();
+    until(|| site.wall().shows.is_none()).await;
+}
+
+#[tokio::test]
+async fn a_switch_that_is_silent_is_none() {
+    let site = Site::new("wall-silent").await;
+    site.board.wall.is_there(true);
+    let mut switch = site.switch().await;
+    says(&mut switch, told(Show::Resolume)).await;
+    until(|| site.wall().shows.is_some()).await;
+    let said = Instant::now();
+    while let Some(Ok(order)) = switch.next().await {
+        if order.is_text() {
+            assert!(said.elapsed() < SILENCE + 2 * EVERY);
+        }
+    }
+    assert!(said.elapsed() > SILENCE - EVERY);
+    until(|| site.wall().shows.is_none()).await;
+}
+
+#[tokio::test]
+async fn neither_a_foreign_page_nor_another_computer_switches_the_wall() {
+    let site = Site::new("wall-foreign").await;
+    site.board.wall.is_there(true);
+    let ours = json!({ "show": "wall-songs" });
+    let from = "Origin: https://elsewhere.example.org\r\n";
+    assert_eq!(site.choose(&ours, from).await.0, 403);
+    assert_eq!(site.wall().wish, Show::Resolume);
+    assert_eq!(site.choose(&ours, "Origin: http://x\r\n").await.0, 202);
+    for wrong in [
+        json!({}),
+        json!({ "show": "x" }),
+        json!({ "show": "resolume", "a": 1 }),
+    ] {
+        assert_eq!(site.choose(&wrong, "").await.0, 422, "{wrong}");
+    }
+    assert_eq!(site.wall().wish, Show::WallSongs);
+    assert!(is_here(&"127.0.0.1:9".parse().unwrap()));
+    assert!(!is_here(&"10.0.0.7:9".parse().unwrap()));
+}
+
+#[tokio::test]
+async fn the_wish_of_before_the_start_counts_and_the_streams_are_watched() {
+    let root = Folder::new("wall-keep");
+    keep_wish(
+        &root.0,
+        Wish {
+            show: Show::WallSongs,
+        },
+    )
+    .unwrap();
+    let board = Board::default();
+    board.wall.is_there(true);
+    let since = || board.wall.state.lock().unwrap().since;
+    let watch = async {
+        until(|| board.status().wall.unwrap().wish == Show::WallSongs).await;
+        assert_eq!(since(), None);
+        let now = Instant::now();
+        board.texts.sending("6", now);
+        board.texts.sent(now);
+        until(|| since().is_some()).await;
+        assert!(board.status().wall.unwrap().waits);
+        // It stands still.
+        until(|| since().is_none()).await;
+    };
+    tokio::select! {
+        never = keep(&board, &root.0) => match never {},
+        () = watch => {}
+    }
+}

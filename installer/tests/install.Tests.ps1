@@ -5,10 +5,10 @@ BeforeAll {
 }
 
 AfterAll {
-    foreach ($task in 'wall-songs engine', 'wall-songs ears', 'wall-songs watchdog', 'wall-songs tray') {
+    foreach ($task in 'wall-songs engine', 'wall-songs ears', 'wall-songs switch', 'wall-songs watchdog', 'wall-songs tray') {
         Unregister-ScheduledTask -TaskPath '\wall-songs\' -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
     }
-    Remove-NetFirewallRule -Name 'wall-songs', 'wall-songs ears' -ErrorAction SilentlyContinue
+    Remove-NetFirewallRule -Name 'wall-songs', 'wall-songs ears', 'wall-songs switch' -ErrorAction SilentlyContinue
 }
 
 Describe 'Get-ServicePort' {
@@ -178,7 +178,10 @@ Describe 'Grant-OwnAccess' {
 Describe 'Tasks and firewall' {
     BeforeAll {
         $root = Join-Path $TestDrive 'tasks'
-        New-Item -ItemType Directory $root | Out-Null
+        foreach ($version in '1.2.3', '1.2.4') {
+            $app = New-Item -ItemType Directory (Join-Path $root "app\$version")
+            Set-Content (Join-Path $app 'wall-songs-switch.exe') 'x'
+        }
         Register-Version -Root $root -Version '1.2.3' -User $env:USERNAME
         function Get-Task([string]$Name) { Get-ScheduledTask -TaskPath '\wall-songs\' -TaskName $Name }
     }
@@ -192,8 +195,8 @@ Describe 'Tasks and firewall' {
         $task.Settings.ExecutionTimeLimit | Should -Be 'PT0S'
         "$($task.Settings.MultipleInstances)" | Should -Be 'IgnoreNew'
     }
-    It 'gives the engine and the ears the normal priority' {
-        foreach ($name in 'wall-songs engine', 'wall-songs ears') {
+    It 'gives the programs that always run the normal priority' {
+        foreach ($name in 'wall-songs engine', 'wall-songs ears', 'wall-songs switch') {
             (Get-Task $name).Settings.Priority | Should -Be 4
         }
     }
@@ -205,13 +208,23 @@ Describe 'Tasks and firewall' {
         "$($task.Principal.RunLevel)" | Should -Be 'Limited'
         $task.Settings.ExecutionTimeLimit | Should -Be 'PT0S'
     }
+    It 'runs the switch of the wall, and lets the local network speak to it' {
+        $exe = Join-Path $root 'app\1.2.3\wall-songs-switch.exe'
+        $task = Get-Task 'wall-songs switch'
+        $task.Actions[0].Execute | Should -Be $exe
+        $task.Actions[0].Arguments | Should -Be "--root `"$root`""
+        $task.Triggers[0].CimClass.CimClassName | Should -Be 'MSFT_TaskLogonTrigger'
+        $rule = @(Get-NetFirewallRule -Name 'wall-songs switch')
+        $rule.Count | Should -Be 1
+        ($rule | Get-NetFirewallApplicationFilter).Program | Should -Be $exe
+    }
     It 'shows the icon at the logon and does not bring it back after Exit' {
         $task = Get-Task 'wall-songs tray'
         $task.Actions[0].Execute | Should -Be (Join-Path $root 'app\1.2.3\wall-songs-tray.exe')
         $task.Triggers[0].CimClass.CimClassName | Should -Be 'MSFT_TaskLogonTrigger'
         $task.Settings.RestartCount | Should -Be 0
     }
-    It 'looks every minute whether the engine and the ears run' {
+    It 'looks every minute whether the programs run' {
         $task = Get-Task 'wall-songs watchdog'
         $task.Principal.UserId | Should -BeIn 'SYSTEM', 'S-1-5-18'
         $task.Triggers[0].Repetition.Interval | Should -Be 'PT1M'
@@ -223,6 +236,7 @@ Describe 'Tasks and firewall' {
         $text = Get-Content $watchdog -Raw
         $text | Should -Match "'wall-songs' = 'wall-songs engine'"
         $text | Should -Match "'wall-songs-ears' = 'wall-songs ears'"
+        $text | Should -Match "'wall-songs-switch' = 'wall-songs switch'"
     }
     It 'lets the local network speak to the Dante device' {
         $rule = @(Get-NetFirewallRule -Name 'wall-songs ears')
@@ -237,6 +251,13 @@ Describe 'Tasks and firewall' {
         ($rule | Get-NetFirewallAddressFilter).RemoteAddress | Should -Be 'LocalSubnet'
         ($rule | Get-NetFirewallApplicationFilter).Program | Should -Be (Join-Path $root 'app\1.2.4\wall-songs.exe')
         "$($rule[0].Direction) $($rule[0].Action)" | Should -Be 'Inbound Allow'
+    }
+    It 'takes the switch away when going back to a version without it' {
+        Register-Version -Root $root -Version '1.0.0' -User $env:USERNAME
+        Get-ScheduledTask -TaskPath '\wall-songs\' -TaskName 'wall-songs switch' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        Get-NetFirewallRule -Name 'wall-songs switch' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        Get-Content (Join-Path $root 'watchdog.ps1') -Raw | Should -Not -Match 'switch'
+        (Get-Task 'wall-songs engine').Actions[0].Execute | Should -Be (Join-Path $root 'app\1.0.0\wall-songs.exe')
     }
 }
 
@@ -286,7 +307,7 @@ Describe 'Install-WallSongs' {
         { Install-WallSongs -Source $TestDrive -Root $root -User 'x' } | Should -Throw '*has no wall-songs.exe*'
         Test-Path $root | Should -BeFalse
     }
-    It 'needs the ears in a bundle, but not in a version that is installed already' {
+    It 'needs the ears and the switch in a bundle, but not in a version that is installed already' {
         Mock -ModuleName WallSongs.Install Get-ExeVersion { throw 'far enough' }
         $root = Join-Path $TestDrive 'before the ears'
         $bundle = Join-Path $TestDrive 'bundle'
@@ -295,13 +316,15 @@ Describe 'Install-WallSongs' {
             foreach ($exe in 'wall-songs.exe', 'wall-songs-tray.exe') { Set-Content (Join-Path $folder $exe) 'x' }
         }
         { Install-WallSongs -Source $bundle -Root $root -User 'x' } | Should -Throw '*has no wall-songs-ears.exe*'
+        Set-Content (Join-Path $bundle 'wall-songs-ears.exe') 'x'
+        { Install-WallSongs -Source $bundle -Root $root -User 'x' } | Should -Throw '*has no wall-songs-switch.exe*'
         { Install-WallSongs -Source (Join-Path $root 'app\0.1.0') -Root $root -User 'x' } | Should -Throw 'far enough'
     }
     It 'goes back to the version before when the new one does not draw' {
         $root = Join-Path $TestDrive 'back'
         $source = Join-Path $TestDrive 'new'
         New-Item -ItemType Directory -Force $source, (Join-Path $root 'app\0.1.0') | Out-Null
-        foreach ($exe in 'wall-songs.exe', 'wall-songs-ears.exe', 'wall-songs-tray.exe') {
+        foreach ($exe in 'wall-songs.exe', 'wall-songs-ears.exe', 'wall-songs-switch.exe', 'wall-songs-tray.exe') {
             Set-Content (Join-Path $source $exe) 'new'
             Set-Content (Join-Path $root "app\0.1.0\$exe") 'old'
         }

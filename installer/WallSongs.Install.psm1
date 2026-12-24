@@ -8,8 +8,10 @@ $script:EngineTask = 'wall-songs engine'
 $script:WatchdogTask = 'wall-songs watchdog'
 $script:TrayTask = 'wall-songs tray'
 $script:EarsTask = 'wall-songs ears'
+$script:SwitchTask = 'wall-songs switch'
 $script:FirewallRule = 'wall-songs'
 $script:EarsFirewallRule = 'wall-songs ears'
+$script:SwitchFirewallRule = 'wall-songs switch'
 $script:DefaultPort = 8940
 
 function Write-InstallLog([string]$Root, [string]$Message) {
@@ -93,6 +95,14 @@ function Get-DefaultConfig {
 # [presenter]
 # url = "http://presenter"
 # library = "NEW LEVEL"
+
+# Two more NDI sources, WALL TXT and WALL BG. The wall takes them once, and the page /live then
+# switches what they show: the streams of Resolume on this PC or those of wall-songs.
+# [wall]
+# texts = "WALL TXT"
+# background = "WALL BG"
+# resolume_texts = "Arena - TXT"
+# resolume_background = "Arena - BG"
 
 # The name of this PC in the rig and its addresses there, for the check of the rig.
 # [machine]
@@ -188,7 +198,22 @@ function Grant-OwnAccess([string]$Folder, [string]$User) {
     Set-Access $Folder '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "${User}:(OI)(CI)M"
 }
 
-# The engine and the ears. In the session of the desktop user, because the graphics card belongs
+# The programs that always run, by the names of their processes. A version from before the switch
+# of the wall has none.
+function Get-Programs([string]$Root, [string]$Version) {
+    $app = Join-Path $Root "app\$Version"
+    $programs = [ordered]@{
+        'wall-songs' = @{ Task = $script:EngineTask; Rule = $script:FirewallRule; Exe = Join-Path $app 'wall-songs.exe' }
+        'wall-songs-ears' = @{ Task = $script:EarsTask; Rule = $script:EarsFirewallRule; Exe = Join-Path $Root 'ears\wall-songs-ears.exe' }
+    }
+    $switch = Join-Path $app 'wall-songs-switch.exe'
+    if (Test-Path $switch) {
+        $programs['wall-songs-switch'] = @{ Task = $script:SwitchTask; Rule = $script:SwitchFirewallRule; Exe = $switch }
+    }
+    $programs
+}
+
+# The programs that always run. In the session of the desktop user, because the graphics card belongs
 # to it. Priority 4 is the normal class: the default of a task is below normal, and high would
 # take time from Arena.
 function Register-ProgramTask([string]$Task, [string]$Exe, [string]$Root, [string]$User) {
@@ -212,13 +237,14 @@ function Register-TrayTask([string]$Exe, [string]$User) {
         -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 }
 
-# Every minute, as SYSTEM: starts the engine and the ears when they do not run. Both recover from
-# their own errors; this is for the case that the whole process is gone.
-function Register-WatchdogTask([string]$Root) {
+# Every minute, as SYSTEM: starts the programs that do not run. They recover from their own errors;
+# this is for the case that the whole process is gone.
+function Register-WatchdogTask([string]$Root, [Collections.IDictionary]$Programs) {
     $script = Join-Path $Root 'watchdog.ps1'
+    $tasks = ($Programs.Keys | ForEach-Object { "'$_' = '$($Programs[$_].Task)'" }) -join '; '
     Set-Content -Path $script -Value @"
 `$ErrorActionPreference = 'Stop'
-`$programs = [ordered]@{ 'wall-songs' = '$($script:EngineTask)'; 'wall-songs-ears' = '$($script:EarsTask)' }
+`$programs = [ordered]@{ $tasks }
 foreach (`$name in `$programs.Keys) {
     if (-not (Get-Process -Name `$name -ErrorAction SilentlyContinue)) {
         Add-Content -Path '$Root\logs\watchdog.log' -Value ('{0:yyyy-MM-ddTHH:mm:ss} {1} does not run, starting it' -f (Get-Date), `$name)
@@ -246,29 +272,34 @@ function Set-FirewallRule([string]$Name, [string]$Exe) {
 
 # Points the tasks and the firewall at one version.
 function Register-Version([string]$Root, [string]$Version, [string]$User) {
-    $exe = Join-Path $Root "app\$Version\wall-songs.exe"
-    $ears = Join-Path $Root 'ears\wall-songs-ears.exe'
-    Set-FirewallRule -Name $script:FirewallRule -Exe $exe
-    Set-FirewallRule -Name $script:EarsFirewallRule -Exe $ears
-    Register-ProgramTask -Task $script:EngineTask -Exe $exe -Root $Root -User $User
-    Register-ProgramTask -Task $script:EarsTask -Exe $ears -Root $Root -User $User
+    # Its task stays from the version before when this one has no switch.
+    Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:SwitchTask -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-NetFirewallRule -Name $script:SwitchFirewallRule -ErrorAction SilentlyContinue
+    $programs = Get-Programs $Root $Version
+    foreach ($program in $programs.Values) {
+        Set-FirewallRule -Name $program.Rule -Exe $program.Exe
+        Register-ProgramTask -Task $program.Task -Exe $program.Exe -Root $Root -User $User
+    }
     Register-TrayTask -Exe (Join-Path $Root "app\$Version\wall-songs-tray.exe") -User $User
-    Register-WatchdogTask -Root $Root
+    Register-WatchdogTask -Root $Root -Programs $programs
 }
 
+# Everything that is registered; the watchdog comes by itself within a minute.
 function Start-WallSongs {
-    foreach ($task in $script:EngineTask, $script:EarsTask, $script:TrayTask) {
-        Start-ScheduledTask -TaskPath $script:TaskPath -TaskName $task
-    }
+    Get-ScheduledTask -TaskPath $script:TaskPath | Where-Object { $_.TaskName -ne $script:WatchdogTask } |
+        ForEach-Object { Start-ScheduledTask -TaskPath $script:TaskPath -TaskName $_.TaskName }
 }
 
 # Stops all programs and waits until they are gone: until then their files are locked. The
-# watchdog goes first, or it would start them again meanwhile.
+# watchdog goes first, or it would start them again meanwhile. The switch ends after the engine:
+# it sees that and gives the wall to Resolume, which stays there without it.
 function Stop-WallSongs([string]$Root, [int]$WaitS = 15) {
-    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:TrayTask) {
+    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:SwitchTask, $script:TrayTask) {
         Disable-ScheduledTask -TaskPath $script:TaskPath -TaskName $task -ErrorAction SilentlyContinue | Out-Null
     }
-    foreach ($p in Get-Process -Name 'wall-songs', 'wall-songs-ears', 'wall-songs-tray' -ErrorAction SilentlyContinue) {
+    $processes = 'wall-songs', 'wall-songs-ears', 'wall-songs-switch', 'wall-songs-tray' |
+        ForEach-Object { Get-Process -Name $_ -ErrorAction SilentlyContinue }
+    foreach ($p in $processes) {
         Write-InstallLog $Root "stopping $($p.ProcessName), process $($p.Id)"
         Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
         $end = (Get-Date).AddSeconds($WaitS)
@@ -313,9 +344,9 @@ function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
 
 function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$WaitS = 60) {
     $needed = @('wall-songs.exe', 'wall-songs-tray.exe')
-    # A version to go back to may be from before the ears.
+    # A version to go back to may be from before the ears or the switch.
     $installed = (Join-Path $Root 'app') + '\'
-    if (-not $Source.StartsWith($installed, [StringComparison]::OrdinalIgnoreCase)) { $needed += 'wall-songs-ears.exe' }
+    if (-not $Source.StartsWith($installed, [StringComparison]::OrdinalIgnoreCase)) { $needed += 'wall-songs-ears.exe', 'wall-songs-switch.exe' }
     foreach ($exe in $needed) {
         if (-not (Test-Path (Join-Path $Source $exe))) { throw "$Source has no $exe" }
     }
@@ -354,11 +385,11 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
 # Takes wall-songs out of the machine. The songs, the configuration and the logs stay.
 function Uninstall-WallSongs([string]$Root) {
     Stop-WallSongs $Root
-    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:TrayTask) {
+    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:SwitchTask, $script:TrayTask) {
         Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
     }
-    Remove-NetFirewallRule -Name $script:FirewallRule, $script:EarsFirewallRule -ErrorAction SilentlyContinue
-    Write-InstallLog $Root "removed the tasks and the firewall rule; $Root stays"
+    Remove-NetFirewallRule -Name $script:FirewallRule, $script:EarsFirewallRule, $script:SwitchFirewallRule -ErrorAction SilentlyContinue
+    Write-InstallLog $Root "removed the tasks and the firewall rules; $Root stays"
 }
 
 Export-ModuleMember -Function *

@@ -325,6 +325,63 @@ test("the operator leads the wall by taps on the live page", async ({ page, idle
   expect(await wall()).toEqual(["Čas radosti"]);
 });
 
+test("one tap changes what the wall shows, and the page says what is on it", async ({
+  page,
+  idle,
+  context,
+}) => {
+  const heard = complaints(page);
+  idle.write("songs/900.toml", CAROL);
+  idle.write("decks.toml", "6 = 900\n");
+  idle.configure("[wall]\n");
+  idle.replay("0 deck 6\n");
+  await drawing(idle);
+  await page.setViewportSize({ width: 800, height: 1100 });
+  await page.goto(`${idle.url}/live`);
+  const wall = page.getByTestId("wall");
+  const [resolume, ours] = ["Resolume", "wall-songs"].map((name) =>
+    wall.getByRole("button", { name }),
+  );
+  await expect(resolume).toHaveAttribute("aria-pressed", "true");
+  await expect(wall).toContainText("Prepínač nebeží.");
+
+  // The program beside the service needs NDI, which is not here; a second page speaks for it.
+  const beside = await context.newPage();
+  await beside.goto(idle.url);
+  await beside.evaluate(() => {
+    const socket = new WebSocket(`ws://${location.host}/api/wall/ws`);
+    const told = { shows: "resolume", receivers: [1, 1], error: null };
+    socket.onmessage = (message) => {
+      told.shows = JSON.parse(message.data).show;
+      socket.send(JSON.stringify(told));
+    };
+    Object.assign(window, { socket, told });
+  });
+  await expect(wall).toContainText("Na stene je Resolume. Čo ťukneš nižšie, tam teraz nevidno.");
+
+  // Without NDI the streams do not go out, so the wall does not get them.
+  await ours.click();
+  await expect(ours).toHaveAttribute("aria-pressed", "true");
+  await expect(resolume).toHaveAttribute("aria-pressed", "false");
+  await expect(wall).toContainText("wall-songs sa ukáže, keď bude 10 sekúnd vysielať");
+  await expect(page.getByTestId("trouble")).toBeVisible();
+  expect(JSON.parse(idle.read("wall.json"))).toEqual({ show: "wall-songs" });
+
+  await resolume.click();
+  await expect(resolume).toHaveAttribute("aria-pressed", "true");
+  await expect(wall).toContainText("Čo ťukneš nižšie");
+  expect((await idle.status()).wall).toMatchObject({ wish: "resolume", waits: false });
+
+  // Nobody takes the picture from there.
+  await beside.evaluate(() => {
+    (window as unknown as { told: { receivers: number[] } }).told.receivers = [0, 0];
+  });
+  await expect(wall).toContainText("Stena si tento obraz ešte neberie");
+  await beside.close();
+  await expect(wall).toContainText("Prepínač nebeží.");
+  expect(heard).toEqual([]);
+});
+
 test("two pages of the operator show the same", async ({ page, idle, context }) => {
   const heard = complaints(page);
   idle.write("songs/900.toml", CAROL);

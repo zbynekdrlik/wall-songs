@@ -211,12 +211,16 @@ async fn choose(
     Ok((StatusCode::ACCEPTED, Json(wall)).into_response())
 }
 
+fn is_here(from: &SocketAddr) -> bool {
+    from.ip().is_loopback()
+}
+
 async fn meet(
     upgrade: WebSocketUpgrade,
     Shared(Ways { board, .. }): Shared<Ways>,
     ConnectInfo(from): ConnectInfo<SocketAddr>,
 ) -> Response {
-    if !from.ip().is_loopback() {
+    if !is_here(&from) {
         warn!(%from, "somebody else wants to switch the wall");
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -267,148 +271,4 @@ async fn lead(mut socket: WebSocket, wall: &Wall) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testing::Folder;
-
-    fn told(shows: Show) -> Option<Told> {
-        Some(Told {
-            shows: Some(shows),
-            receivers: [2, 1],
-            error: None,
-        })
-    }
-
-    #[test]
-    fn the_wall_gets_wall_songs_when_somebody_wants_it_and_it_goes_out_steadily() {
-        let wall = Wall::default();
-        let start = Instant::now();
-        let order = |seconds: f64, goes_out| {
-            wall.look(goes_out, start + Duration::from_secs_f64(seconds));
-            *wall.order.borrow()
-        };
-        assert_eq!(order(0.0, true), Show::Resolume);
-        assert_eq!(order(20.0, true), Show::Resolume, "nobody wants it");
-        let wish = |show, seconds| {
-            wall.wish(Wish { show }, start + Duration::from_secs(seconds));
-            *wall.order.borrow()
-        };
-        // It has gone out for long enough before the tap.
-        assert_eq!(wish(Show::WallSongs, 21), Show::WallSongs);
-        assert_eq!(wish(Show::Resolume, 22), Show::Resolume);
-        assert_eq!(wish(Show::WallSongs, 23), Show::WallSongs);
-        assert_eq!(order(24.0, true), Show::WallSongs);
-        // The first break takes it away, and only a steady stream gets it back.
-        assert_eq!(order(25.0, false), Show::Resolume);
-        assert_eq!(order(26.0, true), Show::Resolume);
-        assert_eq!(order(35.9, true), Show::Resolume);
-        assert_eq!(order(35.95, false), Show::Resolume);
-        assert_eq!(order(36.0, true), Show::Resolume);
-        assert_eq!(order(45.9, true), Show::Resolume);
-        assert_eq!(order(46.0, true), Show::WallSongs);
-    }
-
-    #[test]
-    fn the_page_knows_what_is_wished_for_and_what_is_shown() {
-        let wall = Wall::default();
-        let start = Instant::now();
-        let mut page = wall.page();
-        assert_eq!(*page.borrow(), None);
-        let wish = Wish {
-            show: Show::WallSongs,
-        };
-        wall.wish(wish, start);
-        assert!(!page.has_changed().unwrap(), "there are no sources");
-        wall.is_there(true);
-        assert!(page.has_changed().unwrap());
-        let now = |page: &mut watch::Receiver<Option<ws_api::Wall>>| {
-            page.borrow_and_update().clone().unwrap()
-        };
-        let expected = ws_api::Wall {
-            wish: Show::WallSongs,
-            waits: true,
-            ..ws_api::Wall::default()
-        };
-        assert_eq!(now(&mut page), expected);
-        wall.told(told(Show::Resolume));
-        let there = now(&mut page);
-        assert_eq!(
-            (there.shows, there.receivers),
-            (Some(Show::Resolume), [2, 1])
-        );
-        assert!(there.waits);
-        wall.told(told(Show::Resolume));
-        assert!(!page.has_changed().unwrap(), "nothing new");
-        wall.look(true, start);
-        wall.look(true, start + STEADY);
-        assert!(!now(&mut page).waits);
-        let error = Some("no NDI".to_string());
-        wall.told(Some(Told {
-            error: error.clone(),
-            ..Told::default()
-        }));
-        let broken = now(&mut page);
-        assert_eq!((broken.shows, broken.error), (None, error));
-        wall.told(None);
-        assert_eq!(now(&mut page).error, None);
-    }
-
-    #[test]
-    fn the_wish_lasts_in_a_file() {
-        let root = Folder::new("wall-wish");
-        assert_eq!(left(&root.0), Ok(Wish::default()));
-        for show in [Show::WallSongs, Show::Resolume] {
-            keep_wish(&root.0, Wish { show }).unwrap();
-            assert_eq!(left(&root.0), Ok(Wish { show }));
-        }
-        root.write(FILE, "{\"show\":\"arena\"}");
-        let nonsense = left(&root.0).unwrap_err();
-        std::fs::remove_file(root.0.join(FILE)).unwrap();
-        std::fs::create_dir(root.0.join(FILE)).unwrap();
-        for error in [
-            nonsense,
-            left(&root.0).unwrap_err(),
-            keep_wish(&root.0, Wish::default()).unwrap_err(),
-        ] {
-            assert!(error.starts_with("wall.json: "), "{error}");
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_streams_end_after_the_wall_has_left_them() {
-        let wall = Arc::new(Wall::default());
-        wall.is_there(true);
-        let start = Instant::now();
-        let show = Show::WallSongs;
-        wall.wish(Wish { show }, start);
-        wall.look(true, start);
-        wall.look(true, start + STEADY);
-        wall.told(told(show));
-        // The switch needs a moment.
-        let switch = tokio::spawn({
-            let (wall, mut order) = (wall.clone(), wall.order.subscribe());
-            async move {
-                order
-                    .wait_for(|show| *show == Show::Resolume)
-                    .await
-                    .unwrap();
-                tokio::time::sleep(LEAVE / 2).await;
-                wall.told(told(Show::Resolume));
-            }
-        });
-        let before = tokio::time::Instant::now();
-        wall.leave().await;
-        assert_eq!(before.elapsed(), LEAVE / 2);
-        switch.await.unwrap();
-        // It is not there any more, or it does nothing.
-        wall.leave().await;
-        assert_eq!(before.elapsed(), LEAVE / 2, "nothing to wait for");
-        wall.told(told(show));
-        wall.leave().await;
-        assert!(before.elapsed() >= LEAVE + LEAVE / 2);
-        wall.told(None);
-        let before = tokio::time::Instant::now();
-        wall.leave().await;
-        assert_eq!(before.elapsed(), Duration::ZERO);
-    }
-}
+mod tests;

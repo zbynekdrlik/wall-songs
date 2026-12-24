@@ -9,6 +9,7 @@ pub mod live;
 pub mod prepare;
 pub mod preview;
 pub mod rows;
+pub mod wall;
 
 use event::EventPart;
 use leptos::prelude::*;

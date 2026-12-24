@@ -54,15 +54,18 @@ try {
     Assert ($status.sound.state -eq 'unset') 'without [sound] the state says so'
     $log = Get-Content (Join-Path $root 'logs\install.log') -Raw
     Assert ($log -match 'sound: unset') 'the log of the installer says it as well'
-    # A network card that is not there: the state can only come from the ears.
-    Add-Content (Join-Path $root 'config.toml') "`n[sound]`ndevice = `"test`"`ninterface = `"no such card`""
+    # Sources for the wall, and a network card that is not there: the state can only come from the
+    # programs beside the engine.
+    Add-Content (Join-Path $root 'config.toml') "`n[wall]`n[sound]`ndevice = `"test`"`ninterface = `"no such card`""
     Wait-Until { (Get-SoundState) -eq 'waiting' } 'the ears take the configuration over and tell the service'
 
     Stop-Process -Name 'wall-songs-ears' -Force
+    Stop-Process -Name 'wall-songs-switch' -Force
     Stop-Process -Name 'wall-songs' -Force
     Wait-WallSongs -Root $root -Version $version -WaitS 150 | Out-Null
     Assert $true 'the watchdog started the engine again'
     Wait-Until { (Get-SoundState) -eq 'waiting' } 'and the ears'
+    Wait-Until { (Get-Status).wall.error -match 'NDI' } 'and the switch, which says that there is no NDI here'
 
     # The engine replaces the file that the installer made. Whether it may do so without
     # administrator rights is only told by the Pester tests: the user here can have them.
@@ -87,6 +90,7 @@ try {
     & (Join-Path $Bundle 'install.ps1') -Root $root -User $user | Out-Null
     Assert (@(Get-Process -Name 'wall-songs').Count -eq 1) 'installed over a running engine, one engine runs'
     Assert (@(Get-Process -Name 'wall-songs-ears').Count -eq 1) 'and one pair of ears'
+    Assert (@(Get-Process -Name 'wall-songs-switch').Count -eq 1) 'and one switch'
 } finally {
     Get-ChildItem (Join-Path $root 'logs') -File -ErrorAction SilentlyContinue | ForEach-Object {
         Write-Host "--- $($_.Name)"
@@ -94,6 +98,6 @@ try {
     }
 }
 & (Join-Path $Bundle 'uninstall.ps1') -Root $root
-Assert (-not (Get-Process -Name 'wall-songs', 'wall-songs-ears', 'wall-songs-tray' -ErrorAction SilentlyContinue)) 'nothing runs any more'
+Assert (-not (Get-Process -Name 'wall-songs', 'wall-songs-ears', 'wall-songs-switch', 'wall-songs-tray' -ErrorAction SilentlyContinue)) 'nothing runs any more'
 Assert (-not (Get-ScheduledTask -TaskPath '\wall-songs\' -ErrorAction SilentlyContinue)) 'the tasks are gone'
 Assert (Test-Path (Join-Path $root 'config.toml')) 'the configuration stays'
