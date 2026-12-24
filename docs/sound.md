@@ -96,6 +96,12 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
 Silence is no trouble, however long: songs have long parts without drums, and on a track of its own
 the band leaves empty what should not move. The page says how strong the sound is.
 
+Late packets of our device in dcontroller, while the sound card of the same PC has none, mean that
+something took the processor from the ears, not that the network was late. Every program of ours has
+the normal priority. `wall-songs` puts its own back every second, because the MIDI library of Windows
+raises it with the port on a PC without MMCSS (zbynekdrlik/wall-songs#26); the log then says
+`the priority of the program is put back`.
+
 Only one of them runs at a time: a second one would be another device with the same name, so it
 ends at once and says why in the log.
 
