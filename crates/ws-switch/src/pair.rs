@@ -32,15 +32,18 @@ impl Net for Ndi {
     fn moves(
         &mut self,
         sources: [Option<&Seen>; 2],
-        _ours: [Option<&Seen>; 2],
+        ours: [Option<&Seen>; 2],
     ) -> [Option<bool>; 2] {
         let Some(sight) = &mut self.sight else {
             return [None; 2];
         };
-        let moves = sight.moves(sources).map_err(|e| e.to_string());
+        let [texts, background] = sources;
+        let moves = sight.moves([texts, background, ours[0], ours[1]]);
+        let moves = moves.map(|[texts, background, ..]| [texts, background]);
+        let moves = moves.map_err(|e| e.to_string());
         let blind = moves.as_ref().err().cloned();
         if blind != self.blind {
-            warn!(error = ?blind, "whether pictures of Resolume come");
+            warn!(error = ?blind, "whether pictures come");
             self.blind = blind;
         }
         moves.unwrap_or_default()

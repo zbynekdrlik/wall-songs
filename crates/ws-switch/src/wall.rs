@@ -135,6 +135,9 @@ pub trait Net {
 
     /// Whether pictures of these two come, `None` while it only begins to look. A program that
     /// hangs, or has ended badly, can still have its sources (seen on #23).
+    ///
+    /// `ours` get a receiver that stays. When the wall came to a stream that nobody received, NDI
+    /// sometimes held the sender for 2.5 seconds (#23).
     fn moves(&mut self, sources: [Option<&Seen>; 2], ours: [Option<&Seen>; 2])
     -> [Option<bool>; 2];
 }
@@ -374,8 +377,10 @@ impl<N: Net> Wall<N> {
                     }
                 }
             }
+            let ours = names.of(Show::WallSongs).each_ref();
+            let ours = ours.map(|name| at(name).next().filter(|_| !names.resolume.contains(name)));
             self.know(direct, new);
-            self.resolume = goes_on(self.net.moves(sends, [None; 2]), sends);
+            self.resolume = goes_on(self.net.moves(sends, ours), sends);
             free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed));
             there = [0, 1].map(|i| !direct[i] && new[i]);
         }

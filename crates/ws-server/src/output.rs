@@ -41,6 +41,7 @@ pub fn open(name: &str, config: &Config, board: &Arc<Outgoing>) -> Result<Outbox
     board.write(|output| output.name = name.into());
 
     let mut sending = Sending {
+        name: name.into(),
         stream,
         board: board.clone(),
         sent: Sent::default(),
@@ -60,6 +61,7 @@ pub fn open(name: &str, config: &Config, board: &Arc<Outgoing>) -> Result<Outbox
 
 /// The state of the output thread.
 struct Sending {
+    name: String,
     stream: Option<Stream>,
     board: Arc<Outgoing>,
     sent: Sent,
@@ -85,6 +87,7 @@ impl Sending {
             self.board.sent(handed);
             if let Some(gap) = self.sent.add(handed) {
                 warn!(
+                    name = self.name,
                     gap_ms = milliseconds(gap),
                     "a long gap between two pictures"
                 );
