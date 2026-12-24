@@ -424,7 +424,7 @@ fn the_look_of_the_song_is_told_and_changed() {
 
 /// The event has song 54 with slides, song 7 without them, and 900 with a file and slides.
 fn event(shared: &Shared) {
-    let song = |(number, title, bpm): (u16, &str, f32)| ableset::Song {
+    let song = |(number, title, bpm): (u16, &str, f64)| ableset::Song {
         number,
         title: title.into(),
         bpm: Some(bpm),
