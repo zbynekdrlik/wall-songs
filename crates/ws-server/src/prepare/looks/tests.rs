@@ -198,5 +198,6 @@ fn only_songs_with_a_text_are_drawn() {
     // Too many are refused before one of them is looked for.
     let many = vec![one(903, 1); POSTERS + 1];
     assert_eq!(draw(&many), Err("65 pictures: 1 to 64".into()));
+    assert_eq!(draw(&many[1..]), Err("song 903 has no text".into()));
     assert_eq!(draw(&[]), Err("0 pictures: 1 to 64".into()));
 }
