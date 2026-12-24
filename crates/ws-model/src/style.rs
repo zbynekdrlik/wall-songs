@@ -1,12 +1,15 @@
 //! How letters look, in three levels: event theme -> song style -> lock on one phrase.
 //!
 //! Every field is taken from the nearest level that sets it, so a change of the theme reaches
-//! every phrase that does not override that one field. Motion is not here on purpose: it is in
+//! every phrase that does not override that one field. What the theme names in `everywhere`, it
+//! has the last word in: an event can so have one colour without a change of any song. Motion is not here on purpose: it is in
 //! the lanes, and a change of style cannot touch it.
 
 use crate::motion::{Lanes, Library, Motions, Uses};
 use crate::moves::{Frame, Moves};
 use serde::Deserialize;
+use std::collections::BTreeSet;
+use std::fmt;
 
 /// A colour written as `#rrggbb`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -37,6 +40,29 @@ impl TryFrom<String> for Colour {
             _ => Err(BadColour(text)),
         }
     }
+}
+
+impl fmt::Display for Colour {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+    }
+}
+
+/// What a person calls one property of a style. The weight belongs to its font, and the colour of
+/// the shadow to the shadow: one without the other is not what somebody chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Property {
+    /// `font` and `weight`.
+    Font,
+    Size,
+    Capitals,
+    Colour,
+    Glow,
+    Accent,
+    Outline,
+    /// `shadow` and `shadow_colour`.
+    Shadow,
 }
 
 /// The complete look of the letters of one phrase.
@@ -140,6 +166,10 @@ pub struct Theme {
     #[serde(default)]
     pub area: Area,
     pub style: Style,
+    /// These are the same in every phrase of every song, also where a song or a phrase says
+    /// something else.
+    #[serde(default)]
+    pub everywhere: BTreeSet<Property>,
     /// The motion of every phrase for which neither the phrase nor the song names one.
     pub motion: Option<Uses>,
     /// Motions made for this event; they replace shipped ones of the same name.
@@ -194,10 +224,54 @@ pub enum ThemeError {
         .0.top, .0.bottom, .0.left, .0.right
     )]
     Area(Area),
+    #[error("`{0}` in `[style]` is out of its range: {1}")]
+    Range(&'static str, f32),
     #[error("`background_fade` is not a number of beats: {0}")]
     Fade(f64),
     #[error("`types` is empty: without a type no text of Presenter can be shown")]
     NoType,
+}
+
+impl StylePatch {
+    /// The properties that this level sets.
+    pub fn sets(&self) -> BTreeSet<Property> {
+        let all = [
+            (
+                Property::Font,
+                self.font.is_some() || self.weight.is_some(),
+            ),
+            (Property::Size, self.size.is_some()),
+            (Property::Capitals, self.capitals.is_some()),
+            (Property::Colour, self.colour.is_some()),
+            (Property::Glow, self.glow.is_some()),
+            (Property::Accent, self.accent.is_some()),
+            (Property::Outline, self.outline.is_some()),
+            (
+                Property::Shadow,
+                self.shadow.is_some() || self.shadow_colour.is_some(),
+            ),
+        ];
+        let set = all.into_iter().filter(|(_, is_set)| *is_set);
+        set.map(|(property, _)| property).collect()
+    }
+
+    /// This level when it has no say in some of the properties.
+    fn without(&self, properties: &BTreeSet<Property>) -> StylePatch {
+        let mut left = self.clone();
+        for property in properties {
+            match property {
+                Property::Font => (left.font, left.weight) = (None, None),
+                Property::Size => left.size = None,
+                Property::Capitals => left.capitals = None,
+                Property::Colour => left.colour = None,
+                Property::Glow => left.glow = None,
+                Property::Accent => left.accent = None,
+                Property::Outline => left.outline = None,
+                Property::Shadow => (left.shadow, left.shadow_colour) = (None, None),
+            }
+        }
+        left
+    }
 }
 
 impl Theme {
@@ -205,6 +279,13 @@ impl Theme {
         let theme: Theme = toml::from_str(text)?;
         theme.check()?;
         Ok(theme)
+    }
+
+    /// The style of a phrase: its lock wins over the song, the song over the event. What the event
+    /// wants everywhere, it has everywhere.
+    pub fn style_of(&self, song: &StylePatch, lock: &StylePatch) -> Style {
+        let [song, lock] = [song, lock].map(|level| level.without(&self.everywhere));
+        self.style.with(&song).with(&lock)
     }
 
     pub fn type_of(&self, name: &str) -> Option<&Type> {
@@ -221,6 +302,21 @@ impl Theme {
     fn check(&self) -> Result<(), ThemeError> {
         if !self.area.is_possible() {
             return Err(ThemeError::Area(self.area));
+        }
+        let Style {
+            weight,
+            size,
+            shadow,
+            ..
+        } = self.style;
+        for (name, value, range) in [
+            ("weight", weight, 1.0..=1000.0),
+            ("size", size, 0.1..=4.0),
+            ("shadow", shadow, 0.0..=1.0),
+        ] {
+            if !range.contains(&value) {
+                return Err(ThemeError::Range(name, value));
+            }
         }
         if self.types.is_empty() {
             return Err(ThemeError::NoType);
@@ -267,11 +363,6 @@ impl Style {
             shadow_colour: patch.shadow_colour.unwrap_or(self.shadow_colour),
         }
     }
-
-    /// The style of a phrase: the lock on the phrase wins over the song, the song over the theme.
-    pub fn resolve(theme: &Style, song: &StylePatch, lock: &StylePatch) -> Style {
-        theme.with(song).with(lock)
-    }
 }
 
 #[cfg(test)]
@@ -282,7 +373,7 @@ mod tests {
     const BLUE: Colour = Colour { r: 0, g: 0, b: 255 };
     const GREEN: Colour = Colour { r: 0, g: 255, b: 0 };
 
-    fn theme() -> Style {
+    fn style() -> Style {
         Style {
             font: "Theme".into(),
             weight: 400.0,
@@ -297,26 +388,19 @@ mod tests {
         }
     }
 
+    fn theme(style: Style) -> Theme {
+        let theme = Theme::from_toml(HEAD).unwrap();
+        Theme { style, ..theme }
+    }
+
     #[test]
     fn without_song_style_and_lock_the_theme_holds() {
         let none = StylePatch::default();
-        assert_eq!(Style::resolve(&theme(), &none, &none), theme());
+        assert_eq!(theme(style()).style_of(&none, &none), style());
     }
 
     #[test]
     fn a_patch_can_set_every_field() {
-        let patch = StylePatch {
-            font: Some("Other".into()),
-            weight: Some(900.0),
-            size: Some(0.5),
-            capitals: Some(false),
-            colour: Some(GREEN),
-            glow: Some(RED),
-            accent: Some(RED),
-            outline: Some(BLUE),
-            shadow: Some(0.25),
-            shadow_colour: Some(GREEN),
-        };
         let expected = Style {
             font: "Other".into(),
             weight: 900.0,
@@ -329,7 +413,7 @@ mod tests {
             shadow: 0.25,
             shadow_colour: GREEN,
         };
-        assert_eq!(theme().with(&patch), expected);
+        assert_eq!(style().with(&other()), expected);
     }
 
     #[test]
@@ -343,7 +427,7 @@ mod tests {
             colour: Some(BLUE),
             ..Default::default()
         };
-        let style = Style::resolve(&theme(), &song, &lock);
+        let style = theme(style()).style_of(&song, &lock);
         assert_eq!(style.colour, BLUE, "the lock");
         assert_eq!(style.font, "Song", "the song");
         assert_eq!(style.glow, BLUE, "the theme");
@@ -364,15 +448,145 @@ mod tests {
             colour: BLUE,
             glow: RED,
             size: 0.7,
-            ..theme()
+            ..style()
         };
-        let style = Style::resolve(&new_theme, &song, &lock);
+        let style = theme(new_theme).style_of(&song, &lock);
         assert_eq!((style.font.as_str(), style.colour), ("Song", GREEN));
         assert_eq!((style.glow, style.size), (RED, 0.7));
     }
 
+    /// A level that says something else than [`style`] in every field.
+    fn other() -> StylePatch {
+        StylePatch {
+            font: Some("Other".into()),
+            weight: Some(900.0),
+            size: Some(0.5),
+            capitals: Some(false),
+            colour: Some(GREEN),
+            glow: Some(RED),
+            accent: Some(RED),
+            outline: Some(BLUE),
+            shadow: Some(0.25),
+            shadow_colour: Some(GREEN),
+        }
+    }
+
+    #[test]
+    fn what_the_event_wants_everywhere_no_song_and_no_phrase_changes() {
+        let none = StylePatch::default();
+        let all = other().sets();
+        assert_eq!(all.len(), 8, "every property");
+        assert_eq!(none.sets(), BTreeSet::new());
+        let event = |everywhere: &[Property]| Theme {
+            everywhere: everywhere.iter().copied().collect(),
+            ..theme(style())
+        };
+        for (song, lock) in [(&other(), &none), (&none, &other())] {
+            assert_eq!(event(&[]).style_of(song, lock), style().with(&other()));
+            let held: Vec<Property> = all.iter().copied().collect();
+            assert_eq!(event(&held).style_of(song, lock), style());
+            // Each of them holds what belongs to it and nothing else.
+            for property in &held {
+                let given = event(&[*property]).style_of(song, lock);
+                let (mine, theirs) = (style(), style().with(&other()));
+                let expected = match property {
+                    Property::Font => Style {
+                        font: mine.font,
+                        weight: mine.weight,
+                        ..theirs
+                    },
+                    Property::Size => Style {
+                        size: mine.size,
+                        ..theirs
+                    },
+                    Property::Capitals => Style {
+                        capitals: mine.capitals,
+                        ..theirs
+                    },
+                    Property::Colour => Style {
+                        colour: mine.colour,
+                        ..theirs
+                    },
+                    Property::Glow => Style {
+                        glow: mine.glow,
+                        ..theirs
+                    },
+                    Property::Accent => Style {
+                        accent: mine.accent,
+                        ..theirs
+                    },
+                    Property::Outline => Style {
+                        outline: mine.outline,
+                        ..theirs
+                    },
+                    Property::Shadow => Style {
+                        shadow: mine.shadow,
+                        shadow_colour: mine.shadow_colour,
+                        ..theirs
+                    },
+                };
+                assert_eq!(given, expected, "{property:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_property_is_set_by_each_of_its_fields() {
+        let sets = |text: &str| toml::from_str::<StylePatch>(text).unwrap().sets();
+        for text in ["font = \"A\"", "weight = 700"] {
+            assert_eq!(sets(text), BTreeSet::from([Property::Font]), "{text}");
+        }
+        for text in ["shadow = 0", "shadow_colour = \"#000000\""] {
+            assert_eq!(sets(text), BTreeSet::from([Property::Shadow]), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_theme_names_what_holds_everywhere() {
+        let theme = Theme::from_toml(&format!("everywhere = [\"font\", \"glow\"]\n{HEAD}"));
+        let both = BTreeSet::from([Property::Font, Property::Glow]);
+        assert_eq!(theme.unwrap().everywhere, both);
+        assert_eq!(Theme::from_toml(HEAD).unwrap().everywhere, BTreeSet::new());
+        let wrong = Theme::from_toml(&format!("everywhere = [\"weight\"]\n{HEAD}"));
+        assert!(wrong.unwrap_err().to_string().contains("weight"));
+    }
+
+    #[test]
+    fn a_style_that_nobody_can_read_is_refused() {
+        let with = |old: &str, new: &str| Theme::from_toml(&HEAD.replace(old, new));
+        let shadow = |value: &str| with("size = 1", &format!("size = 1\nshadow = {value}"));
+        for good in [
+            with("size = 1", "size = 0.1"),
+            with("size = 1", "size = 4"),
+            with("weight = 400", "weight = 1"),
+            with("weight = 400", "weight = 1000"),
+            shadow("0"),
+            shadow("1"),
+        ] {
+            assert!(good.is_ok(), "{good:?}");
+        }
+        for (wrong, name) in [
+            (with("size = 1", "size = 0.09"), "size"),
+            (with("size = 1", "size = 4.1"), "size"),
+            (with("size = 1", "size = nan"), "size"),
+            (with("weight = 400", "weight = 0"), "weight"),
+            (with("weight = 400", "weight = 1001"), "weight"),
+            (shadow("-0.1"), "shadow"),
+            (shadow("1.1"), "shadow"),
+        ] {
+            let told = wrong.unwrap_err().to_string();
+            let start = format!("`{name}` in `[style]` is out of its range: ");
+            assert!(told.starts_with(&start), "{told}");
+        }
+    }
+
     #[test]
     fn a_colour_is_read_channel_by_channel() {
+        assert_eq!(RED.to_string(), "#ff0000");
+        assert_eq!(
+            Colour { r: 0x0a, g: 0xbc, b: 9 }.to_string(),
+            "#0abc09"
+        );
         assert_eq!(
             Colour::try_from("#12ab0F".to_string()),
             Ok(Colour {
