@@ -36,6 +36,8 @@ Each property says which songs have their own. `Rovnaké vo všetkých skladbác
 
 `Vzhľad` on the page of a song has the same properties for that song alone, beside the film of the chosen phrase. What is changed there is the song's own from then on; `Ako celá akcia` gives it back to the event. It is written into `[style]` of the song file.
 
+`Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
+
 - A property that the event holds in all songs cannot be changed there, and its row says so.
 - A phrase with a look of its own (`lock`) keeps it. The row names such phrases; their look is changed in the file.
 
@@ -57,6 +59,9 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
+| `POST /api/prepare/film` | The film of a background alone: its `loops`, the `bpm` and the `colours` for what is drawn live |
+| `GET /api/prepare/loops` | The loops and photos in the folders; the small picture of one is at `GET /api/prepare/loops/<name>` |
+| `GET /api/prepare/drawings/<name>?light=…&second=…&letters=…` | The small picture of a drawing in these colours |
 | `GET /api/prepare/style` | The style of the event, the fonts there are, and what each song says itself. `?before=true` gives the version before |
 | `POST /api/prepare/style/look` | Phrases of songs in a style that is not saved: one JPEG as for a film, one picture for each |
 | `PUT /api/prepare/style` | Saves the style |

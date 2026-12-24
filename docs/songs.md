@@ -244,10 +244,15 @@ loops = [
     { file = "Gentle Snow - Slow.mov" },
     { file = "Gold Dust - Subtle.mov", over = "screen", strength = 0.5 },
 ]
+
+[[background]]
+number = 2
+loops = [{ live = "waves" }, { live = "stars", over = "screen", strength = 0.6 }]
 ```
 
 - `file` is the name of a loop or a photo, wherever it is in the folders. The tool `loops` finds them by words, with their pace and colour, `show_loops` shows them, `draw_background` shows the whole background, and `behind = 1` in `draw_phrase` puts it behind a text. Always look: the name says little.
-- The first loop fills the picture. The ones after it lie over it with a `strength` from 0 to 1. `over = "screen"` fills only what is dark, so bright places stay as they are. Without it the light is added, which is harder and soon white.
+- `live` is a drawing instead of a file: `aurora`, `waves` and `stars` are calm, `rings`, `rays` and `flight` are for strong passages. It has the colours of the song (`glow`, `accent` and `colour` of its style), goes with its tempo, faster and brighter when the band sounds full, and answers the bass drum and the snare. A change of the style of the event reaches it at once. Prefer it when no loop has the right colour, and mix it with loops as they are mixed with each other. `loops` says what each of them does.
+- The first one fills the picture. The ones after it lie over it with a `strength` from 0 to 1. `over = "screen"` fills only what is dark, so bright places stay as they are. Without it the light is added, which is harder and soon white.
 - One background goes over to the next one within the beats that `background_fade` in the theme says; 0 is a cut. A loop that two of them have goes on without a break.
 - A background stays until the next one, also over a new song that has none of its own. A song that Presenter leads (`led_by`) begins with its first one.
 

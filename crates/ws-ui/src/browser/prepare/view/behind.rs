@@ -399,17 +399,15 @@ fn Gallery(desk: Desk) -> impl IntoView {
 fn Drawn(desk: Desk, drawing: Drawing, take: Callback<What>) -> impl IntoView {
     let what = What::Live(drawing.name().into());
     let is_on = is_on(desk, what.clone());
+    let picture = small(desk, what.clone());
     view! {
         <button
             class="tile"
             data-live=drawing.name()
             aria-pressed=move || is_on.get().to_string()
-            on:click={
-                let what = what.clone();
-                move |_| take.run(what.clone())
-            }
+            on:click=move |_| take.run(what.clone())
         >
-            {small(desk, what)}
+            {picture}
             <strong>{drawing.label()}</strong>
             <span class="facts">{drawing.about()}</span>
         </button>
