@@ -209,6 +209,7 @@ mod tests {
     fn what_is_changed_is_not_saved_until_it_is_as_before() {
         let mut styling = Styling::new(told());
         assert!(!styling.unsaved());
+        assert_eq!(styling.told(), &told());
         styling.dress(Look {
             size: 0.8,
             ..Look::default()

@@ -281,6 +281,9 @@ mod tests {
         let counts = [0, 1, 2, 4, 5].map(loops);
         let said = ["0 slučiek", "1 slučka", "2 slučky", "4 slučky", "5 slučiek"];
         assert_eq!(counts, said);
+        let counts = [0, 1, 2, 4, 5].map(lights);
+        let said = ["0 obrazov", "1 obraz", "2 obrazy", "4 obrazy", "5 obrazov"];
+        assert_eq!(counts, said);
     }
 
     #[test]

@@ -3,7 +3,10 @@
 use super::*;
 use ws_api::Readiness;
 use ws_api::prepare::takes::{LACK, Lack, Take, Takes};
-use ws_api::prepare::{Change, Draft, ELSEWHERE, Kind, Looked, Question, Song, Songs, Track, film};
+use ws_api::prepare::{
+    Change, Draft, ELSEWHERE, EventStyle, Kind, Looked, Poster, Posters, Question, Song, Songs,
+    Track, film,
+};
 
 const JSON: &str = "application/json";
 
@@ -54,14 +57,20 @@ impl Answer {
     }
 }
 
-/// One question. The body is sent as it is, also when it is no JSON.
+/// A question about the songs.
 fn ask(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
+    let path = format!("/songs{path}");
+    ask_for(service, method, &path, kind, body)
+}
+
+/// One question. The body is sent as it is, also when it is no JSON.
+fn ask_for(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
     let mut connection = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
     connection.set_read_timeout(Some(PATIENCE)).unwrap();
     let length = body.len();
     write!(
         connection,
-        "{method} /api/prepare/songs{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+        "{method} /api/prepare{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
          Content-Type: {kind}\r\nContent-Length: {length}\r\n\r\n{body}"
     )
     .unwrap();
@@ -246,6 +255,31 @@ fn played(root: &Root) {
         }
         file.finalize().unwrap();
     }
+}
+
+#[test]
+fn songs_are_seen_in_a_style_that_is_not_saved() {
+    let root = root("looks");
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let style: EventStyle = ask_for(&service, "GET", "/style", JSON, "").read();
+    let first = Poster {
+        song: 902,
+        track: Track::Main,
+        phrase: 1,
+    };
+    let look = |colour: &str| {
+        let mut style = style.style.clone();
+        style.look.colour = colour.into();
+        let phrases = vec![first, Poster { phrase: 2, ..first }];
+        let question = json(&Posters { style, phrases });
+        ask_for(&service, "POST", "/style/look", JSON, &question)
+    };
+    let white = look("#ffffff");
+    assert!(white.is(200), "{} {}", white.head, white.text());
+    assert_eq!(white.fact(film::COUNT), 2);
+    assert!(white.body.starts_with(&[0xff, 0xd8]), "a JPEG");
+    assert!(white.body != look("#0000ff").body);
 }
 
 #[test]

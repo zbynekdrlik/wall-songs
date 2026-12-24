@@ -282,6 +282,26 @@ mod tests {
     }
 
     #[test]
+    fn every_font_is_offered_in_the_weights_that_it_has() {
+        let fonts = Fonts::built_in();
+        let offers = fonts.offers();
+        let told = offers.iter().map(|one| (&*one.family, one.weight));
+        let expected = [
+            ("Anton", 400.0),
+            ("Big Shoulders", 400.0),
+            ("Big Shoulders", 700.0),
+            ("Big Shoulders", 900.0),
+        ];
+        assert_eq!(told.collect::<Vec<_>>(), expected);
+        for offer in &offers {
+            let data = fonts.data(offer.file).unwrap();
+            assert_eq!(data, BUILT_IN[offer.file], "{offer:?}");
+        }
+        assert_eq!(offers.last().unwrap().file, 1);
+        assert_eq!(fonts.data(2), None);
+    }
+
+    #[test]
     fn of_a_family_with_files_the_nearest_weight_is_taken() {
         let file = |weight, data: &[u8]| FontFile {
             family: "X".into(),

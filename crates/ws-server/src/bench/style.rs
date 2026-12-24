@@ -131,7 +131,7 @@ fn brightest(song: &Prepared, track: Track, length: f64) -> Scene {
     let opacity = |scene: &Scene| scene.glyphs.iter().map(|one| one.view[0]).sum::<f32>();
     let light = |scene: &Scene| {
         let glyphs = scene.glyphs.iter();
-        glyphs.map(|one| one.view[0] * one.glow[3]).sum::<f32>()
+        glyphs.map(|one| one.glow[3]).sum::<f32>()
     };
     let scenes: Vec<Scene> = moments.collect();
     let most = scenes.iter().map(opacity).fold(0.0, f32::max);
@@ -290,7 +290,10 @@ mod tests {
         assert_eq!(bench.posters(&library, phrases(), old), Ok(None));
         let now = bench.turn(true);
         assert!(bench.posters(&library, Vec::new(), now).is_err());
-        let large = format!("#{}", " ".repeat(LARGEST));
+        let fill = "#".repeat(LARGEST - SAMPLE_THEME.len());
+        let largest = format!("{SAMPLE_THEME}{fill}");
+        assert!(parse_theme(&largest).is_ok(), "just as much as it may be");
+        let large = largest + "#";
         let why = bench.restyle(|_| Ok::<_, String>(large)).unwrap_err();
         assert_eq!(why, format!("the style has more than {LARGEST} bytes"));
     }
