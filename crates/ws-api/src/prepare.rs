@@ -312,7 +312,14 @@ pub struct Draft {
     /// The look of the whole song when it is different.
     #[serde(default)]
     pub look: Option<OwnLook>,
+    /// The look that the page began with. What is the same in it nobody has changed: when the
+    /// event has another value by now, that one counts.
+    #[serde(default)]
+    pub seen: Option<Look>,
 }
+
+/// So many pictures of songs can be asked for at a time.
+pub const POSTERS: usize = 64;
 
 /// How a phrase would be with changes that are not saved: `POST …/look` and `POST …/film`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -483,6 +490,7 @@ mod tests {
                 }],
                 backgrounds: None,
                 look: None,
+                seen: None,
             },
             track: Track::Second,
             number: 3,

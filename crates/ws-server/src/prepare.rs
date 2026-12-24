@@ -409,7 +409,7 @@ fn changed(
         text = change::backgrounds(&text, backgrounds)?;
     }
     if let Some(look) = &draft.look {
-        text = change::style::song(&text, library.theme(), look)?;
+        text = change::style::song(&text, library.theme(), look, draft.seen.as_ref())?;
     }
     if parse(&text)?.number != number {
         return Err(format!("this is not song {number}").into());

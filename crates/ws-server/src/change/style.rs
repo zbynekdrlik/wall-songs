@@ -40,12 +40,25 @@ pub fn style(text: &str, now: &api::Style) -> Result<String, Refused> {
 }
 
 /// The text of a song file with this look of the song instead of the one it has. What it takes
-/// from the event is not in its file.
-pub fn song(text: &str, theme: &Theme, now: &api::OwnLook) -> Result<String, Refused> {
+/// from the event is not in its file. `seen` is the look that the page began with: what nobody has
+/// changed since then stays as the file has it, also when the event is another one by now.
+pub fn song(
+    text: &str,
+    theme: &Theme,
+    now: &api::OwnLook,
+    seen: Option<&api::Look>,
+) -> Result<String, Refused> {
     let before = song_of(text)?;
     let own: BTreeSet<Property> = now.own.iter().map(|one| property(*one)).collect();
     let (had, was) = (before.style.sets(), theme.style.with(&before.style));
-    let wanted = theme.style.with(&style_of(&now.look)?.only(&own));
+    let (now, seen) = (style_of(&now.look)?, seen.map(style_of).transpose()?);
+    let is_same = |one: &&Property| {
+        let of = |style: &Style| style.clone().only(&[**one].into());
+        seen.as_ref().is_some_and(|seen| of(seen) == of(&now))
+    };
+    let kept = own.intersection(&had).filter(is_same).copied().collect();
+    let kept = was.clone().only(&kept);
+    let wanted = theme.style.with(&now.only(&own)).with(&kept);
     let checked = Theme {
         style: wanted.clone(),
         ..theme.clone()
@@ -328,7 +341,7 @@ lock = { glow = "#00ff00" }
         let theme = Theme::from_toml(THEME).unwrap();
         let mut now = own(&theme, &song_of(text).unwrap());
         change(&mut now);
-        let written = song(text, &theme, &now)?;
+        let written = song(text, &theme, &now, None)?;
         let after = own(&theme, &song_of(&written).unwrap());
         assert_eq!(after, now, "the page reads back what it has sent");
         Ok(written)
@@ -387,7 +400,24 @@ lock = { glow = "#00ff00" }
         let theme = Theme::from_toml(THEME).unwrap();
         let mut now = own(&theme, &song_of(SONG).unwrap());
         now.look.glow = "#123456".into();
-        assert_eq!(song(SONG, &theme, &now).unwrap(), SONG);
+        assert_eq!(song(SONG, &theme, &now, None).unwrap(), SONG);
+    }
+
+    #[test]
+    fn what_nobody_has_changed_is_not_taken_from_an_event_of_before() {
+        let mut theme = Theme::from_toml(THEME).unwrap();
+        let page = own(&theme, &song_of(SONG).unwrap());
+        // Somebody makes the letters of the event fatter while the page of the song is open.
+        theme.style.weight = 700.0;
+        let mut now = page.clone();
+        now.look.shadow = 0.25;
+        let written = song(SONG, &theme, &now, Some(&page.look)).unwrap();
+        assert_eq!(written, SONG.replace("shadow = 0.5", "shadow = 0.25"));
+        // Whoever chooses a font chooses its weight as well.
+        now.look.font = "Bevan".into();
+        let written = song(SONG, &theme, &now, Some(&page.look)).unwrap();
+        let after = own(&theme, &song_of(&written).unwrap()).look;
+        assert_eq!((&*after.font, after.weight), ("Bevan", 400.0));
     }
 
     #[test]

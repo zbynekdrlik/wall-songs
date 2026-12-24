@@ -137,7 +137,7 @@ impl Desk {
             self.work.with(|work| work.as_ref().is_some_and(get))
         };
         Rows {
-            look: self.part(|work| work.look().clone()),
+            look: self.part(Work::look),
             fonts: self.part(|work| work.song().fonts.clone()),
             change: Callback::new(move |look| self.edit(|work| work.dress(look))),
             is_on: Callback::new(move |property| is(&|work| work.is_of_event(property))),

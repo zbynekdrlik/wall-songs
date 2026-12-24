@@ -126,6 +126,7 @@ impl Work {
             backgrounds: (self.backgrounds != self.base.backgrounds)
                 .then(|| self.backgrounds.clone()),
             look: (self.look != self.base.look).then(|| self.look.clone()),
+            seen: (self.look != self.base.look).then(|| self.base.look.look.clone()),
         }
     }
 
@@ -278,9 +279,9 @@ impl Work {
             ..
         } = self.look();
         Colours {
-            light: glow.clone(),
-            second: accent.clone(),
-            letters: colour.clone(),
+            light: glow,
+            second: accent,
+            letters: colour,
         }
     }
 
@@ -362,14 +363,21 @@ impl Work {
     }
 
     /// How the letters of the song look.
-    pub fn look(&self) -> &Look {
-        &self.look.look
+    /// The look of the song on the wall: what the event holds in all songs is the one of the event.
+    pub fn look(&self) -> Look {
+        let mut look = self.look.look.clone();
+        for held in &self.base.event.everywhere {
+            take(&mut look, &self.base.event.look, *held);
+        }
+        look
     }
 
     /// Gives the song another look. What is different in it is its own from now on.
     pub fn dress(&mut self, look: Look) {
-        self.look.own.extend(differ(&self.look.look, &look));
-        self.look.look = look;
+        for changed in differ(&self.look(), &look) {
+            self.look.own.insert(changed);
+            take(&mut self.look.look, &look, changed);
+        }
     }
 
     /// The song has no say in a property: it is that of the event.
@@ -516,6 +524,7 @@ mod tests {
             changes: vec![],
             backgrounds: None,
             look: None,
+            seen: None,
         };
         assert_eq!(work.draft(), nothing);
         // The version before has to be saved, though nothing is changed in it.
@@ -888,7 +897,7 @@ mod tests {
         assert!(work.is_of_event(Property::Colour) && !work.is_of_event(Property::Font));
         let blue = Look {
             colour: "#0000ff".into(),
-            ..work.look().clone()
+            ..work.look()
         };
         work.dress(blue.clone());
         assert!(work.unsaved() && !work.is_of_event(Property::Colour));
@@ -897,6 +906,7 @@ mod tests {
             own: [Property::Font, Property::Colour].into(),
         };
         assert_eq!(work.draft().look, Some(look.clone()));
+        assert_eq!(work.draft().seen, Some(dressed().look.look));
         // It is seen in the film of every phrase.
         assert_eq!(work.question(1, None).unwrap().draft.look, Some(look));
         work.restore_look();
@@ -904,12 +914,34 @@ mod tests {
     }
 
     #[test]
+    fn what_the_event_holds_is_seen_in_a_song_with_a_colour_of_its_own() {
+        let mut song = dressed();
+        song.look.look.glow = "#00ff00".into();
+        song.look.own.insert(Property::Glow);
+        assert_eq!(Work::new(song.clone()).colours().light, "#00ff00");
+        song.event.look.glow = "#ff0000".into();
+        song.event.everywhere.insert(Property::Glow);
+        let mut work = Work::new(song);
+        assert_eq!(work.colours().light, "#ff0000", "as on the wall");
+        assert_eq!(work.look().glow, "#ff0000");
+        // Its own colour is not lost with the next change of something else.
+        work.dress(Look {
+            size: 0.5,
+            ..work.look()
+        });
+        let look = work.draft().look.unwrap();
+        assert_eq!((&*look.look.glow, look.look.size), ("#00ff00", 0.5));
+        let own = [Property::Font, Property::Glow, Property::Size];
+        assert_eq!(look.own, own.into());
+    }
+
+    #[test]
     fn a_song_leaves_a_property_to_the_event_and_takes_it_back() {
         let mut work = Work::new(dressed());
         work.leave_to_event(Property::Font, true);
         assert!(work.unsaved() && work.is_of_event(Property::Font));
-        let font = (&*work.look().font, work.look().weight);
-        assert_eq!(font, ("Anton", 400.0));
+        let look = work.look();
+        assert_eq!((&*look.font, look.weight), ("Anton", 400.0));
         // The same look as that of the event, but it stays when the event changes.
         work.leave_to_event(Property::Font, false);
         assert!(!work.is_of_event(Property::Font));

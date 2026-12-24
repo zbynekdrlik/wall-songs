@@ -7,6 +7,8 @@
 
 mod style;
 
+pub use style::parse_theme;
+
 use crate::backcloth::{Backcloth, Band};
 use crate::choices::Choices;
 use crate::config::Config;
@@ -23,8 +25,8 @@ use time::OffsetDateTime;
 use tracing::info;
 use ws_api::PowerState;
 use ws_api::prepare::LETTERS;
-use ws_engine::{GpuError, Mixer, Now, Renderer, Still};
-use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Track, What};
+use ws_engine::{GpuError, Mixer, Renderer, Still};
+use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Sound, Track, What};
 use ws_wire::file;
 
 /// The width of one picture alone, and of one in a row.
@@ -238,7 +240,7 @@ impl Bench {
         cards.mixers.retain(|size, _| sizes.contains(size));
         for size in sizes {
             let mixer = cards.mixer(size)?;
-            let still = mixer.still(&[], &Now::default());
+            let still = mixer.still(&[], &Sound::SILENCE);
             still.map_err(|e| e.to_string())?;
             cards.mixers.insert(size, mixer);
         }

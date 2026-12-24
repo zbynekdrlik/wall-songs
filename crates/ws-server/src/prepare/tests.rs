@@ -70,6 +70,7 @@ fn draft(version: &str, changes: Vec<Change>) -> Draft {
         changes,
         backgrounds: None,
         look: None,
+        seen: None,
     }
 }
 

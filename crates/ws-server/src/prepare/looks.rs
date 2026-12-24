@@ -15,7 +15,9 @@ use axum::routing::{get, post};
 use std::collections::BTreeSet;
 use std::hash::{DefaultHasher, Hasher};
 use tracing::info;
-use ws_api::prepare::{EventStyle, Font, Poster, Posters, StyleDraft, Styled, Track as Named};
+use ws_api::prepare::{
+    EventStyle, Font, POSTERS, Poster, Posters, StyleDraft, Styled, Track as Named,
+};
 use ws_model::{Phrase, Song, Theme, Track};
 use ws_rig::presenter::Presentation;
 
@@ -166,6 +168,10 @@ pub fn drawn(
     phrases: &[Poster],
     turn: u64,
 ) -> Result<Option<Film>, String> {
+    // Each of them takes the memory of its song.
+    if phrases.is_empty() || phrases.len() > POSTERS {
+        return Err(format!("{} pictures: 1 to {POSTERS}", phrases.len()));
+    }
     let library = bench.open()?.1;
     let phrases = phrases.iter().map(|one| {
         let slides = coming.iter().find(|(number, _)| *number == one.song);

@@ -41,13 +41,8 @@ pub struct Laid<'a> {
     pub there: f32,
     /// Those of its drawings.
     pub colours: Colours,
-}
-
-/// What the drawings follow in this picture.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Now {
-    pub sound: Sound,
-    /// How far they have come, [`ws_model::Flow::way`].
+    /// How far its drawings have come, [`ws_model::Flow::way`]. The shader has it with fewer
+    /// digits: after some ten thousand beats they would go on in jerks.
     pub way: f64,
 }
 
@@ -67,7 +62,7 @@ struct Live {
     _rest: [f32; 3],
 }
 
-fn live(size: [u32; 2], drawing: Drawing, colours: &Colours, now: &Now) -> Live {
+fn live(size: [u32; 2], drawing: Drawing, laid: &Laid, sound: &Sound) -> Live {
     let colour = |Colour { r, g, b }| [r, g, b, 255].map(|part| f32::from(part) / 255.0);
     let Sound {
         low,
@@ -77,7 +72,7 @@ fn live(size: [u32; 2], drawing: Drawing, colours: &Colours, now: &Now) -> Live 
         mood,
         kick,
         snare,
-    } = now.sound;
+    } = *sound;
     // A hit that never was has no strength.
     let hits = |Hits(hits): Hits| {
         hits.map(|hit| {
@@ -97,11 +92,11 @@ fn live(size: [u32; 2], drawing: Drawing, colours: &Colours, now: &Now) -> Live 
             Drawing::Rays => 4,
             Drawing::Flight => 5,
         },
-        way: now.way as f32,
+        way: laid.way as f32,
         bands: [low, mid, high, level],
-        light: colour(colours.light),
-        second: colour(colours.second),
-        letters: colour(colours.letters),
+        light: colour(laid.colours.light),
+        second: colour(laid.colours.second),
+        letters: colour(laid.colours.letters),
         hits: std::array::from_fn(|i| {
             let ([since, strong], [then, strength]) = (kick[i], snare[i]);
             [since, strong, then, strength]
@@ -354,8 +349,9 @@ impl Mixer {
     }
 
     /// Starts drawing these backgrounds, the later ones over those before, and returns at once.
-    /// `None` when every buffer of the ring still carries an earlier picture.
-    pub fn draw(&self, backgrounds: &[Laid], now: &Now) -> Result<Option<Drawn>, GpuError> {
+    /// The drawings follow the `sound`. `None` when every buffer of the ring still carries an
+    /// earlier picture.
+    pub fn draw(&self, backgrounds: &[Laid], sound: &Sound) -> Result<Option<Drawn>, GpuError> {
         let Some(room) = self.ring.room()? else {
             return Ok(None);
         };
@@ -393,7 +389,7 @@ impl Mixer {
                         whole(&mut pass, &self.screen, &sheet.group);
                     }
                     (Source::Live(drawing), over) => {
-                        let group = self.follow(*drawing, &background.colours, now);
+                        let group = self.follow(*drawing, background, sound);
                         let pipeline = if over == Over::Add { add } else { screen };
                         whole(&mut pass, pipeline, &group);
                     }
@@ -407,11 +403,11 @@ impl Mixer {
     }
 
     /// What a drawing needs to know for one picture.
-    fn follow(&self, drawing: Drawing, colours: &Colours, now: &Now) -> wgpu::BindGroup {
+    fn follow(&self, drawing: Drawing, laid: &Laid, sound: &Sound) -> wgpu::BindGroup {
         let device = &self.card.device;
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("a drawing"),
-            contents: bytemuck::bytes_of(&live(self.size, drawing, colours, now)),
+            contents: bytemuck::bytes_of(&live(self.size, drawing, laid, sound)),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -425,8 +421,8 @@ impl Mixer {
     }
 
     /// The same as a picture for a file: this waits for it.
-    pub fn still(&self, backgrounds: &[Laid], now: &Now) -> Result<Still, GpuError> {
-        let drawn = self.draw(backgrounds, now)?;
+    pub fn still(&self, backgrounds: &[Laid], sound: &Sound) -> Result<Still, GpuError> {
+        let drawn = self.draw(backgrounds, sound)?;
         let drawn = drawn.ok_or_else(|| GpuError::NoPicture("every buffer is in use".into()))?;
         drawn.try_into()
     }
@@ -504,6 +500,7 @@ mod tests {
             loops,
             there,
             colours: COLOURS,
+            way: 0.0,
         }
     }
 
@@ -517,7 +514,7 @@ mod tests {
 
     fn drawn(mixer: &Mixer, backgrounds: &[Laid]) -> Still {
         mixer
-            .draw(backgrounds, &Now::default())
+            .draw(backgrounds, &Sound::SILENCE)
             .unwrap()
             .unwrap()
             .try_into()
@@ -642,21 +639,38 @@ mod tests {
     #[test]
     fn a_picture_is_left_out_when_all_are_on_their_way() {
         let mixer = Mixer::new(16, 16).unwrap();
-        let draw = || mixer.draw(&[], &Now::default()).unwrap();
+        let draw = || mixer.draw(&[], &Sound::SILENCE).unwrap();
         let mut away: Vec<_> = (0..crate::RING).map(|_| draw().unwrap()).collect();
         assert!(draw().is_none());
         away.pop().unwrap().wait().unwrap();
         assert!(draw().is_some());
     }
 
-    /// A drawing alone, at this moment.
-    fn live_at(mixer: &Mixer, drawing: Drawing, over: Over, strength: f32, now: &Now) -> Still {
-        let lit = Lit {
-            from: Source::Live(drawing),
+    /// Something with an aurora over it.
+    fn with_aurora<'a>(under: Option<Lit<'a>>, over: Over, strength: f32) -> Laid<'a> {
+        let aurora = Lit {
+            from: Source::Live(Drawing::Aurora),
             over,
             strength,
         };
-        mixer.still(&[laid(vec![lit], 1.0)], now).unwrap()
+        Laid {
+            way: 20.0,
+            ..laid(under.into_iter().chain([aurora]).collect(), 1.0)
+        }
+    }
+
+    /// A drawing alone.
+    fn alone(mixer: &Mixer, drawing: Drawing, way: f64, sound: &Sound) -> Still {
+        let lit = Lit {
+            from: Source::Live(drawing),
+            over: Over::Add,
+            strength: 1.0,
+        };
+        let laid = Laid {
+            way,
+            ..laid(vec![lit], 1.0)
+        };
+        mixer.still(&[laid], sound).unwrap()
     }
 
     /// Red, green and blue of the whole picture together, in steps of its points.
@@ -675,13 +689,7 @@ mod tests {
     fn every_drawing_has_the_colours_of_the_song_and_goes_on() {
         let mixer = Mixer::new(192, 108).unwrap();
         for drawing in Drawing::ALL {
-            let at = |way| {
-                let now = Now {
-                    way,
-                    ..Now::default()
-                };
-                live_at(&mixer, drawing, Over::Add, 1.0, &now)
-            };
+            let at = |way| alone(&mixer, drawing, way, &Sound::SILENCE);
             let (still, later) = (at(20.0), at(21.0));
             let [red, green, blue] = light(&still);
             // Green is only in what is almost white.
@@ -700,8 +708,7 @@ mod tests {
     fn a_drawing_answers_the_drums_and_a_full_sound() {
         let mixer = Mixer::new(192, 108).unwrap();
         let sum = |drawing, sound| {
-            let now = Now { sound, way: 20.0 };
-            let still = live_at(&mixer, drawing, Over::Add, 1.0, &now);
+            let still = alone(&mixer, drawing, 20.0, &sound);
             light(&still).iter().sum::<f64>()
         };
         let hit = Hits([
@@ -743,8 +750,7 @@ mod tests {
                 seconds,
                 strength: 1.0,
             });
-            let now = Now { sound, way: 20.0 };
-            let still = live_at(&mixer, Drawing::Rings, Over::Add, 1.0, &now);
+            let still = alone(&mixer, Drawing::Rings, 20.0, &sound);
             let points = (0..192).flat_map(|x| (0..108).map(move |y| (x, y)));
             let inside = points.filter(|(x, y)| {
                 let [x, y] = [*x as f32 - 95.5, *y as f32 - 53.5].map(|side| side / 108.0);
@@ -763,29 +769,31 @@ mod tests {
     #[test]
     fn a_drawing_is_laid_over_others_as_a_loop_is() {
         let mixer = Mixer::new(64, 36).unwrap();
-        let now = Now {
-            way: 20.0,
-            ..Now::default()
+        let of = |under, over, strength| {
+            let laid = with_aurora(under, over, strength);
+            mixer.still(&[laid], &Sound::SILENCE).unwrap()
         };
-        let of = |over, strength| live_at(&mixer, Drawing::Aurora, over, strength, &now);
-        let whole = light(&of(Over::Add, 1.0));
+        let whole = light(&of(None, Over::Add, 1.0));
         // On black both ways are the same.
-        for (got, whole) in light(&of(Over::Screen, 0.5)).iter().zip(whole) {
+        for (got, whole) in light(&of(None, Over::Screen, 0.5)).iter().zip(whole) {
             assert!(
                 (got - whole / 2.0).abs() < 1.0,
                 "{got} is not half of {whole}"
             );
         }
-        assert_eq!(light(&of(Over::Add, 0.0)), [0.0; 3]);
+        assert_eq!(light(&of(None, Over::Add, 0.0)), [0.0; 3]);
         // Over a loop which is all white nothing can be added.
         let white = one(&mixer, rgb(31, 63, 31));
-        let aurora = Lit {
-            from: Source::Live(Drawing::Aurora),
-            over: Over::Screen,
-            strength: 1.0,
-        };
-        let both = laid(vec![lit(&white, Over::Add, 1.0), aurora], 1.0);
-        let both = mixer.still(&[both], &now).unwrap();
+        let both = of(Some(lit(&white, Over::Add, 1.0)), Over::Screen, 1.0);
         near(both.pixel(8, 8), [255; 4]);
+        // Over a grey one half of it is left for `screen`, and all of it is added.
+        let grey = || Some(lit(&white, Over::Add, 0.5));
+        let more = |over| {
+            let [before, after] = [0.0, 1.0].map(|strength| light(&of(grey(), over, strength)));
+            after.iter().sum::<f64>() - before.iter().sum::<f64>()
+        };
+        let (added, screened) = (more(Over::Add), more(Over::Screen));
+        assert!(screened > 1.0, "{screened}");
+        assert!(added > screened * 1.5, "{added} and {screened}");
     }
 }

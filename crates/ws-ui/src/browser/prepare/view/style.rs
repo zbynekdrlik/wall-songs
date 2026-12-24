@@ -8,6 +8,7 @@ use crate::prepare::look::{Shown, Styling};
 use crate::prepare::words;
 use crate::prepare::words::Trouble;
 use leptos::prelude::*;
+use ws_api::prepare::POSTERS;
 
 /// Everything that the page shows and the browser keeps up to date.
 #[derive(Clone, Copy)]
@@ -114,6 +115,7 @@ pub fn StylePage(table: Table, act: Callback<Act>, leave: Callback<(), bool>) ->
 #[component]
 fn Posters(table: Table) -> impl IntoView {
     let shown = table.part(Styling::shown);
+    let is_cut = table.part(Styling::is_cut);
     let one = move |place: usize, shown: Shown| {
         let sheet = move || table.sheet.get().map(|(sheet, _)| sheet);
         let name = format!("{:03} {}", shown.number, shown.title);
@@ -160,6 +162,9 @@ fn Posters(table: Table) -> impl IntoView {
             <section class="posters">
                 <div class="wall" data-testid="posters">{all}</div>
                 <p class="remark" data-testid="posters-state">{state}</p>
+                <Show when=move || is_cut.get()>
+                    <p class="remark">{format!("Ukazuje sa prvých {POSTERS} obrázkov.")}</p>
+                </Show>
             </section>
         </Show>
     }
