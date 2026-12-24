@@ -131,7 +131,9 @@ async fn the_ai_gets_the_song_as_it_is_on_the_page_and_the_form_of_an_answer() {
     let seen = seen.lock().unwrap();
     let said = |place: usize| seen[0]["messages"][place]["content"].as_str().unwrap();
     assert!(said(0).contains("| Tender or holy"), "{}", said(0));
-    assert!(!said(0).contains("###"), "only the table: {}", said(0));
+    let table = said(0).split_once("\n\n| Words | Motions |\n|---|---|\n");
+    let (_, rows) = table.expect("the table whole");
+    assert!(rows.lines().all(|row| row.starts_with("| ")), "{rows}");
     let text = said(1);
     assert!(text.contains("\"Koleda\", 120 beats a minute"), "{text}");
     assert!(text.contains("- `land` (comes, strong): "), "{text}");

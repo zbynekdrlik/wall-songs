@@ -20,10 +20,7 @@ use ws_model::{Feel, Kind, Song, Theme, Track};
 const RULES: &str = include_str!("ideas/rules.md");
 /// The table of words and motions is there for everybody who writes a song.
 const GUIDE: &str = include_str!("../../../../docs/songs.md");
-const FITS: [&str; 2] = [
-    "### Which motion fits the words\n",
-    "\nWhat a phrase can change",
-];
+const FITS: &str = "| Words | Motions |\n";
 /// What a phrase uses at most. More of them hide each other.
 const MOTIONS: usize = 6;
 /// The page shows a name and a sentence, not an essay.
@@ -162,9 +159,8 @@ fn asked(bench: &Bench, number: u16, wish: &Wish) -> Result<Question, Refused> {
 
 /// The table of words and motions out of the guide.
 fn fits() -> &'static str {
-    let begin = GUIDE.split_once(FITS[0]).map(|(_, rest)| rest);
-    let part = begin.and_then(|rest| rest.split_once(FITS[1]));
-    part.map_or("", |(part, _)| part.trim())
+    let table = GUIDE.find(FITS).map_or("", |begin| &GUIDE[begin..]);
+    table.split_once("\n\n").map_or(table, |(table, _)| table)
 }
 
 /// A motion as the AI writes it.

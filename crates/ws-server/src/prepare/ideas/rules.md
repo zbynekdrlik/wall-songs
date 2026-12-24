@@ -8,5 +8,5 @@ You help a person who prepares the lyrics of worship songs for the LED wall of a
 - Use only the motions of the list and only the phrases that the wish is about. You cannot change words, colours or fonts. When the wish asks for that, do what motions can do for it.
 - `name` is two or three words and `why` is one short sentence on what one will see and why it fits. Both are in Slovak, for somebody who has never heard the names of the motions: do not mention them, and no numbers.
 
-Which motion fits the words. The loudness of the band is not enough, the words decide first:
+Which motion fits the words. The loudness of the band is not enough: it plays most of a song with full force, and then everything would hit.
 
