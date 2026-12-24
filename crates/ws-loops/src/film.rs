@@ -10,6 +10,9 @@ use std::path::Path;
 const HEAD: usize = 12;
 /// A graphics card of today has no larger texture.
 const WIDEST: u32 = 8192;
+/// The points of the wall. A photo that has more of them is made smaller: the drawing of the wall
+/// waits while a picture goes to the graphics card, and fine lines would flicker.
+const WALL: [u32; 2] = [1920, 1080];
 
 /// How the graphics card reads the blocks of 4 x 4 points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +129,13 @@ fn is_photo(path: &Path) -> bool {
     ["jpg", "jpeg", "png"].iter().any(|photo| end == *photo)
 }
 
+/// The size in which a photo still fills the wall with all its points.
+fn enough([width, height]: [u32; 2]) -> [u32; 2] {
+    let of = |points: u32, wall: u32| f64::from(wall) / f64::from(points);
+    let scale = of(width, WALL[0]).max(of(height, WALL[1])).min(1.0);
+    [width, height].map(|points| (f64::from(points) * scale).round() as u32)
+}
+
 fn photo(path: &Path) -> Result<Film, String> {
     let mut reader = image::ImageReader::open(path).map_err(|e| e.to_string())?;
     let mut limits = image::Limits::default();
@@ -133,7 +143,12 @@ fn photo(path: &Path) -> Result<Film, String> {
     limits.max_image_height = Some(WIDEST);
     reader.limits(limits);
     let photo = reader.with_guessed_format().map_err(|e| e.to_string())?;
-    let photo = photo.decode().map_err(|e| e.to_string())?.into_rgba8();
+    let mut photo = photo.decode().map_err(|e| e.to_string())?.into_rgba8();
+    let size = [photo.width(), photo.height()];
+    let [width, height] = enough(size);
+    if [width, height] != size {
+        photo = image::imageops::thumbnail(&photo, width, height);
+    }
     let facts = Facts {
         size: [photo.width(), photo.height()],
         kind: Kind::Plain,

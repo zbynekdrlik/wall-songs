@@ -557,7 +557,7 @@ fn a_photo_has_no_more_points_than_the_wall_needs() {
         let file = Temporary(folder.join(file));
         let [width, height] = size;
         // Lines of black and white: seen from afar they are grey.
-        let line = |_, y: u32| image::Luma([if y % 2 == 0 { 0 } else { 255 }]);
+        let line = |_, y: u32| image::Luma([if y.is_multiple_of(2) { 0 } else { 255 }]);
         let photo = image::GrayImage::from_fn(width, height, line);
         photo.save(&file.0).unwrap();
         let mut film = Film::open(&file.0).unwrap();
