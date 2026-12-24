@@ -5,6 +5,38 @@
 #[cfg(windows)]
 mod windows;
 
+/// The class the program had when this was made. Only Windows has them.
+pub struct Class(#[cfg(windows)] u32);
+
+#[cfg(windows)]
+impl Class {
+    pub fn now() -> Class {
+        Class(windows::read())
+    }
+
+    /// Puts it back when something else has changed it.
+    pub fn keep(&self) {
+        let found = windows::read();
+        if self.0 == 0 || found == self.0 {
+            return;
+        }
+        let (class, found) = (format!("{:#x}", self.0), format!("{found:#x}"));
+        match windows::set(self.0) {
+            Ok(()) => tracing::info!(class, found, "the priority of the program is put back"),
+            Err(error) => tracing::warn!(class, found, error, "the priority stays as it is"),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl Class {
+    pub fn now() -> Class {
+        Class()
+    }
+
+    pub fn keep(&self) {}
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::windows::{read, set};
