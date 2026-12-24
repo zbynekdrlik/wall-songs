@@ -459,5 +459,13 @@ lock = { glow = "#00ff00" }
         let white = |now: &mut api::OwnLook| now.look.colour = "#ffffff".into();
         let written = changed(&braces, white).unwrap();
         assert_eq!(written, braces.replace("#0000FF", "#ffffff"));
+        // Here a remark would go with what it is about.
+        let told = "style = { font = \"Bevan\" # as on the poster\n , colour";
+        let braces = braces.replace("style = { colour", told);
+        let written = changed(&braces, |now| {
+            now.own.remove(&api::Property::Font);
+            (now.look.font, now.look.weight) = ("Anton".into(), 400.0);
+        });
+        assert_eq!(written, Err(Refused::Look));
     }
 }

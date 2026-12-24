@@ -134,6 +134,23 @@ mod tests {
     }
 
     #[test]
+    fn a_drawing_has_the_colours_of_the_letters() {
+        let colour = |text: &str| Colour::try_from(text.to_string()).unwrap();
+        let mut style = Theme::from_toml(include_str!("../../../assets/sample/theme.toml"))
+            .unwrap()
+            .style;
+        style.glow = colour("#ff0000");
+        style.accent = colour("#00ff00");
+        style.colour = colour("#0000ff");
+        let expected = Colours {
+            light: colour("#ff0000"),
+            second: colour("#00ff00"),
+            letters: colour("#0000ff"),
+        };
+        assert_eq!(Colours::from(&style), expected);
+    }
+
+    #[test]
     fn a_full_sound_and_a_quick_song_go_faster_and_nothing_jumps() {
         let full = Sound {
             mood: 1.0,

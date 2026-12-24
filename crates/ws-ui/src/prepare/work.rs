@@ -836,6 +836,19 @@ mod tests {
     }
 
     #[test]
+    fn a_background_can_be_seen_alone() {
+        let mut work = Work::new(behind());
+        work.dim(3, 0, 0.5);
+        let expected = Alone {
+            loops: vec![lit("Neon.mov", Over::Add, 0.5)],
+            bpm: work.song().bpm,
+            colours: work.colours(),
+        };
+        assert_eq!(work.alone(3), Some(expected));
+        assert_eq!(work.alone(9), None);
+    }
+
+    #[test]
     fn a_phrase_can_be_seen_over_a_background() {
         let mut work = Work::new(behind());
         let black = work.question(0, None).unwrap();
