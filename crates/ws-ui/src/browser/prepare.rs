@@ -1,6 +1,7 @@
 //! The pages for preparation in the browser: what they ask the service, the film on the canvas,
 //! and the warning before something that is not saved is lost.
 
+mod sound;
 mod view;
 
 use super::{TRY_AGAIN, turn_on, turned_on};
@@ -22,6 +23,7 @@ use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
     RequestInit, Response,
 };
+use ws_api::prepare::takes::{LACK, Lack};
 use ws_api::prepare::{ELSEWHERE, Lit, Looked, Loops, Question, Song, Spot, Track};
 
 /// So long nobody types or drags before the film is drawn again.
@@ -113,6 +115,7 @@ pub fn song(number: u16) {
         play(desk);
         let film = StoredValue::new_local(None::<ImageBitmap>);
         follow(desk, number, film);
+        sound::play(desk, number);
         gallery(desk);
         Effect::new(move |_| draw(desk, film));
         view! { <SongPage number=number desk=desk act=act leave=leave/> }
@@ -190,6 +193,7 @@ fn open(desk: Desk, number: u16, before: bool) {
         if let Some(song) = song {
             show(
                 desk,
+                number,
                 if before {
                     Work::before(song)
                 } else {
@@ -201,7 +205,7 @@ fn open(desk: Desk, number: u16, before: bool) {
     });
 }
 
-fn show(desk: Desk, work: Work) {
+fn show(desk: Desk, number: u16, work: Work) {
     let phrases = work.phrases().len();
     let place = desk.place.get_untracked();
     if place >= phrases {
@@ -211,6 +215,8 @@ fn show(desk: Desk, work: Work) {
     desk.trouble.set(None);
     desk.work.set(Some(work));
     desk.settle();
+    // With other words a phrase is not the one of the recording any more.
+    sound::find(desk.sound, number);
 }
 
 /// What the film on the page is about.
@@ -245,7 +251,7 @@ fn save(desk: Desk, number: u16) {
             Err(e) => Err(e),
         };
         match answer {
-            Ok(song) => show(desk, Work::new(song)),
+            Ok(song) => show(desk, number, Work::new(song)),
             // Nothing is saved, and nothing is lost: the changes are still on the page.
             Err(Trouble::Lost) => {
                 let why = "služba neodpovedá, skús to ešte raz".into();
@@ -266,7 +272,11 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
         desk.work.with(|work| {
             let work = work.as_ref()?;
             Some(match desk.side.get() {
-                Side::Texts => Subject::Phrase(work.question(place, desk.behind.get())?),
+                Side::Texts => {
+                    let mut question = work.question(place, desk.behind.get())?;
+                    question.take = desk.sound.take(&question);
+                    Subject::Phrase(question)
+                }
                 Side::Backgrounds => {
                     let one = work.background(number)?;
                     Subject::Behind(number, one.loops.clone())
@@ -296,6 +306,13 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
             desk.sheet.set(None);
             desk.time.set(0.0);
             desk.notes.set(Vec::new());
+            desk.sound.forget();
+        }
+        // Only then it is known where the phrase was played, and the film is drawn once.
+        let is_phrase = matches!(question, Some(Subject::Phrase(_)));
+        if is_phrase && desk.sound.takes.with(Option::is_none) {
+            desk.waiting.set(true);
+            return before;
         }
         let stale = |trouble: &Option<Trouble>| trouble == &Some(Trouble::Stale);
         let known_to_fail =
@@ -336,7 +353,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                     });
                 }
                 spawn_local(async move {
-                    if let Some((sheet, picture)) =
+                    if let Some((sheet, picture, lack)) =
                         filmed(desk, number, &asked, &signal, is_newest).await
                     {
                         film.update_value(|film| {
@@ -345,8 +362,15 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                                 old.close();
                             }
                         });
+                        let about = match &asked {
+                            Subject::Phrase(question) => Some(question),
+                            Subject::Behind(..) => None,
+                        };
+                        let is_other = sound::shown(desk.sound, number, about, sheet.count, lack);
                         desk.sheet.set(Some(sheet));
-                        desk.time.update(|time| *time = sheet.again(*time));
+                        desk.time.update(|time| {
+                            *time = if is_other { 0.0 } else { sheet.again(*time) };
+                        });
                     }
                     if is_newest() {
                         desk.waiting.set(false);
@@ -415,14 +439,15 @@ async fn look(
     }
 }
 
-/// The film of a phrase or of a background. What is wrong with a phrase is told by [`look`].
+/// The film of a phrase or of a background, and why it does not have the sound of its place. What
+/// is wrong with a phrase is told by [`look`].
 async fn filmed(
     desk: Desk,
     number: u16,
     asked: &Subject,
     signal: &AbortSignal,
     is_newest: impl Fn() -> bool,
-) -> Option<(Sheet, ImageBitmap)> {
+) -> Option<(Sheet, ImageBitmap, Option<Lack>)> {
     // The first question ends the film of somebody else. To do that again and again would leave
     // both without one.
     let mut address = match asked {
@@ -456,7 +481,7 @@ async fn filmed(
                 let film = picture(&answer).await;
                 return match film {
                     Ok(film) if is_newest() => Some(film),
-                    Ok((_, old)) => {
+                    Ok((_, old, _)) => {
                         old.close();
                         None
                     }
@@ -493,14 +518,16 @@ async fn filmed(
     }
 }
 
-async fn picture(answer: &Response) -> Result<(Sheet, ImageBitmap), JsValue> {
+async fn picture(answer: &Response) -> Result<(Sheet, ImageBitmap, Option<Lack>), JsValue> {
     let headers = answer.headers();
     let fact = |name: &str| headers.get(name).ok().flatten()?.parse().ok();
     let sheet = Sheet::new(fact).ok_or("no facts about the film")?;
+    let lack = headers.get(LACK).ok().flatten();
+    let lack = lack.and_then(|lack| serde_json::from_str(&lack).ok());
     let blob: Blob = JsFuture::from(answer.blob()?).await?.dyn_into()?;
     let bitmap = window().create_image_bitmap_with_blob(&blob)?;
     let bitmap = JsFuture::from(bitmap).await?.dyn_into()?;
-    Ok((sheet, bitmap))
+    Ok((sheet, bitmap, lack))
 }
 
 /// Shows the picture of the moment.
@@ -543,7 +570,10 @@ fn play(desk: Desk) {
             let passed = (now - before).clamp(0.0, 100.0) / 1000.0;
             let sheet = desk.sheet.get_untracked();
             if let (Some(sheet), true) = (sheet, desk.playing.get_untracked()) {
-                desk.time.update(|time| *time = sheet.again(*time + passed));
+                // Who hears it notices when the picture is late, so the sound is the clock.
+                let by_sound = sound::time(desk.sound);
+                desk.time
+                    .update(|time| *time = sheet.again(by_sound.unwrap_or(*time + passed)));
             }
             step(desk, now);
         });
