@@ -54,7 +54,7 @@ impl Taps {
             down += from_middle * from_middle;
         }
         let beat = up / down;
-        (beat > 0.0).then(|| Tempo { bpm: 60.0 / beat })
+        (beat > 0.0).then_some(Tempo { bpm: 60.0 / beat })
     }
 }
 

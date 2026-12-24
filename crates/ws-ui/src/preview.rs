@@ -98,7 +98,7 @@ const NOTHING: &str = "opacity:0;";
 /// Where the text is in its run; `None` in the pause before the next one.
 fn moment(now: f64) -> Option<Moment> {
     let seconds = now.rem_euclid(EVERY);
-    let leaving = (seconds > ON).then(|| (seconds - ON) / LEAVE_SECONDS);
+    let leaving = (seconds > ON).then_some((seconds - ON) / LEAVE_SECONDS);
     if leaving.is_some_and(|leaving| leaving >= 1.0) {
         return None;
     }
