@@ -291,11 +291,18 @@ function Start-WallSongs {
 }
 
 # Stops all programs and waits until they are gone: until then their files are locked. The
-# watchdog goes first, or it would start them again meanwhile. The switch ends after the engine:
-# it sees that and gives the wall to Resolume, which stays there without it.
+# watchdog goes first, or it would start them again meanwhile. Before them the wall gets Resolume,
+# which stays there without the switch.
 function Stop-WallSongs([string]$Root, [int]$WaitS = 15) {
     foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:SwitchTask, $script:TrayTask) {
         Disable-ScheduledTask -TaskPath $script:TaskPath -TaskName $task -ErrorAction SilentlyContinue | Out-Null
+    }
+    try {
+        $uri = "http://127.0.0.1:$(Get-ServicePort $Root)/api/wall/leave"
+        Invoke-RestMethod -Uri $uri -Method Post -TimeoutSec 3 | Out-Null
+    } catch {
+        # Nothing runs, or it is a version from before the switch: then the wall never had it.
+        Write-InstallLog $Root "nobody had to leave the wall: $($_.Exception.Message)"
     }
     $processes = 'wall-songs', 'wall-songs-ears', 'wall-songs-switch', 'wall-songs-tray' |
         ForEach-Object { Get-Process -Name $_ -ErrorAction SilentlyContinue }

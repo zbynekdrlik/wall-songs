@@ -69,6 +69,13 @@ mod tests {
     }
 
     #[test]
+    fn what_it_does_not_know_is_no_work() {
+        // The arguments of this test are none of them.
+        let code = main("x", |_| panic!("it works"));
+        assert_eq!(code, ExitCode::from(2));
+    }
+
+    #[test]
     fn only_one_can_have_the_file() {
         let path = std::env::temp_dir().join(format!("ws-alone-{}", std::process::id()));
         let first = alone("x", &path).unwrap();

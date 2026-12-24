@@ -11,7 +11,7 @@ use axum::extract::{ConnectInfo, State as Shared};
 use axum::http::StatusCode;
 use axum::middleware::from_fn;
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::io::ErrorKind;
@@ -186,6 +186,7 @@ pub fn router(board: Arc<Board>, root: PathBuf) -> Router {
     Router::new()
         // Who switches is on this computer.
         .route(PATH, get(meet))
+        .route("/api/wall/leave", post(leave))
         .route_layer(from_fn(at_home))
         .route("/api/wall", put(choose))
         .route_layer(from_fn(only_our_pages))
@@ -213,6 +214,19 @@ async fn choose(
 
 fn is_here(from: &SocketAddr) -> bool {
     from.ip().is_loopback()
+}
+
+/// For whoever is about to end this program without asking it. The answer comes when the wall is
+/// gone from the streams; it stays away for [`STEADY`].
+async fn leave(
+    Shared(Ways { board, .. }): Shared<Ways>,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+) -> StatusCode {
+    if !is_here(&from) {
+        return StatusCode::FORBIDDEN;
+    }
+    board.wall.leave().await;
+    StatusCode::NO_CONTENT
 }
 
 async fn meet(

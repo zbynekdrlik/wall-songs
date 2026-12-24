@@ -171,11 +171,15 @@ impl Site {
 
     /// The number of the answer and what it says.
     async fn choose(&self, body: &Value, more: &str) -> (u16, String) {
+        self.ask("PUT /api/wall", body, more).await
+    }
+
+    async fn ask(&self, what: &str, body: &Value, more: &str) -> (u16, String) {
         let mut connection = TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
         let body = body.to_string();
         let length = body.len();
         let question = format!(
-            "PUT /api/wall HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{more}\
+            "{what} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{more}\
              Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
         );
         connection.write_all(question.as_bytes()).await.unwrap();
@@ -254,6 +258,21 @@ async fn a_tap_goes_to_the_switch_and_what_it_shows_comes_back() {
     until(|| site.wall().shows == Some(show)).await;
     assert_eq!(site.wall().receivers, [2, 1]);
 
+    // Somebody will end the service without asking it: the answer comes once the wall has left.
+    let wall_leaves = async {
+        while order(&mut switch).await.0 == show {}
+        assert_eq!(site.wall().shows, Some(show), "it has not left yet");
+        says(&mut switch, told(Show::Resolume)).await;
+    };
+    let asked = site.ask("POST /api/wall/leave", &ours, "");
+    let (leaves, ()) = tokio::join!(asked, wall_leaves);
+    assert_eq!(leaves.0, 204);
+    let wall = site.wall();
+    assert_eq!(
+        (wall.shows, wall.wish, wall.waits),
+        (Some(Show::Resolume), show, true)
+    );
+
     // The switch ends, and one that says nonsense is none.
     drop(switch);
     until(|| site.wall().shows.is_none()).await;
@@ -288,6 +307,7 @@ async fn neither_a_foreign_page_nor_another_computer_switches_the_wall() {
     let ours = json!({ "show": "wall-songs" });
     let from = "Origin: https://elsewhere.example.org\r\n";
     assert_eq!(site.choose(&ours, from).await.0, 403);
+    assert_eq!(site.ask("POST /api/wall/leave", &ours, from).await.0, 403);
     assert_eq!(site.wall().wish, Show::Resolume);
     assert_eq!(site.choose(&ours, "Origin: http://x\r\n").await.0, 202);
     for wrong in [
