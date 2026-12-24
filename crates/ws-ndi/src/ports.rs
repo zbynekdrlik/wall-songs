@@ -8,19 +8,20 @@
 use std::net::{Ipv4Addr, TcpListener};
 use std::ops::Range;
 
-/// The ports that NDI deals out before ours. The one below belongs to NDI itself.
-const BEFORE: Range<u16> = 5961..5990;
+/// The first port that NDI deals out. The one below belongs to NDI itself.
+const FIRST: u16 = 5961;
 
-/// As long as this lives, the free ports of NDI look busy, and a source gets the first one after
-/// them. Nobody else gets there: that would take as many sources on one computer.
+/// As long as this lives, the free ports of NDI before one look busy, so a source gets that one,
+/// or the next when the system still keeps it for the program before. Far enough up nobody else
+/// gets there: that would take as many sources on one computer.
 #[derive(Debug)]
 pub struct Apart {
     _held: Vec<TcpListener>,
 }
 
 impl Apart {
-    pub fn hold() -> Apart {
-        Apart::of(BEFORE)
+    pub fn before(port: u16) -> Apart {
+        Apart::of(FIRST..port)
     }
 
     fn of(ports: Range<u16>) -> Apart {
@@ -48,6 +49,6 @@ mod tests {
         assert!(free.iter().all(|port| !is_free(*port)));
         drop(apart);
         assert!(free.iter().all(|port| is_free(*port)));
-        assert_eq!(BEFORE.end, 5990);
+        assert!(Apart::before(FIRST)._held.is_empty());
     }
 }

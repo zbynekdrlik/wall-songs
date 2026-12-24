@@ -9,7 +9,7 @@ Both programs run on the songs PC side by side, and each sends its own NDI sourc
 - The picture goes straight from Resolume or from wall-songs to the receiver, never through the switch. So it costs no time, and when the switch ends the receivers keep the picture that they have. After its return they follow it again.
 - At a change nothing is lost and nothing is black. On the songs PC, with both programs at work, the longest time between two pictures over eight changes was 46 ms for the texts and 48 ms for what is behind them; without a change it is 17 ms. When the service of wall-songs is killed, the wall has Resolume 0.2 s later; when the switch is, nothing is seen.
 - Before the program knows where to point, it makes no source. A receiver would get an empty picture.
-- The two sources have their own two ports, 5990 and 5991, after every start. NDI deals out the first free one from 5961 up, and a receiver that has lost its source goes back to the port where it was: with the ports in another order it got the backgrounds for the texts. So the switch keeps the ports before its own busy while it makes them. The log says which ones they got.
+- The two sources have their own two ports, 5990 and 5995, after every start. NDI deals out the first free one from 5961 up, and a receiver that has lost its source goes back to the port where it was: with the ports in another order it got the backgrounds for the texts. So the switch keeps the ports before its own busy while it makes them. `Get-NetTCPConnection -OwningProcess (Get-Process wall-songs-switch).Id` says which ones they have.
 
 What somebody chose is in `wall.json` and lasts over a restart. The wall gets wall-songs when
 

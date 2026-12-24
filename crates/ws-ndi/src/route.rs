@@ -41,11 +41,6 @@ impl Route {
         self.router.set_route(&source).map_err(turn)
     }
 
-    /// Where its receivers find it.
-    pub fn port(&self) -> Option<u16> {
-        self.router.source().ok()?.address()?.port()
-    }
-
     /// How many programs receive it now.
     pub fn receivers(&self) -> u32 {
         self.router.connection_count().unwrap_or(0)

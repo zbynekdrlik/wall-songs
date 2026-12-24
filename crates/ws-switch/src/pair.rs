@@ -2,21 +2,23 @@
 //! [`wall`](crate::wall).
 
 use crate::wall::{Names, Points};
-use tracing::info;
 use ws_ndi::{Apart, Route};
+
+/// Where the receivers find them again after every start. They lie apart, because Linux keeps a
+/// port for a minute after its program has ended.
+const PORTS: [u16; 2] = [5990, 5995];
 
 pub struct Pair([Route; 2]);
 
 impl Pair {
     pub fn open(names: &Names, to: &[String; 2]) -> Result<Pair, String> {
         let library = names.runtime.as_deref();
-        let _apart = Apart::hold();
-        let open = |i: usize| Route::open(&names.wall[i], &to[i], library);
+        let open = |i: usize| {
+            let _apart = Apart::before(PORTS[i]);
+            Route::open(&names.wall[i], &to[i], library)
+        };
         let pair = open(0).and_then(|texts| Ok(Pair([texts, open(1)?])));
-        let pair = pair.map_err(|e| e.to_string())?;
-        // After every start they have to be the same.
-        info!(ports = ?pair.0.each_ref().map(Route::port), "the sources of the wall are there");
-        Ok(pair)
+        pair.map_err(|e| e.to_string())
     }
 }
 
