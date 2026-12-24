@@ -1,4 +1,4 @@
-//! How long the pictures of loops take: `measure FILE...` reads up to 300 of each. With `--raw OUT`
+//! How long the pictures of loops take: `pace FILE...` reads up to 300 of each. With `--raw OUT`
 //! the first file's pictures are written as they go to the graphics card.
 
 use std::io::Write;
