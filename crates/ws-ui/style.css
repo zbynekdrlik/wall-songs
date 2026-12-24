@@ -433,12 +433,14 @@ input[type="color"] {
     top: 0;
     grid-column: 2;
     grid-row: 1 / span 3;
-    display: flex;
-    flex-direction: column;
+    overflow-y: auto;
     max-height: calc(100vh - 90px);
     margin-top: 16px;
+    padding-top: 0;
   }
-  .behind .wall-of-loops { flex: 1; min-height: 0; max-height: none; }
+  /* It scrolls as one, so a thousand loops leave the drawings their room. */
+  .behind .gallery .top { position: sticky; top: 0; z-index: 2; padding: 14px 0 8px; background: var(--card); }
+  .behind .wall-of-loops { overflow: visible; max-height: none; }
   .styling { grid-template-columns: 1.3fr 1fr; }
   .posters { overflow-y: auto; max-height: calc(100vh - 100px); }
   .wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }

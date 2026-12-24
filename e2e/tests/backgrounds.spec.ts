@@ -154,6 +154,9 @@ test("a background is chosen by looking, seen behind the text and saved", async 
 
 test("a drawing is chosen like a loop, in the colours of the song", async ({ page, idle }) => {
   const heard = complaints(page);
+  for (let i = 0; i < 40; i++) {
+    idle.write(`loops/many/Lamp ${i}.png`, await photo(page, "#404040"));
+  }
   const pictures: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes("/drawings/")) pictures.push(request.url());
@@ -171,6 +174,12 @@ test("a drawing is chosen like a loop, in the colours of the song", async ({ pag
       .poll(() => image.evaluate((image: HTMLImageElement) => image.naturalWidth))
       .toBe(320);
   }
+  // However many loops there are, a drawing is seen whole.
+  const wall = page.getByTestId("drawings");
+  expect(
+    await wall.evaluate((wall) => wall.scrollHeight - wall.clientHeight),
+    "the drawings are cut off",
+  ).toBeLessThanOrEqual(1);
   await shows(page, [0, 0, 80]);
   const aurora = page.locator('[data-live="aurora"]');
   await aurora.click();
