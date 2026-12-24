@@ -54,6 +54,10 @@ async fn the_ai_gets_both_looks_and_the_fonts_that_can_write_the_song() {
         line("The look of the song now: "),
     );
     assert_eq!(event["glow"], "#ff9a2e");
+    // Whatever the AI can change it knows as it is.
+    let colours = ["colour", "accent", "outline", "shadow_colour"].map(|name| &event[name]);
+    assert_eq!(colours, ["#fff4dc", "#ffffff", "#ffffff", "#000000"]);
+    assert_eq!(event.as_object().unwrap().len(), 9, "{event}");
     assert_eq!(now["glow"], "#2040ff");
     assert_eq!(
         (&now["font"], &now["capitals"]),
