@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use tracing::{info, warn};
 use ws_api::Show;
 use ws_wire::file;
-use ws_wire::wall::{Sources, Told};
+use ws_wire::wall::{Names, Order, Sources, Told};
 
 /// What the switch needs to know from `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -62,39 +62,30 @@ impl Default for Backgrounds {
     }
 }
 
-/// The sources by their names: first the texts, then what is behind them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Names {
-    pub wall: [String; 2],
-    resolume: [String; 2],
-    ours: [String; 2],
-    /// The library of the NDI runtime when it is not where its installer puts it.
-    pub runtime: Option<PathBuf>,
-}
-
-impl Names {
-    fn of(&self, show: Show) -> &[String; 2] {
-        match show {
-            Show::Resolume => &self.resolume,
-            Show::WallSongs => &self.ours,
-        }
+impl File {
+    fn names(self, root: &Path) -> Option<Names> {
+        let behind = !self.backgrounds.folders.is_empty();
+        let behind = behind.then_some(self.backgrounds.name);
+        let runtime = self.ndi.runtime.map(|runtime| root.join(runtime));
+        Some(self.wall?.names(self.ndi.name, behind, runtime))
     }
 }
 
-impl File {
-    fn names(self, root: &Path) -> Option<Names> {
-        let wall = self.wall?;
-        let behind = match self.backgrounds.folders.is_empty() {
-            // Then wall-songs has no stream behind the texts, and that of Resolume stays.
-            true => wall.resolume_background.clone(),
-            false => self.backgrounds.name,
-        };
-        Some(Names {
-            wall: [wall.texts, wall.background],
-            resolume: [wall.resolume_texts, wall.resolume_background],
-            ours: [self.ndi.name, behind],
-            runtime: self.ndi.runtime.map(|runtime| root.join(runtime)),
-        })
+/// The last names that worked, for a start with a broken configuration: Resolume has to be on the
+/// wall then too.
+const FILE: &str = "wall-names.json";
+
+fn left(root: &Path) -> Option<Names> {
+    let text = std::fs::read_to_string(root.join(FILE)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn keep(root: &Path, names: &Names) {
+    let text = serde_json::to_string(names).map_err(|e| e.to_string());
+    let kept =
+        text.and_then(|text| file::replace(&root.join(FILE), &text).map_err(|e| e.to_string()));
+    if let Err(error) = kept {
+        warn!(error, FILE, "the names of the sources are not kept");
     }
 }
 
@@ -112,46 +103,78 @@ pub struct Wall<P> {
     open: Open<P>,
     pub port: u16,
     names: Option<Names>,
-    /// There while they could be made, and where they point.
-    sources: Option<(P, Show)>,
+    /// There while they could be made: whose they show, and where they point.
+    sources: Option<(P, Show, [String; 2])>,
     error: Option<String>,
 }
 
 impl<P: Points> Wall<P> {
     pub fn new(root: PathBuf, open: Open<P>) -> Wall<P> {
-        let mut wall = Wall {
+        Wall {
             root,
             open,
             port: ws_api::DEFAULT_PORT,
             names: None,
             sources: None,
             error: None,
-        };
-        wall.read();
-        wall
+        }
     }
 
-    /// Takes a changed configuration over. One that cannot be read takes no sources away.
-    pub fn read(&mut self) {
-        let file: File = match file::config(&self.root) {
-            Ok(file) => file,
-            Err(e) if self.sources.is_none() => return self.fails(Some(e)),
-            Err(_) => return,
-        };
-        self.port = file.port;
-        let names = file.names(&self.root);
-        if names.is_none() {
-            self.fails(None);
+    /// The configuration, as long as nobody has said which sources there are. Later only the
+    /// service says it: somebody may be writing the file right now.
+    pub fn look(&mut self) {
+        match file::config::<File>(&self.root) {
+            Ok(file) if self.names.is_some() => self.port = file.port,
+            _ => self.read(),
         }
-        if names != self.names {
-            info!(?names, "the sources of the wall");
-            // The old ones go first, the new ones may have the same names.
-            let shown = self.sources.take().map(|(_, shows)| shows);
-            self.names = names;
-            if let Some(shown) = shown {
-                self.show(shown);
+    }
+
+    /// Takes the names from the configuration. A broken one takes no sources away.
+    fn read(&mut self) {
+        let names = match file::config::<File>(&self.root) {
+            Ok(file) => {
+                self.port = file.port;
+                let names = file.names(&self.root);
+                if names.is_none() {
+                    self.fails(None);
+                }
+                names
             }
+            Err(e) => {
+                let names = self.names.clone().or_else(|| left(&self.root));
+                self.fails(names.is_none().then_some(e));
+                names
+            }
+        };
+        self.take(names);
+    }
+
+    fn take(&mut self, names: Option<Names>) {
+        if names == self.names {
+            return;
         }
+        info!(?names, "the sources of the wall");
+        let own = |names: &Option<Names>| {
+            let names = names.as_ref()?;
+            Some((names.wall.clone(), names.runtime.clone()))
+        };
+        if own(&names) != own(&self.names) {
+            // The old ones go first, the new ones may have the same names.
+            self.sources = None;
+        }
+        if let Some(names) = &names {
+            keep(&self.root, names);
+        }
+        self.names = names;
+    }
+
+    /// Does what the service says.
+    pub fn obey(&mut self, Order { show, names }: Order) {
+        match names {
+            None => self.read(),
+            names => self.take(names),
+        }
+        self.show(show);
     }
 
     /// Points both sources there, and makes them when there are none.
@@ -161,13 +184,13 @@ impl<P: Points> Wall<P> {
         };
         let to = names.of(show);
         let done = match self.sources.take() {
-            Some((sources, shows)) if shows == show => Ok(sources),
-            Some((mut sources, _)) => sources.point(to).map(|()| sources),
+            Some((sources, _, now)) if now == *to => Ok(sources),
+            Some((mut sources, ..)) => sources.point(to).map(|()| sources),
             None => (self.open)(names, to),
         };
         match done {
             Ok(sources) => {
-                self.sources = Some((sources, show));
+                self.sources = Some((sources, show, to.clone()));
                 self.fails(None);
             }
             Err(e) => self.fails(Some(e)),
@@ -184,14 +207,14 @@ impl<P: Points> Wall<P> {
     }
 
     pub fn shows(&self) -> Option<Show> {
-        self.sources.as_ref().map(|(_, shows)| *shows)
+        self.sources.as_ref().map(|(_, shows, _)| *shows)
     }
 
     pub fn told(&self) -> Told {
         let sources = self.sources.as_ref();
         Told {
             shows: self.shows(),
-            receivers: sources.map_or([0; 2], |(sources, _)| sources.receivers()),
+            receivers: sources.map_or([0; 2], |(sources, ..)| sources.receivers()),
             error: self.error.clone(),
         }
     }
@@ -267,6 +290,12 @@ pub mod tests {
         }
     }
 
+    /// What the service says.
+    pub fn order(show: Show, sources: Sources, texts: &str) -> Order {
+        let names = Some(sources.names(texts.into(), None, None));
+        Order { show, names }
+    }
+
     #[test]
     fn the_names_are_those_of_the_configuration() {
         let root = Folder::new("names");
@@ -276,33 +305,27 @@ pub mod tests {
         };
         assert_eq!(names("fps = 50"), None);
         let usual = names("[wall]\n[backgrounds]\nfolders = [\"loops\"]").unwrap();
-        assert_eq!(usual.wall, ["WALL TXT", "WALL BG"]);
-        assert_eq!(usual.of(Show::Resolume), &["Arena - TXT", "Arena - BG"]);
         assert_eq!(usual.of(Show::WallSongs), &["TXT", "BG"]);
         assert_eq!(usual.runtime, None);
         let own = names(
-            "[wall]\ntexts = \"A\"\nbackground = \"B\"\nresolume_texts = \"C\"\n\
-             resolume_background = \"D\"\n[ndi]\nname = \"E\"\nruntime = \"ndi.so\"\n\
-             [backgrounds]\nname = \"F\"\nfolders = [\"loops\"]",
+            "[wall]\ntexts = \"A\"\n[ndi]\nname = \"E\"\nruntime = \"ndi.so\"\n\
+             [backgrounds]\nname = \"F\"",
         );
         let own = own.unwrap();
-        assert_eq!(own.wall, ["A", "B"]);
-        assert_eq!(own.of(Show::Resolume), &["C", "D"]);
-        assert_eq!(own.of(Show::WallSongs), &["E", "F"]);
+        assert_eq!(own.wall, ["A", "WALL BG"]);
+        assert_eq!(own.of(Show::WallSongs), &["E", "Arena - BG"]);
         assert_eq!(own.runtime, Some(root.0.join("ndi.so")));
-        // Without a stream of ours that of Resolume stays behind the texts.
-        let texts = names("[wall]").unwrap();
-        assert_eq!(texts.of(Show::WallSongs), &["TXT", "Arena - BG"]);
     }
 
     #[test]
     fn a_source_is_made_once_and_then_only_turned() {
         let root = Folder::new("turned");
         let mut wall = Wall::new(root.0.clone(), Fake::open);
+        wall.look();
         wall.show(Show::Resolume);
         assert_eq!(wall.told(), Told::default(), "the configuration has none");
         root.config("[wall]");
-        wall.read();
+        wall.look();
         assert_eq!(wall.told(), Told::default(), "nobody knows where to yet");
         for show in [
             Show::Resolume,
@@ -329,36 +352,86 @@ pub mod tests {
     }
 
     #[test]
-    fn other_names_make_other_sources_that_show_the_same() {
+    fn the_service_says_which_sources_there_are() {
         let root = Folder::new("renamed");
-        root.config("[wall]");
+        root.config("port = 9000\n[wall]");
         let mut wall = Wall::new(root.0.clone(), Fake::open);
-        wall.show(Show::WallSongs);
-        root.config("port = 9000\n[wall]\n[ndi]\nname = \"X\"");
-        wall.read();
-        let done = ["open TXT, Arena - BG", "closed", "open X, Arena - BG"];
-        assert_eq!(log(), done, "the old one is gone before");
-        assert_eq!((wall.port, wall.shows()), (9000, Some(Show::WallSongs)));
-        // The same again, or something that cannot be read, changes nothing.
-        wall.read();
+        wall.look();
+        assert_eq!(wall.port, 9000);
+        let said = |show, texts: &str| order(show, Sources::default(), texts);
+        wall.obey(said(Show::WallSongs, "TXT"));
+        // Somebody writes the file. It counts when the service has taken it over; only the port
+        // is for the next connection.
+        for text in ["port = 9001\n[wall]\n[ndi]\nname = \"X\"", "", "[wall"] {
+            root.config(text);
+            wall.look();
+            wall.obey(said(Show::WallSongs, "TXT"));
+        }
+        assert_eq!(log(), ["open TXT, Arena - BG"]);
+        assert_eq!(wall.port, ws_api::DEFAULT_PORT, "that of the empty file");
+        // Another stream of ours: whoever receives the sources sees them stay.
+        wall.obey(said(Show::WallSongs, "X"));
+        wall.obey(said(Show::Resolume, "Y"));
+        assert_eq!(
+            log()[1..],
+            ["point X, Arena - BG", "point Arena - TXT, Arena - BG"]
+        );
+        // Other names of their own make other ones, and the old ones are gone before.
+        let own = Sources {
+            texts: "A".into(),
+            ..Sources::default()
+        };
+        wall.obey(order(Show::Resolume, own, "Y"));
+        assert_eq!(log()[3..], ["closed", "open Arena - TXT, Arena - BG"]);
+        // The service knows of none: then the file decides.
         root.config("[wall");
-        wall.read();
-        assert_eq!((log().len(), wall.told().error), (3, None));
+        wall.obey(Order::default());
+        assert_eq!((log().len(), wall.told().error), (5, None));
         root.config("");
-        wall.read();
-        assert_eq!((log().len(), wall.told()), (4, Told::default()));
+        wall.obey(Order::default());
+        assert_eq!((log().len(), wall.told()), (6, Told::default()));
+    }
+
+    #[test]
+    fn a_start_with_a_broken_file_has_resolume_by_the_names_of_before() {
+        let root = Folder::new("before");
+        let start = || {
+            let mut wall = Wall::new(root.0.clone(), Fake::open);
+            wall.look();
+            wall.show(Show::Resolume);
+            wall.told()
+        };
+        root.config("[wall");
+        let error = start().error.unwrap();
+        assert!(error.starts_with("config.toml: "), "{error}");
+        root.config("[wall]\nresolume_texts = \"R\"");
+        assert_eq!(start().shows, Some(Show::Resolume));
+        root.config("[wall");
+        let told = start();
+        assert_eq!((told.shows, told.error), (Some(Show::Resolume), None));
+        assert_eq!(
+            log(),
+            [
+                "open R, Arena - BG",
+                "closed",
+                "open R, Arena - BG",
+                "closed"
+            ]
+        );
+        // Nobody can keep them, and the wall has its sources all the same.
+        std::fs::remove_file(root.0.join(FILE)).unwrap();
+        std::fs::create_dir_all(root.0.join(FILE).join("x")).unwrap();
+        root.config("[wall]");
+        assert_eq!(start().shows, Some(Show::Resolume));
     }
 
     #[test]
     fn what_does_not_work_is_told_and_tried_again() {
         let root = Folder::new("broken");
-        root.config("[wall");
-        let mut wall = Wall::new(root.0.clone(), Fake::open);
-        let error = wall.told().error.unwrap();
-        assert!(error.starts_with("config.toml: "), "{error}");
         root.config("[wall]");
         BROKEN.set(true);
-        wall.read();
+        let mut wall = Wall::new(root.0.clone(), Fake::open);
+        wall.look();
         wall.show(Show::Resolume);
         let error = Some("no NDI for open Arena - TXT, Arena - BG".to_string());
         assert_eq!((wall.told().shows, wall.told().error), (None, error));

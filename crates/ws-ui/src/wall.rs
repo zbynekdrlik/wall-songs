@@ -7,7 +7,8 @@ use ws_api::{Show, Status, Wall};
 pub fn said(wall: &Wall) -> &'static str {
     match wall.shows {
         None => "Prepínač nebeží. Na stene ostáva to, čo tam bolo naposledy.",
-        Some(_) if wall.receivers == [0, 0] => {
+        // The lights may take what is behind the texts from there on their own.
+        Some(_) if wall.receivers[0] == 0 => {
             "Stena si tento obraz ešte neberie, takže sa na nej nič nezmení."
         }
         Some(Show::WallSongs) => "Na stene je wall-songs.",
@@ -80,7 +81,11 @@ mod tests {
             ),
             (wall(ours, [1, 0], false), "Na stene je wall-songs."),
             (
-                wall(resolume, [0, 1], true),
+                wall(ours, [0, 1], false),
+                "Stena si tento obraz ešte neberie",
+            ),
+            (
+                wall(resolume, [1, 0], true),
                 "Na stene je Resolume. wall-songs sa ukáže",
             ),
             (

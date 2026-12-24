@@ -285,7 +285,9 @@ function Register-Version([string]$Root, [string]$Version, [string]$User) {
 }
 
 # Everything that is registered; the watchdog comes by itself within a minute.
+# Stop-WallSongs has turned the tasks off, and only those that were registered anew are on again.
 function Start-WallSongs {
+    Get-ScheduledTask -TaskPath $script:TaskPath | Enable-ScheduledTask | Out-Null
     Get-ScheduledTask -TaskPath $script:TaskPath | Where-Object { $_.TaskName -ne $script:WatchdogTask } |
         ForEach-Object { Start-ScheduledTask -TaskPath $script:TaskPath -TaskName $_.TaskName }
 }
@@ -323,13 +325,24 @@ function Get-SoundText($Status) {
     "$($Status.sound.state) $($Status.sound.error)".Trim()
 }
 
+# What the service says about the switch of the wall: what it shows, or why it cannot; 'missing'
+# until it answers. '' without sources for the wall.
+function Get-WallText($Status) {
+    if (-not $Status.PSObject.Properties['wall'] -or -not $Status.wall) { return '' }
+    foreach ($text in $Status.wall.shows, $Status.wall.error) {
+        if ($text) { return "$text" }
+    }
+    'missing'
+}
+
 # Whether somebody has turned it off, which lasts over an update. Older versions are always on.
 function Test-IsOff($Status) {
     [bool]$Status.PSObject.Properties['state'] -and $Status.state -eq 'off'
 }
 
-# Waits until the service answers with this version, draws and knows whether the ears run, which
-# it does after two seconds; while it is off, the answer is enough. Returns its state.
+# Waits until the service answers with this version, has heard from the switch of the wall, draws
+# and knows whether the ears run, which it does after two seconds; while it is off, it does not
+# draw or listen. Returns its state.
 function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
     $uri = "http://127.0.0.1:$(Get-ServicePort $Root)/api/status"
     $end = (Get-Date).AddSeconds($WaitS)
@@ -338,9 +351,11 @@ function Wait-WallSongs([string]$Root, [string]$Version, [int]$WaitS = 60) {
         try {
             $status = Invoke-RestMethod -Uri $uri -TimeoutSec 3
             $sound = Get-SoundText $status
+            $wall = Get-WallText $status
             $works = $status.engine.state -eq 'drawing' -and $sound -ne 'starting'
-            if ($status.version -eq $Version -and ($works -or (Test-IsOff $status))) { return $status }
-            $last = "version $($status.version), engine $($status.engine.state) $($status.engine.error), sound $sound"
+            $works = $wall -ne 'missing' -and ($works -or (Test-IsOff $status))
+            if ($status.version -eq $Version -and $works) { return $status }
+            $last = "version $($status.version), engine $($status.engine.state) $($status.engine.error), sound $sound, wall $wall"
         } catch {
             $last = $_.Exception.Message
         }
@@ -373,10 +388,13 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
         Write-InstallLog $Root "the installation of $version failed: $($_.Exception.Message)"
         if ($previous -and (Test-Path (Join-Path $Root "app\$previous\wall-songs.exe"))) {
             Write-InstallLog $Root "going back to $previous"
-            Stop-WallSongs $Root
-            Install-Ears -Source (Join-Path $Root "app\$previous") -Root $Root
-            Register-Version -Root $Root -Version $previous -User $User
-            Start-WallSongs
+            try {
+                Stop-WallSongs $Root
+                Install-Ears -Source (Join-Path $Root "app\$previous") -Root $Root
+                Register-Version -Root $Root -Version $previous -User $User
+            } finally {
+                Start-WallSongs
+            }
         }
         throw
     }
@@ -384,7 +402,7 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
     if (Test-IsOff $status) {
         Write-InstallLog $Root "$version is off, as it was before"
     } else {
-        Write-InstallLog $Root "$version draws on $($status.engine.adapter); NDI $($status.output.name): $($status.output.state) $($status.output.error); sound: $(Get-SoundText $status)"
+        Write-InstallLog $Root "$version draws on $($status.engine.adapter); NDI $($status.output.name): $($status.output.state) $($status.output.error); sound: $(Get-SoundText $status); wall: $(Get-WallText $status)"
     }
     $status
 }

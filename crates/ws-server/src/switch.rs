@@ -95,7 +95,7 @@ impl Switch {
     /// What others than the work need from the configuration.
     fn known(&self, config: &Config) {
         self.service.name(config.machine.clone());
-        self.board.wall.is_there(config.wall.is_some());
+        self.board.wall.sources(config.names());
     }
 
     pub fn root(&self) -> &Path {
@@ -205,10 +205,14 @@ impl Switch {
         self.alone(|mut work| async move {
             let root = switch.root.clone();
             let (now, config) = aside(move || change(&root, body, &is_for, from)).await?;
-            switch.known(&config);
             let other = work.as_ref().is_some_and(|w| differs(w.config(), &config));
-            if other || switch.is_missing(&work) {
+            let other = other || switch.is_missing(&work);
+            if other {
+                // The wall leaves the streams by the names that they have now.
                 switch.halt(&mut work).await;
+            }
+            switch.known(&config);
+            if other {
                 let started = switch.start(&mut work, config).await;
                 started.map_err(Refused::Failed)?;
             }

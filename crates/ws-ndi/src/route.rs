@@ -3,6 +3,7 @@
 //! they go on when it ends.
 
 use crate::name::beside;
+use crate::ports::Apart;
 use crate::stream::{NdiError, start};
 use grafton_ndi::routing::{Router, RouterOptions};
 use grafton_ndi::{Ndi, Source};
@@ -15,10 +16,16 @@ pub struct Route {
 }
 
 impl Route {
-    /// Makes the source `name` that points to the source `to` of this computer. The runtime is
-    /// `library` when given, otherwise the installed one.
-    pub fn open(name: &str, to: &str, library: Option<&Path>) -> Result<Route, NdiError> {
+    /// Makes the source `name` that points to the source `to` of this computer. Its receivers
+    /// find it at `port` again. The runtime is `library` when given, otherwise the installed one.
+    pub fn open(
+        name: &str,
+        port: u16,
+        to: &str,
+        library: Option<&Path>,
+    ) -> Result<Route, NdiError> {
         let (ndi, _): (Ndi, _) = start(library)?;
+        let _apart = Apart::before(port);
         let open = |source| NdiError::Open {
             name: name.into(),
             source,

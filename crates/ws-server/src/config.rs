@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use ws_api::DEFAULT_PORT;
-use ws_wire::wall::Sources;
+use ws_wire::wall::{Names, Sources};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -216,6 +216,14 @@ impl Config {
     pub fn load(root: &Path) -> Result<Config, String> {
         let (_, config) = Config::written(root)?;
         Ok(config.seen_from(root))
+    }
+
+    /// What the switch of the wall has to know.
+    pub fn names(&self) -> Option<Names> {
+        let behind = !self.backgrounds.folders.is_empty();
+        let behind = behind.then(|| self.backgrounds.name.clone());
+        let wall = self.wall.clone()?;
+        Some(wall.names(self.ndi.name.clone(), behind, self.ndi.runtime.clone()))
     }
 
     /// The text of the file and what it says, with its paths as they stand there.

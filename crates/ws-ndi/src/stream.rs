@@ -1,6 +1,7 @@
 //! One NDI source. The NDI runtime is loaded when the first stream opens; nothing of NDI is
 //! needed to build wall-songs or to start it.
 
+use crate::ports;
 use grafton_ndi::{
     BorrowedVideoFrame, FrameRate, Ndi, PixelFormat, Runtime, RuntimeOptions, Sender, SenderOptions,
 };
@@ -69,6 +70,7 @@ impl Stream {
         let options = SenderOptions::new(name)
             .clock_video(false)
             .clock_audio(false);
+        let _turn = ports::turn();
         let sender = Sender::new(&ndi, &options).map_err(open)?;
         Ok(Stream {
             sender,

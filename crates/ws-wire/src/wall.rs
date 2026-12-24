@@ -3,6 +3,7 @@
 //! connection; one that only hangs is found by its silence.
 
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::time::Duration;
 use ws_api::Show;
 
@@ -35,10 +36,53 @@ impl Default for Sources {
     }
 }
 
+/// All that the switch has to know of a configuration, each time first the texts and then what is
+/// behind them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Names {
+    pub wall: [String; 2],
+    pub resolume: [String; 2],
+    pub ours: [String; 2],
+    /// The library of the NDI runtime when it is not where its installer puts it.
+    pub runtime: Option<PathBuf>,
+}
+
+impl Names {
+    pub fn of(&self, show: Show) -> &[String; 2] {
+        match show {
+            Show::Resolume => &self.resolume,
+            Show::WallSongs => &self.ours,
+        }
+    }
+}
+
+impl Sources {
+    /// `background` is `None` when wall-songs has no stream behind the texts: then that of
+    /// Resolume stays.
+    pub fn names(
+        self,
+        texts: String,
+        background: Option<String>,
+        runtime: Option<PathBuf>,
+    ) -> Names {
+        let background = background.unwrap_or_else(|| self.resolume_background.clone());
+        Names {
+            wall: [self.texts, self.background],
+            resolume: [self.resolume_texts, self.resolume_background],
+            ours: [texts, background],
+            runtime,
+        }
+    }
+}
+
 /// From the service.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Order {
     pub show: Show,
+    /// Those that the service works with: what somebody writes into the file counts for both
+    /// programs at the same time. `None` when it knows of no sources, also because the file is
+    /// broken.
+    pub names: Option<Names>,
 }
 
 /// From the switch.
@@ -69,5 +113,17 @@ mod tests {
         ];
         assert_eq!(names, ["A", "B", "C", "D"]);
         assert!(toml::from_str::<Sources>("text = \"A\"").is_err());
+    }
+
+    #[test]
+    fn without_a_stream_of_ours_that_of_resolume_stays_behind_the_texts() {
+        let names = |behind: Option<&str>| {
+            Sources::default().names("TXT".into(), behind.map(Into::into), None)
+        };
+        let both = names(Some("BG"));
+        assert_eq!(both.wall, ["WALL TXT", "WALL BG"]);
+        assert_eq!(both.of(Show::Resolume), &["Arena - TXT", "Arena - BG"]);
+        assert_eq!(both.of(Show::WallSongs), &["TXT", "BG"]);
+        assert_eq!(names(None).of(Show::WallSongs), &["TXT", "Arena - BG"]);
     }
 }

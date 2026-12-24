@@ -11,7 +11,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{WebSocketStream, tungstenite};
 use tracing::{info, warn};
 use ws_api::Show;
-use ws_wire::wall::{EVERY, Order, PATH, SILENCE};
+use ws_wire::wall::{EVERY, PATH, SILENCE};
 
 /// Windows takes two seconds to say that nobody is at a port. The sources are made only when it
 /// is known where they point, so this is also how long they are missing at the start.
@@ -23,7 +23,7 @@ type Socket = WebSocketStream<TcpStream>;
 /// Does what the service says for as long as it is there, and shows Resolume without it.
 pub async fn follow<P: Points>(wall: &mut Wall<P>) -> Infallible {
     loop {
-        wall.read();
+        wall.look();
         let lost = match timeout(PATIENCE, connect(wall.port)).await {
             Ok(Ok(socket)) => {
                 info!("the service is there");
@@ -59,9 +59,9 @@ async fn talk<P: Points>(mut socket: Socket, wall: &mut Wall<P>) -> String {
                 heard = Instant::now();
                 match message {
                     Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
-                        Ok(Order { show }) => {
+                        Ok(order) => {
                             let before = wall.shows();
-                            wall.show(show);
+                            wall.obey(order);
                             if wall.shows() != before {
                                 info!(shows = ?wall.shows(), "the wall");
                             }
@@ -77,7 +77,6 @@ async fn talk<P: Points>(mut socket: Socket, wall: &mut Wall<P>) -> String {
                 if heard.elapsed() > SILENCE {
                     return "it is silent".into();
                 }
-                wall.read();
             }
         }
         let told = match serde_json::to_string(&wall.told()) {
@@ -93,10 +92,10 @@ async fn talk<P: Points>(mut socket: Socket, wall: &mut Wall<P>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wall::tests::{Fake, Folder, log};
+    use crate::wall::tests::{self, Fake, Folder, log};
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_async;
-    use ws_wire::wall::Told;
+    use ws_wire::wall::{Sources, Told};
 
     /// A service that does what the test says, and the switch beside it.
     struct Service {
@@ -120,7 +119,8 @@ mod tests {
     }
 
     async fn order(socket: &mut Socket, show: Show) {
-        let text = serde_json::to_string(&Order { show }).unwrap();
+        let order = tests::order(show, Sources::default(), "TXT");
+        let text = serde_json::to_string(&order).unwrap();
         socket.send(Message::text(text)).await.unwrap();
     }
 
@@ -213,10 +213,10 @@ mod tests {
         let waited = timeout(PATIENCE + AGAIN, follow(&mut wall)).await;
         assert!(waited.is_err());
         assert_eq!(log(), ["open Arena - TXT, Arena - BG"]);
-        // A changed configuration is taken over, a broken one is not.
-        root.config("[wall]\nresolume_texts = \"A\"\n[backgrounds]\nfolders = [\"x\"]");
+        // The next connection goes where the file says.
+        root.config("[wall]\nresolume_texts = \"A\"");
         let _ = timeout(PATIENCE + AGAIN, follow(&mut wall)).await;
-        assert_eq!(log()[1..], ["closed", "open A, Arena - BG"]);
+        assert_eq!(log().len(), 1, "nobody has said that it counts already");
         assert_eq!(wall.port, ws_api::DEFAULT_PORT);
     }
 }

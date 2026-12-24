@@ -274,9 +274,10 @@ Describe 'Wait-WallSongs' {
             if ($Sound) { $status.sound = @{ state = $Sound; error = $null } }
             $global:answers.Enqueue(($status | ConvertTo-Json | ConvertFrom-Json))
         }
-        function Add-Switched([string]$Version, [string]$State) {
+        function Add-Switched([string]$Version, [string]$State, $Wall = $null) {
             $nothing = @{ state = 'starting'; error = $null }
             $status = @{ version = $Version; state = $State; engine = $nothing; sound = $nothing }
+            if ($Wall) { $status.wall = $Wall }
             $global:answers.Enqueue(($status | ConvertTo-Json | ConvertFrom-Json))
         }
     }
@@ -293,6 +294,15 @@ Describe 'Wait-WallSongs' {
         $status = Wait-WallSongs -Root $root -Version '1.2.3'
         "$($status.version) $($status.state)" | Should -Be '1.2.3 off'
         $global:answers.Count | Should -Be 0
+    }
+    It 'waits for the switch of the wall, whether it works or says why not' {
+        foreach ($said in @{ shows = 'resolume'; error = $null }, @{ shows = $null; error = 'no NDI' }) {
+            Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null }
+            Add-Switched '1.2.3' 'off' $said
+            $text = Get-WallText (Wait-WallSongs -Root $root -Version '1.2.3')
+            $text | Should -Be "$($said.shows)$($said.error)"
+            $global:answers.Count | Should -Be 0
+        }
     }
     It 'does not ask a version from before the ears about them' {
         Add-Answer ''
@@ -319,6 +329,21 @@ Describe 'Install-WallSongs' {
         Set-Content (Join-Path $bundle 'wall-songs-ears.exe') 'x'
         { Install-WallSongs -Source $bundle -Root $root -User 'x' } | Should -Throw '*has no wall-songs-switch.exe*'
         { Install-WallSongs -Source (Join-Path $root 'app\0.1.0') -Root $root -User 'x' } | Should -Throw 'far enough'
+    }
+    It 'starts what was stopped when even the way back fails' {
+        $root = Join-Path $TestDrive 'stuck'
+        $source = Join-Path $TestDrive 'stuck new'
+        New-Item -ItemType Directory -Force $source, (Join-Path $root 'app\0.1.0') | Out-Null
+        foreach ($exe in 'wall-songs.exe', 'wall-songs-ears.exe', 'wall-songs-switch.exe', 'wall-songs-tray.exe') {
+            Set-Content (Join-Path $source $exe) 'new'
+        }
+        Set-Content (Join-Path $root 'app\0.1.0\wall-songs.exe') 'old'
+        Set-Content (Join-Path $root 'current.txt') '0.1.0' -NoNewline
+        Mock -ModuleName WallSongs.Install Get-ExeVersion { '0.2.0' }
+        Mock -ModuleName WallSongs.Install Stop-WallSongs { throw 'it does not end' }
+        Mock -ModuleName WallSongs.Install Start-WallSongs {}
+        { Install-WallSongs -Source $source -Root $root -User $env:USERNAME } | Should -Throw 'it does not end'
+        Should -Invoke -ModuleName WallSongs.Install Start-WallSongs -Times 1 -Exactly
     }
     It 'goes back to the version before when the new one does not draw' {
         $root = Join-Path $TestDrive 'back'

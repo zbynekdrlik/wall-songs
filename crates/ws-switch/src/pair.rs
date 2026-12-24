@@ -1,8 +1,9 @@
 //! The two sources as they are in NDI. Everything about them that needs no NDI is in
 //! [`wall`](crate::wall).
 
-use crate::wall::{Names, Points};
-use ws_ndi::{Apart, Route};
+use crate::wall::Points;
+use ws_ndi::Route;
+use ws_wire::wall::Names;
 
 /// Where the receivers find them again after every start. They lie apart, because Linux keeps a
 /// port for a minute after its program has ended.
@@ -13,10 +14,7 @@ pub struct Pair([Route; 2]);
 impl Pair {
     pub fn open(names: &Names, to: &[String; 2]) -> Result<Pair, String> {
         let library = names.runtime.as_deref();
-        let open = |i: usize| {
-            let _apart = Apart::before(PORTS[i]);
-            Route::open(&names.wall[i], &to[i], library)
-        };
+        let open = |i: usize| Route::open(&names.wall[i], PORTS[i], &to[i], library);
         let pair = open(0).and_then(|texts| Ok(Pair([texts, open(1)?])));
         pair.map_err(|e| e.to_string())
     }

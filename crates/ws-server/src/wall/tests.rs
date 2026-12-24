@@ -15,19 +15,23 @@ fn told(shows: Show) -> Option<Told> {
     })
 }
 
+fn names(texts: &str) -> Option<Names> {
+    Some(ws_wire::wall::Sources::default().names(texts.into(), None, None))
+}
+
 #[test]
 fn the_wall_gets_wall_songs_when_somebody_wants_it_and_it_goes_out_steadily() {
     let wall = Wall::default();
     let start = Instant::now();
     let order = |seconds: f64, goes_out| {
         wall.look(goes_out, start + Duration::from_secs_f64(seconds));
-        *wall.order.borrow()
+        wall.order.borrow().show
     };
     assert_eq!(order(0.0, true), Show::Resolume);
     assert_eq!(order(20.0, true), Show::Resolume, "nobody wants it");
     let wish = |show, seconds| {
         wall.wish(Wish { show }, start + Duration::from_secs(seconds));
-        *wall.order.borrow()
+        wall.order.borrow().show
     };
     // It has gone out for long enough before the tap.
     assert_eq!(wish(Show::WallSongs, 21), Show::WallSongs);
@@ -55,7 +59,7 @@ fn the_page_knows_what_is_wished_for_and_what_is_shown() {
     };
     wall.wish(wish, start);
     assert!(!page.has_changed().unwrap(), "there are no sources");
-    wall.is_there(true);
+    wall.sources(names("TXT"));
     assert!(page.has_changed().unwrap());
     let now = |page: &mut watch::Receiver<Option<ws_api::Wall>>| {
         page.borrow_and_update().clone().unwrap()
@@ -113,7 +117,7 @@ fn the_wish_lasts_in_a_file() {
 #[tokio::test(start_paused = true)]
 async fn the_streams_end_after_the_wall_has_left_them() {
     let wall = Arc::new(Wall::default());
-    wall.is_there(true);
+    wall.sources(names("TXT"));
     let start = Instant::now();
     let show = Show::WallSongs;
     wall.wish(Wish { show }, start);
@@ -125,7 +129,7 @@ async fn the_streams_end_after_the_wall_has_left_them() {
         let (wall, mut order) = (wall.clone(), wall.order.subscribe());
         async move {
             order
-                .wait_for(|show| *show == Show::Resolume)
+                .wait_for(|order| order.show == Show::Resolume)
                 .await
                 .unwrap();
             tokio::time::sleep(LEAVE / 2).await;
@@ -159,11 +163,20 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 impl Site {
     async fn new(name: &str) -> Site {
+        Site::asked_from(name, None).await
+    }
+
+    /// Everybody who asks seems to come from there.
+    async fn asked_from(name: &str, from: Option<&str>) -> Site {
         let root = Folder::new(name);
         let board = Arc::new(Board::default());
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let web = router(board.clone(), root.0.clone());
+        let mut web = router(board.clone(), root.0.clone());
+        if let Some(from) = from {
+            let from: SocketAddr = from.parse().unwrap();
+            web = web.layer(axum::Extension(ConnectInfo(from)));
+        }
         let web = web.into_make_service_with_connect_info::<SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, web).await });
         Site { board, root, port }
@@ -176,10 +189,15 @@ impl Site {
 
     async fn ask(&self, what: &str, body: &Value, more: &str) -> (u16, String) {
         let mut connection = TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
+        let host = if more.contains("Host: ") {
+            ""
+        } else {
+            "Host: x\r\n"
+        };
         let body = body.to_string();
         let length = body.len();
         let question = format!(
-            "{what} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{more}\
+            "{what} HTTP/1.1\r\n{host}Connection: close, upgrade\r\n{more}\
              Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
         );
         connection.write_all(question.as_bytes()).await.unwrap();
@@ -206,7 +224,8 @@ impl Site {
 async fn order(switch: &mut Socket) -> (Show, Duration) {
     let before = Instant::now();
     let said = switch.next().await.unwrap().unwrap();
-    let Order { show } = serde_json::from_str(said.to_text().unwrap()).unwrap();
+    let Order { show, names: said } = serde_json::from_str(said.to_text().unwrap()).unwrap();
+    assert_eq!(said, names("TXT"), "the switch needs them each time");
     (show, before.elapsed())
 }
 
@@ -233,7 +252,7 @@ async fn a_tap_goes_to_the_switch_and_what_it_shows_comes_back() {
     assert!(code == 400 && why.contains("[wall]"), "{code} {why}");
     assert_eq!(left(&site.root.0), Ok(Wish::default()), "nothing is kept");
 
-    site.board.wall.is_there(true);
+    site.board.wall.sources(names("TXT"));
     let long_ago = Instant::now() - STEADY;
     site.board.wall.look(true, long_ago);
     let mut switch = site.switch().await;
@@ -286,7 +305,7 @@ async fn a_tap_goes_to_the_switch_and_what_it_shows_comes_back() {
 #[tokio::test]
 async fn a_switch_that_is_silent_is_none() {
     let site = Site::new("wall-silent").await;
-    site.board.wall.is_there(true);
+    site.board.wall.sources(names("TXT"));
     let mut switch = site.switch().await;
     says(&mut switch, told(Show::Resolume)).await;
     until(|| site.wall().shows.is_some()).await;
@@ -303,7 +322,7 @@ async fn a_switch_that_is_silent_is_none() {
 #[tokio::test]
 async fn neither_a_foreign_page_nor_another_computer_switches_the_wall() {
     let site = Site::new("wall-foreign").await;
-    site.board.wall.is_there(true);
+    site.board.wall.sources(names("TXT"));
     let ours = json!({ "show": "wall-songs" });
     let from = "Origin: https://elsewhere.example.org\r\n";
     assert_eq!(site.choose(&ours, from).await.0, 403);
@@ -318,8 +337,54 @@ async fn neither_a_foreign_page_nor_another_computer_switches_the_wall() {
         assert_eq!(site.choose(&wrong, "").await.0, 422, "{wrong}");
     }
     assert_eq!(site.wall().wish, Show::WallSongs);
-    assert!(is_here(&"127.0.0.1:9".parse().unwrap()));
-    assert!(!is_here(&"10.0.0.7:9".parse().unwrap()));
+    let socket = "Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+                  Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+    let near = Site::asked_from("wall-near", Some("127.0.0.1:9")).await;
+    let far = Site::asked_from("wall-far", Some("10.0.0.7:9")).await;
+    for (what, more) in [
+        ("POST /api/wall/leave", ""),
+        (&*format!("GET {PATH}"), socket),
+    ] {
+        let public = format!("Host: songs.example.org\r\n{more}");
+        assert_eq!(far.ask(what, &ours, more).await.0, 403, "{what}");
+        assert_eq!(near.ask(what, &ours, &public).await.0, 404, "{what}");
+    }
+    assert_eq!(near.ask("POST /api/wall/leave", &ours, "").await.0, 204);
+    // Whoever holds the tablet is on another computer.
+    far.board.wall.sources(names("TXT"));
+    assert_eq!(far.choose(&ours, "").await.0, 202);
+}
+
+#[tokio::test]
+async fn the_wall_follows_a_tap_that_cannot_be_written_down() {
+    let site = Site::new("wall-full").await;
+    site.board.wall.sources(names("TXT"));
+    site.board.wall.look(true, Instant::now() - STEADY);
+    let ours = json!({ "show": "wall-songs" });
+    assert_eq!(site.choose(&ours, "").await.0, 202);
+    assert_eq!(site.board.wall.order.borrow().show, Show::WallSongs);
+    std::fs::remove_file(site.root.0.join(FILE)).unwrap();
+    std::fs::create_dir_all(site.root.0.join(FILE).join("x")).unwrap();
+    let (code, why) = site.choose(&json!({ "show": "resolume" }), "").await;
+    assert!(
+        code == 500 && why.contains("not after a restart"),
+        "{code} {why}"
+    );
+    assert_eq!(site.board.wall.order.borrow().show, Show::Resolume);
+}
+
+#[tokio::test]
+async fn of_many_taps_at_once_the_last_one_lasts() {
+    let site = Site::new("wall-many").await;
+    site.board.wall.sources(names("TXT"));
+    let taps = (0..20).map(|i| {
+        let show = if i % 2 == 0 { "wall-songs" } else { "resolume" };
+        let site = &site;
+        async move { site.choose(&json!({ "show": show }), "").await.0 }
+    });
+    let codes = futures_util::future::join_all(taps).await;
+    assert_eq!(codes, [202; 20]);
+    assert_eq!(left(&site.root.0), Ok(site.board.wall.wished()));
 }
 
 #[tokio::test]
@@ -333,7 +398,7 @@ async fn the_wish_of_before_the_start_counts_and_the_streams_are_watched() {
     )
     .unwrap();
     let board = Board::default();
-    board.wall.is_there(true);
+    board.wall.sources(names("TXT"));
     let since = || board.wall.state.lock().unwrap().since;
     let watch = async {
         until(|| board.status().wall.unwrap().wish == Show::WallSongs).await;

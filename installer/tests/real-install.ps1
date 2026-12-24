@@ -91,6 +91,8 @@ try {
     Assert (@(Get-Process -Name 'wall-songs').Count -eq 1) 'installed over a running engine, one engine runs'
     Assert (@(Get-Process -Name 'wall-songs-ears').Count -eq 1) 'and one pair of ears'
     Assert (@(Get-Process -Name 'wall-songs-switch').Count -eq 1) 'and one switch'
+    $log = Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log' | Get-Content -Raw
+    Assert ("$log" -match 'somebody is about to end this program') 'the wall was left before'
 } finally {
     Get-ChildItem (Join-Path $root 'logs') -File -ErrorAction SilentlyContinue | ForEach-Object {
         Write-Host "--- $($_.Name)"

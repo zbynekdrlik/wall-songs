@@ -25,7 +25,7 @@ use tokio::time::{interval, timeout};
 use tracing::{info, warn};
 use ws_api::Show;
 use ws_wire::file::replace;
-use ws_wire::wall::{EVERY, Order, PATH, SILENCE, Told};
+use ws_wire::wall::{EVERY, Names, Order, PATH, SILENCE, Told};
 
 /// The streams have to go out for so long without a break before the wall gets them. So a
 /// program that fails again and again does not make the wall jump.
@@ -60,8 +60,8 @@ fn keep_wish(root: &Path, wish: Wish) -> Result<(), String> {
 
 #[derive(Debug, Clone, Default)]
 struct State {
-    /// The configuration has sources for the wall.
-    there: bool,
+    /// The sources for the wall in the configuration that is at work.
+    names: Option<Names>,
     wish: Show,
     /// Since when both streams go out without a break.
     since: Option<Instant>,
@@ -82,7 +82,7 @@ impl State {
 
     fn page(&self) -> Option<ws_api::Wall> {
         let told = self.told.clone().unwrap_or_default();
-        self.there.then(|| ws_api::Wall {
+        self.names.as_ref().map(|_| ws_api::Wall {
             wish: self.wish,
             waits: self.wish != self.order,
             shows: told.shows,
@@ -96,7 +96,7 @@ impl State {
 #[derive(Debug, Default)]
 pub struct Wall {
     state: Mutex<State>,
-    order: watch::Sender<Show>,
+    order: watch::Sender<Order>,
     page: watch::Sender<Option<ws_api::Wall>>,
 }
 
@@ -109,13 +109,19 @@ impl Wall {
         if state.order != before {
             info!(show = ?state.order, wish = ?state.wish, "the wall");
         }
-        set(&self.order, state.order);
+        let (show, names) = (state.order, state.names.clone());
+        set(&self.order, Order { show, names });
         set(&self.page, state.page());
     }
 
-    /// Whether the configuration has sources for the wall.
-    pub fn is_there(&self, there: bool) {
-        self.change(Instant::now(), |state| state.there = there);
+    /// The sources that the configuration has for the wall.
+    pub fn sources(&self, names: Option<Names>) {
+        self.change(Instant::now(), |state| state.names = names);
+    }
+
+    fn wished(&self) -> Wish {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        Wish { show: state.wish }
     }
 
     fn wish(&self, wish: Wish, now: Instant) {
@@ -179,10 +185,16 @@ pub async fn keep(board: &Board, root: &Path) -> Infallible {
 struct Ways {
     board: Arc<Board>,
     root: Arc<PathBuf>,
+    /// One choice is written after the other.
+    writes: Arc<tokio::sync::Mutex<()>>,
 }
 
 pub fn router(board: Arc<Board>, root: PathBuf) -> Router {
-    let root = Arc::new(root);
+    let ways = Ways {
+        board,
+        root: Arc::new(root),
+        writes: Arc::default(),
+    };
     Router::new()
         // Who switches is on this computer.
         .route(PATH, get(meet))
@@ -190,25 +202,29 @@ pub fn router(board: Arc<Board>, root: PathBuf) -> Router {
         .route_layer(from_fn(at_home))
         .route("/api/wall", put(choose))
         .route_layer(from_fn(only_our_pages))
-        .with_state(Ways { board, root })
+        .with_state(ways)
 }
 
 /// The state of the wall after it.
 async fn choose(
-    Shared(Ways { board, root }): Shared<Ways>,
+    Shared(ways): Shared<Ways>,
     ConnectInfo(from): ConnectInfo<SocketAddr>,
     Json(wish): Json<Wish>,
 ) -> Result<Response, Refused> {
-    if board.wall.page().borrow().is_none() {
+    let wall = &ways.board.wall;
+    if wall.page().borrow().is_none() {
         let why = "the configuration has no sources for the wall: [wall]";
         return Err(Refused::Wrong(why.into()));
     }
+    info!(show = ?wish.show, %from, "somebody chose what the wall shows");
+    // The wall comes first: a full disk must not keep a program on it.
+    wall.wish(wish, Instant::now());
+    let _turn = ways.writes.lock().await;
+    let (root, wish) = (ways.root.clone(), wall.wished());
     let kept = spawn_blocking(move || keep_wish(&root, wish)).await;
     let kept = kept.map_err(|e| e.to_string()).flatten();
-    kept.map_err(Refused::Failed)?;
-    info!(show = ?wish.show, %from, "somebody chose what the wall shows");
-    board.wall.wish(wish, Instant::now());
-    let wall = board.wall.page().borrow().clone();
+    kept.map_err(|e| Refused::Failed(format!("the wall follows, but not after a restart: {e}")))?;
+    let wall = wall.page().borrow().clone();
     Ok((StatusCode::ACCEPTED, Json(wall)).into_response())
 }
 
@@ -225,6 +241,7 @@ async fn leave(
     if !is_here(&from) {
         return StatusCode::FORBIDDEN;
     }
+    info!("somebody is about to end this program, the wall leaves its streams");
     board.wall.leave().await;
     StatusCode::NO_CONTENT
 }
@@ -273,8 +290,8 @@ async fn lead(mut socket: WebSocket, wall: &Wall) -> String {
                 continue;
             }
         }
-        let show = *order.borrow_and_update();
-        let order = match serde_json::to_string(&Order { show }) {
+        let text = serde_json::to_string(&*order.borrow_and_update());
+        let order = match text {
             Ok(order) => order,
             Err(e) => return e.to_string(),
         };

@@ -47,7 +47,9 @@ pub fn main(name: &str, work: impl FnOnce(&Path) -> Result<(), String>) -> ExitC
 
 /// Holds the file until it is dropped or the program `name` ends; `Err` while another one has it.
 pub fn alone(name: &str, path: &Path) -> Result<File, String> {
-    let file = File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Somebody else may have started it once, and then the file is theirs: reading is enough.
+    let file = File::create(path).or_else(|e| File::open(path).map_err(|_| e));
+    let file = file.map_err(|e| format!("{}: {e}", path.display()))?;
     file.try_lock().map_err(|e| {
         let path = path.display();
         format!("{name} is running already, or {path} cannot be locked: {e}")
@@ -83,6 +85,18 @@ mod tests {
         assert!(second.contains("x is running already"), "{second}");
         drop(first);
         assert!(alone("x", &path).is_ok(), "the first one has ended");
+        let mut rights = std::fs::metadata(&path).unwrap().permissions();
+        rights.set_readonly(true);
+        std::fs::set_permissions(&path, rights.clone()).unwrap();
+        let theirs = alone("x", &path).expect("a file of somebody else");
+        assert!(alone("x", &path).is_err());
+        drop(theirs);
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "it is deleted at once"
+        )]
+        rights.set_readonly(false);
+        std::fs::set_permissions(&path, rights).unwrap();
         std::fs::remove_file(&path).unwrap();
         let nowhere = alone("x", &path.join("file")).unwrap_err();
         assert!(
