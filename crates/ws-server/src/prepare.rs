@@ -12,8 +12,12 @@ use crate::backcloth::Band;
 use crate::bench::{Behind, Bench, Film, OFF, Phrase, alone, parse};
 use crate::board::Board;
 use crate::change::{self, apply, track};
+use crate::choices::Choose;
+use crate::first::{self, First};
+use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::library::{Library, Listed};
 use crate::show;
+use crate::texts::{BPM, key_of};
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderName, StatusCode, header};
@@ -22,12 +26,13 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
+use std::time::Instant;
 use tracing::info;
 use ws_api::prepare::{
-    self as api, Alone, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion, Question,
-    Shape, Songs, Spot, Used, film as names,
+    self as api, Alone, Begin, Draft, ELSEWHERE, Feel, File, Kind, Lit, Looked, Loops, Motion,
+    Question, Shape, Songs, Spot, Used, film as names,
 };
-use ws_api::{PowerState, Readiness};
+use ws_api::{ChosenBy, PowerState, Readiness};
 use ws_model::{
     Background, Block, Blocks, Colour, Colours, Drawing, Light, Over, Song, Theme, Track, What,
 };
@@ -87,12 +92,17 @@ impl IntoResponse for Refused {
 struct Shared {
     board: Arc<Board>,
     bench: Arc<Bench>,
+    inlet: Inlet,
 }
 
-pub fn router(board: Arc<Board>, bench: Arc<Bench>) -> Router {
+/// `inlet` gets what is taken back of the choices of the operator.
+pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
     Router::new()
         .route("/api/prepare/songs", get(songs))
-        .route("/api/prepare/songs/{number}", get(song).put(save))
+        .route(
+            "/api/prepare/songs/{number}",
+            get(song).put(save).post(begin),
+        )
         .route("/api/prepare/songs/{number}/look", post(look))
         .route("/api/prepare/songs/{number}/film", post(film))
         .route("/api/prepare/film", post(film_behind))
@@ -100,7 +110,11 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>) -> Router {
         .route("/api/prepare/loops/{name}", get(small))
         .route("/api/prepare/drawings/{name}", get(drawing))
         .merge(looks::router())
-        .with_state(Shared { board, bench })
+        .with_state(Shared {
+            board,
+            bench,
+            inlet,
+        })
 }
 
 /// Files and the graphics card take their time: not on the threads of the page.
@@ -274,6 +288,61 @@ async fn save(
     Ok(Json(saved.await?))
 }
 
+/// The first version of a song of the event. The page says from what, so that no other web site can
+/// ask for it.
+async fn begin(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+    Json(Begin::Slides): Json<Begin>,
+) -> Result<(StatusCode, Json<api::Song>), Refused> {
+    let known = shared.board.event(|desk| {
+        let slides = desk.presentation(number)?.clone();
+        let song = desk
+            .told()
+            .songs
+            .iter()
+            .find(|song| song.number == number)?;
+        let first = First {
+            number,
+            title: song.title.clone(),
+            bpm: song.bpm.unwrap_or(BPM),
+            slides: slides.pages.iter().map(|page| page.text.clone()).collect(),
+        };
+        Some((slides, first))
+    });
+    let unknown = || format!("nobody knows slides of song {number} in the next event");
+    let (slides, first) = known.ok_or_else(unknown)?;
+    let song = key_of(&slides);
+    let begun = work(shared.bench, move |bench| {
+        let choices = bench.choices();
+        let mut chosen = ChosenBy::Nobody;
+        let written = bench.rewrite(|library| {
+            let saved = library.path_of(number);
+            let saved = saved
+                .map(|_| bench.read_of(library, number, 0))
+                .transpose()?;
+            let (motion, by) = library.moves_of(&choices, &slides);
+            chosen = by;
+            first::text(saved.as_deref(), &first, motion)?.ok_or(Refused::Stale)
+        })?;
+        info!(?written, ?chosen, "a song was begun from its slides");
+        Ok((told(bench, number, false)?, chosen))
+    });
+    let (begun, chosen) = begun.await?;
+    // A type for this very song would go before its phrases. They have it in the file now.
+    if chosen == ChosenBy::Song {
+        let choose = Choose {
+            song: Some(song),
+            name: None,
+        };
+        (shared.inlet)(Arrived {
+            at: Instant::now(),
+            input: Input::Tap(Tap::Type(choose)),
+        });
+    }
+    Ok((StatusCode::CREATED, Json(begun)))
+}
+
 fn sheet(film: Option<Film>) -> Response {
     let Some(film) = film else {
         return StatusCode::NO_CONTENT.into_response();
@@ -340,7 +409,7 @@ fn changed(
         text = change::backgrounds(&text, backgrounds)?;
     }
     if let Some(look) = &draft.look {
-        text = change::style::song(&text, library.theme(), look)?;
+        text = change::style::song(&text, library.theme(), look, draft.seen.as_ref())?;
     }
     if parse(&text)?.number != number {
         return Err(format!("this is not song {number}").into());

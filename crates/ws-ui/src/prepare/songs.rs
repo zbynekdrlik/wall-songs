@@ -12,6 +12,8 @@ pub struct Row {
     pub readiness: Readiness,
     /// Its file can be read, so it can be opened.
     pub opens: bool,
+    /// It has slides and no phrases: it can begin with those.
+    pub begins: bool,
 }
 
 /// The songs of the event in its order, and the others.
@@ -26,6 +28,7 @@ pub fn lists(songs: &Songs) -> [Vec<Row>; 2] {
         title: song.title.clone(),
         readiness: song.readiness.clone(),
         opens: opens(song.number, &song.readiness),
+        begins: song.readiness == Readiness::Slides,
     });
     let event: Vec<Row> = event.collect();
     let in_event: BTreeSet<u16> = event.iter().map(|row| row.number).collect();
@@ -36,6 +39,8 @@ pub fn lists(songs: &Songs) -> [Vec<Row>; 2] {
         title: file.title.clone().unwrap_or_default(),
         readiness: file.readiness.clone(),
         opens: opens(file.number, &file.readiness),
+        // The service knows the slides of the event.
+        begins: false,
     });
     let others = others.collect();
     [event, others]
@@ -85,6 +90,7 @@ mod tests {
             title: title.into(),
             readiness: readiness.clone(),
             opens,
+            begins: number == 54,
         };
         let event = vec![
             row(900, "Z AbleSetu", &ready, true),

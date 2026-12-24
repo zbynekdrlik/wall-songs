@@ -2,7 +2,9 @@
 //! reaches.
 
 use std::collections::BTreeSet;
-use ws_api::prepare::{EventStyle, Look, Poster, Posters, Property, Style, StyleDraft, Styled};
+use ws_api::prepare::{
+    EventStyle, Look, POSTERS, Poster, Posters, Property, Style, StyleDraft, Styled,
+};
 
 /// The style that is worked on.
 #[derive(Debug, Clone, PartialEq)]
@@ -128,7 +130,7 @@ impl Styling {
                 phrase: *phrase,
             })
         });
-        let phrases: Vec<Poster> = phrases.collect();
+        let phrases: Vec<Poster> = phrases.take(POSTERS).collect();
         (!phrases.is_empty()).then(|| Posters {
             style: self.now.clone(),
             phrases,
@@ -145,7 +147,13 @@ impl Styling {
                 own: place > 0,
             })
         });
-        shown.collect()
+        shown.take(POSTERS).collect()
+    }
+
+    /// There are more of them than are drawn at a time.
+    pub fn is_cut(&self) -> bool {
+        let all = self.told.songs.iter().map(|song| song.shown.len());
+        all.sum::<usize>() > POSTERS
     }
 
     /// Which songs a change of a property reaches.
@@ -279,6 +287,21 @@ mod tests {
         let shown: Vec<_> = shown.iter().map(|s| (s.number, s.own)).collect();
         assert_eq!(shown, [(20, false), (20, true), (143, false)]);
         assert_eq!(Styling::new(EventStyle::default()).question(), None);
+    }
+
+    #[test]
+    fn of_very_many_songs_the_first_ones_are_drawn() {
+        let songs = |count| {
+            let mut told = told();
+            // Two pictures of the first one, and one of each of the others.
+            told.songs.resize(count, told.songs[1].clone());
+            Styling::new(told)
+        };
+        assert!(!songs(POSTERS - 1).is_cut());
+        let many = songs(POSTERS);
+        assert!(many.is_cut());
+        assert_eq!(many.question().unwrap().phrases.len(), POSTERS);
+        assert_eq!(many.shown().len(), POSTERS);
     }
 
     #[test]

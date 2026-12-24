@@ -13,7 +13,7 @@ use ws_model::{LedBy, Part, Phrase, SecondPlace, Song, StylePatch};
 use ws_rig::presenter::Presentation;
 
 /// The tempo of a song that has no file: Presenter does not know any.
-const BPM: f64 = 120.0;
+pub const BPM: f64 = 120.0;
 
 /// The presentations to keep ready and how they move. Their `number` is that of a song of the
 /// band, or `None`: other libraries use the same numbers for other songs.

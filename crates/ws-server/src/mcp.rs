@@ -6,7 +6,7 @@
 //! where they come from (`Origin`), programs do not.
 
 use crate::VERSION;
-use crate::bench::{Behind, Bench, Drawn, OFF, Phrase, Written};
+use crate::bench::{Behind, Bench, Drawn, OFF, Phrase, Written, parse_theme};
 use crate::board::Board;
 use crate::library::SAMPLE_SONG;
 use crate::prepare::looks;
@@ -20,7 +20,7 @@ use rmcp::{ServerHandler, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::Arc;
-use ws_api::prepare::Poster;
+use ws_api::prepare::{POSTERS, Poster};
 use ws_api::{EngineState, EventState, Status};
 use ws_model::{Colours, Drawing, Theme, Track};
 use ws_rig::presenter::Presentation;
@@ -462,9 +462,10 @@ impl Tools {
         let coming = looks::coming(&self.board);
         let work = move |bench: &Bench| {
             let songs = looks::told(bench, &coming, false)?.songs;
-            let phrases: Vec<Poster> = songs.iter().flat_map(looks::posters).collect();
+            let phrases = songs.iter().flat_map(looks::posters).take(POSTERS);
+            let phrases: Vec<Poster> = phrases.collect();
             let theme = |theme: &Theme| match &draft {
-                Some(draft) => Theme::from_toml(draft).map_err(|e| e.to_string()),
+                Some(draft) => parse_theme(draft),
                 None => Ok(theme.clone()),
             };
             let film = looks::drawn(bench, &coming, theme, &phrases, bench.turn(true))?;

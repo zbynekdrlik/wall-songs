@@ -137,6 +137,11 @@ fn follow(table: Table) {
         };
         let signal = control.signal();
         running.set_value(Some(control));
+        // What was wrong before this change need not be wrong any more.
+        let refused = |trouble: &Option<Trouble>| matches!(trouble, Some(Trouble::Refused(_)));
+        if table.trouble.with_untracked(refused) {
+            table.trouble.set(None);
+        }
         let is_newest = move || newest.get_value() == turn;
         let pause = if asked == Some(true) {
             PAUSE
