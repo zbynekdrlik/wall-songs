@@ -324,7 +324,7 @@ pub(crate) fn dated(line: &str, texts: &mut Vec<Presentation>) -> Option<(System
     Some((date.into(), input(what, texts).ok()?))
 }
 
-pub const DAY: Duration = Duration::from_secs(24 * 3600);
+pub const DAY: Duration = Duration::from_hours(24);
 
 /// What wall-songs wrote in `root` on the days of these two moments and on those between them, in
 /// order, and the presentations of the slides. A line that cannot be read is left out: the end of

@@ -233,4 +233,13 @@ mod tests {
         let file = folder.write("file", "");
         assert_eq!(tapes(&file), [], "this cannot be read");
     }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_not_one_that_is_not_there() {
+        let folder = Folder::new("nofolder");
+        let file = folder.write("file", "");
+        assert_eq!(names(&folder.0.join("recordings")).unwrap(), []);
+        assert!(names(&file).is_err());
+        assert_eq!(tapes(&file), []);
+    }
 }

@@ -253,7 +253,8 @@ fn a_phrase_sounds_as_it_did_at_its_place() {
 #[test]
 fn a_phrase_far_in_a_recording_is_heard_after_what_was_before_it() {
     let site = Site::new("far");
-    let notes = "2026-12-22T18:00:00Z 12 4 100\n2026-12-22T18:01:10Z 14 1 100";
+    let notes = "2026-12-22T18:00:00Z 12 4 100\n2026-12-22T18:00:00Z 14 0 100\n\
+                 2026-12-22T18:01:10Z 14 1 100";
     site.folder.write("logs/notes.2026-12-22.txt", notes);
     // Quiet at first; what the hearing gets used to is in the minute before the phrase.
     let mut motions = tone(0.0, 80.0);
@@ -275,6 +276,22 @@ fn a_phrase_far_in_a_recording_is_heard_after_what_was_before_it() {
     for seconds in [0.0, 1.0, 3.9] {
         assert_eq!(played.sounds(seconds)[0], expected.at(60.0 + seconds));
     }
+    // Before the first one there is nothing.
+    let first = site.hear(&song, 0, 0.0).unwrap();
+    assert_eq!(first.wav().unwrap().len(), 44 + 2 * 4 * 48_000);
+}
+
+#[test]
+fn a_song_that_goes_over_midnight_is_known_by_the_notes_of_the_day_before() {
+    let site = Site::new("midnight");
+    let before = "2026-12-22T23:59:50Z 12 4 100";
+    site.folder.write("logs/notes.2026-12-22.txt", before);
+    site.folder
+        .write("logs/notes.2026-12-23.txt", "2026-12-23T00:00:02Z 14 0 100");
+    site.record("23T00-00-00.000000", 5);
+    let takes = site.takes().phrases;
+    assert_eq!(takes[0].places.len(), 1);
+    assert_eq!(takes[0].places[0].second, 12.0);
 }
 
 #[test]
@@ -324,7 +341,7 @@ fn what_cannot_be_heard_has_a_reason() {
     };
     assert_eq!(quiet(0.0), Some(Lack::Silence));
     assert_eq!(quiet(NOTHING * 0.9), Some(Lack::Silence));
-    assert_eq!(quiet(NOTHING * 1.1), None);
+    assert_eq!(quiet(NOTHING), None);
 
     let motions = "recordings/2026-12-22T18-00-00.000000Z.motions.wav";
     std::fs::remove_file(site.folder.0.join(motions)).unwrap();

@@ -31,7 +31,7 @@ use ws_sound::{Excerpt, Recorded};
 /// the mood of the song comes from what was before.
 const BEFORE: f64 = 60.0;
 /// The song that is played when a recording begins was named before that.
-const NAMED: Duration = Duration::from_secs(3600);
+const NAMED: Duration = Duration::from_hours(1);
 /// A sample under this, a thousandth of the loudest, is what an open microphone or a cable gives.
 const NOTHING: f32 = 0.001;
 
@@ -50,9 +50,9 @@ struct Found {
 
 /// The sound from the start of a phrase on, as long as the longest film.
 struct Piece {
-    /// When it begins, and how many seconds of it there were.
+    /// When it begins, and up to which second of the recording there was something to read.
     at: SystemTime,
-    seconds: f64,
+    to: f64,
     /// What drives the motions, with the time before.
     motions: Recorded,
     /// The second of it at which the phrase begins.
@@ -179,11 +179,10 @@ impl Takes {
         let since = |at: SystemTime| at.duration_since(tape.from).unwrap_or_default();
         let from = since(at).as_secs_f64();
         let to = (from + film_seconds(f64::INFINITY)).min(since(tape.to()).as_secs_f64());
-        let seconds = to - from;
         // Whoever wants the same meanwhile waits for it instead of reading it again.
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
         // One that was still being written has more by now.
-        let same = |piece: &&Arc<Piece>| (piece.at, piece.seconds) == (at, seconds);
+        let same = |piece: &&Arc<Piece>| (piece.at, piece.to) == (at, to);
         if let Some(known) = last.as_ref().filter(same) {
             return Ok(known.clone());
         }
@@ -191,13 +190,13 @@ impl Takes {
         let before = tape.cuts(Side::Motions, from - BEFORE, from);
         let piece = Piece {
             at,
-            seconds,
+            to,
             motions: Recorded::of(&tape.cuts(Side::Motions, from - BEFORE, to))?,
             begins: length(&before),
             hall: Excerpt::read(&tape.cuts(Side::Hall, from, to))?,
         };
         let took_ms = begin.elapsed().as_millis();
-        info!(from, seconds, took_ms, "a piece of a recording was heard");
+        info!(from, to, took_ms, "a piece of a recording was heard");
         let piece = Arc::new(piece);
         *last = Some(piece.clone());
         Ok(piece)
