@@ -6,11 +6,11 @@ use ws_api::{Show, Status, Wall};
 /// What the operator has to know before a tap.
 pub fn said(wall: &Wall) -> &'static str {
     match wall.shows {
-        None if wall.direct => "Stena berie Resolume priamo. Prepnúť sa zatiaľ nedá.",
-        None if wall.error.is_some() => "Prepnúť sa teraz nedá. Na stene ostáva to, čo tam je.",
-        None if wall.resolume == Some(false) => {
+        None if wall.resolume == Some(false) && wall.error.is_none() => {
             "Resolume neposiela obraz. Na stene ostáva to, čo tam bolo naposledy."
         }
+        None if wall.direct => "Stena berie Resolume priamo. Prepnúť sa zatiaľ nedá.",
+        None if wall.error.is_some() => "Prepnúť sa teraz nedá. Na stene ostáva to, čo tam je.",
         None => "Prepínač nebeží. Na stene ostáva to, čo tam bolo naposledy.",
         // The lights may take what is behind the texts from there on their own.
         Some(_) if wall.receivers[0] == 0 => {

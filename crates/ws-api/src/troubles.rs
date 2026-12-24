@@ -116,17 +116,17 @@ impl Status {
         let wall = self.wall.as_ref()?;
         let (what, why) = match (&wall.error, wall.shows) {
             (Some(error), _) => ("Prepínač steny nefunguje", Some(error.clone())),
-            (None, None) if wall.direct => {
-                let why =
-                    "prepínač čaká, kým sa jeho výstupy premenujú na Resolume TXT a Resolume BG";
-                ("Stena berie Resolume priamo", Some(why.into()))
-            }
             (None, shows) if wall.resolume == Some(false) => {
                 let why = match shows {
                     Some(Show::WallSongs) => "Keby wall-songs vypadol, stena nemá kam prejsť",
                     _ => "Stena má len posledný obrázok",
                 };
                 ("Resolume neposiela obraz", Some(why.into()))
+            }
+            (None, None) if wall.direct => {
+                let why =
+                    "prepínač čaká, kým sa jeho výstupy premenujú na Resolume TXT a Resolume BG";
+                ("Stena berie Resolume priamo", Some(why.into()))
             }
             (None, None) => ("Prepínač steny nebeží", None),
             (None, Some(_)) if wall.waits => {

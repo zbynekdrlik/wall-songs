@@ -2,6 +2,7 @@
 //! [`wall`](crate::wall).
 
 use crate::wall::{Net, Points};
+use tracing::warn;
 use ws_ndi::{Route, Seen, Sight};
 use ws_wire::wall::Names;
 
@@ -11,21 +12,34 @@ const PORTS: [u16; 2] = [5990, 5995];
 
 /// NDI itself, by the runtime that the names were given with.
 #[derive(Default)]
-pub struct Ndi(Option<Sight>);
+pub struct Ndi {
+    sight: Option<Sight>,
+    /// Why it cannot be told whether pictures come.
+    blind: Option<String>,
+}
 
 impl Net for Ndi {
     type Source = Route;
 
     fn here(&mut self, names: &Names) -> Result<Option<Vec<Seen>>, String> {
-        let sight = match self.0.take() {
+        let sight = match self.sight.take() {
             Some(sight) => sight,
             None => Sight::open(names.runtime.as_deref()).map_err(|e| e.to_string())?,
         };
-        self.0.insert(sight).here().map_err(|e| e.to_string())
+        self.sight.insert(sight).here().map_err(|e| e.to_string())
     }
 
     fn moves(&mut self, sources: [Option<&Seen>; 2]) -> [Option<bool>; 2] {
-        sources.map(|_| None)
+        let Some(sight) = &mut self.sight else {
+            return [None; 2];
+        };
+        let moves = sight.moves(sources).map_err(|e| e.to_string());
+        let blind = moves.as_ref().err().cloned();
+        if blind != self.blind {
+            warn!(error = ?blind, "whether pictures of Resolume come");
+            self.blind = blind;
+        }
+        moves.unwrap_or_default()
     }
 
     fn open(&mut self, names: &Names, which: usize, to: &str) -> Result<Route, String> {

@@ -14,6 +14,7 @@ exclude_globs = [
   "crates/ws-rig/src/link/windows.rs",
   # Needs the NDI runtime, which CI does not have; checked with `watch`.
   "crates/ws-ndi/examples/**",
+  "crates/ws-ndi/src/pulse.rs",
   "crates/ws-ndi/src/route.rs",
   "crates/ws-ndi/src/sight.rs",
   "crates/ws-switch/src/pair.rs",

@@ -57,7 +57,7 @@ The service tells the switch the names, so what somebody writes into the file co
 | `wish` | what somebody chose |
 | `waits` | `true`: chosen is wall-songs, but its streams have not gone out for long enough |
 | `shows` | where the two sources point now; `null` while there are not both of them |
-| `resolume`, `ours` | whether both streams of Resolume and both of wall-songs go out; `null` while nobody can say |
+| `resolume`, `ours` | whether pictures come from both streams of Resolume and from both of wall-songs; `null` while nobody can say. A Resolume that hangs keeps its sources, so the switch takes their pictures in the smallest size of NDI and says `false` when none has come for 3 seconds |
 | `direct` | `true`: Resolume has a name of the wall, so the wall takes it directly and there is nothing to switch |
 | `receivers` | how many take the texts and what is behind them from there, as NDI counts them: one on the same PC may count as two. `[0, 0]`: the wall does not use the switch |
 | `error` | why there are no sources |

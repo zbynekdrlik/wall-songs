@@ -22,8 +22,8 @@ pub struct Wall {
     /// Where the two sources point now. `None` while the program that makes them does not run or
     /// cannot make them.
     pub shows: Option<Show>,
-    /// Whether each program sends both of its streams, so that nobody taps a dark wall; `None`
-    /// when nobody can say.
+    /// Whether pictures of both streams of each program come, so that nobody taps a dark wall or a
+    /// picture that stands still; `None` when nobody can say.
     pub resolume: Option<bool>,
     pub ours: Option<bool>,
     /// The wall takes Resolume itself and not the switch, because Resolume has a name that the

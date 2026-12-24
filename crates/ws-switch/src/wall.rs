@@ -177,6 +177,19 @@ impl<S: Points> Half<S> {
     }
 }
 
+fn named<'a>(here: &'a [Seen], name: &'a str) -> impl Iterator<Item = &'a Seen> {
+    here.iter().filter(move |seen| seen.name == name)
+}
+
+/// Whether pictures of both come; one that is not there needs no look.
+fn goes_on(moves: [Option<bool>; 2], sources: [Option<&Seen>; 2]) -> Option<bool> {
+    let moves = [0, 1].map(|i| sources[i].map_or(Some(false), |_| moves[i]));
+    match moves.contains(&Some(false)) {
+        true => Some(false),
+        false => (!moves.contains(&None)).then_some(true),
+    }
+}
+
 /// NDI gives a name on one computer only once, to whoever is first. Resolume had those of the
 /// wall before, so a switch that takes them too early leaves it without. That is why each source
 /// is there only while Resolume is seen under the other name, or while wall-songs is on the wall.
@@ -195,7 +208,7 @@ pub struct Wall<N: Net> {
     shows: Show,
     /// Resolume had its new names when it was seen last.
     renamed: bool,
-    /// Whether both streams of Resolume are there, under whichever name.
+    /// Whether pictures of both streams of Resolume come, under whichever name.
     resolume: Option<bool>,
     /// Somebody else sends under a name of the wall, and that can only be Resolume.
     direct: bool,
@@ -343,21 +356,25 @@ impl<N: Net> Wall<N> {
         // Whose name nobody has, and whose Resolume is there under the new one.
         let (mut free, mut there) = ([false; 2], [false; 2]);
         if let Some(here) = &here {
-            let at = |name: &String| {
-                let seen = here.iter().filter(|seen| seen.name == *name);
-                seen.map(|seen| seen.address.clone()).collect::<Vec<_>>()
-            };
-            let new = names.resolume.each_ref().map(|name| !at(name).is_empty());
+            let at = |name| named(here, name);
+            let mut sends = names.resolume.each_ref().map(|name| at(name).next());
+            let new = sends.map(|seen| seen.is_some());
             let mut direct = [false; 2];
             for (i, half) in self.halves.iter_mut().enumerate() {
-                let at = at(&names.wall[i]);
+                let own = at(&names.wall[i]).map(|seen| seen.address.clone());
+                let own = own.collect::<Vec<_>>();
                 match half.source {
-                    Some(_) if at.is_empty() => {}
-                    Some(_) => half.own = at,
-                    None => direct[i] = at.iter().any(|at| !half.own.contains(at)),
+                    Some(_) if own.is_empty() => {}
+                    Some(_) => half.own = own,
+                    None => {
+                        let other = at(&names.wall[i]).find(|s| !half.own.contains(&s.address));
+                        direct[i] = other.is_some();
+                        sends[i] = other.or(sends[i]);
+                    }
                 }
             }
             self.know(direct, new);
+            self.resolume = goes_on(self.net.moves(sends), sends);
             free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed));
             there = [0, 1].map(|i| !direct[i] && new[i]);
         }
@@ -400,7 +417,6 @@ impl<N: Net> Wall<N> {
 
     /// Under which names Resolume sends: those of the wall, or the new ones.
     fn know(&mut self, direct: [bool; 2], new: [bool; 2]) {
-        self.resolume = Some((0..2).all(|i| direct[i] || new[i]));
         let is_direct = direct.contains(&true);
         if is_direct != self.direct {
             info!(
