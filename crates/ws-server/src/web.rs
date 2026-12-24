@@ -47,13 +47,16 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
     // The bench is the same for both, so that a change by hand and one by an AI are written one
     // after another and the version before is kept each time.
     let prepare = prepare::router(board.clone(), bench.clone(), inlet.clone());
+    let told = Router::new()
+        .route("/api/ws", get(follow))
+        .route("/api/live/ws", get(follow_live))
+        .route_layer(from_fn(only_our_pages));
     Router::new()
         .route_service("/mcp", mcp::service(board.clone(), bench))
         // Only what is above.
         .route_layer(from_fn(at_home))
+        .merge(told)
         .route("/api/status", get(status))
-        .route("/api/ws", get(follow))
-        .route("/api/live/ws", get(follow_live))
         .route("/api/live/tap", post(tap))
         .route("/", get(page))
         .route("/live", get(page))
@@ -114,6 +117,29 @@ pub fn under_our_names(web: Router, public: Option<String>) -> Router {
             (StatusCode::MISDIRECTED_REQUEST, why).into_response()
         }
     }))
+}
+
+/// What a WebSocket tells is for our own pages and for programs. A browser would let any page that
+/// somebody in the hall has open read it, and only says in `Origin` where that page is from.
+async fn only_our_pages(request: Request, next: Next) -> Response {
+    if is_our_page(&request) {
+        return next.run(request).await;
+    }
+    let from = request.headers().get(header::ORIGIN);
+    let path = request.uri().path();
+    warn!(?from, path, "a foreign page wants to listen");
+    (StatusCode::FORBIDDEN, "only our own pages can listen").into_response()
+}
+
+/// Whether the page is from the name that it asks. A program has no page and says nothing.
+fn is_our_page(request: &Request) -> bool {
+    let header = |name| Some(request.headers().get(name)?.to_str().unwrap_or_default());
+    let Some(origin) = header(header::ORIGIN) else {
+        return true;
+    };
+    let page = origin.split_once("://").map(|(_, page)| page);
+    page.zip(header(header::HOST))
+        .is_some_and(|(page, host)| page.eq_ignore_ascii_case(host))
 }
 
 /// The name that somebody asks for.

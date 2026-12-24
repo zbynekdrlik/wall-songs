@@ -43,48 +43,57 @@ pub fn about(work: &Work, seen: Seen, wide: bool) -> Option<About> {
 pub struct Offer {
     pub ideas: Vec<Idea>,
     about: About,
-    /// What was there when the drafts came. Of a new background it is no light at all.
-    before: Made,
-    /// The number of the background that they make.
-    number: u16,
     /// The draft that is taken.
     pub taken: Option<usize>,
+    /// What it has replaced, and nothing that it leaves alone. In the place of a new background
+    /// there was no light at all.
+    before: Made,
+    /// The number of the background that it makes.
+    number: u16,
 }
 
 impl Offer {
     /// `None` when the song is another version than the one that was asked about.
     pub fn new(work: &Work, wish: &Wish, ideas: Ideas) -> Option<Offer> {
-        if work.draft().version != wish.draft.version {
-            return None;
-        }
-        let ideas = ideas.ideas;
-        let number = match wish.about {
-            About::Background(Some(number)) => number,
-            _ => work.free(),
-        };
-        let before = match &wish.about {
-            About::Phrases(_) => {
-                let is_changed = |change: &Change| {
-                    let mut all = ideas.iter().flat_map(changes);
-                    all.any(|one| (one.track, one.number) == (change.track, change.number))
-                };
-                let mut before = work.motions();
-                before.retain(is_changed);
-                Made::Motions(before)
-            }
-            About::Look => Made::Look(work.own_look().clone()),
-            About::Background(_) => {
-                let there = work.background(number).map(|one| one.loops.clone());
-                Made::Background(there.unwrap_or_default())
-            }
-        };
-        Some(Offer {
+        let (now, asked) = (work.draft(), &wish.draft);
+        let is_same = now.version == asked.version && now.before == asked.before;
+        is_same.then(|| Offer {
+            ideas: ideas.ideas,
             about: wish.about.clone(),
-            ideas,
-            before,
-            number,
-            taken: None,
+            ..Offer::default()
         })
+    }
+
+    /// These drafts were made of what `old` has put on the page, for the same wish in other words.
+    /// So the one that is taken stays the first of them, and the way back leads before all.
+    pub fn after(mut self, old: Option<Offer>, work: &Work) -> Offer {
+        let goes_on = |old: &Offer| {
+            // Whoever wants a new background once more wants another one beside it.
+            old.about == self.about && self.about != About::Background(None)
+        };
+        let Some(mut old) = old.filter(goes_on) else {
+            return self;
+        };
+        old.keep(work);
+        let Some(taken) = old.taken.filter(|taken| *taken < old.ideas.len()) else {
+            return self;
+        };
+        let taken = old.ideas.swap_remove(taken);
+        for idea in &mut self.ideas {
+            // The AI does not name a phrase that it leaves as it is on the page.
+            let rest = changes(&taken).iter();
+            let rest = rest.filter(|one| !has(changes(idea), one));
+            let rest: Vec<Change> = rest.cloned().collect();
+            if let Made::Motions(changes) = &mut idea.made {
+                changes.extend(rest);
+            }
+        }
+        self.ideas.insert(0, taken);
+        Offer {
+            ideas: self.ideas,
+            taken: Some(0),
+            ..old
+        }
     }
 
     /// Drafts for one phrase or background are nothing to another one.
@@ -104,18 +113,24 @@ impl Offer {
     /// Takes a draft, or `None` for what was there before all of them. Returns what shows it: the
     /// phrase that is `seen` when the draft changes it, and the background that it makes.
     pub fn take(&mut self, work: &mut Work, idea: Option<usize>, seen: Seen) -> Seen {
-        self.taken = idea;
-        let idea = idea.and_then(|idea| self.ideas.get(idea));
-        match (&self.before, idea.map(|idea| &idea.made)) {
-            (Made::Motions(before), _) => {
-                let changes = idea.map_or(&[][..], changes);
-                let motions = before.iter().map(|before| {
-                    let mut changes = changes.iter();
-                    let this =
-                        |one: &&Change| (one.track, one.number) == (before.track, before.number);
-                    changes.find(this).unwrap_or(before)
-                });
-                work.moves(motions);
+        // A second tap changes nothing: the draft may have been tuned since the first one.
+        if idea != self.taken {
+            self.keep(work);
+            if self.taken.is_some() {
+                put(work, &self.before, self.number);
+            }
+            self.number = match self.about {
+                About::Background(Some(number)) => number,
+                _ => work.free(),
+            };
+            if let Some(idea) = idea.and_then(|idea| self.ideas.get(idea)) {
+                self.before = there(work, &idea.made, self.number);
+                put(work, &idea.made, self.number);
+            }
+            self.taken = idea;
+        }
+        match idea.and_then(|idea| Some(&self.ideas.get(idea)?.made)) {
+            Some(Made::Motions(changes)) => {
                 let places = changes.iter();
                 let mut places = places.filter_map(|one| work.place_of(one.track, one.number));
                 let first = places.clone().next().unwrap_or(seen.place);
@@ -123,19 +138,55 @@ impl Offer {
                 let place = if is_seen { seen.place } else { first };
                 Seen { place, ..seen }
             }
-            (_, Some(Made::Look(look))) | (Made::Look(look), None) => {
-                work.wear(look.clone());
-                seen
-            }
-            (_, Some(Made::Background(lights))) | (Made::Background(lights), None) => {
-                work.light(self.number, lights.clone());
-                let number = self.number;
-                Seen { number, ..seen }
-            }
-            // The service answers with what it was asked for.
-            (_, Some(Made::Motions(_))) => seen,
+            Some(Made::Background(_)) => Seen {
+                number: self.number,
+                ..seen
+            },
+            Some(Made::Look(_)) | None => seen,
         }
     }
+
+    /// The draft that is taken is from now on as it was tuned on the page.
+    fn keep(&mut self, work: &Work) {
+        let taken = self.taken.and_then(|taken| self.ideas.get_mut(taken));
+        if let Some(idea) = taken {
+            let now = there(work, &idea.made, self.number);
+            // Whoever has thrown the background away can still take the draft again.
+            if now != Made::Background(Vec::new()) {
+                idea.made = now;
+            }
+        }
+    }
+}
+
+/// What is on the page where a draft puts something.
+fn there(work: &Work, made: &Made, number: u16) -> Made {
+    match made {
+        Made::Motions(changes) => {
+            let mut motions = work.motions();
+            motions.retain(|one| has(changes, one));
+            Made::Motions(motions)
+        }
+        Made::Look(_) => Made::Look(work.own_look().clone()),
+        Made::Background(_) => {
+            let there = work.background(number).map(|one| one.loops.clone());
+            Made::Background(there.unwrap_or_default())
+        }
+    }
+}
+
+fn put(work: &mut Work, made: &Made, number: u16) {
+    match made {
+        Made::Motions(changes) => work.moves(changes.iter()),
+        Made::Look(look) => work.wear(look.clone()),
+        Made::Background(lights) => work.light(number, lights.clone()),
+    }
+}
+
+/// Whether the phrase of a change is among those of others.
+fn has(changes: &[Change], change: &Change) -> bool {
+    let mut all = changes.iter();
+    all.any(|one| (one.track, one.number) == (change.track, change.number))
 }
 
 /// The motions that a draft changes.
@@ -311,6 +362,58 @@ mod tests {
         assert_eq!(names(&work), ["pop", "rise", "land"]);
         offer.take(&mut work, None, at(0));
         assert_eq!(names(&work), ["rise", "rise", "land"]);
+    }
+
+    #[test]
+    fn a_wish_after_a_draft_goes_on_from_it_and_the_way_back_leads_before_all() {
+        let mut work = work();
+        work.replace(0, 0, "land");
+        let mut first = offer(&work, at(0), true, vec![idea(&[1, 2], "slam")]);
+        let ask = |work: &Work| offer(work, at(0), true, vec![idea(&[2, 3], "drop")]);
+        let new = ask(&work);
+        assert_eq!(new.clone().after(None, &work), new);
+        assert_eq!(
+            new.clone().after(Some(first.clone()), &work),
+            new,
+            "not taken"
+        );
+
+        first.take(&mut work, Some(0), at(0));
+        work.replace(0, 0, "pop");
+        let mut second = ask(&work).after(Some(first), &work);
+        assert_eq!((second.ideas.len(), second.taken), (2, Some(0)));
+        // The first phrase is not named, so it stays as the page had it.
+        second.take(&mut work, Some(1), at(0));
+        assert_eq!(names(&work), ["pop", "drop", "drop"]);
+        second.take(&mut work, Some(0), at(0));
+        assert_eq!(names(&work), ["pop", "slam", "rise"]);
+        second.take(&mut work, None, at(0));
+        assert_eq!(names(&work), ["land", "rise", "rise"]);
+
+        // Drafts of one phrase, or of one background more, have a beginning of their own.
+        second.take(&mut work, Some(0), at(0));
+        let narrow = offer(&work, at(0), false, vec![idea(&[1], "drop")]);
+        assert_eq!(narrow.clone().after(Some(second), &work), narrow);
+        let seen = on(Side::Backgrounds);
+        let stars = || vec![made(Made::Background(vec![lit("stars")]))];
+        let mut one = offer(&work, seen, true, stars());
+        one.take(&mut work, Some(0), seen);
+        let more = offer(&work, seen, true, stars());
+        assert_eq!(more.clone().after(Some(one), &work), more);
+    }
+
+    #[test]
+    fn a_draft_that_was_thrown_away_by_hand_can_be_taken_again() {
+        let mut work = work();
+        let seen = on(Side::Backgrounds);
+        let ideas = ["stars", "waves"].map(|name| made(Made::Background(vec![lit(name)])));
+        let mut offer = offer(&work, seen, true, ideas.into());
+        offer.take(&mut work, Some(0), seen);
+        work.drop_background(1);
+        offer.take(&mut work, Some(1), seen);
+        offer.take(&mut work, Some(0), seen);
+        let there = work.background(1).map(|one| one.loops.clone());
+        assert_eq!(there, Some(vec![lit("stars")]));
     }
 
     #[test]

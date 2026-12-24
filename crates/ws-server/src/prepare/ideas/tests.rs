@@ -102,12 +102,46 @@ fn what_an_ai_writes_is_made_to_fit_the_timeline() {
         delay,
     };
     let made = |strength, speed, delay| {
-        let made = placed(&[], &[&wanted(strength, speed, delay)]).remove(0);
+        let made = placed(&[], &[], &[&wanted(strength, speed, delay)]).remove(0);
         (made.strength, made.speed, made.delay)
     };
     assert_eq!(made(0.333, 1.126, 1.3), (0.33, 1.13, 1.25));
     assert_eq!(made(9.0, 99.0, 99.0), (2.0, 10.0, 32.0));
     assert_eq!(made(-1.0, 0.0, -1.0), (0.0, 0.1, 0.0));
+}
+
+#[test]
+fn an_echo_stays_an_echo_and_a_phrase_does_not_get_too_much() {
+    let has = |was: usize, delay| Used {
+        was: Some(was),
+        name: "land".into(),
+        strength: 1.0,
+        speed: 1.0,
+        delay,
+    };
+    let there = [has(0, 0.0), has(1, 1.3)];
+    let wanted = |name: &str, delay| Wanted {
+        name: name.into(),
+        strength: 1.0,
+        speed: 1.0,
+        delay,
+    };
+    let made = |wanted: &[Wanted]| -> Vec<(Option<usize>, f64)> {
+        let wanted: Vec<&Wanted> = wanted.iter().collect();
+        let made = placed(&there, &there, &wanted);
+        made.iter().map(|one| (one.was, one.delay)).collect()
+    };
+    let echo = || wanted("land", 1.3);
+    assert_eq!(made(&[echo()]), [(Some(1), 1.3)]);
+    let both = [(Some(0), 0.0), (Some(1), 1.3)];
+    assert_eq!(made(&[echo(), wanted("land", 0.0)]), both);
+    assert_eq!(made(&[echo(), wanted("land", 0.0), echo()]), both);
+    let many: Vec<Wanted> = (0..9).map(|n| wanted(&format!("m{n}"), 0.0)).collect();
+    assert_eq!(made(&many).len(), 6);
+    let long: Vec<Used> = (0..8).map(|was| has(was, was as f64)).collect();
+    let same: Vec<Wanted> = (0..8).map(|n| wanted("land", f64::from(n))).collect();
+    let same: Vec<&Wanted> = same.iter().collect();
+    assert_eq!(placed(&long, &long, &same), long);
 }
 
 #[test]

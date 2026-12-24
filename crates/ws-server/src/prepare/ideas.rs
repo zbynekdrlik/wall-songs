@@ -48,7 +48,9 @@ pub async fn ideas(
         })
         .await?
     };
-    info!(song = number, about = ?wish.about, words = wish.words, "an AI is asked for drafts");
+    // Not the words: a wish can hold a line of the song.
+    let letters = wish.words.chars().count();
+    info!(song = number, about = ?wish.about, letters, "an AI is asked for drafts");
     let answer = ask(model, key, question).await.map_err(|why| {
         Refused::Silent(match why {
             Silence::Key => Silent::Key,

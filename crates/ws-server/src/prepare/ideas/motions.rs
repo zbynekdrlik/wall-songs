@@ -98,12 +98,8 @@ fn fits() -> &'static str {
 
 /// A motion as the AI writes it.
 fn written(used: &Used) -> Value {
-    json!({
-        "use": used.name,
-        "strength": used.strength,
-        "speed": used.speed,
-        "delay": used.delay,
-    })
+    let [strength, speed, delay] = seen(used).map(|value| value / 100.0);
+    json!({ "use": used.name, "strength": strength, "speed": speed, "delay": delay })
 }
 
 fn groups(phrases: &[String], motions: &[&str]) -> Value {
@@ -146,14 +142,8 @@ pub fn made(page: &Page, wanted: &[Id], parts: Value) -> Result<Option<Made>, Re
     let about = about(&page.now, wanted);
     let mut changes: Vec<Change> = Vec::new();
     for group in &groups {
-        let mut wanted: Vec<&Wanted> = Vec::new();
-        for motion in &group.motion {
-            let twice = wanted.iter().any(|one| one.name == motion.name);
-            if !twice && known.all().any(|(name, _)| name == motion.name) {
-                wanted.push(motion);
-            }
-        }
-        wanted.truncate(MOTIONS);
+        let is_known = |motion: &&Wanted| known.all().any(|(name, _)| name == motion.name);
+        let wanted: Vec<&Wanted> = group.motion.iter().filter(is_known).collect();
         let named = about.iter();
         for id in named.filter(|id| group.phrases.contains(&name(**id))) {
             let theirs = |song: &Song| {
@@ -163,7 +153,7 @@ pub fn made(page: &Page, wanted: &[Id], parts: Value) -> Result<Option<Made>, Re
             let (Some(old), Some(has)) = (theirs(&page.saved), theirs(&page.now)) else {
                 continue;
             };
-            let new = placed(&old, &wanted);
+            let new = placed(&old, &has, &wanted);
             let (track, number) = *id;
             let there = changes
                 .iter()
@@ -183,35 +173,63 @@ pub fn made(page: &Page, wanted: &[Id], parts: Value) -> Result<Option<Made>, Re
 }
 
 /// The list that is wanted as a change of the one in the file: what is in both stays at its place
-/// there, with everything that the page does not know about it, and what is new comes after.
-pub fn placed(old: &[Used], wanted: &[&Wanted]) -> Vec<Used> {
-    let used = |was: Option<usize>, one: &Wanted| Used {
-        was,
-        name: one.name.clone(),
-        strength: step(one.strength, [0.0, 2.0], 100.0) as f32,
-        speed: step(one.speed, [0.1, 10.0], 100.0),
-        // The timeline has quarters of a beat, too.
-        delay: step(one.delay, [0.0, 32.0], 4.0),
-    };
-    let mut rest = wanted.to_vec();
-    let mut new = Vec::new();
-    for one in old {
-        if let Some(place) = rest.iter().position(|wanted| wanted.name == one.name) {
-            new.push(used(one.was, rest.remove(place)));
+/// there, with everything that the page does not know about it, and what is new comes after. What
+/// is left as it `has` been stays to the last digit; the AI got it in hundredths.
+pub fn placed(old: &[Used], has: &[Used], wanted: &[&Wanted]) -> Vec<Used> {
+    let most = MOTIONS.max(has.len());
+    let (mut old, mut has) = (old.to_vec(), has.to_vec());
+    let mut new: Vec<Used> = Vec::new();
+    for one in wanted {
+        let there = pick(&mut has, one);
+        let is_twice = there.is_none() && new.iter().any(|new| new.name == one.name);
+        if is_twice || new.len() == most {
+            continue;
         }
+        let left = |has: Option<f64>, wanted: f64, other: f64| {
+            let is_left = |has: &f64| hundredths(*has) == hundredths(wanted);
+            has.filter(is_left).unwrap_or(other)
+        };
+        let there = there.as_ref();
+        let strength = step(one.strength, [0.0, 2.0], 100.0);
+        let speed = step(one.speed, [0.1, 10.0], 100.0);
+        // The timeline has quarters of a beat, too.
+        let delay = step(one.delay, [0.0, 32.0], 4.0);
+        new.push(Used {
+            was: pick(&mut old, one).and_then(|old| old.was),
+            name: one.name.clone(),
+            strength: left(there.map(|has| has.strength.into()), one.strength, strength) as f32,
+            speed: left(there.map(|has| has.speed), one.speed, speed),
+            delay: left(there.map(|has| has.delay), one.delay, delay),
+        });
     }
-    new.extend(rest.into_iter().map(|one| used(None, one)));
+    new.sort_by_key(|one| one.was.unwrap_or(usize::MAX));
     new
+}
+
+/// Takes the motion that is wanted out of a list. The same one can be there more than once, as an
+/// echo; then the one with the same values goes first.
+fn pick(list: &mut Vec<Used>, wanted: &Wanted) -> Option<Used> {
+    let named = |one: &Used| one.name == wanted.name;
+    let values = [wanted.strength, wanted.speed, wanted.delay].map(hundredths);
+    let same = list
+        .iter()
+        .position(|one| named(one) && seen(one) == values);
+    let place = same.or_else(|| list.iter().position(named))?;
+    Some(list.remove(place))
+}
+
+fn hundredths(value: f64) -> f64 {
+    (value * 100.0).round()
+}
+
+/// What one sees of a motion beside its name.
+fn seen(one: &Used) -> [f64; 3] {
+    [one.strength.into(), one.speed, one.delay].map(hundredths)
 }
 
 /// Both look the same, wherever they are written.
 pub fn alike(new: &[Used], has: &[Used]) -> bool {
-    let hundredths = |one: &Used| {
-        let all = [one.strength.into(), one.speed, one.delay];
-        all.map(|value: f64| (value * 100.0).round())
-    };
-    let same =
-        |(new, has): (&Used, &Used)| new.name == has.name && hundredths(new) == hundredths(has);
+    let same = |(new, has): (&Used, &Used)| new.name == has.name && seen(new) == seen(has);
     new.len() == has.len() && new.iter().zip(has).all(same)
 }
 

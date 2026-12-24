@@ -152,6 +152,8 @@ fn Offered(desk: Desk, offer: Offer) -> impl IntoView {
                 <button
                     type="button"
                     aria-pressed=(taken == idea).to_string()
+                    // The ones that come are made of what is on the page now.
+                    disabled=desk.drafts.asking
                     on:click=move |_| desk.take(idea)
                 >
                     <strong>{name}</strong>

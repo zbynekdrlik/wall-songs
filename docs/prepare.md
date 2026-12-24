@@ -45,7 +45,9 @@ The newest recording in which the song was played counts, and nobody has to cut 
 
 ## Say how it should feel
 
-With an AI turned on (below), `Ako to má pôsobiť?` stands beside the film. A person taps a feeling, `Pokojnejšie`, `Radostnejšie`, `Silnejšie` or `Tvrdšie`, or writes it in their own words, for the chosen phrase or for the whole song. The answer is three drafts, each with a name and one sentence. A tap puts a draft on the page, and the film shows it; the next one takes its place, and `Pôvodné` brings back what was there before. A draft is a change like one by hand: it can be tuned further, and only `Uložiť` writes it.
+With an AI turned on (below), `Ako to má pôsobiť?` stands beside the film. A person taps a feeling, `Pokojnejšie`, `Radostnejšie`, `Silnejšie` or `Tvrdšie`, or writes it in their own words, for the chosen phrase or for the whole song. The answer is three drafts, each with a name and one sentence. A tap puts a draft on the page, and the film shows it; the next one takes its place, and `Pôvodné` brings back what was there before. A draft is a change like one by hand: it can be tuned further, and only `Uložiť` writes it. What was tuned stays with the draft when another one is tried, and a draft touches nothing beside what it is about.
+
+A wish after a draft was taken goes on from it: `Pokojnejšie`, look, and `Pokojnejšie` once more. The draft that is on the page stays the first of the new ones, and `Pôvodné` leads back before all of them. Only a new background is another one each time.
 
 The same stands on all three sides of the page, and each of them changes only what it is for:
 
@@ -53,10 +55,10 @@ The same stands on all three sides of the page, and each of them changes only wh
 - `Vzhľad`: the font, size, colours and light of the letters in the whole song. What the event holds the same in all songs is not asked for, and what a draft has as the event has it stays with the event.
 - `Pozadia`: a background instead of the chosen one, or a new one, of up to three loops and drawings. The AI does not see the loops: it knows their names, the colour of most of their light and what their name says about their pace. It leaves out a loop that nobody could use.
 
-What the AI writes goes through the same check as a change by hand.
+What the AI writes goes through the same check as a change by hand. What it leaves as it was stays so in the file to the last digit.
 
 - It gets the title, the tempo, the words of all phrases and the wish; for the motions those of the phrases, for the look the colours and fonts, for a background the names of the loops. Only providers that do not keep what they are asked are allowed. No sound, no name of the site and no address goes out.
-- One question at a time, and none without a tap, because each costs money. `the AI answered` in the log says what it `cost` in dollars, and `took_ms`.
+- One question at a time, and none without a tap, because each costs money. `the AI answered` in the log says what it `cost` in dollars, and `took_ms`. The words of a wish are not in the log, because a line of the song can be in them.
 
 **Turn it on.** wall-songs asks through [OpenRouter](https://openrouter.ai) and needs a key of an account there. It goes in over the standard input, like [the token of Cloudflare](https.md#turn-it-on), in a PowerShell of the user under whom wall-songs runs:
 

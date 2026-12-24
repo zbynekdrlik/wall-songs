@@ -317,7 +317,8 @@ fn wish(desk: Desk, number: u16) {
     let Some(wish) = wish.filter(|_| !drafts.asking.get_untracked()) else {
         return;
     };
-    drafts.forget();
+    // The drafts before stay until there are others: the AI may be silent.
+    drafts.silent.set(None);
     drafts.asking.set(true);
     spawn_local(async move {
         let answer = match ask("POST", &address(number, "/ideas"), Some(&wish), None).await {
@@ -325,9 +326,10 @@ fn wish(desk: Desk, number: u16) {
             Err(e) => Err(e),
         };
         let offer = answer.and_then(|ideas| {
+            let old = drafts.offer.get_untracked();
             let offer = desk.work.with_untracked(|work| {
                 let work = work.as_ref()?;
-                Offer::new(work, &wish, ideas)
+                Some(Offer::new(work, &wish, ideas)?.after(old, work))
             });
             offer.ok_or(Trouble::Stale)
         });
