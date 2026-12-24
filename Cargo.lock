@@ -5923,8 +5923,11 @@ name = "ws-ndi"
 version = "0.1.14"
 dependencies = [
  "grafton-ndi",
+ "libloading 0.9.1",
  "png",
  "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

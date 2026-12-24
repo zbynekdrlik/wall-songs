@@ -8,10 +8,18 @@ repository.workspace = true
 
 [dependencies]
 grafton-ndi = "3.1"
+libloading = "0.9"
 thiserror = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 png = "0.18"
+tracing-subscriber = { workspace = true }
+
+# The test of `notes.rs` loads it.
+[[example]]
+name = "teller"
+crate-type = ["cdylib"]
 
 [lints]
 workspace = true
