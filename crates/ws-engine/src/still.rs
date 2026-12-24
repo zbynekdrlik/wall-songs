@@ -19,16 +19,15 @@ impl Still {
 
     /// The same picture on a wall that is black where nothing is drawn.
     pub fn on_black(self) -> Still {
-        let black = Still {
-            rgba: [0, 0, 0, 255].repeat(self.rgba.len() / 4),
-            ..self
-        };
-        self.over(&black)
+        self.laid(std::iter::repeat(&[0, 0, 0, 255]))
     }
 
     /// The same picture over another one of its size that is not transparent.
-    pub fn over(mut self, under: &Still) -> Still {
-        let under = under.rgba.as_chunks::<4>().0.iter();
+    pub fn over(self, under: &Still) -> Still {
+        self.laid(under.rgba.as_chunks().0.iter())
+    }
+
+    fn laid<'a>(mut self, under: impl Iterator<Item = &'a [u8; 4]>) -> Still {
         for (pixel, under) in self.rgba.as_chunks_mut::<4>().0.iter_mut().zip(under) {
             let alpha = u16::from(pixel[3]);
             for (channel, under) in pixel[..3].iter_mut().zip(under) {

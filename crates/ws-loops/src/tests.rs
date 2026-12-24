@@ -4,7 +4,7 @@
 use crate::unpack::{bc1, bc3};
 use crate::write::{Loop, alike, plain, with_head};
 use crate::{Film, Kind, Picture, Player, movie};
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -241,6 +241,21 @@ fn a_damaged_picture_is_told_and_nothing_else_happens() {
     assert!(bc1(&steps(3, &[0, 0]), &mut back[..4]).is_err());
 }
 
+#[test]
+fn a_run_of_whole_blocks_ends_with_the_picture() {
+    let block = [1, 2, 3, 4];
+    // As long as what is left, and longer.
+    for more in [7, 100] {
+        let mut packer = Packer::default();
+        packer.first(&block);
+        packer.step(0);
+        packer.length(more - 1);
+        let mut back = vec![0; 8 * 4];
+        assert_eq!(bc3(&packer.bytes, &mut back), Ok(()), "{more}");
+        assert_eq!(back, block.repeat(8));
+    }
+}
+
 /// A file that is gone at the end of the test.
 struct Temporary(PathBuf);
 
@@ -295,6 +310,31 @@ fn every_picture_of_a_file_is_read_and_then_it_begins_again() {
 }
 
 #[test]
+fn a_loop_with_transparency_is_read() {
+    let words = mixed(16, 4, 3);
+    let film = Loop {
+        size: [16, 16],
+        rate: 25,
+        pictures: vec![
+            with_head(Kind::Bc3, false, &Packer::bc3(&words).bytes),
+            plain(Kind::Bc3, &words),
+            // Not packed, and a block is missing.
+            plain(Kind::Bc3, &words[4..]),
+        ],
+    };
+    let file = Temporary::new("transparent", &film.bytes());
+    let mut film = Film::open(&file.0).unwrap();
+    assert_eq!(film.facts().kind, Kind::Bc3);
+    let mut picture = Picture::default();
+    for number in [0, 1] {
+        film.read(number, &mut picture).unwrap();
+        assert!(picture.words == words, "{number}");
+    }
+    let why = film.read(2, &mut picture).unwrap_err();
+    assert_eq!(why, "picture 2 is damaged");
+}
+
+#[test]
 fn a_file_that_is_no_loop_for_here_is_told_with_its_name() {
     let (film, _) = small();
     let why = |name: &str, bytes: &[u8]| {
@@ -320,6 +360,13 @@ fn a_file_that_is_no_loop_for_here_is_told_with_its_name() {
     let mut wide = film.clone();
     wide.size = [8193, 16];
     assert!(why("wide", &wide.bytes()).ends_with("8193 x 16 points are too many"));
+    let widest = Loop {
+        size: [8192, 16],
+        rate: 25,
+        pictures: vec![plain(Kind::Bc1, &alike([8192, 16], 7))],
+    };
+    let file = Temporary::new("widest", &widest.bytes());
+    assert_eq!(Film::open(&file.0).unwrap().facts().size, [8192, 16]);
     let mut foreign = film;
     foreign.pictures[0][..4].copy_from_slice(b"6CGY");
     assert!(why("packing", &foreign.bytes()).ends_with("nobody here knows"));
@@ -327,11 +374,156 @@ fn a_file_that_is_no_loop_for_here_is_told_with_its_name() {
     assert!(missing.unwrap_err().contains("ws-loops-none.mov: "));
 }
 
+/// Where the head of the file begins.
+fn head_of(bytes: &[u8]) -> usize {
+    bytes.windows(4).rposition(|name| name == b"moov").unwrap() - 4
+}
+
+/// Another number in a table; the first one behind its name is its version.
+fn set(bytes: &mut [u8], table: &[u8; 4], place: usize, value: u32) {
+    let at = bytes.windows(4).rposition(|name| name == table).unwrap();
+    bytes[at + 4 + place * 4..][..4].copy_from_slice(&value.to_be_bytes());
+}
+
+#[test]
+fn the_head_is_found_behind_boxes_of_every_kind() {
+    let bytes = small().0.bytes();
+    let read = |parts: &[&[u8]]| movie::read(&mut Cursor::new(parts.concat()));
+    let (start, head) = bytes.split_at(head_of(&bytes));
+    let inside = &head[8..];
+    let expected = read(&[&bytes]).unwrap();
+    assert_eq!(expected.places.len(), 5);
+    let long = |length: usize| (length as u64).to_be_bytes();
+    let whole: [&[&[u8]]; 4] = [
+        // It goes to the end of the file.
+        &[start, &[0; 4], b"moov", inside],
+        // Its length has 64 bits.
+        &[
+            start,
+            &[0, 0, 0, 1],
+            b"moov",
+            &long(inside.len() + 16),
+            inside,
+        ],
+        // There is an empty box before it, with a length of either kind.
+        &[start, &[0, 0, 0, 8], b"free", head],
+        &[start, &[0, 0, 0, 1], b"free", &long(16), head],
+    ];
+    for parts in whole {
+        assert_eq!(read(parts).as_ref(), Ok(&expected));
+    }
+    // A box is not shorter than its own head.
+    let damaged: [&[&[u8]]; 2] = [
+        &[start, &[0, 0, 0, 7], b"free", head],
+        &[start, &[0, 0, 0, 1], b"free", &long(15), head],
+    ];
+    for parts in damaged {
+        assert!(read(parts).unwrap_err().ends_with("not copied whole"));
+    }
+}
+
+/// A file with nothing but zeros after its first bytes.
+struct Long {
+    bytes: Vec<u8>,
+    length: u64,
+    at: u64,
+}
+
+impl Read for Long {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        let count = (to.len() as u64).min(self.length.saturating_sub(self.at)) as usize;
+        to[..count].fill(0);
+        let rest = self.bytes.get(self.at as usize..).unwrap_or_default();
+        let known = rest.len().min(count);
+        to[..known].copy_from_slice(&rest[..known]);
+        self.at += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for Long {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.at = match to {
+            SeekFrom::Start(at) => at,
+            SeekFrom::End(more) => self.length.saturating_add_signed(more),
+            SeekFrom::Current(more) => self.at.saturating_add_signed(more),
+        };
+        Ok(self.at)
+    }
+}
+
+#[test]
+fn nothing_larger_than_64_megabytes_is_taken_into_the_memory() {
+    const LARGEST: u32 = 64 << 20;
+    let bytes = small().0.bytes();
+    let read = |bytes: Vec<u8>| {
+        let length = 3 * u64::from(LARGEST);
+        movie::read(&mut Long {
+            bytes,
+            length,
+            at: 0,
+        })
+    };
+    let picture = |length: u32| {
+        let mut bytes = bytes.clone();
+        // One picture, whose length is that of all.
+        set(&mut bytes, b"stsz", 1, length);
+        set(&mut bytes, b"stsz", 2, 1);
+        read(bytes)
+    };
+    assert_eq!(picture(LARGEST).unwrap().places[0].1, LARGEST as usize);
+    assert!(picture(LARGEST + 1).is_err());
+    let head = |length: u32| {
+        let mut bytes = bytes.clone();
+        let at = head_of(&bytes);
+        bytes[at..at + 4].copy_from_slice(&(length + 8).to_be_bytes());
+        read(bytes)
+    };
+    assert_eq!(head(LARGEST).unwrap().places.len(), 5);
+    assert!(head(LARGEST + 1).is_err());
+}
+
+#[test]
+fn a_head_that_contradicts_itself_is_told() {
+    let read = |change: &dyn Fn(&mut Vec<u8>)| {
+        let mut bytes = small().0.bytes();
+        change(&mut bytes);
+        movie::read(&mut Cursor::new(bytes))
+    };
+    // Every picture is on for two parts of a second instead of one.
+    assert_eq!(
+        read(&|bytes| set(bytes, b"stts", 3, 2)).unwrap().seconds,
+        0.4
+    );
+    let size = |size: [u32; 2]| {
+        let mut film = small().0;
+        film.size = size;
+        movie::read(&mut Cursor::new(film.bytes()))
+    };
+    for (what, damaged) in [
+        ("a chunk less", read(&|bytes| set(bytes, b"stco", 1, 2))),
+        ("no pictures", read(&|bytes| set(bytes, b"stsz", 2, 0))),
+        (
+            "no pictures of one length",
+            read(&|bytes| {
+                set(bytes, b"stsz", 1, 9);
+                set(bytes, b"stsz", 2, 0);
+            }),
+        ),
+        ("no time", read(&|bytes| set(bytes, b"stts", 2, 0))),
+        ("no clock", read(&|bytes| set(bytes, b"mdhd", 3, 0))),
+        ("no width", size([0, 20])),
+        ("no height", size([24, 0])),
+    ] {
+        assert!(damaged.is_err(), "{what}");
+    }
+}
+
 #[test]
 fn a_damaged_head_never_ends_the_program() {
     let bytes = small().0.bytes();
     let end = bytes.len() as u64;
-    let head = bytes.windows(4).rposition(|name| name == b"moov").unwrap() - 4;
+    let head = head_of(&bytes);
     assert!(movie::read(&mut Cursor::new(&bytes)).is_ok());
     for at in (0..28).chain(head..bytes.len()) {
         assert!(
@@ -413,6 +605,21 @@ fn a_loop_plays_by_the_time_and_goes_round() {
         assert_eq!(number(&player), Some(step % 100));
     }
     assert_eq!((player.missed(), player.trouble()), (0, None));
+}
+
+#[test]
+fn a_loop_that_plays_is_read_ahead() {
+    let file = Temporary::new("ahead", &hundred().bytes());
+    // Four pictures are there without anybody waiting for them. How long it takes until they are
+    // depends on the machine, so it is tried again.
+    until("it is not read ahead", || {
+        let mut player = Player::open(&file.0).unwrap();
+        until("it is never ready", || player.is_ready());
+        player.go(0.0);
+        std::thread::sleep(Duration::from_millis(20));
+        let next = [0.11, 0.21, 0.31, 0.41].map(|seconds| player.go(seconds));
+        next == [true; 4] && number(&player) == Some(4)
+    });
 }
 
 #[test]

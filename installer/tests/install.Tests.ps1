@@ -311,7 +311,8 @@ Describe 'Install-WallSongs' {
         Mock -ModuleName WallSongs.Install Start-WallSongs {}
         Mock -ModuleName WallSongs.Install Register-Version {}
         Mock -ModuleName WallSongs.Install Wait-WallSongs { throw 'it does not draw' }
-        { Install-WallSongs -Source $source -Root $root -User 'x' } | Should -Throw 'it does not draw'
+        # A user of this machine: the folder of the certificate is opened to them.
+        { Install-WallSongs -Source $source -Root $root -User $env:USERNAME } | Should -Throw 'it does not draw'
         Should -Invoke -ModuleName WallSongs.Install Start-WallSongs -Times 2 -Exactly
         Should -Invoke -ModuleName WallSongs.Install Register-Version -Times 1 -Exactly -ParameterFilter { $Version -eq '0.1.0' }
         Get-CurrentVersion $root | Should -Be '0.1.0'

@@ -355,6 +355,14 @@ async fn an_ai_finds_loops_and_looks_at_a_background() {
     film(&folder.join("Glitter Blue - Fast.mov"), [16, 16], &[0x001f]);
     std::fs::write(folder.join("broken.mov"), "nothing").unwrap();
     let films = site.bench.films().clone();
+    // The folder was found and nobody has looked at the files yet.
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    films.look_through(std::slice::from_ref(&folder), &stop);
+    let unseen = site.told("loops", json!({})).await;
+    assert!(
+        unseen.starts_with("3 of 3, nobody has looked at 3 yet\n"),
+        "{unseen}"
+    );
     let running = crate::films::start(vec![folder], films.clone()).unwrap();
     soon(|| {
         let loops = films.loops();
@@ -380,6 +388,9 @@ async fn an_ai_finds_loops_and_looks_at_a_background() {
     assert!(jpeg.starts_with(&[0xff, 0xd8]));
     assert!(text(&shown[2]).starts_with("broken.mov: "));
     assert!(text(&shown[3]).contains("gone.mov: there is no such file"));
+    let many = json!({ "names": vec!["x"; MOST_LOOPS] });
+    let shown = site.call("show_loops", many).await.unwrap();
+    assert_eq!(shown.len(), MOST_LOOPS);
     let too_many = json!({ "names": vec!["x"; MOST_LOOPS + 1] });
     let refused = site.call("show_loops", too_many).await.unwrap_err();
     assert_eq!(refused, "13 loops: up to 12 at a time");
