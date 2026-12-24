@@ -25,7 +25,7 @@ exclude_re = [
   "of_this_pc",
   # Flags that have no bit in common: `|` and `^` are the same.
   "(gpu|letters|mixer|ring).rs.* replace \\| with \\^",
-  "replace \\| with \\^ in points_of",
+  "replace \\| with \\^ in (points_of|average)",
   # At a tie both parabolas give the same distance.
   "replace <= with < in Scan::run",
   # Two strengths that filters made are never equal to the last bit.
@@ -33,6 +33,6 @@ exclude_re = [
   # Only two sizes that are equal to the last bit would tell them apart.
   "layout.rs.* replace > with >= in lay$",
   # Only how often a trouble is written into the log.
-  "in log_notes",
+  "log_notes",
   "player.rs.* delete ! in read",
 ]

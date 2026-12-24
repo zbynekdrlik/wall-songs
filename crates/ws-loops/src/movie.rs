@@ -154,6 +154,13 @@ fn is_beyond(end: u64, count: u32, length: u32) -> bool {
     u64::from(count) * u64::from(length) > end
 }
 
+/// Where a picture ends that can be in a file which ends at `end`.
+fn behind(at: u64, length: u32, end: u64) -> Option<u64> {
+    let length = u64::from(length);
+    let next = at.checked_add(length)?;
+    (next <= end && length <= LARGEST).then_some(next)
+}
+
 fn pictures(media: Bytes, table: Bytes, size: [u32; 2], end: u64) -> Result<Movie, Why> {
     // Every table begins with its version.
     let of = |name| table.inside(name).map(|table| table.skip(4));
@@ -182,10 +189,7 @@ fn pictures(media: Bytes, table: Bytes, size: [u32; 2], end: u64) -> Result<Movi
         let [_, count, _] = groups[known.checked_sub(1).ok_or(CUT)?];
         let mut at = *chunk;
         for length in rest.by_ref().take(count as usize) {
-            let next = at.checked_add(u64::from(*length)).ok_or(CUT)?;
-            if next > end || u64::from(*length) > LARGEST {
-                return Err(CUT);
-            }
+            let next = behind(at, *length, end).ok_or(CUT)?;
             places.push((at, *length as usize));
             at = next;
         }
@@ -221,5 +225,15 @@ mod tests {
         assert!(!is_beyond(15, 3, 5));
         assert!(is_beyond(14, 3, 5));
         assert!(is_beyond(u64::from(u32::MAX), u32::MAX, u32::MAX));
+    }
+
+    #[test]
+    fn a_picture_ends_at_the_latest_with_the_file() {
+        assert_eq!(behind(10, 5, 15), Some(15));
+        assert_eq!(behind(10, 5, 14), None);
+        assert_eq!(behind(u64::MAX, 1, u64::MAX), None);
+        let largest = u32::try_from(LARGEST).unwrap();
+        assert_eq!(behind(0, largest, u64::MAX), Some(LARGEST));
+        assert_eq!(behind(0, largest + 1, u64::MAX), None);
     }
 }
