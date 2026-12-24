@@ -20,7 +20,7 @@ LABEL = "song"
 LACKS = {
     "slides": "it has only the slides of Presenter, all with one type of animation",
     "textless": "it has no text: neither phrases for the notes of Ableton nor slides in Presenter",
-    "deckless": "it has an animated text, but no deck in `decks.toml`, so no note can start it",
+    "deckless": "it has an animated text, but `decks.toml` gives its deck to another song, so no note can start it",
 }
 
 

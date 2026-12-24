@@ -1,6 +1,11 @@
-//! The table that says which song is in which deck of Arena: Ableton's notes know only decks.
+//! Which song is in which deck of Arena: Ableton's notes know only decks. A song is in the deck
+//! after its number; the table has those that are elsewhere.
 
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
+
+/// The decks that a note can ask for.
+const NOTED: RangeInclusive<u16> = 2..=229;
 
 /// Deck -> song number.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -33,9 +38,21 @@ impl Decks {
         self.0.get(&deck).copied()
     }
 
+    /// The song that belongs to a deck without a line.
+    pub fn usual(&self, deck: u16) -> Option<u16> {
+        let is_free = NOTED.contains(&deck) && !self.0.contains_key(&deck);
+        let song = deck.checked_sub(1).filter(|_| is_free)?;
+        (!self.is_named(song)).then_some(song)
+    }
+
     /// Whether a note can ask for this song.
     pub fn has(&self, song: u16) -> bool {
-        self.0.values().any(|known| *known == song)
+        let deck = song.checked_add(1);
+        self.is_named(song) || deck.and_then(|deck| self.usual(deck)) == Some(song)
+    }
+
+    fn is_named(&self, song: u16) -> bool {
+        self.0.values().any(|named| *named == song)
     }
 }
 
@@ -50,8 +67,25 @@ mod tests {
         assert_eq!(decks.song(7), Some(54));
         assert_eq!(decks.song(54), None);
         assert!(decks.has(900) && decks.has(54));
-        assert!(!decks.has(6), "this is a deck");
         assert_eq!(Decks::parse("").unwrap(), Decks::default());
+    }
+
+    #[test]
+    fn a_song_without_a_line_is_in_the_deck_after_its_number() {
+        let decks = Decks::parse("6 = 900\n7 = 54\n").unwrap();
+        assert_eq!(decks.usual(168), Some(167));
+        assert!(decks.has(167));
+        // Song 54 is in deck 7, so nobody knows what is in the deck where it would be.
+        assert_eq!(decks.usual(55), None);
+        // Another song has the deck of song 5, and no note can ask for it.
+        assert_eq!(decks.usual(6), None);
+        assert!(!decks.has(5));
+        // The first and the last note.
+        let none = Decks::default();
+        let songs = [0, 1, 2, 229, 230].map(|deck| none.usual(deck));
+        assert_eq!(songs, [None, None, Some(1), Some(228), None]);
+        let can = [0, 1, 228, 229, u16::MAX].map(|song| none.has(song));
+        assert_eq!(can, [false, true, true, false, false]);
     }
 
     #[test]

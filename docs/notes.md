@@ -19,12 +19,14 @@ Channels count from 1, notes from 0. The number of a phrase is the `number` in i
 
 Note 99 on channels 14 and 9 is no phrase: in Arena it brings that track to the front. Ableton sends it with every phrase; here a phrase does that by itself.
 
-Which song is in which deck is written in `decks.toml`, in the folder with `config.toml`:
+A song is in the deck after its number: the note of deck 168 asks for song 167, once that song has a file or slides here. Only a song that is in another deck has a line in `decks.toml`, in the folder with `config.toml`:
 
 ```toml
 6 = 900
 7 = 901
 ```
+
+When a number is left out in Arena, its decks go on without a gap and every song after it is one deck lower. Each of them needs a line then: without it the note of a song would ask for the one before. An empty deck in place of the missing number keeps the rule.
 
 - The note of a song shows nothing yet: the picture is empty until its first phrase. The same song again changes nothing.
 - A phrase starts at the moment its note arrived. The same phrase again starts from its beginning.

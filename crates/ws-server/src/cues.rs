@@ -164,7 +164,7 @@ enum Named {
 impl Named {
     fn number(&self, index: &Index) -> Option<u16> {
         match self {
-            Named::Deck(deck) => index.decks.song(*deck),
+            Named::Deck(deck) => index.song_in(*deck),
             Named::Presentation { number, .. } => *number,
         }
     }

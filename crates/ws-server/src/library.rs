@@ -149,6 +149,18 @@ impl Index {
         })
     }
 
+    /// The song that the note of a deck asks for. Without a line in the table it has to be a song
+    /// that is here: for one that is not, the slide that is on counts at once.
+    pub fn song_in(&self, deck: u16) -> Option<u16> {
+        let mut texts = self.texts.values();
+        let mut is_here = |song: &u16| {
+            let is_it = |text: &InPresenter| text.presentation.number == Some(*song);
+            self.songs.contains_key(song) || texts.any(is_it)
+        };
+        let usual = || self.decks.usual(deck).filter(&mut is_here);
+        self.decks.song(deck).or_else(usual)
+    }
+
     pub fn has_phrases(&self, number: u16) -> bool {
         self.songs.get(&number).is_some_and(|song| song.has_phrases)
     }
@@ -979,6 +991,22 @@ pub(crate) mod tests {
         assert_eq!(songs, [Some(900), Some(901), None]);
         assert!(refused(&mut library, Want::Unknown).contains("not known"));
         assert!(library.song(&Want::Alone).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_new_song_needs_no_line_for_its_deck() {
+        let root = Root::with_songs("new-song");
+        root.write("songs/167.toml", &song(167, "c"));
+        let mut library = root.open(&Config::default());
+        library.set_texts(&Texts {
+            live: Some(presentation("p", Some(163), &["Haj"])),
+            ..Texts::default()
+        });
+        let index = library.index();
+        // One has a file and the other one only slides. Of song 168 there is nothing here.
+        let songs = [168, 164, 169].map(|deck| index.song_in(deck));
+        assert_eq!(songs, [Some(167), Some(163), None]);
+        assert_eq!(index.song_in(6), Some(900), "a line goes before the rule");
     }
 
     #[test]
