@@ -118,25 +118,21 @@ fn the_whole_page_is_there_under_the_public_name_and_the_tools_for_an_ai_are_not
     assert_eq!(site.ask("GET", "/api/status", "songs.lan", "").0, 200);
 
     // A page of somebody else asks under our name, and says in `Origin` where it comes from. The
-    // browser would let it read what comes over a WebSocket.
-    for (origin, code) in [
-        ("https://elsewhere.example.org", 403),
-        ("null", 403),
-        ("https://songs.lan:1", 403),
-        ("http://Songs.lan", 200),
+    // browser would let it read what comes over a WebSocket, and nothing else.
+    for (origin, is_ours) in [
+        ("https://elsewhere.example.org", false),
+        ("null", false),
+        ("https://songs.lan:1", false),
+        ("http://Songs.lan", true),
     ] {
-        let host = format!("songs.lan\r\nOrigin: {origin}");
-        assert_eq!(
-            site.ask("GET", "/api/status", &host, "").0,
-            code,
-            "{origin}"
-        );
         let host = format!(
-            "{host}\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+            "songs.lan\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=="
         );
-        let told = site.ask("GET", "/api/live/ws", &host, "").0;
-        assert_eq!(told == 403, code == 403, "{origin}: {told}");
+        for path in ["/api/ws", "/api/live/ws"] {
+            let told = site.ask("GET", path, &host, "").0;
+            assert_eq!(told != 403, is_ours, "{origin} {path}: {told}");
+        }
     }
 
     let url = format!("wss://{NAME}/api/ws");
