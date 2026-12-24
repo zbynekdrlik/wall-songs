@@ -102,6 +102,17 @@ async fn the_page_tells_why_it_does_not_start_now() {
     assert!(error.contains("fps = 0"), "{error}");
 }
 
+#[tokio::test]
+async fn the_switch_of_the_wall_hears_what_the_next_try_starts_with() {
+    let root = without_logs("names");
+    let switch = switch(&root);
+    switch.turn(PowerState::On, FROM).await.unwrap_err();
+    assert_eq!(switch.board.status().wall, None);
+    root.write("config.toml", "[wall]");
+    let _ = tokio::time::timeout(AGAIN + Duration::from_secs(3), switch.mend()).await;
+    assert!(switch.board.status().wall.is_some());
+}
+
 #[test]
 fn the_picture_begins_again_only_for_what_it_depends_on() {
     let now = Config::default();
@@ -123,6 +134,7 @@ fn the_picture_begins_again_only_for_what_it_depends_on() {
         name: "songs.example.org".into(),
         port: 443,
     });
+    new.wall = Some(ws_wire::wall::Sources::default());
     assert!(!differs(&now, &new));
     new.midi.port = "x".into();
     assert!(differs(&now, &new));

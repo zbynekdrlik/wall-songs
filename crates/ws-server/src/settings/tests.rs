@@ -9,7 +9,7 @@ fn full() -> Config {
                 [sound]\ndevice = \"wall\"\ninterface = \"Dante\"\nslot = 3\n\
                 [ableset]\nurl = \"http://ableset\"\n[presenter]\nurl = \"http://presenter\"\n\
                 [machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]\n\
-                [tls]\nname = \"songs.example.org\"";
+                [tls]\nname = \"songs.example.org\"\n[wall]";
     Config::parse(text).unwrap()
 }
 
@@ -75,7 +75,7 @@ fn the_schema_has_the_keys_and_the_defaults_of_the_configuration() {
 
     // The values without a file, and those of a part that is not there at first.
     let mut usual = json_of(&Config::default());
-    for part in ["sound", "machine", "tls"] {
+    for part in ["sound", "machine", "tls", "wall"] {
         assert_eq!(schema["properties"][part]["default"], usual[part]);
         assert_eq!(usual[part], Value::Null, "{part}");
         assert_eq!(
@@ -86,7 +86,9 @@ fn the_schema_has_the_keys_and_the_defaults_of_the_configuration() {
     let least = json!({ "device": "wall", "interface": "Dante" });
     let sound: ws_wire::Settings = serde_json::from_value(least.clone()).unwrap();
     usual["sound"] = serde_json::to_value(sound).unwrap();
-    usual["tls"] = json_of(&full())["tls"].clone();
+    for part in ["tls", "wall"] {
+        usual[part] = json_of(&full())[part].clone();
+    }
     for (path, leaf) in &leaves {
         match leaf.get("default") {
             Some(default) => assert_eq!(default, at(&mut usual, path), "{path:?}"),

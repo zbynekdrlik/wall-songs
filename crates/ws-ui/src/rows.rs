@@ -2,7 +2,7 @@
 
 use ws_api::{
     Asks, Backgrounds, LastNote, Lead, Link, LinkState, Midi, MidiState, Output, Presenter,
-    PresenterState, Songs, Sound, SoundState, Spread, Status, Tempo,
+    PresenterState, Show, Songs, Sound, SoundState, Spread, Status, Tempo, Wall,
 };
 
 /// Name and value of every line of the table.
@@ -72,6 +72,9 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
             ("Vynechané z pozadí", missed),
         ]);
     }
+    if let Some(wall) = &status.wall {
+        rows.push(("Na stene", on_the_wall(wall)));
+    }
     if let Some(link) = &status.midi.link {
         rows.insert(5, ("Počítač s Abletonom", computer(link)));
     }
@@ -82,6 +85,16 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
         rows.insert(2, ("Chybné súbory", status.songs.broken.join("\n")));
     }
     rows
+}
+
+fn on_the_wall(wall: &Wall) -> String {
+    let shows = match wall.shows {
+        Some(Show::Resolume) => "Resolume",
+        Some(Show::WallSongs) => "wall-songs",
+        None => return "nevie sa, prepínač nebeží".into(),
+    };
+    let [texts, behind] = wall.receivers;
+    format!("{shows}, prijímače textu: {texts}, pozadia: {behind}")
 }
 
 fn background(behind: &Backgrounds) -> String {
@@ -331,6 +344,30 @@ mod tests {
         behind.loops = vec!["a.mov".into(), "b.mov".into()];
         status.backgrounds = Some(behind);
         assert_eq!(value(&status, "Pozadie"), "2 skladby 900: a.mov + b.mov");
+    }
+
+    #[test]
+    fn what_the_wall_shows_is_there_when_it_can_be_switched() {
+        let mut status = status();
+        assert!(rows(&status).iter().all(|(name, _)| *name != "Na stene"));
+        for (shows, text) in [
+            (None, "nevie sa, prepínač nebeží"),
+            (
+                Some(Show::Resolume),
+                "Resolume, prijímače textu: 2, pozadia: 1",
+            ),
+            (
+                Some(Show::WallSongs),
+                "wall-songs, prijímače textu: 2, pozadia: 1",
+            ),
+        ] {
+            status.wall = Some(Wall {
+                shows,
+                receivers: [2, 1],
+                ..Wall::default()
+            });
+            assert_eq!(value(&status, "Na stene"), text);
+        }
     }
 
     #[test]

@@ -92,6 +92,12 @@ impl Switch {
         })
     }
 
+    /// What others than the work need from the configuration.
+    fn known(&self, config: &Config) {
+        self.service.name(config.machine.clone());
+        self.board.wall.sources(config.names());
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -103,6 +109,7 @@ impl Switch {
     /// The program starts: on or off as it was left. What is played from files is always on:
     /// somebody wants to see it now.
     pub async fn begin(&self, config: Config) -> Result<(), String> {
+        self.known(&config);
         let mut work = self.work.lock().await;
         let left = match self.files {
             Some(_) => Ok(PowerState::On),
@@ -136,7 +143,10 @@ impl Switch {
             let root = self.root.clone();
             let loaded = spawn_blocking(move || Config::load(&root)).await;
             let started = match loaded.map_err(|e| e.to_string()).flatten() {
-                Ok(config) => self.start(&mut work, config).await,
+                Ok(config) => {
+                    self.known(&config);
+                    self.start(&mut work, config).await
+                }
                 Err(e) => Err(self.broken(e)),
             };
             match started {
@@ -153,10 +163,7 @@ impl Switch {
 
     /// The program ends; the state stays as it is.
     pub async fn end(&self) {
-        let work = self.work.lock().await.take();
-        if let Some(work) = work {
-            work.stop().await;
-        }
+        self.halt(&mut *self.work.lock().await).await;
     }
 
     /// Turns it on or off.
@@ -175,7 +182,7 @@ impl Switch {
             let config = config.await?;
             info!(state = to.name(), %from, "wall-songs is switched");
             if let Some(config) = config {
-                switch.service.name(config.machine.clone());
+                switch.known(&config);
                 switch.bench(to).await;
                 let started = switch.start(&mut work, config).await;
                 started.map_err(Refused::Failed)?;
@@ -201,10 +208,14 @@ impl Switch {
         self.alone(|mut work| async move {
             let root = switch.root.clone();
             let (now, config) = aside(move || change(&root, body, &is_for, from)).await?;
-            switch.service.name(config.machine.clone());
             let other = work.as_ref().is_some_and(|w| differs(w.config(), &config));
-            if other || switch.is_missing(&work) {
+            let other = other || switch.is_missing(&work);
+            if other {
+                // The wall leaves the streams by the names that they have now.
                 switch.halt(&mut work).await;
+            }
+            switch.known(&config);
+            if other {
                 let started = switch.start(&mut work, config).await;
                 started.map_err(Refused::Failed)?;
             }
@@ -266,6 +277,7 @@ impl Switch {
     async fn halt(&self, work: &mut Option<Work>) {
         *self.way.lock().unwrap_or_else(PoisonError::into_inner) = None;
         if let Some(work) = work.take() {
+            self.board.wall.leave().await;
             work.stop().await;
         }
     }
@@ -322,13 +334,15 @@ fn change(
     Ok((now, Config::load(root).map_err(Refused::Failed)?))
 }
 
-/// Whether the work has to start again. The program that listens reads its part itself, and how
-/// this computer and its page are called has nothing to do with the picture.
+/// Whether the work has to start again. The programs that listen and that switch the wall read
+/// their parts themselves, and how this computer and its page are called has nothing to do with
+/// the picture.
 fn differs(now: &Config, new: &Config) -> bool {
     let same = Config {
         sound: now.sound.clone(),
         machine: now.machine.clone(),
         tls: now.tls.clone(),
+        wall: now.wall.clone(),
         ..new.clone()
     };
     same != *now

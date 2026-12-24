@@ -50,6 +50,7 @@ pub mod tempo;
 mod testing;
 pub mod texts;
 pub mod times;
+pub mod wall;
 pub mod web;
 pub mod words;
 pub mod work;

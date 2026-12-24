@@ -11,7 +11,7 @@
 | `health` | the weight of the worst trouble, `ok` without one |
 | `problems` | every trouble in one Slovak sentence, the worst first |
 
-The same comes every second over the websocket `/api/ws`. All other keys are its own state (`engine`, `output`, `backgrounds`, `midi`, `sound`, `presenter`, `songs`, `event`, and `https` for the page under its public name, [`https.md`](https.md)). How the settings are read and changed is in [`settings.md`](settings.md).
+The same comes every second over the websocket `/api/ws`, and at once when something changes on the wall. All other keys are its own state (`engine`, `output`, `backgrounds`, `midi`, `sound`, `presenter`, `songs`, `event`, `https` for the page under its public name, [`https.md`](https.md), and `wall` for what the wall shows, [`wall.md`](wall.md)). How the settings are read and changed is in [`settings.md`](settings.md).
 
 ## Troubles
 
@@ -25,6 +25,7 @@ While it is off, there is none: somebody wanted that.
 | `bad` | the MIDI port of the notes is not there |
 | `bad` | the computer that sends the notes is not connected |
 | `warn` | it is just starting; that lasts at least the 10 seconds until the rate of the pictures is known |
+| `warn` | somebody chose wall-songs for the wall and it is not fit for it, or the switch of the wall does not work ([`wall.md`](wall.md)) |
 | `warn` | nobody can say whether that computer is connected: somebody is, over that port, but the name cannot be looked up |
 | `warn` | Presenter does not answer |
 | `warn` | a song of the nearest event would have no text |

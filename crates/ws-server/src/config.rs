@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use ws_api::DEFAULT_PORT;
+use ws_wire::wall::{Names, Sources};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -30,6 +31,9 @@ pub struct Config {
     pub ai: AiConfig,
     /// The public name of the page. Without it the page is served only over plain HTTP.
     pub tls: Option<TlsConfig>,
+    /// The sources that the wall takes, for the program that switches it. The service only has to
+    /// know whether there are any.
+    pub wall: Option<Sources>,
     /// The song that plays by itself until the first note.
     pub song: Option<PathBuf>,
     /// The style of the event; without it `themes/event.toml`, and the built-in one as long as
@@ -153,6 +157,7 @@ impl Default for Config {
             machine: None,
             ai: AiConfig::default(),
             tls: None,
+            wall: None,
             song: None,
             theme: None,
         }
@@ -211,6 +216,14 @@ impl Config {
     pub fn load(root: &Path) -> Result<Config, String> {
         let (_, config) = Config::written(root)?;
         Ok(config.seen_from(root))
+    }
+
+    /// What the switch of the wall has to know.
+    pub fn names(&self) -> Option<Names> {
+        let behind = !self.backgrounds.folders.is_empty();
+        let behind = behind.then(|| self.backgrounds.name.clone());
+        let wall = self.wall.clone()?;
+        Some(wall.names(self.ndi.name.clone(), behind, self.ndi.runtime.clone()))
     }
 
     /// The text of the file and what it says, with its paths as they stand there.
@@ -285,6 +298,9 @@ impl Config {
                 return Err("tls.port: the page over plain HTTP has this port".into());
             }
         }
+        if let Some(wall) = &self.wall {
+            check_wall(wall, [&self.ndi.name, &self.backgrounds.name])?;
+        }
         let addresses = [
             ("ableset.url", &self.ableset.url),
             ("presenter.url", &self.presenter.url),
@@ -311,6 +327,27 @@ fn check(machine: &Machine) -> Result<(), String> {
             return Err(format!(
                 "addresses: {address:?} is no address in the rig, like 10.0.0.7"
             ));
+        }
+    }
+    Ok(())
+}
+
+/// The two sources of the wall point to the others, so their names have to be new: NDI would
+/// give a second source with the same name another one, and the wall would look for it in vain.
+fn check_wall(wall: &Sources, ours: [&String; 2]) -> Result<(), String> {
+    let named = [
+        ("texts", &wall.texts),
+        ("background", &wall.background),
+        ("resolume_texts", &wall.resolume_texts),
+        ("resolume_background", &wall.resolume_background),
+    ];
+    for (i, (key, name)) in named.into_iter().enumerate() {
+        if name.trim().is_empty() {
+            return Err(format!("wall.{key}: the source has no name"));
+        }
+        let before = named[..i].iter().map(|(_, name)| *name);
+        if before.chain(ours).any(|other| other == name) {
+            return Err(format!("wall.{key}: another source has the name {name:?}"));
         }
     }
     Ok(())
@@ -421,6 +458,23 @@ mod tests {
                 "port = 443\n[tls]\nname = \"a.sk\"",
                 "tls.port: the page over plain HTTP has this port",
             ),
+            ("[wall]\ntext = \"X\"", "text"),
+            (
+                "[wall]\ntexts = \" \"",
+                "wall.texts: the source has no name",
+            ),
+            (
+                "[wall]\nbackground = \"Arena - TXT\"",
+                "wall.background: another source has the name \"Arena - TXT\"",
+            ),
+            (
+                "[wall]\nresolume_texts = \"TXT\"",
+                "wall.resolume_texts: another source",
+            ),
+            (
+                "[wall]\nresolume_background = \"BG\"",
+                "wall.resolume_background: another source",
+            ),
             ("[ai]\nkey = \"X\"", "key"),
             (
                 "[ai]\naddress = \"http://ai.example.org\"",
@@ -508,6 +562,18 @@ mod tests {
         }
         let other = parse("[tls]\nname = \"a.sk\"\nport = 8443").unwrap();
         assert_eq!(other.tls.unwrap().port, 8443);
+    }
+
+    #[test]
+    fn the_wall_takes_both_streams_only_when_there_are_both() {
+        let ours = |text: &str| {
+            let config: Config = toml::from_str(text).unwrap();
+            config.names().map(|names| names.ours)
+        };
+        assert_eq!(ours(""), None);
+        assert_eq!(ours("[wall]").unwrap(), ["TXT", "Arena - Resolume BG"]);
+        let both = "[wall]\n[ndi]\nname = \"A\"\n[backgrounds]\nname = \"B\"\nfolders = [\"x\"]";
+        assert_eq!(ours(both).unwrap(), ["A", "B"]);
     }
 
     #[test]

@@ -1,17 +1,19 @@
 [package]
 name = "ws-wire"
-description = "What the program that listens tells the service, on one computer"
+description = "What the programs beside the service and the service tell each other, on one computer"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+ws-api = { workspace = true }
 ws-model = { workspace = true }
 rig-service = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 time = { workspace = true }
+toml = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["time"] }
@@ -19,9 +21,6 @@ rustix = { version = "1", features = ["time"] }
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = ["Win32_System_Performance"]
-
-[dev-dependencies]
-toml = { workspace = true }
 
 [lints]
 workspace = true

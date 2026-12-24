@@ -4,10 +4,10 @@ use super::*;
 use std::time::SystemTime;
 use ws_api::PowerState;
 
-struct Answer {
-    code: u16,
+pub struct Answer {
+    pub code: u16,
     head: String,
-    body: Value,
+    pub body: Value,
 }
 
 impl Answer {
@@ -20,13 +20,13 @@ impl Answer {
     }
 
     /// Why it was refused.
-    fn error(&self, code: u16) -> &str {
+    pub fn error(&self, code: u16) -> &str {
         assert_eq!(self.code, code, "{}", self.body);
         self.body["error"].as_str().unwrap()
     }
 }
 
-fn ask(service: &Service, method: &str, path: &str, more: &str, body: &str) -> Answer {
+pub fn ask(service: &Service, method: &str, path: &str, more: &str, body: &str) -> Answer {
     let mut connection = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
     connection.set_read_timeout(Some(PATIENCE)).unwrap();
     write!(

@@ -6,7 +6,7 @@ use leptos::wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use ws_api::{
     Engine, EngineState, Event, EventSong, EventState, Midi, Output, OutputState, PowerState,
-    Presenter, Readiness, Songs, Sound, Status,
+    Presenter, Readiness, Show, Songs, Sound, Status, Wall,
 };
 use ws_ui::{Asked, LOST, Page};
 
@@ -34,7 +34,9 @@ async fn the_page_follows_the_state() {
     let asked = RwSignal::new(Asked::default());
     let taps = RwSignal::new(0);
     let on = Callback::new(move |()| taps.update(|taps| *taps += 1));
-    mount_to_body(move || view! { <Page status=status asked=asked on=on/> });
+    let chosen = RwSignal::new(None);
+    let show = Callback::new(move |one: Show| chosen.set(Some(one)));
+    mount_to_body(move || view! { <Page status=status asked=asked on=on show=show/> });
     leptos::task::tick().await;
     assert_eq!(text("state"), LOST);
     assert_eq!(part("state").class_name(), "state bad");
@@ -77,6 +79,7 @@ async fn the_page_follows_the_state() {
             unknown: vec!["Bez čísla".into()],
         },
         https: None,
+        wall: None,
     }));
     leptos::task::tick().await;
     assert_eq!(text("version"), "v9.8.7");
@@ -128,8 +131,29 @@ async fn the_page_follows_the_state() {
     turned(PowerState::Off).await;
     assert_eq!(text("state"), "VypnutéZapnúť", "the old reason is over");
 
+    assert!(there("wall").is_none(), "there is nothing to choose from");
+    set_status.update(|status| {
+        status.as_mut().unwrap().wall = Some(Wall {
+            shows: Some(Show::WallSongs),
+            receivers: [1, 1],
+            resolume: Some(true),
+            ours: Some(false),
+            ..Wall::default()
+        });
+    });
+    leptos::task::tick().await;
+    let wall = ["Na stene", "Resolumevysiela", "wall-songsnevysiela"].concat();
+    assert_eq!(text("wall"), format!("{wall}Na stene je wall-songs."));
+    let first = part("wall").query_selector("button").unwrap().unwrap();
+    first
+        .dyn_into::<leptos::web_sys::HtmlElement>()
+        .unwrap()
+        .click();
+    assert_eq!(chosen.get_untracked(), Some(Show::Resolume));
+
     set_status.set(None);
     leptos::task::tick().await;
+    assert!(there("wall").is_none());
     assert_eq!(text("state"), LOST);
     assert!(there("event").is_none(), "nobody knows it now");
 }

@@ -8,12 +8,13 @@ use crate::prepare::{Page as Prepared, page_of};
 use crate::{Asked, LOST, Page, refusal};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::{JsCast, JsValue};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::time::Duration;
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{MessageEvent, RequestInit, Response, WebSocket};
-use ws_api::{Live, Status, Tap};
+use ws_api::{Live, Show, Status, Tap};
 
 const TRY_AGAIN: Duration = Duration::from_secs(2);
 /// The service speaks every second. A connection that is silent this long is dead even when the
@@ -55,16 +56,20 @@ pub fn start() {
     }
     let (status, set_status) = signal(None);
     connect::<Status>(set_status, StoredValue::new(None));
+    let show = |show: Show| send("PUT", "/api/wall", serde_json::json!({ "show": show }));
+    let show = Callback::new(show);
     if path.trim_end_matches('/') == "/live" {
         let (live, set_live) = signal(None);
         connect::<Live>(set_live, StoredValue::new(None));
         let now = clock();
-        let tap = Callback::new(send);
-        mount_to_body(move || view! { <LivePage status=status live=live now=now tap=tap/> });
+        let tap = Callback::new(|tap: Tap| send("POST", "/api/live/tap", tap));
+        mount_to_body(move || {
+            view! { <LivePage status=status live=live now=now tap=tap show=show/> }
+        });
     } else {
         let asked = RwSignal::new(Asked::default());
         let on = Callback::new(move |()| turn_on(asked));
-        mount_to_body(move || view! { <Page status=status asked=asked on=on/> });
+        mount_to_body(move || view! { <Page status=status asked=asked on=on show=show/> });
     }
 }
 
@@ -84,17 +89,17 @@ fn stands_still() -> bool {
     still.ok().flatten().is_some_and(|query| query.matches())
 }
 
-fn send(tap: Tap) {
+fn send(method: &'static str, path: &'static str, tap: impl Serialize + 'static) {
     leptos::task::spawn_local(async move {
-        if let Err(e) = post(&tap).await {
+        if let Err(e) = arrives(method, path, &tap).await {
             leptos::logging::error!("the tap did not arrive: {e:?}");
         }
     });
 }
 
-async fn post(tap: &Tap) -> Result<(), JsValue> {
+async fn arrives(method: &str, path: &str, tap: &impl Serialize) -> Result<(), JsValue> {
     let body = serde_json::to_string(tap).map_err(|e| e.to_string())?;
-    let answer = ask("POST", "/api/live/tap", &body).await?;
+    let answer = ask(method, path, &body).await?;
     match answer.ok() {
         true => Ok(()),
         false => Err(format!("the service answered {}", answer.status()).into()),

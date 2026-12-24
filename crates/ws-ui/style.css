@@ -95,6 +95,15 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 .switches button, .choice button { min-height: 60px; padding: 8px 12px; font-size: 18px; }
 .choice button[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
 .switches .off[aria-pressed="true"] { border-color: var(--bad); background: var(--bad); color: var(--page); font-weight: 700; }
+/* Whose picture the wall has. */
+.on-the-wall { margin: 16px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
+.on-the-wall h2 { margin: 0; }
+.on-the-wall .choice { margin: 10px 0 0; }
+.on-the-wall .choice button { background: var(--page); }
+.on-the-wall .choice small { display: block; font-size: 14px; }
+.on-the-wall .choice .good { color: var(--good); }
+.on-the-wall .choice .bad { color: var(--bad); }
+.on-the-wall .remark { margin: 10px 0 0; }
 .lines {
   position: relative;
   max-height: 56vh;

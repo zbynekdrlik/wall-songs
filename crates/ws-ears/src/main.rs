@@ -5,12 +5,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod device;
-mod file;
 mod tape;
 
 use device::{Device, Heard};
-use file::File;
-use std::io::Write;
+use serde::Deserialize;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -18,10 +16,9 @@ use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant, SystemTime};
 use tracing::{error, info, warn};
 use ws_wire::power::{self, PowerState};
-use ws_wire::{EVERY, Message, State, Tape, default_root, recording};
+use ws_wire::{EVERY, Message, Settings, State, Tape, file, program, recording};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const USAGE: &str = "wall-songs-ears [--root DIR]\nwall-songs-ears --version";
 /// How often the configuration and the device are looked at.
 const LOOK: Duration = Duration::from_secs(1);
 /// The pause between two looks for new values, of which there are 375 in a second. The device
@@ -32,40 +29,26 @@ const IDLE: Duration = Duration::from_millis(100);
 /// Values that wait to be told.
 const ROOM: usize = 64;
 
-#[derive(Debug, PartialEq)]
-enum Asked {
-    Listen(PathBuf),
-    Version,
+/// What the ears need to know from `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct File {
+    /// The number of the service's page; the messages go to the same number.
+    port: u16,
+    sound: Option<Settings>,
 }
 
-/// `None` when it is not known what is asked.
-fn asked(arguments: &[&str]) -> Option<Asked> {
-    Some(match arguments {
-        [] => Asked::Listen(default_root()),
-        ["--root", root] => Asked::Listen(root.into()),
-        ["--version"] => Asked::Version,
-        _ => return None,
-    })
+impl Default for File {
+    fn default() -> File {
+        File {
+            port: ws_api::DEFAULT_PORT,
+            sound: None,
+        }
+    }
 }
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let done = match asked(&words) {
-        Some(Asked::Listen(root)) => run(&root),
-        Some(Asked::Version) => writeln!(std::io::stdout(), "{VERSION}").map_err(|e| e.to_string()),
-        None => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
-    };
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::FAILURE
-        }
-    }
+    program::main("wall-songs-ears", run)
 }
 
 fn run(root: &Path) -> Result<(), String> {
@@ -81,7 +64,8 @@ fn run(root: &Path) -> Result<(), String> {
 fn listen(root: &Path) -> Result<(), String> {
     let folder = root.join("ears").join("state");
     std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let _alone = alone(&folder.join("running"))?;
+    // A second one would be another device with the same name in the Dante network.
+    let _alone = program::alone("wall-songs-ears", &folder.join("running"))?;
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     let (hear, heard) = sync_channel(ROOM);
     let mut ears = Ears {
@@ -118,17 +102,6 @@ fn listen(root: &Path) -> Result<(), String> {
         let pause = if ears.device.is_some() { PAUSE } else { IDLE };
         std::thread::sleep(pause);
     }
-}
-
-/// Holds the file until the program ends. A second one would be another device with the same name
-/// in the Dante network.
-fn alone(path: &Path) -> Result<std::fs::File, String> {
-    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    file.try_lock().map_err(|e| {
-        let path = path.display();
-        format!("wall-songs-ears is running already, or {path} cannot be locked: {e}")
-    })?;
-    Ok(file)
 }
 
 /// Whether the moment `next` has come; then the next one is `every` later.
@@ -207,7 +180,7 @@ impl Ears {
             self.file.sound = None;
             return Ok(());
         }
-        let file = File::read(&self.root)?;
+        let file: File = file::config(&self.root)?;
         if file.sound != self.file.sound {
             // The old one has to be gone first: both would want the same name and ports.
             self.device = None;
@@ -229,15 +202,6 @@ impl Ears {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn without_arguments_it_listens_in_the_usual_folder() {
-        assert_eq!(asked(&[]), Some(Asked::Listen(default_root())));
-        let root = asked(&["--root", "/x"]);
-        assert_eq!(root, Some(Asked::Listen("/x".into())));
-        assert_eq!(asked(&["--version"]), Some(Asked::Version));
-        assert_eq!((asked(&["--root"]), asked(&["x"])), (None, None));
-    }
 
     #[test]
     fn something_that_is_due_is_due_again_after_its_time() {

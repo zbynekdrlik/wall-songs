@@ -86,7 +86,8 @@ impl Work {
         let outside = Outside::new(arriving, before, texts, Hearing::new(sound));
         let behind = behind::start(root, &config, board, films).map_err(|e| e.to_string())?;
         let (asker, behind) = behind.unzip();
-        let running = engine::start(root.into(), board.clone(), outside, asker);
+        let name = config.ndi.name.clone();
+        let running = engine::start(root.into(), name, board.clone(), outside, asker);
         let running = running.map_err(|e| e.to_string())?;
         // What is played from a file comes from there alone.
         let inlet = files.is_none().then(|| notes.inlet());

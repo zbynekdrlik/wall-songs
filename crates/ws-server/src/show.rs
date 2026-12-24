@@ -81,7 +81,7 @@ pub(crate) fn pulse(seconds: f64, bpm: f64) -> Sound {
         let newest = (since / every).floor();
         Hits([0.0, 1.0, 2.0, 3.0].map(|back| {
             let number = newest - back;
-            (number >= 0.0).then(|| Hit {
+            (number >= 0.0).then_some(Hit {
                 seconds: (since - number * every) * 60.0 / bpm,
                 strength: 1.0,
             })

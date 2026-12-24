@@ -123,6 +123,7 @@ fn the_configuration_of_the_installer_shows_the_defaults() {
     let shown_sound = shown.sound.take().unwrap();
     assert_eq!(shown_sound.channels, sound.channels);
     assert_eq!(shown_sound.rate, sound.rate);
+    assert_eq!(shown.wall.take(), Some(ws_wire::wall::Sources::default()));
     // These have no default; the lines show how they are written.
     assert!(shown.song.take().is_some() && shown.theme.take().is_some());
     assert!(shown.ableset.url.take().is_some() && shown.presenter.url.take().is_some());

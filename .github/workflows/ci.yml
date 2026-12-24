@@ -202,13 +202,13 @@ jobs:
         if: failure()
         run: ./scripts/crashed.ps1 tell
         shell: pwsh
-      - run: cargo build --release -p ws-server -p ws-ears -p ws-tray
+      - run: cargo build --release -p ws-server -p ws-ears -p ws-switch -p ws-tray
       - name: Bundle
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           Import-Module ./installer/WallSongs.Install.psm1 -Force
-          $programs = 'wall-songs', 'wall-songs-ears', 'wall-songs-tray' | ForEach-Object { "target/release/$_.exe" }
+          $programs = 'wall-songs', 'wall-songs-ears', 'wall-songs-switch', 'wall-songs-tray' | ForEach-Object { "target/release/$_.exe" }
           $version = Get-ExeVersion $programs[0]
           $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($version -ne $want) { throw "the exe says $version, Cargo.toml $want" }

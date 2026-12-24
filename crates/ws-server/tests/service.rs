@@ -29,6 +29,8 @@ mod contract;
 mod https;
 #[path = "service/prepare.rs"]
 mod prepare;
+#[path = "service/wall.rs"]
+mod wall;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs");
 /// A software graphics card on a busy machine needs a while for the first picture.

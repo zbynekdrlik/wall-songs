@@ -13,6 +13,8 @@ This is for programs. A page in a browser can only turn it on, because any page 
 | `PUT /api/state` | the state, as from `GET /api/status` |
 | `PUT /api/recording` | until when the real sound of the songs is recorded, in seconds since 1970 ([`sound.md`](sound.md#the-real-sound-of-the-songs)) |
 
+What the wall shows is chosen with `PUT /api/wall` ([`wall.md`](wall.md)).
+
 ## Change a setting
 
 ```sh

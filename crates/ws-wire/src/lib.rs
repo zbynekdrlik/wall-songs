@@ -1,8 +1,11 @@
-//! What the program that listens to the band (`wall-songs-ears`) tells the service. It is a
-//! program of its own because the Dante network lets in programs by their whole path, and that of
-//! the service changes with every version. Only values cross over, never the sound.
+//! What the programs beside the service and the service tell each other, on one computer.
 //!
-//! Every message is one datagram to the loopback address, at the number of the service's page.
+//! `wall-songs-switch` makes the sources that the wall takes ([`wall`]). It is a program of its
+//! own because it has to go on when the service ends.
+//!
+//! `wall-songs-ears` listens to the band. It is a program of its own because the Dante network
+//! lets in programs by their whole path, and that of the service changes with every version. Only
+//! values cross over, never the sound. Every message is one datagram to the loopback address, at the number of the service's page.
 //! Nobody waits: a message that nobody reads is gone, and the next one says everything again.
 //!
 //! The other way there are only files: `[sound]` of `config.toml`, whether wall-songs is on
@@ -12,8 +15,10 @@ pub mod clock;
 pub mod file;
 mod message;
 pub mod power;
+pub mod program;
 pub mod recording;
 mod settings;
+pub mod wall;
 
 pub use message::{EVERY, Message, State, Tape, VERSION};
 pub use settings::{SLOTS, Settings};

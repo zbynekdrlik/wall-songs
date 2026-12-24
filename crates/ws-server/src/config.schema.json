@@ -262,6 +262,43 @@
         }
       }
     },
+    "wall": {
+      "title": "Prepínač steny",
+      "description": "Dva zdroje NDI, ktoré berie stena. Ukazujú buď na Resolume, alebo na wall-songs. Bez tejto časti nie sú.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "default": null,
+      "properties": {
+        "texts": {
+          "title": "Texty pre stenu",
+          "description": "Meno zdroja, ktorý stena berie, nech na nej je ktorýkoľvek program.",
+          "type": "string",
+          "minLength": 1,
+          "default": "Arena - TXT"
+        },
+        "background": {
+          "title": "Pozadie pre stenu",
+          "description": "Meno zdroja, ktorý stena berie, nech na nej je ktorýkoľvek program.",
+          "type": "string",
+          "minLength": 1,
+          "default": "Arena - BG"
+        },
+        "resolume_texts": {
+          "title": "Texty z Resolume",
+          "description": "Meno zdroja, ako ho vysiela Resolume na tomto počítači: Arena - a meno obrazovky v Advanced Output.",
+          "type": "string",
+          "minLength": 1,
+          "default": "Arena - Resolume TXT"
+        },
+        "resolume_background": {
+          "title": "Pozadie z Resolume",
+          "description": "Meno zdroja, ako ho vysiela Resolume na tomto počítači: Arena - a meno obrazovky v Advanced Output.",
+          "type": "string",
+          "minLength": 1,
+          "default": "Arena - Resolume BG"
+        }
+      }
+    },
     "song": {
       "title": "Skladba na začiatok",
       "description": "Súbor skladby, ktorá hrá sama do prvej noty, napríklad songs/900.toml. Bez neho je obraz dovtedy prázdny.",

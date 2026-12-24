@@ -2,12 +2,13 @@
 //! next, and a tap for what the band does not start itself.
 
 use crate::preview::{Preview, TEXT};
+use crate::wall::OnTheWall;
 use crate::{LOST, state_class};
 use leptos::html::Ol;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use std::sync::Arc;
-use ws_api::{ChosenBy, Health, Line, Live, Place, Source, Status, Tap};
+use ws_api::{ChosenBy, Health, Line, Live, Place, Show, Source, Status, Tap};
 use ws_model::Theme;
 
 /// One part of what is shown; what depends on it changes only when this part does. A list that is
@@ -27,6 +28,8 @@ pub fn LivePage(
     #[prop(into)] live: Signal<Option<Live>>,
     #[prop(into)] now: Signal<f64>,
     tap: Callback<Tap>,
+    /// Whose picture the wall gets.
+    show: Callback<Show>,
 ) -> impl IntoView {
     let there = Memo::new(move |_| live.with(Option::is_some));
     let off = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(Status::is_off)));
@@ -72,6 +75,7 @@ pub fn LivePage(
     let rest = move || {
         works().then(|| {
             view! {
+                <OnTheWall status=status show=show/>
                 <div class="sides">
                     <div>
                         <Switches live=live tap=tap/>

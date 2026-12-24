@@ -58,6 +58,7 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 
 ## Other projects on the songs PC
 - **Playing a song in Ableton outside an event:** ask the fohmixer session over peer, every time (owner, 22.12.2026). It guards the hall. Never start it from here and never ask the owner.
+- **Closing, starting or changing Resolume:** ask the wall-bridge session (or songplayer), never do it from here (owner, 24.12.2026, #23). Nothing that can only be repaired at the PC is done while nobody is there.
 - **Before a restart, a driver, a Windows setting, an install or a measurement on that PC:** tell the dasio session. It keeps the PC's Windows settings and sets changed ones back within 10 minutes.
 - **Before the owner sees the output of a song:** both outputs, `Arena - TXT` and `TXT`, are recorded at once while the song plays and compared; ours has to be at least usable against Resolume's (owner, 22.12.2026, #4).
 

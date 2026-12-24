@@ -9,10 +9,12 @@ pub mod live;
 pub mod prepare;
 pub mod preview;
 pub mod rows;
+pub mod wall;
 
 use event::EventPart;
 use leptos::prelude::*;
-use ws_api::{Health, Status, Trouble};
+use wall::OnTheWall;
+use ws_api::{Health, Show, Status, Trouble};
 
 pub const LOST: &str = "Služba neodpovedá";
 
@@ -63,12 +65,13 @@ fn beside_the_headline(status: &Status) -> Vec<String> {
 }
 
 /// The whole page. `status` is `None` while the service does not answer. `on` turns wall-songs on
-/// and tells about it in `asked`.
+/// and tells about it in `asked`; `show` chooses what is on the wall.
 #[component]
 pub fn Page(
     #[prop(into)] status: Signal<Option<Status>>,
     asked: RwSignal<Asked>,
     on: Callback<()>,
+    show: Callback<Show>,
 ) -> impl IntoView {
     let version = move || {
         status.with(|status| match status {
@@ -109,6 +112,7 @@ pub fn Page(
             {errors}
             {turn_on}
         </section>
+        <OnTheWall status=status show=show/>
         {event}
         <dl data-testid="rows">{table}</dl>
         <footer>
