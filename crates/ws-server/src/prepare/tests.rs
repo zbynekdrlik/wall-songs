@@ -463,6 +463,20 @@ fn event(shared: &Shared) {
     });
 }
 
+#[test]
+fn the_look_of_the_event_is_shown_on_its_songs_in_their_order() {
+    let (_root, bench) = root("coming");
+    let (shared, _) = shared(bench);
+    assert_eq!(looks::coming(&shared.board), []);
+    event(&shared);
+    let coming = looks::coming(&shared.board);
+    let coming: Vec<_> = coming
+        .iter()
+        .map(|(number, slides)| (*number, slides.as_ref().map(|slides| slides.pages.len())))
+        .collect();
+    assert_eq!(coming, [(7, None), (54, Some(4)), (900, Some(4))]);
+}
+
 async fn begun(shared: &Shared, number: u16) -> Result<(StatusCode, api::Song), StatusCode> {
     let answer = begin(State(shared.clone()), Path(number), Json(Begin::Slides)).await;
     let answer = answer.map(|(status, Json(song))| (status, song));
