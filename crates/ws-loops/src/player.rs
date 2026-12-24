@@ -114,6 +114,15 @@ impl Player {
         self.coming.is_some()
     }
 
+    /// How many pictures go round. The thread ends when it has read into the last of them.
+    #[cfg(test)]
+    pub fn round(self) -> usize {
+        drop(self.empty);
+        let here = [self.shown, self.coming].into_iter().flatten().count();
+        let read = |news: &News| matches!(news, News::Read(..));
+        here + self.news.iter().filter(read).count()
+    }
+
     /// Why it cannot be seen, or why a picture of it is missing.
     pub fn trouble(&self) -> Option<&str> {
         self.trouble.as_deref()

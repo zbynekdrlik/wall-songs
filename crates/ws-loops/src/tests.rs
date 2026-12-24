@@ -610,16 +610,17 @@ fn a_loop_plays_by_the_time_and_goes_round() {
 #[test]
 fn a_loop_that_plays_is_read_ahead() {
     let file = Temporary::new("ahead", &hundred().bytes());
-    // Four pictures are there without anybody waiting for them. How long it takes until they are
-    // depends on the machine, so it is tried again.
-    until("it is not read ahead", || {
+    let ready = || {
         let mut player = Player::open(&file.0).unwrap();
         until("it is never ready", || player.is_ready());
-        player.go(0.0);
-        std::thread::sleep(Duration::from_millis(20));
-        let next = [0.11, 0.21, 0.31, 0.41].map(|seconds| player.go(seconds));
-        next == [true; 4] && number(&player) == Some(4)
-    });
+        player
+    };
+    assert_eq!(ready().round(), 2, "one that waits costs little memory");
+    let mut player = ready();
+    // Also when it goes on: the pictures are not more and more.
+    assert!(player.go(0.0));
+    player.go(0.01);
+    assert_eq!(player.round(), 5);
 }
 
 #[test]

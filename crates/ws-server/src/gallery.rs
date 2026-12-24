@@ -156,6 +156,8 @@ mod tests {
             ([250, 160, 20], Shade::Gold),
             ([240, 240, 10], Shade::Gold),
             ([30, 200, 60], Shade::Green),
+            ([150, 200, 0], Shade::Green),
+            ([140, 200, 0], Shade::Green),
             ([20, 200, 220], Shade::Blue),
             ([10, 20, 200], Shade::Blue),
             ([120, 20, 220], Shade::Violet),
