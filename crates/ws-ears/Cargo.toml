@@ -16,8 +16,8 @@ ws-logs = { workspace = true }
 ws-model = { workspace = true }
 ws-sound = { workspace = true }
 ws-wire = { workspace = true }
-dlink = { git = "https://github.com/zbynekdrlik/dstack", tag = "v1.0.3" }
-dstack = { git = "https://github.com/zbynekdrlik/dstack", tag = "v1.0.3" }
+dlink = { git = "https://github.com/zbynekdrlik/dstack", tag = "v1.0.6" }
+dstack = { git = "https://github.com/zbynekdrlik/dstack", tag = "v1.0.6" }
 fs4 = "1.1"
 hound = { workspace = true }
 serde = { workspace = true }
