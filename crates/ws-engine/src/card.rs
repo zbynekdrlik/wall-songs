@@ -7,6 +7,10 @@
 //! So there is one door for the whole program, and one card at a time goes through it. Drawing
 //! does not touch it.
 //!
+//! The software card of Windows falls in its compiler also while drawing: it compiles a shader when
+//! it is first given work with it. So software cards get their work one after the other
+//! ([`Card::submit`]). A card of its own hardware never waits there.
+//!
 //! wgpu closes a card when the last thing that came from it is gone. Whoever keeps such things
 //! therefore keeps the [`Card`] too, as its last field, so that it is dropped after them.
 
@@ -19,6 +23,12 @@ fn door() -> MutexGuard<'static, ()> {
     DOOR.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Of all software cards.
+fn compiler() -> MutexGuard<'static, ()> {
+    static COMPILER: Mutex<()> = Mutex::new(());
+    COMPILER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// A clone is the same card.
 #[derive(Clone)]
 pub struct Card(Arc<Closing>);
@@ -28,6 +38,8 @@ pub struct Open {
     pub name: String,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    /// Whether the processor does its work.
+    software: bool,
 }
 
 /// Empty only while it is dropped.
@@ -68,6 +80,13 @@ impl Card {
         let _door = door();
         pollster::block_on(Open::new(features)).map(|open| Card(Arc::new(Closing(Some(open)))))
     }
+
+    /// Gives work to the card; `None` when it refuses it. Nothing is given to it in another way.
+    pub fn submit(&self, encoder: wgpu::CommandEncoder) -> Option<wgpu::SubmissionIndex> {
+        let work = encoder.finish();
+        let _compiler = self.software.then(compiler);
+        self.queue.submit([work])
+    }
 }
 
 impl Open {
@@ -96,6 +115,7 @@ impl Open {
             name: format!("{} ({:?})", info.name, info.backend),
             device,
             queue,
+            software: info.device_type == wgpu::DeviceType::Cpu,
         })
     }
 }
@@ -103,9 +123,11 @@ impl Open {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Content, Fonts, Renderer};
     use std::thread::{Scope, ScopedJoinHandle, sleep};
     use std::time::{Duration, Instant};
     use wgpu::InstanceFlags;
+    use ws_model::{Playing, Song, Sound, Theme};
 
     #[test]
     fn nothing_on_the_card_gets_a_name() {
@@ -127,6 +149,30 @@ mod tests {
             sleep(Duration::from_millis(5));
         }
         (!thread.is_finished(), thread)
+    }
+
+    /// The tests of the CI draw on a software card; one of its own hardware never waits.
+    #[test]
+    fn a_software_card_gets_its_work_only_when_no_other_one_does() {
+        let song = "number = 1\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 1\ntext = \"A\"";
+        let theme = "name = \"t\"\n[style]\nfont = \"Anton\"\nweight = 400\nsize = 1\n\
+                     capitals = true\ncolour = \"#ffffff\"\nglow = \"#ffffff\"\nshadow = 0";
+        let (song, theme) = (Song::from_toml(song), Theme::from_toml(theme));
+        let content = Content::prepare(song.unwrap(), &theme.unwrap(), &Fonts::built_in()).unwrap();
+        let scene = content.scene(&[Some(Playing::new(0, 0.0)), None], &Sound::SILENCE);
+        let mut renderer = Renderer::new(&content, 64, 36).unwrap();
+        let loader = renderer.loader();
+        let kind = Card::open().unwrap().device.adapter_info().device_type;
+        let waited = std::thread::scope(|scope| {
+            let somebody = compiler();
+            let (drawing, drawn) = waits(scope, || renderer.still(&scene).map(|_| ()));
+            let (loading, loaded) = waits(scope, || loader.load(&content).map(|_| ()));
+            drop(somebody);
+            drawn.join().unwrap().unwrap();
+            loaded.join().unwrap().unwrap();
+            [drawing, loading]
+        });
+        assert_eq!(waited, [kind == wgpu::DeviceType::Cpu; 2], "{kind:?}");
     }
 
     #[test]

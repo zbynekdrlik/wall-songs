@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use ws_rig::presenter::Presentation;
 
-/// So long after the last note or slide the song is over, and nothing goes on.
+/// So long after the last note or the last new slide the song is over, and nothing goes on.
 const OVER: Duration = Duration::from_secs(600);
 
 /// What was on when wall-songs ended.
@@ -24,10 +24,24 @@ pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
     let (recorded, mut texts) = kept(root, date - DAY, date);
     // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
-    // Where AbleSet is does not say that anything is on.
-    let mut told = recorded.iter().rev();
-    let last = told.find(|(_, input)| !matches!(input, Input::Place(_)));
-    if last.is_none_or(|(at, _)| age(*at) > OVER) {
+    // Where AbleSet is does not say that anything is on, and Presenter tells its slide again after
+    // every start.
+    let (mut last, mut slide) = (None, None);
+    for (at, input) in &recorded {
+        let news = match input {
+            Input::Place(_) => false,
+            // Its id was not recorded.
+            Input::Slide(on) => {
+                let on = Some((&on.presentation, &on.text));
+                std::mem::replace(&mut slide, on) != on
+            }
+            _ => true,
+        };
+        if news {
+            last = Some(*at);
+        }
+    }
+    if last.is_none_or(|at| age(at) > OVER) {
         return Before::default();
     }
     let on = recorded.iter().rev().find_map(|(_, input)| match input {
@@ -173,6 +187,17 @@ mod tests {
         assert_eq!(want("19:00:02", &[]), Want::Alone);
         let unreadable = [("22", "# nothing\nsoon 12 4 100\n0 deck 6\n")];
         assert_eq!(want("19:00:03", &unreadable), Want::Alone);
+    }
+
+    /// It tells it after every start, also long after the last song.
+    #[test]
+    fn what_presenter_tells_again_does_not_bring_an_old_song_back() {
+        let before = "2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:00:00Z 12 4 100\n\
+                      2026-12-22T19:15:00Z text 163 ";
+        let want = |text: &str| want("19:20:00", &[("22", &format!("{before}{text}\n"))]);
+        assert_eq!(want("Haj"), Want::Alone);
+        let (id, number) = (Some("163".to_string()), Some(163));
+        assert_eq!(want("Radujme sa!"), Want::Text { id, number });
     }
 
     #[test]

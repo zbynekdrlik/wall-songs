@@ -169,7 +169,7 @@ impl Loader {
                     depth_or_array_layers: 1,
                 },
             );
-            let submission = self.card.queue.submit([encoder.finish()]);
+            let submission = self.card.submit(encoder);
             // Without a submission it was refused; the scope or the renderer knows why.
             if submission.is_none() {
                 return Err(GpuError::Failed("it refused the letters".into()));
