@@ -545,9 +545,8 @@ mod tests {
         let now = start + Duration::from_millis(2_100);
         let by_itself = |sound: Option<Sounds>| alone(&song, 14.1, sound);
         let by_notes = |sound: Option<Sounds>| led(&song, &cues, &NOTES, now, sound);
-        let pictures: [(f64, &dyn Fn(Option<Sounds>) -> Scene); 2] =
-            [(14.1, &by_itself), (2.1, &by_notes)];
-        for (seconds, picture) in pictures {
+        let pictures: [&dyn Fn(Option<Sounds>) -> Scene; 2] = [&by_itself, &by_notes];
+        for (seconds, picture) in [14.1, 2.1].into_iter().zip(pictures) {
             assert_eq!(picture(None), picture(Some(made_up(seconds, 120.0))));
             assert_ne!(picture(None), picture(Some([Sound::SILENCE; 2])));
             assert_ne!(picture(Some([LOUD; 2])), picture(Some([Sound::SILENCE; 2])));

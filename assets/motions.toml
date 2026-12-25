@@ -414,7 +414,9 @@ keys = [{ beat = 0, to = 0 }, { beat = 0.3, to = 1, ease = "out" }, { beat = 1, 
 #
 # They hit with the real drums: a strong hit does more than a soft one, and without the band they do
 # nothing. Songs have long parts without drums, so they go together with a motion that lives by
-# itself: `breathe`, `drift`, `float`. They are short, so that the words can be read between two hits.
+# itself: `breathe`, `drift`, `float`. They are short, so that the words can be read between two hits,
+# and the jumps are small: the bass drum plays nearly every beat, and a large one is too much on the
+# wall (owner, 25.12.2026). `strength = 2` is for a single place that should hit.
 
 [punch]
 about = "With the bass drum: the whole text jumps nearer and settles before the next hit."
@@ -424,7 +426,7 @@ says = "Pri údere veľkého bubna text poskočí dopredu a vráti sa."
 [[punch.whole]]
 set = "scale"
 on = "kick"
-keys = [{ second = 0, to = 1.16 }, { second = 0.28, to = 1, ease = "out" }]
+keys = [{ second = 0, to = 1.05 }, { second = 0.28, to = 1, ease = "out" }]
 
 [flash]
 about = "With the bass drum: a flash of light in the second colour, which dies away."
@@ -470,13 +472,13 @@ set = "y"
 on = "kick"
 across = { second = 0.3 }
 order = "middle"
-keys = [{ second = 0, to = 0 }, { second = 0.07, to = 0.17, ease = "out" }, { second = 0.3, to = 0, ease = "smooth" }]
+keys = [{ second = 0, to = 0 }, { second = 0.07, to = 0.1, ease = "out" }, { second = 0.3, to = 0, ease = "smooth" }]
 [[ripple.letters]]
 set = "scale"
 on = "kick"
 across = { second = 0.3 }
 order = "middle"
-keys = [{ second = 0, to = 1 }, { second = 0.07, to = 1.15, ease = "out" }, { second = 0.3, to = 1, ease = "smooth" }]
+keys = [{ second = 0, to = 1 }, { second = 0.07, to = 1.06, ease = "out" }, { second = 0.3, to = 1, ease = "smooth" }]
 
 [wake]
 about = "With the mood: only an outline in a quiet verse, full, larger and shining in a loud chorus."

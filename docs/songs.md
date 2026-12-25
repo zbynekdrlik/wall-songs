@@ -102,7 +102,7 @@ The loudness of the band is not enough: it plays most of a song with full force,
 
 | Words | Motions |
 |---|---|
-| Tender or holy: the cross, a lamb, bread, rest, a quiet prayer | `settle`, `rise`, `focus`, `write` to come; `breathe`; no `slam`, no `crack`, `punch` at 0.4 at most |
+| Tender or holy: the cross, a lamb, bread, rest, a quiet prayer | `settle`, `rise`, `focus`, `write` to come; `breathe`; no `slam`, no `crack`, `punch` at 0.5 at most |
 | Joy, dance, thanks | `pop`, `drop`, `cascade`; `ripple`, `sparkle` |
 | Praise and a call with the whole band | `slam` or `land`; `punch`; for the first phrase of the part `flash` instead of it |
 | A fight, a wall that falls, a victory over death | `slam` with `crack`. Only here, once or twice in a song: in every chorus it says nothing any more |
