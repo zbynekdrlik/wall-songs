@@ -991,6 +991,7 @@ mod tests {
             event: Style {
                 look: event,
                 everywhere: [Property::Shadow].into(),
+                ..Style::default()
             },
             ..song
         }

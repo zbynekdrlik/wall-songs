@@ -22,4 +22,4 @@ pub use moves::{Block, Blocks, Frame, Kind, Moment, Moves};
 pub use score::{Playing, Score, Stage};
 pub use song::{LedBy, Part, Phrase, SecondPlace, Song, SongError, Track};
 pub use sound::{Band, Drum, Hit, Hits, Sound};
-pub use style::{Area, Colour, Property, Style, StylePatch, Theme, ThemeError, Type};
+pub use style::{Area, Colour, Property, Style, StylePatch, Theme, ThemeError, Type, Wall};

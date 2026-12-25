@@ -152,6 +152,85 @@ test("the style of the event is changed once for all songs", async ({ page, idle
   expect(heard).toEqual([]);
 });
 
+/** From which to which part of its height the letters of each picture are, in hundredths. */
+const heights = (page: Page) =>
+  page.getByTestId("posters").evaluate(async (wall) => {
+    const posters = [...wall.querySelectorAll<HTMLElement>("[data-testid=poster]")];
+    const image = new Image();
+    image.src = posters[0].style.backgroundImage.slice(5, -2);
+    await image.decode();
+    const { width, height } = image;
+    const canvas = Object.assign(document.createElement("canvas"), { width, height });
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(image, 0, 0);
+    const [across, down] = posters[0].style.backgroundSize.split(" ").map((s) => parseFloat(s) / 100);
+    const size = [width / across, height / down];
+    return posters.map((_, i) => {
+      const [left, top] = [(i % across) * size[0], Math.floor(i / across) * size[1]];
+      const { data } = context.getImageData(left, top, size[0], size[1]);
+      const lit: number[] = [];
+      // The light around the letters may go over the edge, they themselves may not.
+      data.forEach((value, at) => {
+        if (at % 4 < 3 && value > 160) lit.push(Math.floor(at / 4 / size[0]) / size[1]);
+      });
+      return [lit[0] * 100, lit[lit.length - 1] * 100];
+    });
+  });
+
+test("every song fits into the size of the wall", async ({ page, idle }) => {
+  const heard = complaints(page);
+  await start(page, idle);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${idle.url}/prepare/style`);
+  await show(page, ["red+green+blue", "blue", "green"]);
+  const [width, height] = ["wall-width", "wall-height"].map((id) => page.getByTestId(id));
+  await expect(width).toHaveValue("1920");
+  await expect(height).toHaveValue("1080");
+  await expect(page.getByTestId("led")).toHaveCount(0);
+  const usual = await heights(page);
+  expect(Math.min(...usual.map(([top]) => top)), "large letters").toBeLessThan(36);
+
+  await width.fill("2560");
+  // On the way to a number the texts stay as they are, and the page says why.
+  await height.fill("3");
+  await expect(page.getByTestId("wall-shown")).toHaveText("Na takej stene by nebolo miesto na text.");
+  await height.fill("380");
+  await expect(page.getByTestId("wall-shown")).toHaveText(
+    "V obraze skladby je to 1920 × 285 bodov v strede. Každý text sa tam celý zmestí.",
+  );
+  await expect(async () => {
+    for (const [top, bottom] of await heights(page)) {
+      expect(top).toBeGreaterThan(36.8);
+      expect(bottom).toBeLessThan(63.2);
+      expect(bottom - top, "as large as it goes").toBeGreaterThan(8);
+    }
+  }).toPass();
+  // What the wall does not show is dark on the page.
+  const frame = async (picture: string) => {
+    const [whole, part] = [page.getByTestId(picture).first(), page.getByTestId("led").first()];
+    const [out, led] = [(await whole.boundingBox())!, (await part.boundingBox())!];
+    return [(led.y - out.y) / out.height, led.height / out.height, led.width / out.width];
+  };
+  const is = (parts: number[]) => {
+    [0.368, 0.264, 1].forEach((part, i) => expect(parts[i]).toBeCloseTo(part, 1));
+  };
+  await expect(page.getByTestId("led")).toHaveCount(3);
+  is(await frame("poster"));
+
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  expect(idle.read("themes/event.toml")).toContain("[wall]\nwidth = 2560\nheight = 380");
+  expect([idle.read("songs/900.toml"), idle.read("songs/901.toml")]).toEqual([PLAIN, OWN]);
+
+  // The film of a song has the same frame, and a change made elsewhere is on this page as well.
+  await page.goto(`${idle.url}/prepare/900`);
+  await expect(page.getByTestId("led")).toHaveCount(1);
+  is(await frame("film"));
+  await page.goto(`${idle.url}/prepare/style`);
+  await expect(height).toHaveValue("380");
+  expect(heard).toEqual([]);
+});
+
 test("a style that somebody else has changed is not written over", async ({ page, idle }) => {
   const heard = complaints(page);
   await start(page, idle);

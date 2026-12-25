@@ -213,17 +213,15 @@ everywhere = ["font", "colour"]
 
 There are `font` (with its `weight`), `size`, `capitals`, `colour`, `glow`, `accent`, `outline` and `shadow` (with its `shadow_colour`). The theme is the file that `theme` in `config.toml` names; without that it is `themes/event.toml`, which the first change makes. The tool `style` gives its text and says which songs have a look of their own, `draw_songs` shows all of them with a theme that is not saved, `write_style` saves it. A person does the same on the page `/prepare/style` ([preparing](prepare.md)).
 
-A wall may show only a part of the picture. `[area]` in the theme says where all text stands, in points of a picture of 1920 x 1080 from its upper left corner; what it does not name stays as it is:
+The picture has 1920 x 1080 points, and the LED wall shows only the middle of it when it is lower or narrower. `[wall]` in the theme is the size of the wall as people say it, for all songs at once:
 
 ```toml
-[area]
-top = 406
-bottom = 634
-left = 154
-right = 1766
+[wall]
+width = 2560
+height = 380
 ```
 
-Texts stand inside of it, as large as they fit; motions and light may go over its edges. A second text with `second_place = "below"` takes the lowest part of it.
+That wall shows 1920 x 285 points of the picture. Every text that has arrived stands wholly inside of it, as large as it fits, with 8 % of the wall free on each side; while it comes and leaves it may go over the edge, and so may its light. For another wall only these two numbers change, no song is touched. Without them the wall shows the whole picture. A second text with `second_place = "below"` takes the lowest part of the wall.
 
 ## Backgrounds
 

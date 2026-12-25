@@ -2,8 +2,38 @@
 //! reaches.
 
 use ws_api::prepare::{
-    EventStyle, Look, POSTERS, Poster, Posters, Property, Style, StyleDraft, Styled,
+    EventStyle, Look, POSTERS, Poster, Posters, Property, Style, StyleDraft, Styled, Wall,
 };
+
+/// The part of our picture that the LED wall shows; nothing when no text has room on it.
+fn part(wall: Wall) -> Option<ws_model::Area> {
+    let wall = ws_model::Wall {
+        width: wall.width,
+        height: wall.height,
+    };
+    wall.is_possible().then(|| wall.shown())
+}
+
+/// How far the wall is from the edges of a picture, for the style sheet. Nothing when it shows
+/// all of it.
+pub fn frame(wall: Wall) -> Option<String> {
+    let part = part(wall)?;
+    let from_top = part.top / 10.80;
+    let from_side = part.left / 19.20;
+    (from_top > 0.0 || from_side > 0.0).then(|| format!("{from_top:.3}% {from_side:.3}%"))
+}
+
+/// What a size of the wall means for the texts.
+pub fn measured(wall: Wall) -> String {
+    match part(wall) {
+        Some(part) => format!(
+            "V obraze skladby je to {:.0} × {:.0} bodov v strede. Každý text sa tam celý zmestí.",
+            part.right - part.left,
+            part.bottom - part.top
+        ),
+        None => "Na takej stene by nebolo miesto na text.".into(),
+    }
+}
 
 /// The style that is worked on.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +87,17 @@ impl Styling {
 
     pub fn dress(&mut self, look: Look) {
         self.now.look = look;
+    }
+
+    pub fn wall(&self) -> Wall {
+        self.now.wall
+    }
+
+    /// Another size of the LED wall. One without room for a text is not taken.
+    pub fn measure(&mut self, wall: Wall) {
+        if part(wall).is_some() {
+            self.now.wall = wall;
+        }
     }
 
     pub fn is_everywhere(&self, property: Property) -> bool {
@@ -200,6 +241,28 @@ mod tests {
         // The version before counts only when it is saved.
         let before = Styling::before(told());
         assert!(before.unsaved() && before.is_before() && before.draft().before);
+    }
+
+    #[test]
+    fn the_size_of_the_wall_says_what_is_seen_of_a_picture() {
+        let wall = |width, height| Wall { width, height };
+        assert_eq!(frame(wall(2560, 380)).as_deref(), Some("36.806% 0.000%"));
+        assert_eq!(frame(wall(500, 1000)).as_deref(), Some("0.000% 35.938%"));
+        assert_eq!(frame(wall(1920, 1080)), None);
+        assert_eq!(frame(wall(0, 0)), None);
+        let expected = "V obraze skladby je to 1920 × 285 bodov v strede. \
+                        Každý text sa tam celý zmestí.";
+        assert_eq!(measured(wall(2560, 380)), expected);
+        assert!(measured(wall(2560, 0)).contains("nebolo miesto"));
+
+        let mut styling = Styling::new(told());
+        styling.measure(wall(2560, 380));
+        assert_eq!((styling.wall(), styling.unsaved()), (wall(2560, 380), true));
+        assert_eq!(styling.draft().style.wall, wall(2560, 380));
+        assert_eq!(styling.question().unwrap().style.wall, wall(2560, 380));
+        // What is typed on the way to a number.
+        styling.measure(wall(2560, 3));
+        assert_eq!(styling.wall(), wall(2560, 380));
     }
 
     #[test]

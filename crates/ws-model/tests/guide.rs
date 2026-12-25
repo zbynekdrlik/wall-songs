@@ -27,7 +27,7 @@ fn every_example_can_be_read() {
         .iter()
         .partition(|text| text.contains("\neverywhere = "));
     let (themes, songs): (Vec<&str>, Vec<&str>) =
-        examples.iter().partition(|text| text.starts_with("[area]"));
+        examples.iter().partition(|text| text.starts_with("[wall]"));
     assert_eq!((songs.len(), themes.len(), held.len()), (6, 1, 1));
     for example in held {
         // The style itself is not in the example.
@@ -41,7 +41,7 @@ fn every_example_can_be_read() {
     }
     for example in themes {
         let theme = Theme::from_toml(&format!("{THEME}\n{example}"));
-        assert_eq!(theme.unwrap().area.top, 406.0, "{example}");
+        assert_eq!(theme.unwrap().wall.height, 380, "{example}");
     }
 }
 

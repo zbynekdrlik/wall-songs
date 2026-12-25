@@ -407,6 +407,15 @@ pub struct Style {
     pub look: Look,
     /// These are the same in every phrase, whatever the songs say.
     pub everywhere: BTreeSet<Property>,
+    /// The LED wall that every text has to fit into.
+    pub wall: Wall,
+}
+
+/// The size of the LED wall, in points of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Wall {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// `GET /api/prepare/style`, and the answer to a saved one.

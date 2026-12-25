@@ -126,10 +126,8 @@ pub struct StylePatch {
     pub shadow_colour: Option<Colour>,
 }
 
-/// Where all text stands, in points of a picture of 1920 x 1080 from its upper left corner, as
-/// one reads them from a picture of the wall. A wall may show only a part of the picture.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields, default)]
+/// A part of the picture of 1920 x 1080, in its points from the upper left corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Area {
     pub top: f32,
     pub bottom: f32,
@@ -137,24 +135,62 @@ pub struct Area {
     pub right: f32,
 }
 
-impl Default for Area {
-    fn default() -> Area {
-        Area {
-            top: 205.0,
-            bottom: 875.0,
-            left: 154.0,
-            right: 1766.0,
+/// The LED wall, in points of its own, as people say its size. It shows the middle of the
+/// picture, as wide or as high as that goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wall {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A wall that shows the whole picture.
+impl Default for Wall {
+    fn default() -> Wall {
+        Wall {
+            width: 1920,
+            height: 1080,
         }
     }
 }
 
-impl Area {
-    /// Letters need some room, and what is outside of the picture is on no wall.
-    fn is_possible(&self) -> bool {
+impl Wall {
+    const PICTURE: [f32; 2] = [1920.0, 1080.0];
+    /// The room between a text that stands and the edge, as a part of the wall.
+    const EDGE: f32 = 0.08;
+
+    /// What the wall shows of the picture.
+    pub fn shown(&self) -> Area {
+        self.middle(1.0)
+    }
+
+    /// Where every text stands. What moves and shines may go over it.
+    pub fn room(&self) -> Area {
+        self.middle(1.0 - 2.0 * Wall::EDGE)
+    }
+
+    fn middle(&self, part: f32) -> Area {
+        let size = [self.width as f32, self.height as f32];
+        let [width, height] = Wall::PICTURE;
+        let scale = (width / size[0]).min(height / size[1]) * part;
+        let half = size.map(|side| side * scale / 2.0);
+        Area {
+            top: height / 2.0 - half[1],
+            bottom: height / 2.0 + half[1],
+            left: width / 2.0 - half[0],
+            right: width / 2.0 + half[0],
+        }
+    }
+
+    /// Letters need some room.
+    pub fn is_possible(&self) -> bool {
         /// Points from one end to the other.
         const LEAST: f32 = 40.0;
-        let fits = |from: f32, to: f32, all: f32| from >= 0.0 && to <= all && to - from >= LEAST;
-        fits(self.top, self.bottom, 1080.0) && fits(self.left, self.right, 1920.0)
+        let room = self.room();
+        self.width > 0
+            && self.height > 0
+            && room.bottom - room.top >= LEAST
+            && room.right - room.left >= LEAST
     }
 }
 
@@ -164,7 +200,7 @@ impl Area {
 pub struct Theme {
     pub name: String,
     #[serde(default)]
-    pub area: Area,
+    pub wall: Wall,
     pub style: Style,
     /// These are the same in every phrase of every song, also where a song or a phrase says
     /// something else.
@@ -220,10 +256,10 @@ pub enum ThemeError {
     #[error("type {name:?}: {problem}")]
     Type { name: String, problem: String },
     #[error(
-        "`area` needs room inside of 1920 x 1080, not rows {} to {} and columns {} to {}",
-        .0.top, .0.bottom, .0.left, .0.right
+        "`wall` is the size of the LED wall, and one of {} x {} has no room for a text",
+        .0.width, .0.height
     )]
-    Area(Area),
+    Wall(Wall),
     #[error("`{0}` in `[style]` is out of its range: {1}")]
     Range(&'static str, f32),
     #[error("`background_fade` is not a number of beats: {0}")]
@@ -297,8 +333,8 @@ impl Theme {
 
     /// A mistake in a type would otherwise show only when the operator chooses it.
     pub fn check(&self) -> Result<(), ThemeError> {
-        if !self.area.is_possible() {
-            return Err(ThemeError::Area(self.area));
+        if !self.wall.is_possible() {
+            return Err(ThemeError::Wall(self.wall));
         }
         let Style {
             weight,
@@ -768,41 +804,42 @@ mod tests {
     }
 
     #[test]
-    fn the_theme_says_where_the_text_stands() {
-        let area = |area: &str| Theme::from_toml(&format!("{HEAD}[area]\n{area}"));
-        let usual = Theme::from_toml(HEAD).unwrap().area;
-        assert_eq!(usual, Area::default());
-        let low = area("top = 406\nbottom = 634").unwrap().area;
-        let wanted = Area {
-            top: 406.0,
-            bottom: 634.0,
-            ..usual
+    fn the_theme_says_how_large_the_wall_is() {
+        let wall = |wall: &str| Theme::from_toml(&format!("{HEAD}[wall]\n{wall}"));
+        let usual = Theme::from_toml(HEAD).unwrap().wall;
+        assert_eq!([usual.width, usual.height], [1920, 1080]);
+        let near = |area: Area, expected: [f32; 4]| {
+            let got = [area.top, area.bottom, area.left, area.right];
+            let near = got.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.05);
+            assert!(near, "{got:?} is not {expected:?}");
         };
-        assert_eq!(low, wanted);
-        for edge in [
-            "top = 0\nbottom = 40",
-            "top = 1040\nbottom = 1080",
-            "left = 0\nright = 1920",
-        ] {
-            assert!(area(edge).is_ok(), "{edge}");
-        }
+        near(usual.shown(), [0.0, 1080.0, 0.0, 1920.0]);
+        near(usual.room(), [86.4, 993.6, 153.6, 1766.4]);
+        // The low one of the owner: 285 rows of our picture.
+        let low = wall("width = 2560\nheight = 380").unwrap().wall;
+        near(low.shown(), [397.5, 682.5, 0.0, 1920.0]);
+        near(low.room(), [420.3, 659.7, 153.6, 1766.4]);
+        // Higher than our picture is: all of its rows, and 540 columns in the middle.
+        let high = wall("width = 500\nheight = 1000").unwrap().wall;
+        near(high.shown(), [0.0, 1080.0, 690.0, 1230.0]);
+        near(high.room(), [86.4, 993.6, 733.2, 1186.8]);
         for wrong in [
-            "top = -1",
-            "bottom = 1081",
-            "left = -1",
-            "right = 1921",
-            "top = 634\nbottom = 406",
-            "top = 406\nbottom = 445",
-            "left = 1000\nright = 1039",
-            "top = nan",
+            "width = 0\nheight = 380",
+            "width = 2560\nheight = 0",
+            "width = 2560\nheight = 63",
+            "width = 47\nheight = 1080",
         ] {
-            let error = area(wrong).unwrap_err();
-            assert!(matches!(error, ThemeError::Area(_)), "{wrong}: {error}");
+            let error = wall(wrong).unwrap_err();
+            assert!(matches!(error, ThemeError::Wall(_)), "{wrong}: {error}");
         }
-        let error = area("top = 634\nbottom = 406").unwrap_err().to_string();
+        assert!(wall("width = 2560\nheight = 64").is_ok());
+        assert!(wall("width = 48\nheight = 1080").is_ok());
+        let error = wall("width = 2560\nheight = 10").unwrap_err().to_string();
         let wanted =
-            "`area` needs room inside of 1920 x 1080, not rows 634 to 406 and columns 154 to 1766";
+            "`wall` is the size of the LED wall, and one of 2560 x 10 has no room for a text";
         assert_eq!(error, wanted);
+        // One half of the size is a mistake, not a guess.
+        assert!(wall("width = 2560").is_err());
     }
 
     #[test]
