@@ -87,7 +87,7 @@ impl Renderer {
         std::mem::replace(&mut self.letters, letters)
     }
 
-    /// Starts drawing a scene of the song whose letters are in use, and returns at once.
+    /// Starts drawing a scene of the song whose letters are in use, and does not wait for the picture.
     /// `None` when every buffer of the ring still carries an earlier picture: then nothing is
     /// drawn.
     pub fn draw(&mut self, scene: &Scene) -> Result<Option<Drawn>, GpuError> {

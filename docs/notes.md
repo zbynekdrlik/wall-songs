@@ -109,7 +109,7 @@ Notes and sound start together: second 0 of the WAV is second 0 of the notes, fo
 
 The complete example is [`assets/sample/notes.txt`](../assets/sample/notes.txt).
 
-Every note, slide, place and tap that arrives is recorded in `logs/notes.<date>.txt`, with the full date. A note is there as it came: channel, number, velocity; velocity 0 is a released key. After a restart in the middle of a song the service reads there what was on: the song, its tempo, its phrases or the slide, and what the operator tapped go on as if it had not been away, when the last note, tap or new slide is not older than ten minutes. Presenter tells its slide again after every start, that one does not count.
+Every note, slide, place and tap that arrives is recorded in `logs/notes.<date>.txt`, with the full date. A note is there as it came: channel, number, velocity; velocity 0 is a released key. After a restart in the middle of a song the service reads there what was on: the song, its tempo, its phrases or the slide, and what the operator tapped go on as if it had not been away, when the last note, tap or new slide is not older than ten minutes. Presenter tells its slide again after every start: when that is the one from before, it does not count. The line `# start` is where the service started.
 
 ```text
 2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6

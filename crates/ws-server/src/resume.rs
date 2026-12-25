@@ -1,7 +1,7 @@
 //! After a restart in the middle of a song: what was recorded before it says what is on.
 
 use crate::input::{Arrived, Input};
-use crate::recording::{DAY, kept};
+use crate::recording::{DAY, Kept, kept};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -21,20 +21,26 @@ pub struct Before {
 /// What was recorded in `root` as if this program had heard it; `now` and `date` are the same
 /// moment. Empty when the last new thing in it is too old.
 pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
-    let (recorded, mut texts) = kept(root, date - DAY, date);
+    let Kept {
+        list: recorded,
+        mut texts,
+        starts,
+    } = kept(root, date - DAY, date);
     // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
     // Where AbleSet is does not say that anything is on, and Presenter tells its slide again after
-    // every start. The first one that is known may be such a one.
-    let (mut last, mut slide) = (None, None);
-    for (at, input) in &recorded {
+    // every start.
+    let (mut last, mut slide, mut is_after_start) = (None, None, false);
+    for (i, (at, input)) in recorded.iter().enumerate() {
+        is_after_start |= starts.contains(&i);
         let news = match input {
             Input::Place(_) => false,
             // Its id was not recorded.
             Input::Slide(on) => {
                 let on = Some((&on.presentation, &on.text));
                 let before = std::mem::replace(&mut slide, on);
-                before.is_some() && before != on
+                let is_told_again = before.is_none() || before == on;
+                !(std::mem::take(&mut is_after_start) && is_told_again)
             }
             _ => true,
         };

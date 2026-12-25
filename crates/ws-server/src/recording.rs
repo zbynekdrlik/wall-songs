@@ -26,7 +26,8 @@
 //! wall-songs itself writes the full date and time and the note as it came:
 //! `2026-12-22T18:02:11.1045123Z 12 4 100  # deck 6` (channel, number, velocity; velocity 0 is a
 //! released key). Both ways of writing a note can be used with both kinds of time, but one file
-//! has one kind of time. A file with dates starts at its first note.
+//! has one kind of time. A file with dates starts at its first note. `# start` is where wall-songs
+//! itself started.
 
 use crate::choices::Choose;
 use crate::cues::Cue;
@@ -326,15 +327,24 @@ pub(crate) fn dated(line: &str, texts: &mut Vec<Presentation>) -> Option<(System
 
 pub const DAY: Duration = Duration::from_hours(24);
 
-/// What wall-songs wrote in `root` on the days of these two moments and on those between them, in
-/// order, and the presentations of the slides. A line that cannot be read is left out: the end of
-/// the program may have cut it.
-pub fn kept(
-    root: &Path,
-    from: SystemTime,
-    to: SystemTime,
-) -> (Vec<(SystemTime, Input)>, Vec<Presentation>) {
-    let (mut list, mut texts) = (Vec::new(), Vec::new());
+/// The line that wall-songs writes when it starts, a remark for everything that plays the file.
+pub const START: &str = "# start";
+
+/// What wall-songs wrote itself.
+#[derive(Default)]
+pub struct Kept {
+    /// In order.
+    pub list: Vec<(SystemTime, Input)>,
+    /// The presentations of the slides.
+    pub texts: Vec<Presentation>,
+    /// Where it started: before these places of the list.
+    pub starts: Vec<usize>,
+}
+
+/// What wall-songs wrote in `root` on the days of these two moments and on those between them. A
+/// line that cannot be read is left out: the end of the program may have cut it.
+pub fn kept(root: &Path, from: SystemTime, to: SystemTime) -> Kept {
+    let mut kept = Kept::default();
     let day = |at: SystemTime| OffsetDateTime::from(at).date();
     let mut now = Some(day(from));
     while let Some(day) = now.filter(|now| *now <= day(to)) {
@@ -343,11 +353,15 @@ pub fn kept(
             warn!(file = %file.display(), error = %e, "what was on is not known");
             None
         });
-        let text = text.unwrap_or_default();
-        list.extend(text.lines().filter_map(|line| dated(line, &mut texts)));
+        for line in text.unwrap_or_default().lines() {
+            if line == START {
+                kept.starts.push(kept.list.len());
+            }
+            kept.list.extend(dated(line, &mut kept.texts));
+        }
         now = day.next_day();
     }
-    (list, texts)
+    kept
 }
 
 /// The line of something that arrived; `None` for what is not on by itself.

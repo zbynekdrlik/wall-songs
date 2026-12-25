@@ -5,8 +5,8 @@
 //! `Queue::write_texture` holds a lock every picture needs for as long as it copies the letters
 //! in memory, and one large copy on the card makes the next picture wait for all of it. Here the
 //! letters are written into a buffer of their own, without any lock, and the card copies them in
-//! small bands. The next band is handed over only when the last one is done, so a picture never
-//! waits for more than one.
+//! small bands. The next band is handed over only when the last one is done, so on a card of its
+//! own hardware a picture never waits for more than one.
 
 use crate::atlas::Atlas;
 use crate::card::Card;

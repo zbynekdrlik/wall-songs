@@ -5,7 +5,7 @@ use crate::board::Board;
 use crate::choices::{Choices, Keeper};
 use crate::cues::Cue;
 use crate::input::{Arrived, Inlet, Input, Tap};
-use crate::recording::{Clock, Recording, line};
+use crate::recording::{Clock, Recording, START, line};
 use std::io::Write;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -188,6 +188,14 @@ fn write_down(
     board: &Board,
 ) {
     let mut trouble = Trouble::default();
+    let mut record = |recorder: &mut dyn Write, line: &str| {
+        if let Some(e) = trouble.news(recorder.write_all(line.as_bytes()).err()) {
+            error!(error = %e, "the notes cannot be recorded");
+        }
+    };
+    if let Some(papers) = &mut papers {
+        record(&mut papers.recorder, &format!("{START}\n"));
+    }
     for Arrived { at, input } in all {
         let arrived = clock.date(at, || SystemTime::now() - at.elapsed());
         match &input {
@@ -214,10 +222,7 @@ fn write_down(
             error!(error = e, "after a restart the type will not be as chosen");
         }
         if let Some(line) = line(&arrived, &input) {
-            let written = papers.recorder.write_all(line.as_bytes());
-            if let Some(e) = trouble.news(written.err()) {
-                error!(error = %e, "the notes cannot be recorded");
-            }
+            record(&mut papers.recorder, &line);
         }
     }
 }

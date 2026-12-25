@@ -29,6 +29,12 @@ fn compiler() -> MutexGuard<'static, ()> {
     COMPILER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Whether a card gets its work only when no other such card does: one whose work the processor
+/// does.
+fn takes_turns(kind: wgpu::DeviceType) -> bool {
+    kind == wgpu::DeviceType::Cpu
+}
+
 /// A clone is the same card.
 #[derive(Clone)]
 pub struct Card(Arc<Closing>);
@@ -38,8 +44,7 @@ pub struct Open {
     pub name: String,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    /// Whether the processor does its work.
-    software: bool,
+    takes_turns: bool,
 }
 
 /// Empty only while it is dropped.
@@ -84,7 +89,7 @@ impl Card {
     /// Gives work to the card; `None` when it refuses it. Nothing is given to it in another way.
     pub fn submit(&self, encoder: wgpu::CommandEncoder) -> Option<wgpu::SubmissionIndex> {
         let work = encoder.finish();
-        let _compiler = self.software.then(compiler);
+        let _compiler = self.takes_turns.then(compiler);
         self.queue.submit([work])
     }
 }
@@ -115,7 +120,7 @@ impl Open {
             name: format!("{} ({:?})", info.name, info.backend),
             device,
             queue,
-            software: info.device_type == wgpu::DeviceType::Cpu,
+            takes_turns: takes_turns(info.device_type),
         })
     }
 }
@@ -151,7 +156,16 @@ mod tests {
         (!thread.is_finished(), thread)
     }
 
-    /// The tests of the CI draw on a software card; one of its own hardware never waits.
+    /// The tests of the CI have only a software card.
+    #[test]
+    fn a_card_of_its_own_hardware_never_waits() {
+        use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu};
+        assert_eq!(
+            [Cpu, DiscreteGpu, IntegratedGpu].map(takes_turns),
+            [true, false, false]
+        );
+    }
+
     #[test]
     fn a_software_card_gets_its_work_only_when_no_other_one_does() {
         let song = "number = 1\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 1\ntext = \"A\"";
