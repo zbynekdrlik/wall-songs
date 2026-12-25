@@ -49,6 +49,20 @@ The way back to a wall without any wall-songs: choose Resolume on the page and g
 
 The service tells the switch the names, so what somebody writes into the file counts for both programs at the same time. When the file cannot be read at a start, the switch takes the names of the last time (`wall-names.json`), and the wall has Resolume. With another `[ndi] runtime` the switch ends, because a program cannot load a second one, and the watchdog starts it within a minute.
 
+## When the wall moves unevenly
+
+Look at the bridge PC first: which program is in front there. Any window in front of its Resolume, also a small one that hides nothing, makes that Resolume late with its pictures, as soon as it receives the two sources from the songs PC. Measured on the wall by wall-bridge on 25.12.2026 (zbynekdrlik/wall-songs#34); the remedy lives in zbynekdrlik/wall-bridge#55. Pictures out of step in 10 seconds, of 300:
+
+| The wall's two sources | Resolume of the bridge PC in front | something else in front |
+|---|---|---|
+| none | 0 | 0 |
+| Resolume songs | 0 to 1 | 6 to 8 |
+| wall-songs | 0 to 1 | 12 to 14 |
+
+- The library makes no difference, neither does the start of a program on the songs PC.
+- `fps = 30` in `config.toml` makes it about as even as with Resolume songs, for letters that move in half as many steps. It is not worth it while the remedy is on the bridge PC.
+- The backgrounds go out without alpha (`RGBX`), as those of Resolume do; a receiver has less to unpack.
+
 ## For programs
 
 `PUT /api/wall` with `{"show": "wall-songs"}` or `{"show": "resolume"}` does the same as the tap. It answers with the part `wall` of `GET /api/status`:
