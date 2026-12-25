@@ -207,6 +207,14 @@ pub fn kind(kind: Option<Kind>) -> &'static str {
     }
 }
 
+/// Why a motion has no block. A phrase that jumps with the band does not blink meanwhile.
+pub fn nothing(dark: bool) -> &'static str {
+    match dark {
+        true => "fráza skáče, preto toto svetlo mlčí",
+        false => "v tejto fráze nič nerobí",
+    }
+}
+
 /// What a block is about, and what of it can be dragged.
 pub fn block(block: &Block) -> &'static str {
     match (block.kind, block.shifts) {

@@ -620,7 +620,13 @@ fn motion(song: &Song, theme: &Theme, phrase: &ws_model::Phrase) -> Vec<Used> {
 
 fn shape(song: &Song, theme: &Theme, track: Track, place: usize) -> Result<Shape, String> {
     let blocks = song.blocks(theme, track, place);
-    let Blocks { length, named, own } = blocks.map_err(|e| e.to_string())?;
+    let blocks = blocks.map_err(|e| e.to_string())?;
+    let Blocks {
+        length,
+        named,
+        dark,
+        own,
+    } = blocks;
     let beats = |seconds: f64| seconds * song.bpm / 60.0;
     let block = |block: Block| api::Block {
         from: beats(block.from),
@@ -631,6 +637,7 @@ fn shape(song: &Song, theme: &Theme, track: Track, place: usize) -> Result<Shape
     Ok(Shape {
         length: beats(length),
         blocks: named.into_iter().map(|one| one.map(block)).collect(),
+        dark,
         own: own.map(block),
     })
 }

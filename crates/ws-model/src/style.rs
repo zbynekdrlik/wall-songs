@@ -156,8 +156,9 @@ impl Default for Wall {
 
 impl Wall {
     const PICTURE: [f32; 2] = [1920.0, 1080.0];
-    /// The room between a text that stands and the edge, as a part of the wall.
-    const EDGE: f32 = 0.08;
+    /// The room between a text that stands and the edge, as a part of the wall. So much that a
+    /// text stays on the wall also while it jumps with the band.
+    const EDGE: f32 = 0.09;
 
     /// What the wall shows of the picture.
     pub fn shown(&self) -> Area {
@@ -814,26 +815,26 @@ mod tests {
             assert!(near, "{got:?} is not {expected:?}");
         };
         near(usual.shown(), [0.0, 1080.0, 0.0, 1920.0]);
-        near(usual.room(), [86.4, 993.6, 153.6, 1766.4]);
+        near(usual.room(), [97.2, 982.8, 172.8, 1747.2]);
         // The low one of the owner: 285 rows of our picture.
         let low = wall("width = 2560\nheight = 380").unwrap().wall;
         near(low.shown(), [397.5, 682.5, 0.0, 1920.0]);
-        near(low.room(), [420.3, 659.7, 153.6, 1766.4]);
+        near(low.room(), [423.15, 656.85, 172.8, 1747.2]);
         // Higher than our picture is: all of its rows, and 540 columns in the middle.
         let high = wall("width = 500\nheight = 1000").unwrap().wall;
         near(high.shown(), [0.0, 1080.0, 690.0, 1230.0]);
-        near(high.room(), [86.4, 993.6, 733.2, 1186.8]);
+        near(high.room(), [97.2, 982.8, 738.6, 1181.4]);
         for wrong in [
             "width = 0\nheight = 380",
             "width = 2560\nheight = 0",
-            "width = 2560\nheight = 63",
-            "width = 47\nheight = 1080",
+            "width = 2560\nheight = 65",
+            "width = 48\nheight = 1080",
         ] {
             let error = wall(wrong).unwrap_err();
             assert!(matches!(error, ThemeError::Wall(_)), "{wrong}: {error}");
         }
-        assert!(wall("width = 2560\nheight = 64").is_ok());
-        assert!(wall("width = 48\nheight = 1080").is_ok());
+        assert!(wall("width = 2560\nheight = 66").is_ok());
+        assert!(wall("width = 49\nheight = 1080").is_ok());
         let error = wall("width = 2560\nheight = 10").unwrap_err().to_string();
         let wanted =
             "`wall` is the size of the LED wall, and one of 2560 x 10 has no room for a text";

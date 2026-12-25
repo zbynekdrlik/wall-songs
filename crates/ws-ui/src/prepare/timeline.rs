@@ -331,6 +331,7 @@ mod tests {
                 length,
                 blocks,
                 own,
+                ..Shape::default()
             })
         };
         assert_eq!(shape(4.0, &[], None), 5.0);

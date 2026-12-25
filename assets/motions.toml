@@ -6,6 +6,10 @@
 # An event's theme and a song can define motions of their own in the same way, as
 # [[motions.NAME.whole]]; one with the same name replaces the one here for that event or song.
 #
+# A phrase either jumps with the band or its light does: where one of its motions moves the text with
+# a drum, the loudness or the beat, the light of all of them that would blink is left out. So a motion
+# here does only one of the two.
+#
 # Lengths are in heights of a capital letter, angles in degrees. `keys` count from the start of
 # the phrase, `leave` counts from its end, and with `on` from every hit of a drum.
 
@@ -276,7 +280,7 @@ keys = [{ beat = 1.5, to = 0 }, { beat = 2.5, to = 1, ease = "smooth" }]
 # ---------------------------------------------------------------- while it is on
 
 [breathe]
-about = "While it is on: the light and the size follow the bass. The text comes slowly nearer and its light swells every four beats, so it lives on while the band is silent."
+about = "While it is on: the light follows the bass and swells every four beats, and the text comes slowly nearer, so it lives on while the band is silent. In a phrase that jumps only the coming nearer is left."
 label = "Dýchanie"
 feel = "calm"
 says = "Text sa pomaly približuje a jeho svetlo dýcha s basmi. Žije aj vtedy, keď kapela stíchne."
@@ -285,11 +289,6 @@ set = "glow"
 sound = "low"
 quiet = 0.1
 loud = 0.9
-[[breathe.whole]]
-set = "scale"
-sound = "low"
-quiet = 1
-loud = 1.04
 [[breathe.whole]]
 set = "glow"
 repeat = { beat = 4 }
@@ -307,10 +306,6 @@ says = "Na každú dobu text trochu poskočí dopredu, nech kapela hrá čokoľv
 set = "z"
 repeat = { beat = 1 }
 keys = [{ beat = 0, to = 0.6 }, { beat = 0.8, to = 0, ease = "out" }]
-[[pulse.whole]]
-set = "glow"
-repeat = { beat = 1 }
-keys = [{ beat = 0, to = 0.8 }, { beat = 0.8, to = 0, ease = "out" }]
 
 [wave]
 about = "While it is on: a wave runs through the letters, higher when the band is louder."
@@ -321,7 +316,7 @@ says = "Písmenami prebieha vlna. Čím hlasnejšia kapela, tým je vyššia."
 set = "wave"
 sound = "level"
 quiet = 0.06
-loud = 0.3
+loud = 0.25
 
 [float]
 about = "While it is on: the text sways slowly in space. For slow songs."
@@ -466,28 +461,22 @@ every = { second = 0.035 }
 keys = [{ second = 0, to = 0.12 }, { second = 0.2, to = 0, ease = "out" }]
 
 [ripple]
-about = "With the bass drum: the hit runs from the middle through the letters, which jump and shine."
+about = "With the bass drum: the hit runs from the middle through the letters, which jump."
 label = "Vlna od bubna"
 feel = "joyful"
-says = "Úder veľkého bubna prebehne od stredu písmenami, ktoré vyskočia a zažiaria."
+says = "Úder veľkého bubna prebehne od stredu písmenami, ktoré vyskočia."
 [[ripple.letters]]
 set = "y"
 on = "kick"
 across = { second = 0.3 }
 order = "middle"
-keys = [{ second = 0, to = 0 }, { second = 0.07, to = 0.22, ease = "out" }, { second = 0.3, to = 0, ease = "smooth" }]
+keys = [{ second = 0, to = 0 }, { second = 0.07, to = 0.17, ease = "out" }, { second = 0.3, to = 0, ease = "smooth" }]
 [[ripple.letters]]
 set = "scale"
 on = "kick"
 across = { second = 0.3 }
 order = "middle"
-keys = [{ second = 0, to = 1 }, { second = 0.07, to = 1.2, ease = "out" }, { second = 0.3, to = 1, ease = "smooth" }]
-[[ripple.letters]]
-set = "glow"
-on = "kick"
-across = { second = 0.3 }
-order = "middle"
-keys = [{ second = 0, to = 0 }, { second = 0.05, to = 1.5 }, { second = 0.35, to = 0, ease = "out" }]
+keys = [{ second = 0, to = 1 }, { second = 0.07, to = 1.15, ease = "out" }, { second = 0.3, to = 1, ease = "smooth" }]
 
 [wake]
 about = "With the mood: only an outline in a quiet verse, full, larger and shining in a loud chorus."

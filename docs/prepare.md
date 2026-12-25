@@ -20,7 +20,7 @@ An AI writes the songs; the page `/prepare` is for the last touch by a person. N
 | The beginning of a block that leaves (brown) | `speed`; such a motion counts from the end of the phrase, so it has no `delay` |
 | The yellow line | `beats` of the phrase |
 
-Everything stops at quarters of a beat. A green block lasts to the end of the phrase, because the motion repeats or follows the band; one that only follows the band cannot be moved. A motion that also has parts which follow the band begins where its other parts do. A phrase without a length of its own ends with the next one, so no text can leave it: such a motion has no block until the phrase gets a length. A row `vlastné` stands for the lanes that only this phrase has; they are shown, but only an AI changes them, as it does the styles.
+Everything stops at quarters of a beat. A green block lasts to the end of the phrase, because the motion repeats or follows the band; one that only follows the band cannot be moved. A motion that also has parts which follow the band begins where its other parts do. A phrase without a length of its own ends with the next one, so no text can leave it: such a motion has no block until the phrase gets a length. A row `vlastné` stands for the lanes that only this phrase has; they are shown, but only an AI changes them, as it does the styles. A light that would blink while the phrase jumps with the band is silent, and its row says `fráza skáče, preto toto svetlo mlčí` ([why](songs.md#motions-with-a-name)).
 
 The chosen motion can be made stronger or weaker, replaced by another one, or taken away; a new one comes after the others. The list has them by the feeling they give, `Pokojné`, `Radostné`, `Silné` and `Tvrdé`, and offers instead of a motion only those that work at the same time: something else that brings the text, or something else that takes it away. A phrase without motions of its own has those of the song. The first change gives it a list of its own, and the song keeps its list.
 
@@ -73,6 +73,8 @@ It answers `the key is kept`; then delete `key.txt`. The key is sealed in `tls\a
 `/prepare/style`, `Štýl akcie`, is one look for all songs: the font, the colours, the light, the edge, the shadow and the size. On top is a picture of every song of the event (without an event: of every song file), and of a phrase with a look of its own where a song has one. They are drawn by the same engine as the wall after every change, so what a change does is seen in all songs at once before it is saved.
 
 Each property says which songs have their own. `Rovnaké vo všetkých skladbách` gives them the one of the event, in every phrase. The song files are not touched: turned off again, every song looks as before. A font says which characters of the songs it cannot write.
+
+`LED stena`, the last row, is the size of the LED wall in its own points. Every text that has arrived fits into what the wall shows, in every song, so for another wall only these two numbers change. The pictures here and the film on the page of a song are dark where the wall ends.
 
 ## The look of one song
 

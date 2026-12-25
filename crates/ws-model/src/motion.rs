@@ -150,6 +150,24 @@ impl<'de> Deserialize<'de> for Uses {
     }
 }
 
+impl Uses {
+    /// One of them moves the text with the band. What a phrase has of its own does not count:
+    /// whoever writes it wants exactly that.
+    pub(crate) fn jump(&self, library: &Library, bpm: f64) -> bool {
+        self.0.iter().any(|used| {
+            let Ok(motion) = library.find(&used.name) else {
+                return false;
+            };
+            let mut lanes = [&motion.whole, &motion.words, &motion.letters]
+                .into_iter()
+                .flatten();
+            let jumps =
+                |lane: &Lane| !used.without.contains(&lane.set) && lane.jumps(bpm, used.speed);
+            used.strength != 0.0 && lanes.any(jumps)
+        })
+    }
+}
+
 /// The motions a song can use.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Library(Motions);

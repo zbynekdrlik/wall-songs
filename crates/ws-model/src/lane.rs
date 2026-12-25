@@ -203,6 +203,67 @@ pub struct Lane {
     pub detail: Detail,
 }
 
+impl Lane {
+    /// What comes again after fewer beats than this is felt as the beat, not as a slow swell.
+    const BEATS: f64 = 8.0;
+
+    /// It moves the text with the band: at a hit, with the loudness, or with the beat.
+    pub(crate) fn jumps(&self, bpm: f64, speed: f64) -> bool {
+        use Property::*;
+        let moves = matches!(
+            self.set,
+            X | Y
+                | Z
+                | Scale
+                | Spacing
+                | Tilt
+                | Turn
+                | Roll
+                | Scatter
+                | Shake
+                | Glitch
+                | Split
+                | Wave
+        );
+        moves && self.is_with_the_band(bpm, speed)
+    }
+
+    /// Its light blinks: with the band, as sparks, or once, where an arrival hits.
+    pub(crate) fn blinks(&self, bpm: f64, speed: f64) -> bool {
+        use Property::*;
+        match self.set {
+            Sparkles => true,
+            Glow | Accent => self.is_with_the_band(bpm, speed) || self.is_a_flash(),
+            Opacity | Fill | Outline => self.is_with_the_band(bpm, speed),
+            _ => false,
+        }
+    }
+
+    fn is_with_the_band(&self, bpm: f64, speed: f64) -> bool {
+        match &self.drive {
+            Drive::Hits { .. } => true,
+            // The mood is that of the last few seconds.
+            Drive::Sound { band, .. } => *band != Band::Mood,
+            Drive::Keys { repeat, .. } => {
+                repeat.is_some_and(|repeat| repeat.beats(bpm) / speed < Lane::BEATS)
+            }
+            Drive::Leave(_) => false,
+        }
+    }
+
+    /// The light goes up and down again. One that only goes down is what a text is born from.
+    fn is_a_flash(&self) -> bool {
+        let Drive::Keys { keys, .. } = &self.drive else {
+            return false;
+        };
+        let [first, .., last] = &keys[..] else {
+            return false;
+        };
+        let most = keys.iter().map(|key| key.to).fold(f32::MIN, f32::max);
+        most > first.to && most > last.to
+    }
+}
+
 /// `only = 3`, or `only = [1, -1]`.
 #[derive(Deserialize)]
 #[serde(untagged)]

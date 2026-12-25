@@ -569,6 +569,73 @@ mod tests {
     }
 
     #[test]
+    fn what_a_text_does_while_it_is_on_stays_on_the_wall() {
+        use ws_model::{Hit, Kind};
+        let wall = ws_model::Wall {
+            width: 2560,
+            height: 380,
+        };
+        let theme = Theme {
+            wall,
+            ..theme("Anton")
+        };
+        let shown = wall.shown();
+        let fonts = Fonts::built_in();
+        let library = Song::from_toml("number = 1\ntitle = \"x\"\nbpm = 60")
+            .unwrap()
+            .library(&theme);
+        let hit = |seconds| {
+            let hit = Hit {
+                seconds,
+                strength: 1.0,
+            };
+            ws_model::Hits([Some(hit), None, None, None])
+        };
+        for (name, _) in library.all() {
+            if library.kind(name) != Some(Kind::Lasts) {
+                continue;
+            }
+            for text in [
+                "Radujme sa, veseľme sa!",
+                "Čas radosti, veselosti\\nsvetu nastal nyní",
+            ] {
+                let song = format!(
+                    "number = 1\ntitle = \"x\"\nbpm = 120\n[[main]]\nnumber = 1\n\
+                     text = \"{text}\"\nbeats = 16\nmotion = [\"breathe\", \"{name}\"]"
+                );
+                let song = Song::from_toml(&song).unwrap();
+                let content = Content::prepare(song, &theme, &fonts).unwrap();
+                let mut most = 0.0f32;
+                for step in 0..160 {
+                    let seconds = f64::from(step) / 20.0;
+                    let sound = Sound {
+                        kick: hit(seconds % 0.5),
+                        snare: hit(seconds % 0.5),
+                        level: 1.0,
+                        low: 1.0,
+                        mid: 1.0,
+                        high: 1.0,
+                        ..Sound::SILENCE
+                    };
+                    let scene = content.scene(&[Some(Playing::new(0, seconds)), None], &sound);
+                    for glyph in &scene.glyphs {
+                        let [left, bottom, right, top] = glyph.area;
+                        let over = [
+                            shown.left - 960.0 - left,
+                            right - (shown.right - 960.0),
+                            540.0 - shown.bottom - bottom,
+                            top - (540.0 - shown.top),
+                        ];
+                        most = over.into_iter().fold(most, f32::max);
+                    }
+                }
+                // The line on the edge of a letter and its soft end belong to its area.
+                assert!(most < 6.0, "{name} {text:?}: {most} over the edge");
+            }
+        }
+    }
+
+    #[test]
     fn a_style_change_keeps_the_motion() {
         let text = format!(
             "number = 1\ntitle = \"x\"\nbpm = 60\n{STILL}[[main.words]]\nset = \"opacity\"\n\

@@ -269,6 +269,10 @@ pub struct Shape {
     /// One for each motion, in their order. `None` when the motion does nothing in this phrase,
     /// as one that leaves when the phrase has no `beats`.
     pub blocks: Vec<Option<Block>>,
+    /// Which of them do nothing only because the phrase jumps with the band: their light would
+    /// blink meanwhile.
+    #[serde(default)]
+    pub dark: Vec<bool>,
     /// The lanes that only this phrase has, all together.
     pub own: Option<Block>,
 }

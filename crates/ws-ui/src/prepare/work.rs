@@ -176,6 +176,7 @@ impl Work {
             } else {
                 now.motion.clone_from(&was.motion);
                 now.shape.blocks.clone_from(&was.shape.blocks);
+                now.shape.dark.clone_from(&was.shape.dark);
             }
         }
     }
@@ -207,6 +208,7 @@ impl Work {
             {
                 phrase.motion.clone_from(motion);
                 phrase.shape.blocks = vec![None; motion.len()];
+                phrase.shape.dark.clear();
             }
         }
     }
@@ -247,6 +249,9 @@ impl Work {
         if let Some(now) = phrase.shape.blocks.get_mut(motion) {
             *now = block;
         }
+        if let Some(now) = phrase.shape.dark.get_mut(motion) {
+            *now = false;
+        }
     }
 
     /// Another motion at the same place. It begins when the one before did, and has nothing else
@@ -283,6 +288,9 @@ impl Work {
         }
         if motion < phrase.shape.blocks.len() {
             phrase.shape.blocks.remove(motion);
+        }
+        if motion < phrase.shape.dark.len() {
+            phrase.shape.dark.remove(motion);
         }
     }
 
@@ -551,7 +559,7 @@ mod tests {
                 shape: Shape {
                     length: 4.0,
                     blocks: vec![block(2.0); motion.len()],
-                    own: None,
+                    ..Shape::default()
                 },
                 motion,
                 own: BTreeSet::new(),
@@ -658,6 +666,7 @@ mod tests {
             length: 6.0,
             blocks: vec![comes, None, of(1.0, 6.0, Kind::Lasts)],
             own: of(5.0, 6.0, Kind::Leaves),
+            ..Shape::default()
         };
         assert_eq!(work.phrases()[0].shape, shape);
     }
@@ -682,6 +691,14 @@ mod tests {
         let expected = [(Some(0), "land"), (Some(2), "leave"), (None, "pulse")];
         assert_eq!(names(&work, 0), expected);
         assert_eq!(blocks(&work), [block(4.0), block(2.0), None]);
+        // Which light is silent goes with its motion, and is not known of a new one.
+        let dark = |work: &Work| work.phrases()[0].shape.dark.clone();
+        let mut silent = work.clone();
+        silent.phrases[0].shape.dark = vec![false, true, true];
+        silent.remove(0, 0);
+        assert_eq!(dark(&silent), [true, true]);
+        silent.replace(0, 0, "land");
+        assert_eq!(dark(&silent), [false, true]);
         assert_eq!(work.add(2, "rise"), Some(0));
         let new = Used {
             was: None,

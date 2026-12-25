@@ -70,7 +70,9 @@ A motion is made once and used by name. Most phrases need nothing more: one moti
 
 All of a text can be read 0.4 seconds after its note, with every one of them and in every tempo, because the hall sings from the wall. A phrase that should grow as it is sung says so: `motion = { use = "wipe", speed = 0.2 }`.
 
-Five of them hit with the band: `punch`, `flash` and `ripple` with the bass drum, `crack` with the snare, and `wake` grows with the mood of the song. For example `motion = ["land", "punch", "crack", "leave"]`. Together with them `breathe` is hardly seen, but give it to such a phrase all the same (or `drift`, `float`): songs have long parts without drums, and there the five do nothing and the text would stand still.
+Five of them hit with the band: `punch`, `flash` and `ripple` with the bass drum, `crack` with the snare, and `wake` grows with the mood of the song. For example `motion = ["land", "breathe", "punch", "leave"]`. Songs have long parts without drums, and there the five do nothing, so give such a phrase also a motion that lives by itself: `breathe`, `drift` or `float`.
+
+**A phrase either jumps with the band or its light does, never both** (owner, 25.12.2026). Where one of its motions moves the text at a hit of a drum, with the loudness, or again and again in fewer than 8 beats (`punch`, `ripple`, `crack`, `pulse`, `wave`, `twitch`, `glitch`), all its motions leave out their light that would blink: `flash`, `sweep`, `sparkle`, the light of `breathe` with the bass, the flash where `land` and `slam` hit. Nobody has to think of it, but `flash` beside `punch` does nothing. So choose for each phrase which of the two says more. A light that follows the `mood` is slow and stays, and lanes that a phrase has [for itself](#lanes) are never left out.
 
 A song or the theme of an event can define its own ones. The nearest one counts: song, then event, then wall-songs. So a changed `slam` in the theme changes every song of the event that uses it.
 
@@ -102,7 +104,7 @@ The loudness of the band is not enough: it plays most of a song with full force,
 |---|---|
 | Tender or holy: the cross, a lamb, bread, rest, a quiet prayer | `settle`, `rise`, `focus`, `write` to come; `breathe`; no `slam`, no `crack`, `punch` at 0.4 at most |
 | Joy, dance, thanks | `pop`, `drop`, `cascade`; `ripple`, `sparkle` |
-| Praise and a call with the whole band | `slam` or `land`; `punch`; `flash` on the first phrase of the part, not on each |
+| Praise and a call with the whole band | `slam` or `land`; `punch`; for the first phrase of the part `flash` instead of it |
 | A fight, a wall that falls, a victory over death | `slam` with `crack`. Only here, once or twice in a song: in every chorus it says nothing any more |
 
 Where the band falls silent under words that were loud before, give that part a [passage](#the-same-phrase-in-a-loud-and-in-a-quiet-part).
@@ -221,7 +223,7 @@ width = 2560
 height = 380
 ```
 
-That wall shows 1920 x 285 points of the picture. Every text that has arrived stands wholly inside of it, as large as it fits, with 8 % of the wall free on each side; while it comes and leaves it may go over the edge, and so may its light. For another wall only these two numbers change, no song is touched. Without them the wall shows the whole picture. A second text with `second_place = "below"` takes the lowest part of the wall.
+That wall shows 1920 x 285 points of the picture. Every text that has arrived stands wholly inside of it, as large as it fits, with 9 % of the wall free on each side, so that it stays on the wall while it jumps with the band; while it comes and leaves it may go over the edge, and so may its light. For another wall only these two numbers change, no song is touched. Without them the wall shows the whole picture. A second text with `second_place = "below"` takes the lowest part of the wall.
 
 ## Backgrounds
 

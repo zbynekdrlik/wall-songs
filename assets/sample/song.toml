@@ -18,12 +18,6 @@ set = "roll"
 repeat = { beat = 2 }
 keys = [{ beat = 0, to = -4 }, { beat = 1, to = 4, ease = "smooth" }, { beat = 2, to = -4, ease = "smooth" }]
 
-[[motions.bells.letters]]
-set = "glow"
-across = { beat = 1 }
-repeat = { beat = 2 }
-keys = [{ beat = 0, to = 1.2 }, { beat = 1, to = 0.2, ease = "out" }]
-
 [[main]]
 number = 1
 text = "Narodil sa Kristus Pán"

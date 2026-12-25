@@ -36,6 +36,9 @@ pub struct Blocks {
     /// lanes are for other parts of the text, `without` takes them away, or they leave with the
     /// end of a phrase that has none of its own.
     pub named: Vec<Option<Block>>,
+    /// Which of them would do something if the phrase did not jump with the band: all they have
+    /// is a light that blinks.
+    pub dark: Vec<bool>,
     /// Of the lanes that only this phrase has, all together.
     pub own: Option<Block>,
 }
@@ -49,17 +52,24 @@ impl Blocks {
         frame: &Frame,
         length: f64,
     ) -> Result<Blocks, String> {
-        let named = uses.0.iter().map(|used| {
+        let jumps = uses.jump(library, frame.bpm);
+        let block = |used, jumps| -> Result<Option<Block>, String> {
             let mut moves = Moves::none();
-            moves.add_named(used, library, frame)?;
+            moves.add_named(used, library, frame, jumps)?;
             Ok(moves.block(length))
-        });
-        let named = named.collect::<Result<Vec<_>, String>>()?;
+        };
+        let (mut named, mut dark) = (Vec::new(), Vec::new());
+        for used in &uses.0 {
+            let there = block(used, jumps)?;
+            dark.push(jumps && there.is_none() && block(used, false)?.is_some());
+            named.push(there);
+        }
         let mut moves = Moves::none();
         moves.add_own(own, frame)?;
         Ok(Blocks {
             length,
             named,
+            dark,
             own: moves.block(length),
         })
     }
@@ -169,6 +179,29 @@ mod tests {
 
     const COMES: &str = "[[go.words]]\nset = \"x\"\neach = { second = 0.25 }\n\
                          keys = [{ second = 0.5, to = 0 }, { second = 1, to = 1 }]";
+
+    #[test]
+    fn a_light_that_is_silent_because_the_phrase_jumps_is_told() {
+        let of = |names: &[&str]| {
+            let uses = Uses(names.iter().map(|name| Use::of(name)).collect());
+            let own = Lanes::default();
+            Blocks::new(&uses, &Library::shipped(), &own, &FRAME, 4.0).unwrap()
+        };
+        let both = of(&["land", "breathe", "punch", "flash", "leave"]);
+        assert_eq!(both.dark, [false, false, false, true, false]);
+        assert_eq!(both.named.iter().filter(|one| one.is_none()).count(), 1);
+        let light = of(&["land", "breathe", "flash", "leave"]);
+        assert_eq!(light.dark, [false; 4]);
+        assert!(light.named.iter().all(Option::is_some));
+        // Nothing to do for another reason is something else.
+        let nothing = blocks(
+            "[[go.words]]\nset = \"y\"\nonly = 9\nkeys = [{ beat = 0, to = 1 }]",
+            Use::of("go"),
+            "",
+        );
+        let nothing = nothing.unwrap();
+        assert_eq!((nothing.named, nothing.dark), (vec![None], vec![false]));
+    }
 
     #[test]
     fn what_comes_is_done_when_its_last_part_is_there() {

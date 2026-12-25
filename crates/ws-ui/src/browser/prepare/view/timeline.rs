@@ -276,6 +276,10 @@ fn width(board: Board, block: &Block) -> String {
 fn Row(board: Board, motion: usize, name: String) -> impl IntoView {
     let chosen = move || board.desk.motion.get() == Some(motion);
     let block = Memo::new(move |_| board.motion(motion).and_then(|(_, block)| block));
+    let dark = Memo::new(move |_| {
+        let dark = |phrase: &Phrase| phrase.shape.dark.get(motion) == Some(&true);
+        board.phrase.with(dark)
+    });
     // Only what can be held is made again when that changes, not at every step of a finger.
     let held = Memo::new(move |_| block.get().map(|block| (block.kind, grips(&block))));
     let grip = move |grip: Grip| {
@@ -293,7 +297,10 @@ fn Row(board: Board, motion: usize, name: String) -> impl IntoView {
         })
     };
     let inside = move || match held.get() {
-        None => view! { <span class="nothing">"v tejto fráze nič nerobí"</span> }.into_any(),
+        None => {
+            let why = move || words::nothing(dark.get());
+            view! { <span class="nothing">{why}</span> }.into_any()
+        }
         Some((kind, grips)) => {
             let whole = grips.contains(&Grip::Whole);
             let class = match kind {
