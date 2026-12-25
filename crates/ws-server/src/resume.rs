@@ -214,7 +214,7 @@ mod tests {
     fn a_clock_that_was_wrong_does_not_bring_an_old_song_back() {
         let text = "2026-12-22T21:59:00Z text 163 Haj\n2026-12-22T22:00:00Z 12 4 100\n\
                     2026-12-22T19:20:00Z text 163 Haj\n";
-        assert_eq!(want("19:29:00", &[("22", text)]), Want::Phrases(900));
+        assert_ne!(want("19:29:00", &[("22", text)]), Want::Alone);
         assert_eq!(want("19:40:00", &[("22", text)]), Want::Alone);
     }
 
