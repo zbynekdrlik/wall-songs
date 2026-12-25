@@ -315,6 +315,7 @@ mod tests {
         let expected = drawn.iter().map(|h| (h.at - drawn[0].at, h.input.clone()));
         let expected: Vec<_> = expected.collect();
         assert_eq!(read, expected, "{written}");
+        assert!(written.starts_with("# start\n"), "{written}");
     }
 
     #[test]

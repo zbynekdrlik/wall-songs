@@ -197,19 +197,28 @@ mod tests {
     #[test]
     fn what_presenter_tells_again_does_not_bring_an_old_song_back() {
         let before = "2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:00:00Z 12 4 100\n\
-                      2026-12-22T19:15:00Z text 163 ";
+                      # start\n2026-12-22T19:15:00Z text 163 ";
         let want = |text: &str| want("19:20:00", &[("22", &format!("{before}{text}\n"))]);
         assert_eq!(want("Haj"), Want::Alone);
         let (id, number) = (Some("163".to_string()), Some(163));
         assert_eq!(want("Radujme sa!"), Want::Text { id, number });
     }
 
+    #[test]
+    fn the_same_text_once_more_is_a_new_slide_when_nobody_started() {
+        let text =
+            "# start\n2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:15:00Z text 163 Haj\n";
+        let (id, number) = (Some("163".to_string()), Some(163));
+        assert_eq!(want("19:20:00", &[("22", text)]), Want::Text { id, number });
+    }
+
     /// The slide before it can be older than what is read here.
     #[test]
-    fn the_first_slide_that_is_known_is_no_news() {
+    fn the_first_slide_after_a_start_is_no_news_when_none_is_known_before() {
         for slide in ["163 Haj", "-"] {
-            let text =
-                format!("2026-12-22T19:00:00Z 12 4 100\n2026-12-22T19:15:00Z text {slide}\n");
+            let text = format!(
+                "2026-12-22T19:00:00Z 12 4 100\n# start\n2026-12-22T19:15:00Z text {slide}\n"
+            );
             assert_eq!(want("19:20:00", &[("22", &text)]), Want::Alone, "{slide}");
         }
     }
@@ -217,7 +226,7 @@ mod tests {
     #[test]
     fn a_clock_that_was_wrong_does_not_bring_an_old_song_back() {
         let text = "2026-12-22T21:59:00Z text 163 Haj\n2026-12-22T22:00:00Z 12 4 100\n\
-                    2026-12-22T19:20:00Z text 163 Haj\n";
+                    # start\n2026-12-22T19:20:00Z text 163 Haj\n";
         assert_ne!(want("19:29:00", &[("22", text)]), Want::Alone);
         assert_eq!(want("19:40:00", &[("22", text)]), Want::Alone);
     }
