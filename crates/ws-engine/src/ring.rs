@@ -54,6 +54,7 @@ pub(crate) struct Ring {
     free: Receiver<wgpu::Buffer>,
     back: Sender<wgpu::Buffer>,
     card: Card,
+    solid: bool,
 }
 
 impl Ring {
@@ -90,6 +91,15 @@ impl Ring {
             free,
             back,
             card: card.clone(),
+            solid: false,
+        }
+    }
+
+    /// For pictures that nothing can be seen through: the alpha of every point is full.
+    pub fn solid(self) -> Ring {
+        Ring {
+            solid: true,
+            ..self
         }
     }
 
@@ -140,6 +150,7 @@ impl Ring {
             ready,
             width,
             height,
+            solid: self.solid,
         })
     }
 }
@@ -191,6 +202,7 @@ pub struct Drawn {
     ready: Receiver<Result<(), wgpu::BufferAsyncError>>,
     width: u32,
     height: u32,
+    solid: bool,
 }
 
 impl Drawn {
@@ -220,6 +232,7 @@ impl Drawn {
             view,
             width: self.width,
             height: self.height,
+            solid: self.solid,
             _slot: self.slot,
         })
     }
@@ -248,6 +261,8 @@ pub struct Picture {
     view: wgpu::BufferView,
     pub width: u32,
     pub height: u32,
+    /// Nothing can be seen through it: its alpha is full everywhere.
+    pub solid: bool,
     _slot: Slot,
 }
 

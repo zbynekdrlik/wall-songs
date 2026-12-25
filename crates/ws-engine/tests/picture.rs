@@ -637,6 +637,7 @@ fn another_song_gets_ready_while_one_is_drawn_and_takes_over_exactly() {
     let drawn = renderer.draw(&scene(&second)).unwrap().unwrap();
     drop(renderer.change(loader.load(&first).unwrap()));
     let picture = drawn.wait().unwrap();
+    assert!(!picture.solid, "the background is seen between letters");
     let row = WIDTH as usize * 4;
     let lines = picture.rgba().chunks_exact(picture.stride());
     assert!(lines.flat_map(|line| &line[..row]).eq(&second_alone.rgba));

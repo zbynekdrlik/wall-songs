@@ -42,6 +42,18 @@ pub struct Frame<'a> {
     /// Bytes from the start of one row to the next.
     pub stride: usize,
     pub rgba: &'a [u8],
+    /// Nothing can be seen through it: its alpha is full everywhere.
+    pub solid: bool,
+}
+
+impl Frame<'_> {
+    fn format(&self) -> PixelFormat {
+        if self.solid {
+            PixelFormat::Rgbx
+        } else {
+            PixelFormat::Rgba
+        }
+    }
 }
 
 /// Loads the runtime: `library` when given, otherwise the installed one (next to the exe,
@@ -96,8 +108,9 @@ impl Stream {
             height,
             stride,
             rgba,
+            ..
         } = frame;
-        let picture = BorrowedVideoFrame::builder(rgba, width, height, PixelFormat::Rgba)
+        let picture = BorrowedVideoFrame::builder(rgba, width, height, frame.format())
             .line_stride_bytes(stride)
             .frame_rate(self.rate)
             .build()
@@ -119,6 +132,23 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_solid_picture_goes_out_without_alpha() {
+        let format = |solid| {
+            let frame = Frame {
+                width: 1,
+                height: 1,
+                stride: 4,
+                rgba: &[0, 0, 0, 255],
+                solid,
+            };
+            frame.format()
+        };
+        assert_eq!(format(false), PixelFormat::Rgba);
+        // A receiver would unpack and load the alpha for nothing (#34).
+        assert_eq!(format(true), PixelFormat::Rgbx);
+    }
 
     #[test]
     fn a_missing_runtime_is_an_error_that_says_what_to_do() {
