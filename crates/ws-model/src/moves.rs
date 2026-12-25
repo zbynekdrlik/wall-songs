@@ -848,6 +848,10 @@ mod tests {
             "keys = [{ beat = 0, to = 1 }, { beat = 2, to = 0 }]"
         ));
         assert!(light("glow", "keys = [{ beat = 0, to = 1 }]"));
+        assert!(light(
+            "glow",
+            "keys = [{ beat = 0, to = 0 }, { beat = 2, to = 1 }]"
+        ));
         assert!(!light("glow", KEYS) && !light("accent", KEYS));
         assert!(light("outline", KEYS) && light("opacity", KEYS));
         assert!(light(

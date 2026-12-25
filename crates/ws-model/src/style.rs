@@ -188,10 +188,7 @@ impl Wall {
         /// Points from one end to the other.
         const LEAST: f32 = 40.0;
         let room = self.room();
-        self.width > 0
-            && self.height > 0
-            && room.bottom - room.top >= LEAST
-            && room.right - room.left >= LEAST
+        room.bottom - room.top >= LEAST && room.right - room.left >= LEAST
     }
 }
 
@@ -825,6 +822,7 @@ mod tests {
         near(high.shown(), [0.0, 1080.0, 690.0, 1230.0]);
         near(high.room(), [97.2, 982.8, 738.6, 1181.4]);
         for wrong in [
+            "width = 0\nheight = 0",
             "width = 0\nheight = 380",
             "width = 2560\nheight = 0",
             "width = 2560\nheight = 65",

@@ -25,11 +25,11 @@ pub fn style(text: &str, now: &api::Style) -> Result<String, Refused> {
         let list = (!names.is_empty()).then(|| format!("[{}]", names.join(", ")));
         edits.push((None, "everywhere", list));
     }
-    let sizes = |wall: Wall| [("width", wall.width), ("height", wall.height)];
-    for ((key, old), (_, new)) in sizes(before.wall).into_iter().zip(sizes(wanted.wall)) {
-        // A wall is written whole: one side alone is no size.
-        if before.wall != wanted.wall && (old != new || !has_wall(text)) {
-            edits.push((Some("wall"), key, Some(new.to_string())));
+    if before.wall != wanted.wall {
+        // One side alone is no size.
+        let Wall { width, height } = wanted.wall;
+        for (key, points) in [("width", width), ("height", height)] {
+            edits.push((Some("wall"), key, Some(points.to_string())));
         }
     }
     let elsewhere = || {
@@ -146,12 +146,6 @@ pub fn told(theme: &Theme) -> api::Style {
             height: theme.wall.height,
         },
     }
-}
-
-/// Whether the file says the size of the wall itself.
-fn has_wall(text: &str) -> bool {
-    text.parse::<toml::Table>()
-        .is_ok_and(|file| file.contains_key("wall"))
 }
 
 fn look(style: &Style) -> api::Look {

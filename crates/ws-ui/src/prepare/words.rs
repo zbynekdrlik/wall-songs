@@ -231,6 +231,12 @@ mod tests {
     use ws_api::prepare::{Shape, Song, Track};
 
     #[test]
+    fn a_motion_without_a_block_says_why() {
+        assert_eq!(nothing(true), "fráza skáče, preto toto svetlo mlčí");
+        assert_eq!(nothing(false), "v tejto fráze nič nerobí");
+    }
+
+    #[test]
     fn a_length_is_said_as_a_person_says_it() {
         let said = [1.0, 2.0, 4.0, 5.0, 16.0, 4.5, 0.25, 1.999_9, 21.0, 0.0].map(beats);
         let expected = [
