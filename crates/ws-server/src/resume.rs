@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use ws_rig::presenter::Presentation;
 
-/// So long after the last note or slide the song is over, and nothing goes on.
+/// So long after the last note or the last new slide the song is over, and nothing goes on.
 const OVER: Duration = Duration::from_secs(600);
 
 /// What was on when wall-songs ended.
@@ -24,10 +24,20 @@ pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
     let (recorded, mut texts) = kept(root, date - DAY, date);
     // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
-    // Where AbleSet is does not say that anything is on.
-    let mut told = recorded.iter().rev();
-    let last = told.find(|(_, input)| !matches!(input, Input::Place(_)));
-    if last.is_none_or(|(at, _)| age(*at) > OVER) {
+    // Where AbleSet is does not say that anything is on, and Presenter tells its slide again after
+    // every start.
+    let (mut last, mut slide) = (None, None);
+    for (at, input) in &recorded {
+        let news = match input {
+            Input::Place(_) => false,
+            Input::Slide(on) => slide.replace(on) != Some(on),
+            _ => true,
+        };
+        if news {
+            last = Some(*at);
+        }
+    }
+    if last.is_none_or(|at| age(at) > OVER) {
         return Before::default();
     }
     let on = recorded.iter().rev().find_map(|(_, input)| match input {
