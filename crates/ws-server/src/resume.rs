@@ -19,13 +19,13 @@ pub struct Before {
 }
 
 /// What was recorded in `root` as if this program had heard it; `now` and `date` are the same
-/// moment. Empty when the last of it is too old.
+/// moment. Empty when the last new thing in it is too old.
 pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
     let (recorded, mut texts) = kept(root, date - DAY, date);
     // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
     // Where AbleSet is does not say that anything is on, and Presenter tells its slide again after
-    // every start.
+    // every start. The first one that is known may be such a one.
     let (mut last, mut slide) = (None, None);
     for (at, input) in &recorded {
         let news = match input {
@@ -33,13 +33,17 @@ pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
             // Its id was not recorded.
             Input::Slide(on) => {
                 let on = Some((&on.presentation, &on.text));
-                std::mem::replace(&mut slide, on) != on
+                let before = std::mem::replace(&mut slide, on);
+                before.is_some() && before != on
             }
             _ => true,
         };
-        if news {
-            last = Some(*at);
-        }
+        // What was recorded after it cannot be older: then the clock was wrong before.
+        last = if news {
+            Some(*at)
+        } else {
+            last.map(|last: SystemTime| last.min(*at))
+        };
     }
     if last.is_none_or(|at| age(at) > OVER) {
         return Before::default();
