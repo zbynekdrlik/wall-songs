@@ -64,8 +64,15 @@ impl Ears {
 
     fn hear(&self) -> Message {
         let mut bytes = [0; 2_000];
-        let length = self.service.recv(&mut bytes).unwrap();
-        Message::read(&bytes[..length]).unwrap()
+        loop {
+            let length = self.service.recv(&mut bytes).unwrap();
+            match Message::read(&bytes[..length]) {
+                Ok(message) => return message,
+                // The port was free, but another program can still send to who had it before.
+                Err(None) => {}
+                Err(version) => panic!("it speaks {version:?}"),
+            }
+        }
     }
 
     fn until(&self, what: impl Fn(&Message) -> bool) -> Message {
