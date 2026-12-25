@@ -48,7 +48,11 @@ pub struct Frame<'a> {
 
 impl Frame<'_> {
     fn format(&self) -> PixelFormat {
-        PixelFormat::Rgba
+        if self.solid {
+            PixelFormat::Rgbx
+        } else {
+            PixelFormat::Rgba
+        }
     }
 }
 
