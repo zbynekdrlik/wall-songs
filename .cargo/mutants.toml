@@ -4,7 +4,6 @@ test_tool = "nextest"
 exclude_globs = [
   # Windows and the browser: their checks are the installer test on Windows and Playwright.
   "crates/ws-tray/src/main.rs",
-  "crates/ws-tray/src/shell.rs",
   "crates/ws-ui/src/browser.rs",
   "crates/ws-ui/src/browser/**",
   "crates/ws-ui/src/live.rs",

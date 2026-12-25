@@ -45,6 +45,9 @@ try {
     Assert ($status.output.state -eq 'unavailable' -and $status.output.error -match 'NDI') 'without NDI it says so'
     Assert ((Get-CurrentVersion $root) -eq $version) 'the version is the current one'
     Assert (@(Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log').Count -eq 1) 'there is a log'
+    $icon = Join-Path $env:LOCALAPPDATA 'wall-songs\logs'
+    Wait-Until { "$(Get-ChildItem $icon -Filter 'tray.*.log' | Get-Content -Raw)" -match "the icon says .*wall-songs v$version" } 'the icon says how wall-songs is'
+    Assert (@(Get-Process -Name 'wall-songs-tray').Count -eq 1) 'one icon runs'
     $priority = (Get-Process -Name 'wall-songs').PriorityClass
     Assert ("$priority" -eq 'Normal') "the priority of the engine is $priority"
 
@@ -91,6 +94,7 @@ try {
     Assert (@(Get-Process -Name 'wall-songs').Count -eq 1) 'installed over a running engine, one engine runs'
     Assert (@(Get-Process -Name 'wall-songs-ears').Count -eq 1) 'and one pair of ears'
     Assert (@(Get-Process -Name 'wall-songs-switch').Count -eq 1) 'and one switch'
+    Assert (@(Get-Process -Name 'wall-songs-tray').Count -eq 1) 'and one icon'
     $log = Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log' | Get-Content -Raw
     Assert ("$log" -match 'somebody is about to end this program') 'the wall was left before'
 } finally {

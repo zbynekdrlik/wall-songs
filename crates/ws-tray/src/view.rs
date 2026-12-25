@@ -36,17 +36,12 @@ pub fn view(status: Option<&Status>) -> View {
 /// The width and height of the icon.
 pub const SIZE: u32 = 16;
 
-/// The icon: a letter T, as on the page, in the colour of the state.
-pub fn icon(colour: [u8; 3]) -> Vec<u8> {
-    let [r, g, b] = colour;
-    (0..SIZE * SIZE)
-        .flat_map(|i| {
-            let (x, y) = (i % SIZE, i / SIZE);
-            let bar = (2..=13).contains(&x) && (2..=5).contains(&y);
-            let stem = (6..=9).contains(&x) && (6..=13).contains(&y);
-            if bar || stem { [r, g, b, 255] } else { [0; 4] }
-        })
-        .collect()
+/// The colour of a point of the icon: a letter T, as on the page, in the colour of the state.
+/// `None` is clear.
+pub fn colour(view: &View, x: u32, y: u32) -> Option<[u8; 3]> {
+    let bar = (2..=13).contains(&x) && (2..=5).contains(&y);
+    let stem = (6..=9).contains(&x) && (6..=13).contains(&y);
+    (bar || stem).then_some(view.colour)
 }
 
 #[cfg(test)]
@@ -97,13 +92,10 @@ mod tests {
 
     #[test]
     fn the_icon_is_a_t() {
-        let icon = icon([1, 2, 3]);
-        assert_eq!(icon.len(), (SIZE * SIZE * 4) as usize);
-        let row = |y: usize| -> String {
-            let row = &icon[y * 64..(y + 1) * 64];
-            let (pixels, _) = row.as_chunks::<4>();
-            let sign = |pixel: &[u8; 4]| if *pixel == [1, 2, 3, 255] { '#' } else { '.' };
-            pixels.iter().map(sign).collect()
+        let view = view(None);
+        let row = |y| -> String {
+            let sign = |x| colour(&view, x, y).map_or('.', |c| if c == GREY { '#' } else { '?' });
+            (0..SIZE).map(sign).collect()
         };
         assert_eq!(row(0), "................");
         assert_eq!(row(3), "..############..");
