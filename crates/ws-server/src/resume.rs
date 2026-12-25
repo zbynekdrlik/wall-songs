@@ -175,6 +175,17 @@ mod tests {
         assert_eq!(want("19:00:03", &unreadable), Want::Alone);
     }
 
+    /// It tells it after every start, also long after the last song.
+    #[test]
+    fn what_presenter_tells_again_does_not_bring_an_old_song_back() {
+        let before = "2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:00:00Z 12 4 100\n\
+                      2026-12-22T19:15:00Z text 163 ";
+        let want = |text: &str| want("19:20:00", &[("22", &format!("{before}{text}\n"))]);
+        assert_eq!(want("Haj"), Want::Alone);
+        let (id, number) = (Some("163".to_string()), Some(163));
+        assert_eq!(want("Radujme sa!"), Want::Text { id, number });
+    }
+
     #[test]
     fn a_slide_goes_on_with_the_text_that_was_recorded() {
         let text = "2026-12-22T19:00:00Z text 163 Haj\n\
