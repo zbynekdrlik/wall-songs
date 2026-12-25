@@ -28,7 +28,7 @@ What the page does with the texts (a phrase, black, a type of animation) changes
 
 ## Turn it on
 
-Once, on the songs PC. Do not close Resolume for it: that can hang all of Windows there (zbynekdrlik/dasio#351).
+Once, on the songs PC. Resolume does not have to be closed for it.
 
 1. In the running Resolume, `Output` > `Advanced`: a double click on the name of the screen `TXT`, then `Resolume TXT` and Enter; the same for `BG` with `Resolume BG`. Then `Save & Close`, which writes the preset `SONGS NDI`.
 2. In `config.toml`, then turn wall-songs off and on:
