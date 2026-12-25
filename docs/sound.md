@@ -3,8 +3,8 @@
 The motions of the texts follow the drums of the band for now (`DRUMS IEM L/R` in the Dante network).
 The goal is the track that the band has in Ableton for driving visuals (`AUDIO FFT`, `FFT RESOLUME
 L/R`): there it chooses which clip drives them, and cuts and shapes it, so that things move only
-where it wants. That track has not been filled for a long time (owner, 23.12.2026); once it is, the
-change is one patch in Dante Controller. A program of its own, `wall-songs-ears`, is a Dante
+where it wants. The change to it is one patch in Dante Controller and one line here
+([below](#the-bands-own-track)). A program of its own, `wall-songs-ears`, is a Dante
 device on the songs PC: it receives two channels, makes values out of them (how strong the low,
 middle and high tones are, the hits of the kick and the snare, the mood) and tells the service
 about 375 times a second. The sound itself never leaves it.
@@ -31,6 +31,7 @@ rate = 96000
 | `device` | the name of the device in the Dante network |
 | `interface` | the network card of the Dante network, by its name in the system or by its address |
 | `channels` | the names of the receiving channels; what they receive is patched in Dante Controller |
+| `early_ms` | how much earlier these channels come than the band is heard, up to 1000 ([below](#the-bands-own-track)); without it they come together |
 | `record` | the names of more receiving channels, for the real sound of the songs ([below](#the-real-sound-of-the-songs)); without them nothing is recorded |
 | `rate` | the samples a second of the Dante network |
 | `slot` | the set of ports, when it is agreed with the other Dante devices of the computer; without it the first free one |
@@ -47,6 +48,20 @@ programs read. The service reads it only at its start, so after a change of `por
 
 When `config.toml` cannot be read, a device that runs goes on with what it was told before; the log
 of the ears says what is wrong.
+
+## The band's own track
+
+The clips on `AUDIO FFT` lie 177 ms before the same drums are heard (owner, 23.12.2026,
+zbynekdrlik/fohmixer#308), so with `FFT RESOLUME L/R` every motion would come before the beat.
+`early_ms = 177` in `[sound]` lets the motions wait. The ears keep the sound back right where it
+comes in, so the values, the recordings and the films made of them all have it together with the band.
+
+- Change both at once: the patch (dcontroller) and the line. The device starts again after a change of
+  `[sound]` and keeps its patch.
+- When the wall shows a picture later than the hall hears the band, a smaller number makes up for it.
+  With the drums group that is not possible: it comes together with the band.
+- A version before 1.0.0 does not know the key and refuses the whole `[sound]`: take the line away
+  before going back.
 
 ## The real sound of the songs
 

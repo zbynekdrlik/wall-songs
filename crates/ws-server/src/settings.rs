@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use std::io::ErrorKind;
 use std::path::{Component, Path};
 use ws_model::Theme;
-use ws_wire::SLOTS;
+use ws_wire::{EARLIEST, SLOTS};
 
 /// Its titles are what a person reads in the form of dcontroller, so they are Slovak.
 pub const SCHEMA: &str = include_str!("config.schema.json");
@@ -99,6 +99,9 @@ fn sensible(now: &Config, new: &Config) -> Result<(), String> {
             "sound.rate = {} is not one of {RATES:?}",
             sound.rate
         ));
+    }
+    if let Some(early) = sound.early_ms.filter(|early| *early > EARLIEST) {
+        return Err(format!("sound.early_ms = {early} is over {EARLIEST}"));
     }
     match sound.slot {
         Some(slot) if slot >= SLOTS => Err(format!("sound.slot = {slot} is not under {SLOTS}")),

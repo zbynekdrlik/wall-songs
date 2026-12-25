@@ -21,7 +21,7 @@ mod settings;
 pub mod wall;
 
 pub use message::{EVERY, Message, State, Tape, VERSION};
-pub use settings::{SLOTS, Settings};
+pub use settings::{EARLIEST, SLOTS, Settings};
 
 /// Where the configuration, the logs and everything else is unless `--root` says otherwise.
 pub fn default_root() -> std::path::PathBuf {

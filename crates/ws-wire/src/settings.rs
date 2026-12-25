@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 /// How many sets of ports there are for the Dante devices of one computer.
 pub const SLOTS: u16 = 15;
+/// The longest [`Settings::early_ms`].
+pub const EARLIEST: u16 = 1_000;
 
 /// The Dante device that receives the band.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +18,10 @@ pub struct Settings {
     /// The names of its receiving channels. What they receive is patched in Dante Controller.
     #[serde(default = "channels")]
     pub channels: Vec<String>,
+    /// How much earlier these channels come than the band is heard, in milliseconds. The motions
+    /// wait for so long. Without it they come together.
+    #[serde(default)]
+    pub early_ms: Option<u16>,
     /// The names of more receiving channels, for the real sound of the songs. Nothing moves by them;
     /// they are only recorded, when somebody wants it.
     #[serde(default)]
@@ -49,14 +55,18 @@ mod tests {
             device: "wall".into(),
             interface: "Dante".into(),
             channels: vec!["L".into(), "R".into()],
+            early_ms: None,
             record: Vec::new(),
             rate: 96_000,
             slot: None,
         };
         assert_eq!(settings, expected);
-        let all = format!("{least}\nchannels = [\"a\"]\nrecord = [\"b\"]\nrate = 48000\nslot = 3");
+        let all = format!(
+            "{least}\nchannels = [\"a\"]\nrecord = [\"b\"]\nrate = 48000\nslot = 3\nearly_ms = 177"
+        );
         let settings: Settings = toml::from_str(&all).unwrap();
         assert_eq!((settings.rate, settings.slot), (48_000, Some(3)));
+        assert_eq!(settings.early_ms, Some(177));
         assert_eq!(
             (settings.channels, settings.record),
             (vec!["a".into()], vec!["b".into()])

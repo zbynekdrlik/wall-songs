@@ -125,6 +125,7 @@ fn the_picture_begins_again_only_for_what_it_depends_on() {
         record: vec![],
         rate: 48_000,
         slot: None,
+        early_ms: None,
     });
     new.machine = Some(rig_service::Machine {
         name: "songs".into(),

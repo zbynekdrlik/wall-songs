@@ -137,6 +137,15 @@
           "minItems": 1,
           "default": ["L", "R"]
         },
+        "early_ms": {
+          "title": "Predstih zvuku",
+          "description": "O koľko skôr prichádza zvuk pre pohyby, než kapelu počuť v sále. Pohyby toľko počkajú. Keď stena ukazuje obraz neskoro, menšie číslo to vyrovná.",
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 1000,
+          "unit": "ms",
+          "default": null
+        },
         "record": {
           "title": "Kanály na nahrávanie",
           "description": "Mená ďalších kanálov, na ktorých je skutočný zvuk piesní. Nič sa podľa nich nehýbe, len sa nahrávajú, keď o to niekto požiada.",

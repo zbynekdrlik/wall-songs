@@ -166,7 +166,7 @@ fn the_limits_of_the_schema_are_those_of_the_configuration() {
             refused(json!("https://x"));
         }
     }
-    assert_eq!(numbers, 5, "width, height, fps, rate and slot");
+    assert_eq!(numbers, 6, "width, height, fps, early_ms, rate and slot");
 }
 
 #[test]
