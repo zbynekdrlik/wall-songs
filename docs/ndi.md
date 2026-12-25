@@ -22,7 +22,7 @@ wall-songs sends its two streams, and the switch its two sources, through a libr
 
 nstack tells what happens to each stream, who comes and goes and what was lost and why. It is in the logs of both programs, with `nstack` before it. The closed library tells nothing.
 
-songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.5.7 since 25.12.2026. Beside the closed library on the same PC:
+songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.6.0 since 25.12.2026. Beside the closed library on the same PC, with nothing moving:
 
 | | closed, 6.3.2 | nstack 0.5.3 | nstack 0.5.7 |
 |---|---|---|---|
@@ -30,7 +30,9 @@ songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.5.7 si
 | load of the service, the wall on wall-songs | about 130 % of a core | 54 % | 26 % |
 | changes of the wall | 5 stalls of 2.5 s in about 2700 | none in 600 | none in 150 |
 
-Not older than 0.5.7: before it, the page counted too few receivers of the wall after quick starts of the switch.
+Not older than 0.5.7: before it, the page counted too few receivers of the wall after quick starts of the switch. 0.6.0 sends as fast, with the same load, and had 32 changes without a stall. It watches the clock of the PC besides, and says so after each start: `dsync keeps the clock of this computer`, `the clock of this computer has the time of N other computers`.
+
+With loops and texts that move, the service needs about 85 % of a core while the wall is on wall-songs, and 60 % while it is on Resolume.
 
 After a new file: the sending times and `dropped` in `/api/status`, then some changes of the wall, and `long gap` in the log.
 
