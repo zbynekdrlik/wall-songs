@@ -58,7 +58,7 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 
 ## Other projects on the songs PC
 - **Playing a song in Ableton outside an event:** ask the fohmixer session over peer, every time (owner, 22.12.2026). It guards the hall. Never start it from here and never ask the owner.
-- **songs-snv with Resolume songs is ours** (owner, 24.12.2026, #23): save, restart and change it from here. wall-bridge and songplayer look after the PC of Resolume bridge only. Closing Resolume songs can hang all of Windows there (zbynekdrlik/dasio#351), so change it while it runs. To the owner a PC always has its name.
+- **songs-snv with Resolume songs is ours** (owner, 24.12.2026, #23): save, restart and change it from here. wall-bridge and songplayer look after the PC of Resolume bridge only. Start it only by its shortcut in the user's Startup folder through `explorer.exe`: started from the shell of remoteos it gets the realtime class, and closing it then hung all of Windows for ten minutes. Started like that it closed five times without trouble (25.12.2026, zbynekdrlik/dasio#351). To the owner a PC always has its name.
 - **Before a restart, a driver, a Windows setting, an install or a measurement on that PC:** tell the dasio session. It keeps the PC's Windows settings and sets changed ones back within 10 minutes.
 - **Before the owner sees the output of a song:** both outputs, `Arena - TXT` and `TXT`, are recorded at once while the song plays and compared; ours has to be at least usable against Resolume's (owner, 22.12.2026, #4).
 
