@@ -1,6 +1,7 @@
 //! Notes with the moment they arrived, from a MIDI port or from a list. What a note means is not
 //! known here. Nothing is ever sent.
 
+mod class;
 mod note;
 mod player;
 mod port;

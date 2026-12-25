@@ -1,6 +1,7 @@
 //! One MIDI port, found by the start of its name. Nobody tells us that a port is gone, so the
 //! list of ports is looked at again and again.
 
+use crate::class::Class;
 use crate::note::Sink;
 use crate::worker::Worker;
 use std::time::Duration;
@@ -34,6 +35,7 @@ pub fn listen<I: Inputs>(
     hear: Sink,
     mut told: impl FnMut(Port) + Send + 'static,
 ) -> std::io::Result<Worker> {
+    let class = Class::now();
     Worker::spawn("midi", move |stop| {
         let mut watch = Watch {
             inputs,
@@ -43,6 +45,8 @@ pub fn listen<I: Inputs>(
             last: None,
         };
         loop {
+            // The library changes it on a thread of its own, some time after a port was opened.
+            class.keep();
             if let Some(news) = watch.look() {
                 told(news);
             }

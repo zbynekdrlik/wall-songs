@@ -22,7 +22,17 @@ wall-songs sends its two streams, and the switch its two sources, through a libr
 
 nstack tells what happens to each stream, who comes and goes and what was lost and why. It is in the logs of both programs, with `nstack` before it. The closed library tells nothing.
 
-Tried on the songs PC on 24.12.2026 with nstack 0.5.2 (zbynekdrlik/wall-songs#28): the receivers find everything by themselves and 300 changes of the wall had no gap over 50 ms, but a picture of the texts takes 12 ms to send instead of 3, so pictures were left out. Until that is solved (zbynekdrlik/nstack#29) the closed one stays.
+songs-snv is on nstack 0.5.3 since 24.12.2026 (zbynekdrlik/wall-songs#28), beside the closed library on the same PC:
+
+| | closed, 6.3.2 | nstack 0.5.3 |
+|---|---|---|
+| sending a picture of the texts, median / 99 % | 3.1 / 7 ms | 2.8 / 5.2 ms |
+| load of the service, the wall on wall-songs | about 130 % of a core | 54 % |
+| changes of the wall | 5 stalls of 2.5 s in about 2700 | none in 300 |
+
+0.5.2 needed 12 ms and left pictures out: not older than 0.5.3.
+
+After a new file: the sending times and `dropped` in `/api/status`, then some changes of the wall, and `long gap` in the log.
 
 ## Only the video network
 
