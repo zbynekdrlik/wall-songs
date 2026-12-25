@@ -148,7 +148,7 @@ impl Mixer {
     pub fn new(width: u32, height: u32) -> Result<Mixer, GpuError> {
         let card = Card::with(wgpu::Features::TEXTURE_COMPRESSION_BC)?;
         let device = &card.device;
-        let ring = Ring::new(&card, OUT, width, height);
+        let ring = Ring::new(&card, OUT, width, height).solid();
         let loops = device.create_shader_module(wgpu::include_wgsl!("loops.wgsl"));
         let drawings = device.create_shader_module(wgpu::include_wgsl!("live.wgsl"));
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
@@ -644,6 +644,20 @@ mod tests {
         assert!(draw().is_none());
         away.pop().unwrap().wait().unwrap();
         assert!(draw().is_some());
+    }
+
+    #[test]
+    fn every_picture_is_solid_and_says_so() {
+        let mixer = Mixer::new(16, 16).unwrap();
+        let half = |strength| with_aurora(None, Over::Add, strength);
+        for backgrounds in [vec![], vec![half(1.0)], vec![half(0.3), half(0.0)]] {
+            let drawn = mixer.draw(&backgrounds, &Sound::SILENCE).unwrap();
+            let picture = drawn.unwrap().wait().unwrap();
+            assert!(picture.solid);
+            let pixels = picture.rgba().chunks_exact(picture.stride());
+            let pixels = pixels.flat_map(|row| row[..16 * 4].as_chunks::<4>().0);
+            assert!(pixels.copied().all(|[.., alpha]| alpha == 255));
+        }
     }
 
     /// Something with an aurora over it.

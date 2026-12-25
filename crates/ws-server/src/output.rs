@@ -81,6 +81,7 @@ impl Sending {
                 height: picture.height,
                 stride: picture.stride(),
                 rgba: picture.rgba(),
+                solid: picture.solid,
             };
             stream.send(frame).map_err(|e| e.to_string())?;
             self.send.add(handed.elapsed());
