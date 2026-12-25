@@ -189,7 +189,7 @@ struct Ways {
     board: Arc<Board>,
     root: Arc<PathBuf>,
     /// One choice is written after the other.
-    writes: Arc<tokio::sync::Mutex<()>>,
+    writes: Arc<Mutex<()>>,
 }
 
 pub fn router(board: Arc<Board>, root: PathBuf) -> Router {
@@ -214,7 +214,8 @@ async fn choose(
     ConnectInfo(from): ConnectInfo<SocketAddr>,
     Json(wish): Json<Wish>,
 ) -> Result<Response, Refused> {
-    let wall = &ways.board.wall;
+    let board = ways.board.clone();
+    let wall = &board.wall;
     if wall.page().borrow().is_none() {
         let why = "the configuration has no sources for the wall: [wall]";
         return Err(Refused::Wrong(why.into()));
@@ -222,9 +223,12 @@ async fn choose(
     info!(show = ?wish.show, %from, "somebody chose what the wall shows");
     // The wall comes first: a full disk must not keep a program on it.
     wall.wish(wish, Instant::now());
-    let _turn = ways.writes.lock().await;
-    let (root, wish) = (ways.root.clone(), wall.wished());
-    let kept = spawn_blocking(move || keep_wish(&root, wish)).await;
+    // Whoever asked may go away meanwhile. So the turn belongs to the writing, not to the question.
+    let write = move || {
+        let _turn = ways.writes.lock().unwrap_or_else(PoisonError::into_inner);
+        keep_wish(&ways.root, ways.board.wall.wished())
+    };
+    let kept = spawn_blocking(write).await;
     let kept = kept.map_err(|e| e.to_string()).flatten();
     kept.map_err(|e| Refused::Failed(format!("the wall follows, but not after a restart: {e}")))?;
     let wall = wall.page().borrow().clone();

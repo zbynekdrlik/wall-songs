@@ -192,7 +192,8 @@ impl Site {
         self.ask("PUT /api/wall", body, more).await
     }
 
-    async fn ask(&self, what: &str, body: &Value, more: &str) -> (u16, String) {
+    /// The question is on its way, nobody has waited for the answer yet.
+    async fn asked(&self, what: &str, body: &Value, more: &str) -> TcpStream {
         let mut connection = TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
         let host = if more.contains("Host: ") {
             ""
@@ -206,6 +207,11 @@ impl Site {
              Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
         );
         connection.write_all(question.as_bytes()).await.unwrap();
+        connection
+    }
+
+    async fn ask(&self, what: &str, body: &Value, more: &str) -> (u16, String) {
+        let mut connection = self.asked(what, body, more).await;
         let mut answer = String::new();
         connection.read_to_string(&mut answer).await.unwrap();
         let (head, body) = answer.split_once("\r\n\r\n").unwrap();
@@ -390,6 +396,31 @@ async fn of_many_taps_at_once_the_last_one_lasts() {
     let codes = futures_util::future::join_all(taps).await;
     assert_eq!(codes, [202; 20]);
     assert_eq!(left(&site.root.0), Ok(site.board.wall.wished()));
+}
+
+/// Somebody taps and puts the phone away, and the disk is not done yet when the next one taps.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_tap_of_somebody_who_went_away_does_not_spoil_the_next_one() {
+    let site = Site::new("wall-away").await;
+    site.board.wall.sources(names("TXT"));
+    // A pipe in the place of the new file: nothing is written as long as nobody reads.
+    let slow = site.root.0.join("wall.json.new");
+    let pipe = std::process::Command::new("mkfifo").arg(&slow).status();
+    assert!(pipe.unwrap().success());
+    let ours = json!({ "show": "wall-songs" });
+    let phone = site.asked("PUT /api/wall", &ours, "").await;
+    until(|| site.board.wall.wished().show == Show::WallSongs).await;
+    drop(phone);
+    let disk = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        spawn_blocking(move || std::fs::read_to_string(slow)).await
+    };
+    let resolume = json!({ "show": "resolume" });
+    let ((code, why), _) = tokio::join!(site.choose(&resolume, ""), disk);
+    assert_eq!(code, 202, "{why}");
+    let show = Show::Resolume;
+    assert_eq!(left(&site.root.0), Ok(Wish { show }));
 }
 
 #[tokio::test]
