@@ -30,7 +30,11 @@ pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
     for (at, input) in &recorded {
         let news = match input {
             Input::Place(_) => false,
-            Input::Slide(on) => slide.replace(on) != Some(on),
+            // Its id was not recorded.
+            Input::Slide(on) => {
+                let on = Some((&on.presentation, &on.text));
+                std::mem::replace(&mut slide, on) != on
+            }
             _ => true,
         };
         if news {
