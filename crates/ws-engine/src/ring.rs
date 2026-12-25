@@ -134,7 +134,7 @@ impl Ring {
             },
             self.out.size(),
         );
-        let Some(submission) = self.card.queue.submit([encoder.finish()]) else {
+        let Some(submission) = self.card.submit(encoder) else {
             self.trouble.check()?;
             return Err(GpuError::Failed("it refused the work".into()));
         };

@@ -7,6 +7,10 @@
 //! So there is one door for the whole program, and one card at a time goes through it. Drawing
 //! does not touch it.
 //!
+//! The software card of Windows falls in its compiler also while drawing: it compiles a shader when
+//! it is first given work with it. So software cards get their work one after the other
+//! ([`Card::submit`]). A card of its own hardware never waits there.
+//!
 //! wgpu closes a card when the last thing that came from it is gone. Whoever keeps such things
 //! therefore keeps the [`Card`] too, as its last field, so that it is dropped after them.
 
@@ -19,7 +23,7 @@ fn door() -> MutexGuard<'static, ()> {
     DOOR.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-#[cfg(test)]
+/// Of all software cards.
 fn compiler() -> MutexGuard<'static, ()> {
     static COMPILER: Mutex<()> = Mutex::new(());
     COMPILER.lock().unwrap_or_else(PoisonError::into_inner)
@@ -34,6 +38,8 @@ pub struct Open {
     pub name: String,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    /// Whether the processor does its work.
+    software: bool,
 }
 
 /// Empty only while it is dropped.
@@ -74,6 +80,13 @@ impl Card {
         let _door = door();
         pollster::block_on(Open::new(features)).map(|open| Card(Arc::new(Closing(Some(open)))))
     }
+
+    /// Gives work to the card; `None` when it refuses it. Nothing is given to it in another way.
+    pub fn submit(&self, encoder: wgpu::CommandEncoder) -> Option<wgpu::SubmissionIndex> {
+        let work = encoder.finish();
+        let _compiler = self.software.then(compiler);
+        self.queue.submit([work])
+    }
 }
 
 impl Open {
@@ -102,6 +115,7 @@ impl Open {
             name: format!("{} ({:?})", info.name, info.backend),
             device,
             queue,
+            software: info.device_type == wgpu::DeviceType::Cpu,
         })
     }
 }
