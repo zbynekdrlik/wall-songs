@@ -97,6 +97,7 @@ impl Root {
         Service {
             child,
             port: self.port,
+            root: self.path.clone(),
         }
     }
 }
@@ -150,6 +151,7 @@ text = "Nám, nám narodil sa"
 struct Service {
     child: Child,
     port: u16,
+    root: PathBuf,
 }
 
 impl Drop for Service {
@@ -295,7 +297,8 @@ impl Service {
                 let mut why = String::new();
                 let told = self.child.stderr.as_mut().unwrap();
                 told.read_to_string(&mut why).unwrap();
-                panic!("the service ended: {ended}\n{why}");
+                let log = log_of(&self.root);
+                panic!("the service ended: {ended}\n{why}\n{log}");
             }
             let status = self.status();
             match status {

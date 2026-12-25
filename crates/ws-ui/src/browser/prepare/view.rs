@@ -11,6 +11,7 @@ mod timeline;
 
 use crate::prepare::film::Sheet;
 use crate::prepare::ideas::Seen;
+use crate::prepare::look::frame;
 use crate::prepare::words::{self, Trouble};
 use crate::prepare::work::{Side, Work};
 use behind::{Backgrounds, Choosing};
@@ -21,7 +22,7 @@ use leptos::prelude::*;
 use rows::{Looks, Rows};
 use sound::{Places, Player, Sound};
 use timeline::{Timeline, motion_of};
-use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used};
+use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used, Wall};
 
 /// What a person asks for beside the changes themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,6 +436,17 @@ fn Phrases(desk: Desk) -> impl IntoView {
     view! { <ol class="lines phrases" data-testid="phrases">{lines}</ol> }
 }
 
+/// Darkens what the LED wall does not show of the picture it lies on.
+#[component]
+fn LedWall(wall: Memo<Wall>) -> impl IntoView {
+    let frame = Memo::new(move |_| frame(wall.get()));
+    view! {
+        <Show when=move || frame.with(Option::is_some)>
+            <div class="led" data-testid="led" style:inset=move || frame.get()></div>
+        </Show>
+    }
+}
+
 #[component]
 fn Film(desk: Desk) -> impl IntoView {
     let shape = move || {
@@ -453,6 +465,7 @@ fn Film(desk: Desk) -> impl IntoView {
         }
     };
     let texts = move || desk.side.get() != Side::Backgrounds;
+    let wall = desk.part(|work| work.song().event.wall);
     let state = move || match (desk.waiting.get(), desk.sheet.with(Option::is_none)) {
         (true, _) => "Kreslí sa…",
         (false, true) => "Obraz tu zatiaľ nie je.",
@@ -464,12 +477,15 @@ fn Film(desk: Desk) -> impl IntoView {
     };
     view! {
         <section class="film">
-            <canvas
-                node_ref=desk.canvas
-                data-testid="film"
-                style:aspect-ratio=shape
-                class:old=move || desk.waiting.get()
-            ></canvas>
+            <div class="picture">
+                <canvas
+                    node_ref=desk.canvas
+                    data-testid="film"
+                    style:aspect-ratio=shape
+                    class:old=move || desk.waiting.get()
+                ></canvas>
+                <LedWall wall=wall/>
+            </div>
             <div class="play">
                 <button
                     data-testid="play"

@@ -284,6 +284,27 @@ test.describe("on a tablet", () => {
   });
 });
 
+test("a light is silent while its phrase jumps, and the page says why", async ({ page, idle }) => {
+  const heard = complaints(page);
+  await start(idle);
+  await page.goto(`${idle.url}/prepare/900`);
+  await phrase(page, "Radujme sa!").click();
+  await page.getByTestId("add").click();
+  const motions = page.getByTestId("motions").getByRole("button");
+  await motions.filter({ has: page.getByText("Záblesk s bubnom", { exact: true }) }).click();
+  const flash = page.getByTestId("lane-flash");
+  await expect(flash.locator(".rail")).toHaveText("fráza skáče, preto toto svetlo mlčí");
+  // Without the jump on every beat the light has its place.
+  await page.getByTestId("lane-pulse").getByRole("button").click();
+  await page.getByTestId("away").click();
+  await expect(flash.locator(".block")).toBeVisible();
+  await expect(flash.locator(".rail")).toHaveText("");
+  await page.getByTestId("save").click();
+  await expect(saved(page)).toHaveText("Všetko je uložené.");
+  expect(idle.read("songs/900.toml")).toContain('motion = ["rise", "leave", "flash"]');
+  expect(heard).toEqual([]);
+});
+
 test("nothing that is not saved is lost without a question", async ({ page, idle }) => {
   const heard = complaints(page);
   await start(idle);

@@ -189,6 +189,9 @@ html:has(.desk) { scroll-padding: 20px 0 100px; }
 .film { margin: 16px 0 0; min-width: 0; }
 .film canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: #05060a; }
 .film canvas.old { opacity: 0.55; }
+/* What the LED wall shows of a picture; the rest of the picture is dark. */
+.picture, .poster { position: relative; overflow: hidden; border-radius: 6px; }
+.led { position: absolute; pointer-events: none; outline: 1px solid rgb(255 255 255 / 0.45); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.6); }
 .play { display: grid; grid-template-columns: 120px 1fr 60px; align-items: center; gap: 12px; margin: 10px 0; }
 .places { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .places button { min-width: 48px; min-height: 48px; }
@@ -197,6 +200,7 @@ html:has(.desk) { scroll-padding: 20px 0 100px; }
 .places .sound[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
 .play button, .add, .switches button { min-height: 52px; }
 .play output, .strength output { text-align: right; font-variant-numeric: tabular-nums; }
+input[type="number"] { min-width: 0; min-height: 48px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: inherit; font: inherit; font-size: 16px; }
 input[type="range"] { width: 100%; height: 48px; margin: 0; accent-color: var(--good); cursor: pointer; }
 .text { display: grid; gap: 6px; margin: 16px 0 0; color: var(--quiet); }
 textarea {
@@ -396,6 +400,9 @@ input[type="search"] {
 figcaption { margin-top: 4px; color: var(--quiet); font-size: 14px; overflow-wrap: anywhere; }
 .posters .remark { margin: 8px 0 0; }
 .look { margin: 16px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
+.size { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 12px 0 0; }
+.size + .remark { margin: 10px 0 0; }
+.size label { display: grid; gap: 4px; flex: 1 1 120px; max-width: 200px; }
 .reach { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 12px 0 0; }
 .reach .remark { flex: 1 1 200px; margin: 0; }
 .reach button { min-height: 48px; padding: 6px 16px; background: var(--page); }

@@ -99,8 +99,12 @@ pub fn told(page: &Page) -> Result<Told, Refused> {
         let why = "the event holds the whole look of its songs";
         return Err(why.to_string().into());
     }
+    let wall = page.theme().wall;
     let mut text = format!(
-        "Its words: {}\n\nThe look of the event: {}\nThe look of the song now: {}\n",
+        "The LED wall has {} x {} points, and every text stands wholly inside of it.\n\
+         Its words: {}\n\nThe look of the event: {}\nThe look of the song now: {}\n",
+        wall.width,
+        wall.height,
         page.words(),
         written(&event, &parts),
         written(&own.look, &parts),

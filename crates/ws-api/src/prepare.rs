@@ -269,6 +269,10 @@ pub struct Shape {
     /// One for each motion, in their order. `None` when the motion does nothing in this phrase,
     /// as one that leaves when the phrase has no `beats`.
     pub blocks: Vec<Option<Block>>,
+    /// Which of them do nothing only because the phrase jumps with the band: their light would
+    /// blink meanwhile.
+    #[serde(default)]
+    pub dark: Vec<bool>,
     /// The lanes that only this phrase has, all together.
     pub own: Option<Block>,
 }
@@ -407,6 +411,15 @@ pub struct Style {
     pub look: Look,
     /// These are the same in every phrase, whatever the songs say.
     pub everywhere: BTreeSet<Property>,
+    /// The LED wall that every text has to fit into.
+    pub wall: Wall,
+}
+
+/// The size of the LED wall, in points of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Wall {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// `GET /api/prepare/style`, and the answer to a saved one.

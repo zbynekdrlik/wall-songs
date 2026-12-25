@@ -2,13 +2,14 @@
 //! below it one row for each property.
 
 use super::rows::{Looks, Rows};
-use super::{Act, Head, Saving, troubles};
+use super::{Act, Head, LedWall, Saving, troubles};
 use crate::prepare::film::Sheet;
-use crate::prepare::look::{Shown, Styling};
+use crate::prepare::look::{Shown, Styling, measured};
 use crate::prepare::words;
 use crate::prepare::words::Trouble;
+use leptos::ev::Event;
 use leptos::prelude::*;
-use ws_api::prepare::POSTERS;
+use ws_api::prepare::{POSTERS, Wall};
 
 /// Everything that the page shows and the browser keeps up to date.
 #[derive(Clone, Copy)]
@@ -97,7 +98,10 @@ pub fn StylePage(table: Table, act: Callback<Act>, leave: Callback<(), bool>) ->
         <Show when=move || is_open.get()>
             <main class="desk styling" prop:inert=move || table.busy.get()>
                 <Posters table=table/>
-                <Looks rows=table.rows()/>
+                <div>
+                    <Looks rows=table.rows()/>
+                    <Size table=table/>
+                </div>
             </main>
             <Saving
                 text=Signal::derive(text)
@@ -111,11 +115,54 @@ pub fn StylePage(table: Table, act: Callback<Act>, leave: Callback<(), bool>) ->
     }
 }
 
+/// The size of the LED wall, in the points of the wall.
+#[component]
+fn Size(table: Table) -> impl IntoView {
+    let saved = table.part(Styling::wall);
+    // As it is typed; one that has no room for a text stays here and is told.
+    let typed = RwSignal::new(saved.get_untracked());
+    Effect::new(move |_| typed.set(saved.get()));
+    let side = move |name: &'static str, id: &'static str, get: fn(&mut Wall) -> &mut u32| {
+        let write = move |event: Event| {
+            let mut wall = typed.get_untracked();
+            *get(&mut wall) = event_target_value(&event).parse().unwrap_or(0);
+            typed.set(wall);
+            table.edit(|styling| styling.measure(wall));
+        };
+        view! {
+            <label>
+                {name}
+                <input
+                    type="number"
+                    min="1"
+                    max="100000"
+                    inputmode="numeric"
+                    data-testid=id
+                    prop:value=move || (*get(&mut typed.get())).to_string()
+                    on:input=write
+                />
+            </label>
+        }
+    };
+    view! {
+        <section class="look" data-testid="wall">
+            <h2>"LED stena"</h2>
+            <p class="remark">"Rozmer steny v jej bodoch. Platí pre všetky skladby."</p>
+            <div class="size">
+                {side("Šírka", "wall-width", |wall| &mut wall.width)}
+                {side("Výška", "wall-height", |wall| &mut wall.height)}
+            </div>
+            <p class="remark" data-testid="wall-shown">{move || measured(typed.get())}</p>
+        </section>
+    }
+}
+
 /// A picture of each song. All of them lie on one sheet.
 #[component]
 fn Posters(table: Table) -> impl IntoView {
     let shown = table.part(Styling::shown);
     let is_cut = table.part(Styling::is_cut);
+    let wall = table.part(Styling::wall);
     let one = move |place: usize, shown: Shown| {
         let sheet = move || table.sheet.get().map(|(sheet, _)| sheet);
         let name = format!("{:03} {}", shown.number, shown.title);
@@ -140,7 +187,9 @@ fn Posters(table: Table) -> impl IntoView {
                         let [left, top] = sheet()?.part(place);
                         Some(format!("{left}% {top}%"))
                     }
-                ></div>
+                >
+                    <LedWall wall=wall/>
+                </div>
                 <figcaption>{name}{own}</figcaption>
             </figure>
         }

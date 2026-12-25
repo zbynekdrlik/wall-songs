@@ -117,9 +117,10 @@ impl Moves {
         own: &Lanes,
         frame: &Frame,
     ) -> Result<Moves, String> {
+        let jumps = uses.jump(library, frame.bpm);
         let mut moves = Moves::none();
         for used in &uses.0 {
-            moves.add_named(used, library, frame)?;
+            moves.add_named(used, library, frame, jumps)?;
         }
         moves.add_own(own, frame)?;
         let ways = moves.all().map(Move::way_out);
@@ -142,25 +143,35 @@ impl Moves {
             .flatten()
     }
 
-    fn add_named(&mut self, used: &Use, library: &Library, frame: &Frame) -> Result<(), String> {
+    /// In a phrase that `jumps` with the band the light of a motion does not blink: both at once
+    /// disturb whoever reads.
+    fn add_named(
+        &mut self,
+        used: &Use,
+        library: &Library,
+        frame: &Frame,
+        jumps: bool,
+    ) -> Result<(), String> {
         let motion = library.find(&used.name)?;
         let told = |problem: &str| format!("motion {:?}: {problem}", used.name);
         if let Some(problem) = used.problem() {
             return Err(told(problem));
         }
+        let stays = |lane: &&Lane| !(jumps && lane.blinks(frame.bpm, used.speed));
         let groups = [&motion.whole, &motion.words, &motion.letters];
+        let groups = groups.map(|lanes| lanes.iter().filter(stays).collect());
         self.extend(groups, &Origin::Motion(used), frame)
             .map_err(|problem| told(&problem))
     }
 
     fn add_own(&mut self, own: &Lanes, frame: &Frame) -> Result<(), String> {
-        let groups = [&own.whole, &own.words, &own.letters];
+        let groups = [&own.whole, &own.words, &own.letters].map(|lanes| lanes.iter().collect());
         self.extend(groups, &Origin::Phrase, frame)
     }
 
     fn extend(
         &mut self,
-        groups: [&Vec<Lane>; 3],
+        groups: [Vec<&Lane>; 3],
         origin: &Origin,
         frame: &Frame,
     ) -> Result<(), String> {
@@ -700,6 +711,155 @@ mod tests {
         assert_eq!((paint(0.0).outline, paint(0.0).fill), (1.0, 0.3));
         assert_eq!((paint(1.0).outline, paint(1.0).fill), (0.0, 1.0));
         assert!(paint(1.0).glow > paint(0.5).glow && paint(0.5).glow > paint(0.0).glow);
+    }
+
+    /// Whether the band moves a text with these motions, and whether it changes its light.
+    fn with_the_band(motion: &[&str], library: &Library, own: &str) -> [bool; 2] {
+        let uses = Uses(motion.iter().map(|name| Use::of(name)).collect());
+        let frame = Frame {
+            seconds: Some(16.0),
+            ..FRAME
+        };
+        let moves = Moves::new(&uses, library, &lanes(own), &frame).unwrap();
+        let looks = |moment: &Moment| {
+            let letters = (0..FRAME.letters).map(|letter| moves.letter(letter, moment));
+            let words = (0..FRAME.words).map(|word| moves.word(word, moment));
+            let all = [moves.whole(moment)].into_iter().chain(words);
+            all.chain(letters).collect::<Vec<Look>>()
+        };
+        let mut found = [false; 2];
+        // Long after the text has come, and before it leaves.
+        for step in 0..8 {
+            let quiet = at(6.0 + 0.01 * f64::from(step));
+            let mut loud = kicked(&[(0.05 * f64::from(step), 1.0)]);
+            loud.seconds = quiet.seconds;
+            loud.sound.snare = loud.sound.kick;
+            [loud.sound.low, loud.sound.mid] = [1.0; 2];
+            [loud.sound.high, loud.sound.level] = [1.0; 2];
+            for (quiet, loud) in looks(&quiet).into_iter().zip(looks(&loud)) {
+                let moved = |look: &Look| (look.place, look.paint.split, look.paint.glitch);
+                let light = |look: &Look| {
+                    let paint = look.paint;
+                    [
+                        paint.glow,
+                        paint.accent,
+                        paint.opacity,
+                        paint.fill,
+                        paint.outline,
+                    ]
+                };
+                found[0] |= moved(&quiet) != moved(&loud);
+                found[1] |= light(&quiet) != light(&loud);
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn whatever_is_put_together_it_jumps_or_blinks_with_the_band() {
+        let library = Library::shipped();
+        let names: Vec<&str> = library.all().map(|(name, _)| name).collect();
+        let both =
+            |one: &&str, other: &&str| with_the_band(&[*one, *other], &library, "") == [true, true];
+        for (i, one) in names.iter().enumerate() {
+            for other in &names[i..] {
+                assert!(!both(one, other), "{one} and {other}");
+            }
+        }
+        let with = |motion: &[&str]| with_the_band(motion, &library, "");
+        assert_eq!(with(&["breathe", "flash"]), [false, true]);
+        assert_eq!(with(&["breathe", "punch"]), [true, false]);
+        assert_eq!(with(&["flash", "punch"]), [true, false]);
+        assert_eq!(with(&["land", "drift"]), [false, false]);
+        // What only this phrase has stays, and does not take anything away.
+        let glow = "[[whole]]\nset = \"glow\"\nsound = \"low\"\nquiet = 0\nloud = 1";
+        assert_eq!(with_the_band(&["punch"], &library, glow), [true, true]);
+        let jump = "[[whole]]\nset = \"y\"\nsound = \"low\"\nquiet = 0\nloud = 1";
+        assert_eq!(with_the_band(&["flash"], &library, jump), [true, true]);
+    }
+
+    #[test]
+    fn what_is_left_out_of_a_phrase_that_jumps() {
+        const KEYS: &str =
+            "keys = [{ beat = 0, to = 0 }, { beat = 1, to = 1 }, { beat = 2, to = 0 }]";
+        // What moves the text, and whether the light of the other motion is still there.
+        let is_lit = |moves: &str, light: &str, used: Use| {
+            let motions: Motions =
+                toml::from_str(&format!("[[go.whole]]\n{moves}\n[[lit.whole]]\n{light}")).unwrap();
+            let library = Library::shipped().with(&motions);
+            let uses = Uses(vec![used, Use::of("lit")]);
+            let moves = Moves::new(&uses, &library, &Lanes::default(), &FRAME).unwrap();
+            moves.whole.iter().any(|one| one.set != Property::X)
+        };
+        let hit = format!("set = \"x\"\non = \"kick\"\n{KEYS}");
+        let flash = format!("set = \"glow\"\n{KEYS}");
+        let go = || Use::of("go");
+
+        // One beat is half a second here.
+        let again = |every: &str| format!("set = \"x\"\nrepeat = {{ {every} }}\n{KEYS}");
+        let sound = |band: &str| format!("set = \"x\"\nsound = \"{band}\"\nquiet = 0\nloud = 1");
+        for jumps in [
+            hit.clone(),
+            again("beat = 7"),
+            again("second = 3"),
+            sound("low"),
+            sound("level"),
+        ] {
+            assert!(!is_lit(&jumps, &flash, go()), "{jumps}");
+        }
+        for calm in [
+            again("beat = 8"),
+            again("second = 4"),
+            sound("mood"),
+            format!("set = \"x\"\n{KEYS}"),
+        ] {
+            assert!(is_lit(&calm, &flash, go()), "{calm}");
+        }
+        let fast = Use { speed: 1.2, ..go() };
+        assert!(!is_lit(&again("beat = 8"), &flash, fast));
+        // Turned down to nothing, or without its movement, it does not jump.
+        let nothing = Use {
+            strength: 0.0,
+            ..go()
+        };
+        let without = Use {
+            without: vec![Property::X],
+            ..go()
+        };
+        assert!(is_lit(&hit, &flash, nothing) && is_lit(&hit, &flash, without));
+
+        let light =
+            |set: &str, drive: &str| is_lit(&hit, &format!("set = \"{set}\"\n{drive}"), go());
+        let kick = format!("on = \"kick\"\n{KEYS}");
+        let bass = "sound = \"low\"\nquiet = 0\nloud = 1";
+        let four = format!("repeat = {{ beat = 4 }}\n{KEYS}");
+        for set in ["glow", "accent", "outline"] {
+            for drive in [&kick[..], bass, &four] {
+                assert!(!light(set, drive), "{set} {drive}");
+            }
+            let mood = "sound = \"mood\"\nquiet = 0\nloud = 1";
+            assert!(light(set, mood), "{set}");
+        }
+        assert!(!light("opacity", bass) && !light("fill", bass));
+        assert!(!light("sparkles", "keys = [{ beat = 0, to = 1 }]"));
+        // A text comes out of its light, and gets its line; it only must not flash.
+        assert!(light(
+            "glow",
+            "keys = [{ beat = 0, to = 1 }, { beat = 2, to = 0 }]"
+        ));
+        assert!(light("glow", "keys = [{ beat = 0, to = 1 }]"));
+        assert!(light(
+            "glow",
+            "keys = [{ beat = 0, to = 0 }, { beat = 2, to = 1 }]"
+        ));
+        assert!(!light("glow", KEYS) && !light("accent", KEYS));
+        assert!(light("outline", KEYS) && light("opacity", KEYS));
+        assert!(light(
+            "glow",
+            "leave = [{ beat = -2, to = 0 }, { beat = -1, to = 1 }, { beat = 0, to = 0 }]"
+        ));
+        // How sharp and how much of it is seen is no light.
+        assert!(light("blur", &four));
     }
 
     #[test]

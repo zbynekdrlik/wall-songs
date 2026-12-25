@@ -5,7 +5,7 @@ use super::{Refused, read as song_of, remarks};
 use crate::config::edit::set_written;
 use std::collections::BTreeSet;
 use ws_api::prepare as api;
-use ws_model::{Colour, Property, Song, Style, Theme};
+use ws_model::{Colour, Property, Song, Style, Theme, Wall};
 
 /// The text of a theme with this style instead of its own.
 pub fn style(text: &str, now: &api::Style) -> Result<String, Refused> {
@@ -24,6 +24,13 @@ pub fn style(text: &str, now: &api::Style) -> Result<String, Refused> {
         let names: Vec<String> = names.map(|one| format!("{:?}", name(*one))).collect();
         let list = (!names.is_empty()).then(|| format!("[{}]", names.join(", ")));
         edits.push((None, "everywhere", list));
+    }
+    if before.wall != wanted.wall {
+        // One side alone is no size.
+        let Wall { width, height } = wanted.wall;
+        for (key, points) in [("width", width), ("height", height)] {
+            edits.push((Some("wall"), key, Some(points.to_string())));
+        }
     }
     let elsewhere = || {
         let why = "the style is written in its file in a way that can only be changed there";
@@ -103,6 +110,10 @@ pub fn with(theme: &Theme, now: &api::Style) -> Result<Theme, String> {
     let theme = Theme {
         style: style_of(&now.look)?,
         everywhere: now.everywhere.iter().map(|one| property(*one)).collect(),
+        wall: Wall {
+            width: now.wall.width,
+            height: now.wall.height,
+        },
         ..theme.clone()
     };
     theme.check().map_err(|e| e.to_string())?;
@@ -130,6 +141,10 @@ pub fn told(theme: &Theme) -> api::Style {
     api::Style {
         look: look(&theme.style),
         everywhere: named(&theme.everywhere),
+        wall: api::Wall {
+            width: theme.wall.width,
+            height: theme.wall.height,
+        },
     }
 }
 
@@ -229,8 +244,9 @@ capitals = true
 colour = "#FFF4DC"
 glow = "#ff9a2e"
 
-[area]
-top = 300   # the lower part of the wall
+[wall]   # the one in the hall
+width = 2560
+height = 380   # low
 "##;
 
     fn style_of(text: &str) -> api::Style {
@@ -301,9 +317,37 @@ top = 300   # the lower part of the wall
             let now = api::Style {
                 look: look.clone(),
                 everywhere: [one].into(),
+                ..style_of(THEME)
             };
             assert_eq!(style_of(&style(THEME, &now).unwrap()), now, "{one:?}");
         }
+    }
+
+    #[test]
+    fn the_size_of_the_wall_is_written_where_it_stands() {
+        let wall = |width, height| api::Wall { width, height };
+        let with = |text: &str, wall| api::Style {
+            wall,
+            ..style_of(text)
+        };
+        assert_eq!(style_of(THEME).wall, wall(2560, 380));
+        let higher = style(THEME, &with(THEME, wall(2560, 720))).unwrap();
+        assert_eq!(
+            higher,
+            THEME.replace("height = 380   # low", "height = 720   # low")
+        );
+        // A file that does not say it yet gets both sides, also when one is the usual one.
+        let bare = &THEME[..THEME.find("[wall]").unwrap()];
+        assert_eq!(style_of(bare).wall, wall(1920, 1080));
+        for new in [wall(2560, 380), wall(1920, 285), wall(3840, 1080)] {
+            let written = style(bare, &with(bare, new)).unwrap();
+            assert!(written.starts_with(bare), "{written}");
+            assert_eq!(style_of(&written), with(bare, new), "{written}");
+        }
+        let Err(Refused::Wrong(why)) = style(THEME, &with(THEME, wall(2560, 0))) else {
+            panic!("it was taken")
+        };
+        assert!(why.contains("2560 x 0"), "{why}");
     }
 
     #[test]

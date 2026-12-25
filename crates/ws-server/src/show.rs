@@ -539,15 +539,15 @@ mod tests {
     #[test]
     fn the_made_up_drum_plays_only_where_there_is_no_sound() {
         let song = sample();
-        // The first phrase breathes with the low tones; its note comes at the start.
+        // The fourth phrase twitches with the cymbals; its note comes at the start.
         let start = Instant::now();
-        let cues = notes(start, &[(0, Track::Main, 1)]);
+        let cues = notes(start, &[(0, Track::Main, 4)]);
         let now = start + Duration::from_millis(2_100);
-        let by_itself = |sound: Option<Sounds>| alone(&song, 2.1, sound);
+        let by_itself = |sound: Option<Sounds>| alone(&song, 14.1, sound);
         let by_notes = |sound: Option<Sounds>| led(&song, &cues, &NOTES, now, sound);
         let pictures: [&dyn Fn(Option<Sounds>) -> Scene; 2] = [&by_itself, &by_notes];
-        for picture in pictures {
-            assert_eq!(picture(None), picture(Some(made_up(2.1, 120.0))));
+        for (seconds, picture) in [14.1, 2.1].into_iter().zip(pictures) {
+            assert_eq!(picture(None), picture(Some(made_up(seconds, 120.0))));
             assert_ne!(picture(None), picture(Some([Sound::SILENCE; 2])));
             assert_ne!(picture(Some([LOUD; 2])), picture(Some([Sound::SILENCE; 2])));
             // It has just become loud: that is seen in the blur.
