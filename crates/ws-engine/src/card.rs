@@ -19,6 +19,12 @@ fn door() -> MutexGuard<'static, ()> {
     DOOR.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(test)]
+fn compiler() -> MutexGuard<'static, ()> {
+    static COMPILER: Mutex<()> = Mutex::new(());
+    COMPILER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// A clone is the same card.
 #[derive(Clone)]
 pub struct Card(Arc<Closing>);
@@ -103,9 +109,11 @@ impl Open {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Content, Fonts, Renderer};
     use std::thread::{Scope, ScopedJoinHandle, sleep};
     use std::time::{Duration, Instant};
     use wgpu::InstanceFlags;
+    use ws_model::{Playing, Song, Sound, Theme};
 
     #[test]
     fn nothing_on_the_card_gets_a_name() {
@@ -127,6 +135,30 @@ mod tests {
             sleep(Duration::from_millis(5));
         }
         (!thread.is_finished(), thread)
+    }
+
+    /// The tests of the CI draw on a software card; one of its own hardware never waits.
+    #[test]
+    fn a_software_card_gets_its_work_only_when_no_other_one_does() {
+        let song = "number = 1\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 1\ntext = \"A\"";
+        let theme = "name = \"t\"\n[style]\nfont = \"Anton\"\nweight = 400\nsize = 1\n\
+                     capitals = true\ncolour = \"#ffffff\"\nglow = \"#ffffff\"\nshadow = 0";
+        let (song, theme) = (Song::from_toml(song), Theme::from_toml(theme));
+        let content = Content::prepare(song.unwrap(), &theme.unwrap(), &Fonts::built_in()).unwrap();
+        let scene = content.scene(&[Some(Playing::new(0, 0.0)), None], &Sound::SILENCE);
+        let mut renderer = Renderer::new(&content, 64, 36).unwrap();
+        let loader = renderer.loader();
+        let kind = Card::open().unwrap().device.adapter_info().device_type;
+        let waited = std::thread::scope(|scope| {
+            let somebody = compiler();
+            let (drawing, drawn) = waits(scope, || renderer.still(&scene).map(|_| ()));
+            let (loading, loaded) = waits(scope, || loader.load(&content).map(|_| ()));
+            drop(somebody);
+            drawn.join().unwrap().unwrap();
+            loaded.join().unwrap().unwrap();
+            [drawing, loading]
+        });
+        assert_eq!(waited, [kind == wgpu::DeviceType::Cpu; 2], "{kind:?}");
     }
 
     #[test]
