@@ -9,6 +9,7 @@ use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use ws_api::DEFAULT_PORT;
 use ws_wire::wall::{Names, Sources};
+use wstack_https::is_public;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -357,22 +358,6 @@ fn check_wall(wall: &Sources, ours: [&String; 2]) -> Result<(), String> {
 fn is_private(address: &str) -> bool {
     let inside = ["http://127.0.0.1:", "http://localhost:"];
     address.starts_with("https://") || inside.iter().any(|begin| address.starts_with(begin))
-}
-
-/// Whether somebody can own this name and get a certificate for it: at least two parts of letters,
-/// digits and inner hyphens, and no address.
-fn is_public(name: &str) -> bool {
-    let good = |part: &str| {
-        let known = |c: char| c.is_ascii_alphanumeric() || c == '-';
-        (1..=63).contains(&part.len())
-            && part.chars().all(known)
-            && !part.starts_with('-')
-            && !part.ends_with('-')
-    };
-    let last = name.rsplit_once('.').map(|(_, last)| last);
-    name.len() <= 253
-        && name.split('.').all(good)
-        && last.is_some_and(|last| last.contains(|c: char| c.is_ascii_alphabetic()))
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use tokio::net::TcpListener;
 use ws_api::prepare::ideas::Made;
 use ws_api::prepare::{Change, Track as Named, Used};
-use ws_https::{Store, Token};
+use wstack_https::Token;
 
 mod behind;
 mod look;
@@ -38,7 +38,7 @@ async fn answers(root: &Folder, status: u16, text: &str) -> Seen {
     tokio::spawn(async move { axum::serve(listener, router).await });
     root.write("config.toml", &format!("[ai]\naddress = {address:?}"));
     let key = Token::parse(&"k".repeat(24)).unwrap();
-    Store::new(&root.0).keep_ai_key(&key).unwrap();
+    crate::secrets::keep_ai_key(&root.0, &key).unwrap();
     seen
 }
 

@@ -7,7 +7,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
-ws-https = { workspace = true }
+wstack-https = { workspace = true, features = ["serve"] }
 axum = { workspace = true }
 http-body-util = "0.1"
 serde_json = { workspace = true }

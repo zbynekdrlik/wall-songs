@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 use tracing::{info, warn};
-use ws_https::Token;
-use ws_https::http::{client, exchange};
+use wstack_https::Token;
+use wstack_https::http::{client, exchange};
 
 /// A model thinks and writes for up to a minute, longer only when something is wrong there. A
 /// browser behind the tunnel of Cloudflare gets no answer after 100 seconds.

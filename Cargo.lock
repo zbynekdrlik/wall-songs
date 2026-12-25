@@ -5809,7 +5809,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
- "ws-https",
+ "wstack-https",
 ]
 
 [[package]]
@@ -5819,6 +5819,7 @@ dependencies = [
  "rig-service",
  "serde",
  "serde_json",
+ "wstack-https",
 ]
 
 [[package]]
@@ -5854,33 +5855,6 @@ dependencies = [
  "wgpu",
  "ws-loops",
  "ws-model",
-]
-
-[[package]]
-name = "ws-https"
-version = "1.1.1"
-dependencies = [
- "axum",
- "axum-server",
- "base64 0.23.1",
- "bytes",
- "http-body-util",
- "hyper-rustls",
- "hyper-util",
- "instant-acme",
- "rcgen",
- "ring",
- "rustls",
- "serde",
- "serde_json",
- "time",
- "tokio",
- "tokio-rustls",
- "tracing",
- "windows 0.62.2",
- "ws-api",
- "ws-wire",
- "x509-parser",
 ]
 
 [[package]]
@@ -5979,7 +5953,6 @@ dependencies = [
  "ws-ai",
  "ws-api",
  "ws-engine",
- "ws-https",
  "ws-logs",
  "ws-loops",
  "ws-midi",
@@ -5988,6 +5961,7 @@ dependencies = [
  "ws-rig",
  "ws-sound",
  "ws-wire",
+ "wstack-https",
  "zune-jpeg",
 ]
 
@@ -6063,6 +6037,27 @@ dependencies = [
  "windows 0.62.2",
  "ws-api",
  "ws-model",
+]
+
+[[package]]
+name = "wstack-https"
+version = "0.1.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.1.0#c40b777ab5345e24a6e9e9b1b119c72703cdfd63"
+dependencies = [
+ "axum",
+ "axum-server",
+ "bytes",
+ "http-body-util",
+ "hyper-rustls",
+ "hyper-util",
+ "instant-acme",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "windows 0.62.2",
+ "x509-parser",
 ]
 
 [[package]]

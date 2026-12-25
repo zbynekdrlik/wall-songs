@@ -14,6 +14,7 @@ use crate::choices::Choices;
 use crate::config::Config;
 use crate::films::Films;
 use crate::library::{Library, Listed, Prepared, SAMPLE_SONG};
+use crate::secrets;
 use crate::show;
 use crate::takes::{Played, Takes};
 use jpeg_encoder::ColorType;
@@ -28,9 +29,9 @@ use ws_ai::Model;
 use ws_api::PowerState;
 use ws_api::prepare::LETTERS;
 use ws_engine::{GpuError, Mixer, Renderer, Still};
-use ws_https::{Store, Token};
 use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Sound, Track, What};
 use ws_wire::file;
+use wstack_https::Token;
 
 /// The width of one picture alone, and of one in a row.
 const WIDTH: [u32; 2] = [1280, 480];
@@ -268,7 +269,7 @@ impl Bench {
     /// Who can be asked for drafts, and the key for it.
     pub fn ai(&self) -> Option<(Model, Token)> {
         let config = Config::load(&self.root).ok()?.ai;
-        let key = Store::new(&self.root).ai_key();
+        let key = secrets::ai_key(&self.root);
         let key = key.unwrap_or_else(|why| {
             warn!(why, "the key of the AI cannot be used");
             None

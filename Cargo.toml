@@ -12,7 +12,6 @@ repository = "https://github.com/zbynekdrlik/wall-songs"
 ws-ai = { path = "crates/ws-ai" }
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
-ws-https = { path = "crates/ws-https" }
 ws-loops = { path = "crates/ws-loops" }
 ws-logs = { path = "crates/ws-logs" }
 ws-midi = { path = "crates/ws-midi" }
@@ -25,6 +24,8 @@ rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.0.4" }
 rmcp = { version = "3.17", default-features = false }
 ws-sound = { path = "crates/ws-sound" }
 ws-wire = { path = "crates/ws-wire" }
+# The page under its public name, over HTTPS. Without a feature only what a page shows of it.
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.1.0" }
 hound = "3.5.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

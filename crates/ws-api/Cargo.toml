@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 rig-service = { workspace = true }
 serde = { workspace = true }
+wstack-https = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

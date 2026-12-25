@@ -7,7 +7,7 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use tokio_tungstenite::tungstenite;
-use ws_https::{Certificate, Store};
+use wstack_https::{Certificate, Store, Token};
 
 const NAME: &str = "songs.example.com";
 
@@ -33,7 +33,9 @@ impl Site {
         let key = KeyPair::generate().unwrap();
         let made = wanted.self_signed(&key).unwrap().pem();
         let whole = Certificate::read(format!("{made}{}", key.serialize_pem()), NAME).unwrap();
-        Store::new(&root.path).keep_certificate(&whole).unwrap();
+        Store::new(&root.path.join("tls"))
+            .keep_certificate(&whole)
+            .unwrap();
         let mut trusted = RootCertStore::empty();
         let trust = CertificateDer::from_pem_slice(made.as_bytes()).unwrap();
         trusted.add(trust).unwrap();
@@ -195,7 +197,7 @@ fn the_token_is_kept_from_the_standard_input_and_never_shown() {
         let told = String::from_utf8([done.stdout, done.stderr].concat()).unwrap();
         (done.status.success(), told)
     };
-    let kept = || Store::new(&root.path).token().unwrap();
+    let kept = || Store::new(&root.path.join("tls")).token().unwrap();
     // Nothing that looks like a real one.
     let (wrong, good) = ("w".repeat(5), "t".repeat(24));
     let (success, told) = keep(&wrong);
@@ -206,6 +208,6 @@ fn the_token_is_kept_from_the_standard_input_and_never_shown() {
     assert_eq!(kept(), None);
     let (success, told) = keep(&format!("{good}\n"));
     assert_eq!((success, told.trim_end()), (true, "the token is kept"));
-    let token = ws_https::Token::read(good.as_bytes()).unwrap();
+    let token = Token::read(good.as_bytes()).unwrap();
     assert_eq!(kept(), Some(token));
 }
