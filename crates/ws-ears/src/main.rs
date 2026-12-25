@@ -5,6 +5,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod device;
+mod early;
 mod tape;
 
 use device::{Device, Heard};

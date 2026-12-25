@@ -174,6 +174,7 @@ fn other_ways_to_write_a_table_are_kept() {
             record: vec![],
             rate: 48_000,
             slot: None,
+            early_ms: None,
         });
     });
     let expected = "fps = 50\n\n[machine]\naddresses = [\"10.0.0.7\"]\nname = \"songs\"\n\n\

@@ -1,6 +1,7 @@
 //! The Dante device: it is kept running, its sound goes through an ear, and how it is doing is
 //! told in one of the states of the messages.
 
+use crate::early::Early;
 use crate::tape::{Feed, Part, Tape};
 use dlink::{
     Block, Config, HostError, Kept, KeptState, Link, Map, Phase, Place, Process, SubState,
@@ -100,7 +101,8 @@ impl Device {
                 }
                 None => None,
             };
-            let listener = Listener::new(listened.clone(), recorder, hear.clone());
+            let early = settings.early_ms.unwrap_or(0);
+            let listener = Listener::new(listened.clone(), early, recorder, hear.clone());
             let map = Map {
                 rx: (0..all).collect(),
                 tx: Vec::new(),
@@ -273,15 +275,24 @@ struct Listener {
     /// Nanoseconds from one sample to the next.
     sample: f64,
     heard: Group,
+    early: Option<Early>,
     recorder: Option<(Group, Feed)>,
     hear: SyncSender<Heard>,
 }
 
 impl Listener {
-    fn new(heard: Group, recorder: Option<(Group, Feed)>, hear: SyncSender<Heard>) -> Listener {
+    /// The channels that are heard come `early_ms` before the band is.
+    fn new(
+        heard: Group,
+        early_ms: u16,
+        recorder: Option<(Group, Feed)>,
+        hear: SyncSender<Heard>,
+    ) -> Listener {
+        let rate = heard.way.rate;
         Listener {
-            ear: Ear::new(heard.way.rate),
-            sample: 1e9 / f64::from(heard.way.rate),
+            ear: Ear::new(rate),
+            sample: 1e9 / f64::from(rate),
+            early: Early::new(heard.channels.clone(), early_ms, rate),
             heard,
             recorder,
             hear,
@@ -294,11 +305,17 @@ impl Process for Listener {
         // Without the clock of the network a block has no time; then it is taken as just played.
         let used = block.play_at().unwrap_or_else(clock::now);
         let played = |group: &Group| used - group.way.now.load(Ordering::Relaxed);
+        let frames = block.frames();
+        let mut no_output = [];
+        let block: &Block<'_> = match &mut self.early {
+            Some(early) => &Block::new(frames, early.back(block), &mut no_output),
+            None => block,
+        };
         if let Some((group, feed)) = &mut self.recorder {
             feed.take(played(group), block);
         }
         let start = played(&self.heard);
-        for i in 0..block.frames() {
+        for i in 0..frames {
             let channels = self.heard.channels.clone();
             let count = channels.len() as f64;
             let sum: f64 = channels.map(|channel| block.input(channel)[i]).sum();
@@ -471,7 +488,7 @@ mod tests {
             channels: 0..2,
             way: way.clone(),
         };
-        let mut listener = Listener::new(both, recorder, hear);
+        let mut listener = Listener::new(both, 0, recorder, hear);
         // 14 ms; in the end the sender of the second channel asks for one more.
         way.is(48 * 14, [0, 0].into_iter());
         // Half a second of a quiet deep tone, half as strong and upside down on the second channel.
@@ -537,6 +554,57 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_that_comes_early_is_heard_with_the_band() {
+        const FRAMES: usize = 128;
+        let group = |channels| Group {
+            channels,
+            way: Arc::new(Way {
+                rate: 48_000,
+                handover: 0,
+                now: AtomicI64::new(0),
+            }),
+        };
+        let folder = std::env::temp_dir().join(format!("ws-early-{}", std::process::id()));
+        let parts = [(1..2, ".wav"), (0..1, ".motions.wav")];
+        let parts = parts.map(|(channels, ending)| Part { channels, ending });
+        let tape = Tape::new(folder.clone(), parts.into(), 48_000);
+        tape.want(Some(SystemTime::now() + Duration::from_secs(60)));
+        let recorder = Some((group(1..2), tape.feed().unwrap()));
+        let (hear, heard) = sync_channel(1_000);
+        let mut listener = Listener::new(group(0..1), 100, recorder, hear);
+        let mut out = [];
+        // The band has a click at half a second, its track for the motions 100 ms before that.
+        let click = |number: usize, at: usize| {
+            (0..FRAMES).map(move |i| f64::from(u8::from(number * FRAMES + i == at)))
+        };
+        for number in 0..250 {
+            let input: Vec<f64> = click(number, 19_200).chain(click(number, 24_000)).collect();
+            let at = number as i64 * 128_000_000 / 48;
+            listener.process(&mut Block::new(FRAMES, &input, &mut out).played_at(at));
+        }
+        drop(listener);
+        let first = heard.try_iter().find(|(_, sound)| sound.level > 0.0);
+        let first = first.unwrap().0;
+        assert!((500_000_000..504_000_000).contains(&first), "{first}");
+        let end = Instant::now() + Duration::from_secs(30);
+        let clicks = loop {
+            let files = std::fs::read_dir(&folder).into_iter().flatten();
+            let clicks: Vec<usize> = files
+                .filter_map(|file| hound::WavReader::open(file.unwrap().path()).ok())
+                .filter(|file| file.len() == 250 * FRAMES as u32)
+                .filter_map(|file| file.into_samples::<i32>().position(|s| s.unwrap() != 0))
+                .collect();
+            if clicks.len() == 2 {
+                break clicks;
+            }
+            assert!(Instant::now() < end, "{clicks:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(clicks, [24_000; 2], "both files have it at the same place");
+    }
+
+    #[test]
     fn a_recording_has_the_moment_of_its_own_way() {
         // A block that was taken over now, and a way of an hour.
         let folder = std::env::temp_dir().join(format!("ws-way-{}", std::process::id()));
@@ -554,7 +622,7 @@ mod tests {
         };
         let recorder = Some((group(1..2, 3_600_000_000_000), tape.feed().unwrap()));
         let (hear, _heard) = sync_channel(1);
-        let mut listener = Listener::new(group(0..1, 0), recorder, hear);
+        let mut listener = Listener::new(group(0..1, 0), 0, recorder, hear);
         let mut out = [];
         let before = SystemTime::now() - Duration::from_secs(3_600);
         listener.process(&mut Block::new(8, &[0.0; 16], &mut out));
@@ -588,7 +656,7 @@ mod tests {
             channels: 0..1,
             way: Arc::new(way),
         };
-        let mut listener = Listener::new(group, None, hear);
+        let mut listener = Listener::new(group, 0, None, hear);
         let mut out = [];
         let input = [0.0; 256];
         let before = clock::now();
