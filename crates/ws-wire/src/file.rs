@@ -10,32 +10,10 @@ use time::format_description::well_known::Rfc3339;
 /// Replaces a file in one step, as far as the disk: whoever reads it sees the old one or the new
 /// one, never a half of it, not even after the computer was switched off.
 pub fn replace(file: &Path, text: &str) -> Result<()> {
-    replace_by(file, |new| write(new, text.as_bytes()))
-}
-
-/// The same for a secret. No other user can read it, not even while it is being written; on
-/// Windows the folder says who can.
-pub fn replace_private(file: &Path, secret: &[u8]) -> Result<()> {
-    replace_by(file, |new| {
-        // The rights are given only to a file that is made here, so one that was left behind goes.
-        if let Err(e) = std::fs::remove_file(new)
-            && e.kind() != ErrorKind::NotFound
-        {
-            return Err(e);
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        fill(options.open(new)?, secret)
-    })
-}
-
-fn replace_by(file: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let mut new = file.as_os_str().to_owned();
     new.push(".new");
     let new = Path::new(&new);
-    let replaced = write(new).and_then(|()| std::fs::rename(new, file));
+    let replaced = write(new, text.as_bytes()).and_then(|()| std::fs::rename(new, file));
     if replaced.is_err() {
         // It may not be there, and the reason to tell is the first one.
         let _ = std::fs::remove_file(new);
@@ -45,10 +23,7 @@ fn replace_by(file: &Path, write: impl FnOnce(&Path) -> Result<()>) -> Result<()
 
 /// Writes a file as far as the disk.
 pub fn write(file: &Path, text: &[u8]) -> Result<()> {
-    fill(File::create(file)?, text)
-}
-
-fn fill(mut file: File, text: &[u8]) -> Result<()> {
+    let mut file = File::create(file)?;
     file.write_all(text)?;
     file.sync_all()
 }
@@ -136,30 +111,6 @@ mod tests {
             replace(&file, text).unwrap();
             assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
         }
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn a_secret_is_only_for_its_user_from_the_beginning() {
-        let root = std::env::temp_dir().join(format!("ws-secret-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let file = root.join("secret");
-        // Left behind by a program that was killed, and everybody can read it.
-        std::fs::write(root.join("secret.new"), "left").unwrap();
-        for secret in [&b"one"[..], &[0xff, 0]] {
-            replace_private(&file, secret).unwrap();
-            assert_eq!(std::fs::read(&file).unwrap(), secret);
-        }
-        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let rights = std::fs::metadata(&file).unwrap().permissions().mode();
-            assert_eq!(rights & 0o777, 0o600);
-        }
-        std::fs::create_dir_all(root.join("secret.new/inside")).unwrap();
-        assert!(replace_private(&file, b"three").is_err());
-        assert_eq!(std::fs::read(&file).unwrap(), [0xff, 0]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

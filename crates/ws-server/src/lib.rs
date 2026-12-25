@@ -40,6 +40,7 @@ pub mod recording;
 pub mod report;
 pub mod resume;
 pub mod run;
+pub mod secrets;
 pub mod settings;
 pub mod show;
 pub mod stand;

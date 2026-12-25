@@ -5802,28 +5802,29 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-ai"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "axum",
  "http-body-util",
  "serde_json",
  "tokio",
  "tracing",
- "ws-https",
+ "wstack-https",
 ]
 
 [[package]]
 name = "ws-api"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rig-service",
  "serde",
  "serde_json",
+ "wstack-https",
 ]
 
 [[package]]
 name = "ws-ears"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "dlink",
  "dstack",
@@ -5841,7 +5842,7 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "bytemuck",
  "glam",
@@ -5857,35 +5858,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "ws-https"
-version = "1.1.0"
-dependencies = [
- "axum",
- "axum-server",
- "base64 0.23.1",
- "bytes",
- "http-body-util",
- "hyper-rustls",
- "hyper-util",
- "instant-acme",
- "rcgen",
- "ring",
- "rustls",
- "serde",
- "serde_json",
- "time",
- "tokio",
- "tokio-rustls",
- "tracing",
- "windows 0.62.2",
- "ws-api",
- "ws-wire",
- "x509-parser",
-]
-
-[[package]]
 name = "ws-logs"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -5893,7 +5867,7 @@ dependencies = [
 
 [[package]]
 name = "ws-loops"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "image",
  "tracing",
@@ -5901,7 +5875,7 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "midir",
  "tracing",
@@ -5910,7 +5884,7 @@ dependencies = [
 
 [[package]]
 name = "ws-model"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -5922,7 +5896,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "grafton-ndi",
  "libloading 0.9.1",
@@ -5934,7 +5908,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -5950,7 +5924,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5979,7 +5953,6 @@ dependencies = [
  "ws-ai",
  "ws-api",
  "ws-engine",
- "ws-https",
  "ws-logs",
  "ws-loops",
  "ws-midi",
@@ -5988,12 +5961,13 @@ dependencies = [
  "ws-rig",
  "ws-sound",
  "ws-wire",
+ "wstack-https",
  "zune-jpeg",
 ]
 
 [[package]]
 name = "ws-sound"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "hound",
  "ws-model",
@@ -6001,7 +5975,7 @@ dependencies = [
 
 [[package]]
 name = "ws-switch"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "futures-util",
  "serde",
@@ -6017,7 +5991,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "arboard",
  "serde",
@@ -6034,7 +6008,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -6052,7 +6026,7 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rig-service",
  "rustix",
@@ -6063,6 +6037,27 @@ dependencies = [
  "windows 0.62.2",
  "ws-api",
  "ws-model",
+]
+
+[[package]]
+name = "wstack-https"
+version = "0.1.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.1.0#c40b777ab5345e24a6e9e9b1b119c72703cdfd63"
+dependencies = [
+ "axum",
+ "axum-server",
+ "bytes",
+ "http-body-util",
+ "hyper-rustls",
+ "hyper-util",
+ "instant-acme",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "windows 0.62.2",
+ "x509-parser",
 ]
 
 [[package]]

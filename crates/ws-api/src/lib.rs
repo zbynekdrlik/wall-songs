@@ -13,6 +13,7 @@ pub use rig_service::PowerState;
 use serde::{Deserialize, Serialize};
 pub use troubles::{Health, Trouble};
 pub use wall::{Show, Wall};
+pub use wstack_https::Https;
 
 /// The port of the service unless its configuration says otherwise.
 pub const DEFAULT_PORT: u16 = 8940;
@@ -440,17 +441,6 @@ impl Readiness {
         use Readiness::{Broken, Deckless, Textless};
         matches!(self, Broken { .. } | Textless | Deckless)
     }
-}
-
-/// The page over HTTPS under its public name.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct Https {
-    pub name: String,
-    /// Until when the certificate is good, in seconds since 1970. While there is none, nobody gets
-    /// in.
-    pub until: Option<u64>,
-    /// Why nobody gets in, or why there is no newer certificate.
-    pub error: Option<String>,
 }
 
 /// How a time is spread over many pictures, in milliseconds.

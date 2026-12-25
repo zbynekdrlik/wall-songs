@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tracing::{error, info};
 use ws_engine::Renderer;
-use ws_https::{Store, Token};
 use ws_midi::{Inputs, System};
 use ws_server::bench::Bench;
 use ws_server::choices::Choices;
@@ -23,8 +22,9 @@ use ws_server::report::Service;
 use ws_server::run::Run;
 use ws_server::switch::Switch;
 use ws_server::work::Files;
-use ws_server::{Board, VERSION, contract, wall, web};
+use ws_server::{Board, VERSION, contract, secrets, wall, web};
 use ws_wire::default_root;
+use wstack_https::{Site, Token};
 
 fn main() -> ExitCode {
     let arguments = match parse(std::env::args().skip(1)) {
@@ -39,10 +39,10 @@ fn main() -> ExitCode {
         Command::Version => print(VERSION),
         Command::Ports => System.names().and_then(|names| print(&names.join("\n"))),
         Command::CloudflareToken => given()
-            .and_then(|token| Store::new(&root).keep_token(&token))
+            .and_then(|token| secrets::store(&root).keep_token(&token))
             .and_then(|()| print("the token is kept")),
         Command::AiKey => given()
-            .and_then(|key| Store::new(&root).keep_ai_key(&key))
+            .and_then(|key| secrets::keep_ai_key(&root, &key))
             .and_then(|()| print("the key is kept")),
         Command::Still {
             at,
@@ -125,7 +125,14 @@ async fn public(root: &Path, tls: Option<TlsConfig>, web: Router, board: Arc<Boa
         Some(TlsConfig { name, port }) => {
             let address = (Ipv4Addr::UNSPECIFIED, port).into();
             let tell = move |https| board.https(https);
-            ws_https::serve(Store::new(root), name, address, web, tell).await
+            let site = Site {
+                name,
+                address,
+                app: "wall-songs".into(),
+                no_token: "there is no token of Cloudflare: `wall-songs cloudflare-token` takes it"
+                    .into(),
+            };
+            wstack_https::serve(site, secrets::store(root), web, tell).await
         }
     }
 }
