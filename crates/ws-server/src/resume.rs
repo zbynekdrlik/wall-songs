@@ -200,6 +200,24 @@ mod tests {
         assert_eq!(want("Radujme sa!"), Want::Text { id, number });
     }
 
+    /// The slide before it can be older than what is read here.
+    #[test]
+    fn the_first_slide_that_is_known_is_no_news() {
+        for slide in ["163 Haj", "-"] {
+            let text =
+                format!("2026-12-22T19:00:00Z 12 4 100\n2026-12-22T19:15:00Z text {slide}\n");
+            assert_eq!(want("19:20:00", &[("22", &text)]), Want::Alone, "{slide}");
+        }
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_does_not_bring_an_old_song_back() {
+        let text = "2026-12-22T21:59:00Z text 163 Haj\n2026-12-22T22:00:00Z 12 4 100\n\
+                    2026-12-22T19:20:00Z text 163 Haj\n";
+        assert_eq!(want("19:29:00", &[("22", text)]), Want::Phrases(900));
+        assert_eq!(want("19:40:00", &[("22", text)]), Want::Alone);
+    }
+
     #[test]
     fn a_slide_goes_on_with_the_text_that_was_recorded() {
         let text = "2026-12-22T19:00:00Z text 163 Haj\n\
