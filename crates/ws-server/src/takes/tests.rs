@@ -393,3 +393,103 @@ fn the_same_place_is_read_once() {
     assert!(unwanted(12.0).is_none());
     assert!(Arc::ptr_eq(&other, &unwanted(4.0).unwrap().piece));
 }
+
+/// From the second second of the recording to the seventeenth: beats 0 to 30.
+const PLAYED: &str = "\
+2026-12-22T18:00:02.2Z at 900 0.4 120
+2026-12-22T18:00:04Z 14 0 100  # main 1
+2026-12-22T18:00:10Z 14 1 100  # main 2
+2026-12-22T18:00:17.6Z at -
+";
+
+fn steps_of(course: &api::Course) -> (Vec<api::Step>, Vec<api::Step>) {
+    (course.main.clone(), course.second.clone())
+}
+
+#[test]
+fn the_course_of_a_song_is_that_of_the_newest_recording_with_its_wave() {
+    let site = Site::new("course");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    site.record("22T18-00-00.000000", 20);
+    let heard = || site.bench.takes().course(&site.song());
+    let first = heard().unwrap();
+    assert_eq!(first.zero, micros(at(2.0)));
+    assert_eq!((first.bpm, first.from, first.to), (120.0, 0.4, 30.0));
+    let main = vec![(4.0, 1), (16.0, 2)];
+    assert_eq!(steps_of(&first.course), (main.clone(), vec![]));
+    // From 2.2 to 17 seconds; each second is as loud as no other, and the last one is the loudest.
+    assert_eq!(first.wave.len(), WAVE);
+    assert_eq!(first.wave[WAVE - 1], 255);
+    let least = f64::from(loud(2)) / f64::from(loud(16)) * 255.0;
+    assert_eq!(first.wave[0], least as u8);
+    assert!(first.wave.is_sorted());
+    assert_eq!(heard().unwrap(), first, "it is kept");
+
+    // It is played again without a recording: that has no sound, so the old one stays.
+    let later = PLAYED.replace("12-22T", "12-23T").replace("14 0 ", "9 0 ");
+    site.folder.write("logs/notes.2026-12-23.txt", &later);
+    assert_eq!(heard().unwrap(), first);
+    // And with one, of a hall in which nothing is heard.
+    site.sound("23T18-00-00.000000Z.wav", &[0.0; 20 * 48_000]);
+    let newest = heard().unwrap();
+    assert_eq!(steps_of(&newest.course), (vec![(16.0, 2)], vec![(4.0, 1)]));
+    assert!(newest.wave.is_empty());
+}
+
+#[test]
+fn without_a_recording_the_notes_alone_tell_the_course() {
+    let site = Site::new("course-notes");
+    let now = time::OffsetDateTime::now_utc() - time::Duration::HOUR;
+    let day = now.date();
+    let line = |seconds: i64, what: &str| {
+        let at = now + time::Duration::seconds(seconds);
+        let at = at.format(&time::format_description::well_known::Rfc3339);
+        format!("{} {what}\n", at.unwrap())
+    };
+    let lines = line(0, "at 900 0 120") + &line(5, "14 0 100") + &line(20, "at -");
+    // Those of the other tests are of a day that is not long ago, or that will be.
+    site.folder.write("logs/notes.2026-12-22.txt", "");
+    assert_eq!(site.bench.takes().course(&site.song()), None);
+    site.folder.write(&format!("logs/notes.{day}.txt"), &lines);
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(steps_of(&heard.course), (vec![(10.0, 1)], vec![]));
+    assert!(heard.wave.is_empty());
+    let wanted = api::Listen {
+        zero: heard.zero,
+        beat: 0.0,
+        seconds: 1.0,
+    };
+    let refused = site.bench.takes().listen(&site.song(), &wanted);
+    assert_eq!(refused.unwrap_err(), Lack::Song);
+}
+
+#[test]
+fn a_song_is_heard_from_any_beat_on() {
+    let site = Site::new("listen");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    site.record("22T18-00-00.000000", 20);
+    let zero = micros(at(2.0));
+    let listen = |zero, beat, seconds| {
+        let wanted = api::Listen {
+            zero,
+            beat,
+            seconds,
+        };
+        site.bench.takes().listen(&site.song(), &wanted)
+    };
+    let near = |wav: &[f32], second: usize, wanted: usize| {
+        let sample = wav[second * 48_000 + 24_000];
+        assert!((sample - loud(wanted)).abs() < 1e-3, "{sample}");
+    };
+    // Beat 10 is five seconds after beat 0.
+    let wav = left(&listen(zero, 10.0, 2.0).unwrap());
+    assert_eq!(wav.len(), 2 * 48_000);
+    near(&wav, 0, 7);
+    near(&wav, 1, 8);
+    // Not further than the song was played, and not before.
+    assert_eq!(left(&listen(zero, 26.0, 9.0).unwrap()).len(), 2 * 48_000);
+    let whole = left(&listen(zero, -5.0, 900.0).unwrap()).len() as f64 / 48_000.0;
+    assert!((whole - 14.8).abs() < 0.01, "{whole}");
+    assert_eq!(listen(zero, 30.0, 1.0).unwrap_err(), Lack::End);
+    assert_eq!(listen(zero + 1, 10.0, 1.0).unwrap_err(), Lack::Song);
+}

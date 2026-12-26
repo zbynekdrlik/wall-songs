@@ -70,6 +70,7 @@ pub(super) fn draft(version: &str, changes: Vec<Change>) -> Draft {
         before: false,
         changes,
         backgrounds: None,
+        course: None,
         look: None,
         seen: None,
     }
@@ -369,6 +370,7 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     assert_eq!(written, expected.replace("beats = 8", "beats = 6"));
     let nothing = Draft {
         backgrounds: None,
+        course: None,
         ..changes
     };
     let written = changed(&bench, &library, 900, &nothing).unwrap();
@@ -385,6 +387,48 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     assert!(written.contains("    { live = \"rays\" },\n"), "{written}");
     root.write("songs/900.toml", &written);
     assert_eq!(told(&bench, 900, false).unwrap().backgrounds, drawn);
+}
+
+#[test]
+fn a_background_of_the_course_goes_with_its_place_there() {
+    let (root, bench) = root("course");
+    let light = |number: u16| {
+        format!("[[background]]\nnumber = {number}\nloops = [{{ live = \"rays\" }}]\n")
+    };
+    let course = "[course]\nmain = [[0, 1]]  # the first\nbackground = [[0, 1], [16, 2]]\n";
+    let text = format!("{SONG}\n{}{}\n{course}", light(1), light(2));
+    root.write("songs/900.toml", &text);
+    let song = told(&bench, 900, false).unwrap();
+    assert_eq!(song.course.background, [(0.0, 1), (16.0, 2)]);
+    let mut lights = song.backgrounds;
+    lights.retain(|one| one.number == 2);
+    lights.push(api::Background {
+        number: 3,
+        ..lights[0].clone()
+    });
+    let library = bench.open().unwrap().1;
+    let mut changes = Draft {
+        backgrounds: Some(lights),
+        ..draft(&version(&text), Vec::new())
+    };
+    // Without a word about the course nobody knows what should be there instead.
+    let refused = changed(&bench, &library, 900, &changes).unwrap_err();
+    let why = "song 900: the course, background at beat 0: the song has no number 1 there";
+    let wrong = Refused::Change(change::Refused::Wrong(why.into()));
+    assert_eq!(refused, wrong);
+    changes.course = Some(api::course::Course {
+        background: vec![(0.0, 3), (16.0, 2)],
+        ..song.course
+    });
+    let written = changed(&bench, &library, 900, &changes).unwrap();
+    assert!(
+        written.contains("main = [[0, 1]]  # the first\n"),
+        "{written}"
+    );
+    root.write("songs/900.toml", &written);
+    let now = told(&bench, 900, false).unwrap();
+    assert_eq!(now.course.background, [(0.0, 3), (16.0, 2)]);
+    assert_eq!(now.backgrounds.len(), 2);
 }
 
 #[test]

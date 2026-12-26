@@ -599,6 +599,7 @@ mod tests {
             before: false,
             changes: vec![],
             backgrounds: None,
+            course: None,
             look: None,
             seen: None,
         };

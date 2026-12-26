@@ -5,6 +5,7 @@
 //! Only the newest recording in which the song was played counts. When a place cannot be heard, or
 //! what was written then speaks against it, there is a reason ([`Lack`]) and no sound.
 
+mod runs;
 mod starts;
 mod tapes;
 mod then;
@@ -14,6 +15,7 @@ use crate::hearing::Sounds;
 use crate::library::Library;
 use crate::recording::kept;
 use crate::words;
+use runs::{Run, best, runs};
 use starts::{Heard, Start, starts};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -22,10 +24,11 @@ use tapes::{Side, Tape, length, tapes};
 use then::Then;
 use tracing::{info, warn};
 use ws_api::prepare::Track as Named;
+use ws_api::prepare::course as api;
 use ws_api::prepare::takes::{Lack, Take, Taken, Takes as Told};
 use ws_engine::SHUTTER;
-use ws_model::{Phrase, Song, Track};
-use ws_sound::{Excerpt, Recorded};
+use ws_model::{Course, Phrase, Song, Step, Track};
+use ws_sound::{Excerpt, Recorded, loudness};
 
 /// So much before a phrase is heard as well: the hearing gets used to how loud the band is, and
 /// the mood of the song comes from what was before.
@@ -34,11 +37,17 @@ const BEFORE: f64 = 60.0;
 const NAMED: Duration = Duration::from_hours(1);
 /// A sample under this, a thousandth of the loudest, is what an open microphone or a cable gives.
 const NOTHING: f32 = 0.001;
+/// The course of a song is looked for in the notes of these days when no recording has it.
+const DAYS: Duration = Duration::from_hours(30 * 24);
+/// So many numbers say how loud a song is from its beginning to its end.
+const WAVE: usize = 1_200;
 
 pub struct Takes {
     root: PathBuf,
     /// The piece that was heard last: whoever works on a phrase asks for it again and again.
     last: Mutex<Option<Arc<Piece>>>,
+    /// The last wave with what it is of: a whole song is read for it.
+    wave: Mutex<Option<(SystemTime, SystemTime, Vec<u8>)>>,
 }
 
 /// The newest recording in which a song was played.
@@ -88,8 +97,87 @@ impl Played {
 
 impl Takes {
     pub fn new(root: PathBuf) -> Takes {
-        let last = Mutex::default();
-        Takes { root, last }
+        Takes {
+            root,
+            last: Mutex::default(),
+            wave: Mutex::default(),
+        }
+    }
+
+    /// How the song was played last, with its sound if there is a recording. It takes a moment:
+    /// the whole song is read for the wave.
+    pub fn course(&self, song: &Song) -> Option<api::Heard> {
+        let (run, tape) = self.run(song)?;
+        let wave = tape.map(|tape| self.wave(&run, &tape));
+        Some(api::Heard {
+            zero: micros(run.zero),
+            bpm: run.bpm,
+            from: run.from,
+            to: run.to,
+            course: steps(&run.course),
+            wave: wave.unwrap_or_default(),
+        })
+    }
+
+    /// What the hall heard from a beat of the song on, as a WAV file.
+    pub fn listen(&self, song: &Song, wanted: &api::Listen) -> Result<Vec<u8>, Lack> {
+        let (run, tape) = self.run(song).ok_or(Lack::Song)?;
+        let tape = tape.filter(|_| micros(run.zero) == wanted.zero);
+        let tape = tape.ok_or(Lack::Song)?;
+        let from = wanted.beat.clamp(run.from, run.to);
+        let from = seconds_of(&tape, run.moment(from));
+        let to = seconds_of(&tape, run.moment(run.to));
+        let seconds = wanted.seconds.clamp(0.0, api::PIECE);
+        let cuts = tape.cuts(Side::Hall, from, to.min(from + seconds));
+        if cuts.is_empty() {
+            return Err(Lack::End);
+        }
+        let wav = Excerpt::read(&cuts).and_then(|heard| heard.wav(seconds));
+        wav.map_err(|why| {
+            warn!(song = song.number, why, "a recording cannot be heard");
+            Lack::Files
+        })
+    }
+
+    /// The last time that the song was played as a whole, from the newest recording that has it,
+    /// else from the notes alone.
+    fn run(&self, song: &Song) -> Option<(Run, Option<Tape>)> {
+        let mut recorded = tapes(&self.root.join("recordings")).into_iter();
+        let recorded = recorded.find_map(|tape| {
+            let arrived = kept(&self.root, tape.from, tape.to()).list;
+            let mut played = runs(song, &arrived, tape.to());
+            played.retain(|run| run.moment(run.from) >= tape.from);
+            Some((best(played)?, Some(tape)))
+        });
+        recorded.or_else(|| {
+            let now = SystemTime::now();
+            let arrived = kept(&self.root, now - DAYS, now).list;
+            Some((best(runs(song, &arrived, now))?, None))
+        })
+    }
+
+    fn wave(&self, run: &Run, tape: &Tape) -> Vec<u8> {
+        let ends = [run.from, run.to].map(|beat| run.moment(beat));
+        let mut last = self.wave.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((from, to, wave)) = &*last
+            && [*from, *to] == ends
+        {
+            return wave.clone();
+        }
+        let begin = Instant::now();
+        let [from, to] = ends.map(|at| seconds_of(tape, at));
+        let wave = loudness(&tape.cuts(Side::Hall, from, to), WAVE).unwrap_or_else(|why| {
+            warn!(why, "a recording has no wave");
+            Vec::new()
+        });
+        let most = wave.iter().copied().fold(0.0, f32::max);
+        // Of a cable without a sound nobody needs a picture.
+        let wave = wave.into_iter().filter(|_| most >= NOTHING);
+        let wave: Vec<u8> = wave.map(|loud| (loud / most * 255.0) as u8).collect();
+        let took_ms = begin.elapsed().as_millis();
+        info!(seconds = to - from, took_ms, "the wave of a song was made");
+        *last = Some((ends[0], ends[1], wave.clone()));
+        wave
     }
 
     /// Where every phrase of the song was played.
@@ -237,6 +325,21 @@ impl Found {
             Ok(places)
         }
     }
+}
+
+/// A course as the page has it.
+pub fn steps(course: &Course) -> api::Course {
+    let list = |steps: &[Step]| steps.iter().map(|step| (step.beat, step.number)).collect();
+    api::Course {
+        main: list(&course.main),
+        second: list(&course.second),
+        background: list(&course.background),
+    }
+}
+
+fn seconds_of(tape: &Tape, at: SystemTime) -> f64 {
+    let since = at.duration_since(tape.from).unwrap_or_default();
+    since.as_secs_f64()
 }
 
 /// The name of a moment for the page.

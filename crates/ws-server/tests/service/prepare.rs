@@ -2,6 +2,7 @@
 
 use super::*;
 use ws_api::Readiness;
+use ws_api::prepare::course::{Course, Known, Listen};
 use ws_api::prepare::takes::{LACK, Lack, Take, Takes};
 use ws_api::prepare::{
     Change, Draft, ELSEWHERE, EventStyle, Kind, Looked, Poster, Posters, Question, Song, Songs,
@@ -111,6 +112,7 @@ fn beats(version: &str, beats: f64) -> Draft {
         before: false,
         changes: vec![change],
         backgrounds: None,
+        course: None,
         look: None,
         seen: None,
     }
@@ -185,6 +187,7 @@ fn a_song_is_changed_by_hand_and_everything_else_stays() {
         before: true,
         changes: vec![],
         backgrounds: None,
+        course: None,
         look: None,
         seen: None,
     };
@@ -372,6 +375,59 @@ fn a_film_has_the_sound_of_a_place_in_a_recording() {
 }
 
 #[test]
+fn a_song_gets_the_course_in_which_it_was_played() {
+    let root = root("course");
+    let mut service = root.start();
+    service.until(|_| true);
+    let song: Song = get(&service, "/902").read();
+    assert!(song.course.is_empty() && !song.by_slides);
+    let known = || get(&service, "/902/course").read::<Known>();
+    assert_eq!(known(), Known::default(), "it was never played");
+
+    played(&root);
+    // AbleSet was at beat 0 when the recording began.
+    let notes = "2026-12-22T18:00:00.5Z at 902 1 120\n2026-12-22T18:00:01Z 14 0 100\n\
+                 2026-12-22T18:00:05Z 14 1 100\n2026-12-22T18:00:07.6Z at -";
+    root.write("logs/notes.2026-12-22.txt", notes);
+    let heard = known().heard.unwrap();
+    assert_eq!((heard.bpm, heard.from, heard.to), (120.0, 1.0, 14.0));
+    assert_eq!(heard.course.main, [(2.0, 1), (10.0, 2)]);
+    assert!(heard.wave.contains(&255));
+
+    let listen = |beat: f64| {
+        let wanted = Listen {
+            zero: heard.zero,
+            beat,
+            seconds: 2.0,
+        };
+        ask(&service, "POST", "/902/listen", JSON, &json(&wanted))
+    };
+    let sound = listen(4.0);
+    assert!(sound.is(200), "{} {}", sound.head, sound.text());
+    assert!(sound.head.contains("content-type: audio/wav"));
+    let wav = hound::WavReader::new(&*sound.body).unwrap();
+    assert_eq!(wav.duration(), 96_000);
+    assert!(listen(14.0).is(422));
+
+    // It is taken over, a text is moved, and the file has it.
+    let course = Course {
+        main: vec![(1.5, 1), (10.0, 2)],
+        ..Course::default()
+    };
+    let draft = Draft {
+        version: song.version.clone(),
+        course: Some(course.clone()),
+        ..Draft::default()
+    };
+    let saved = ask(&service, "PUT", "/902", JSON, &json(&draft));
+    assert!(saved.is(200), "{} {}", saved.head, saved.text());
+    assert_eq!(saved.read::<Song>().course, course);
+    let file = std::fs::read_to_string(root.path.join("songs/902.toml")).unwrap();
+    let lines = "[course]\nmain = [\n    [1.5, 1], [10, 2],\n]\n";
+    assert_eq!(file, format!("{WORKED}\n{lines}"));
+}
+
+#[test]
 fn the_card_is_open_before_somebody_asks_for_a_film() {
     // Opening it holds up the picture on the wall, so it is done at once after the start. The
     // wall comes first: two cards are never opened at the same time.
@@ -424,12 +480,14 @@ fn what_is_no_change_of_a_song_is_refused() {
     let song: Song = get(&service, "/902").read();
     let good = json(&beats(&song.version, 6.0));
     let asked = json(&question(beats(&song.version, 6.0)));
+    let listen = json(&Listen::default());
     // A page of a stranger can send a text, but not say that it is JSON.
     for (method, path, body) in [
         ("PUT", "/902", &good),
         ("POST", "/902/look", &asked),
         ("POST", "/902/film", &asked),
         ("POST", "/902/sound", &asked),
+        ("POST", "/902/listen", &listen),
     ] {
         let stranger = ask(&service, method, path, "text/plain", body);
         assert!(stranger.is(415), "{path}: {}", stranger.head);
@@ -441,6 +499,7 @@ fn what_is_no_change_of_a_song_is_refused() {
     }
     assert!(get(&service, "/903").is(404));
     assert!(get(&service, "/903/takes").is(404));
+    assert!(get(&service, "/903/course").is(404));
     // Songs have numbers, not paths.
     for path in ["/..%2Fconfig", "/902.toml", "/-1", "/70000"] {
         assert!(get(&service, path).is(400), "{path}");

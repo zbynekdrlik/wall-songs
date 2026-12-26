@@ -10,7 +10,7 @@ use ws_model::{SecondPlace, Song, Track};
 use ws_rig::ableset::Place;
 
 /// The note of a song and its first phrase come together, in any order.
-const TOGETHER: Duration = Duration::from_millis(100);
+pub const TOGETHER: Duration = Duration::from_millis(100);
 
 /// What began.
 #[derive(Debug, Clone, PartialEq, Eq)]

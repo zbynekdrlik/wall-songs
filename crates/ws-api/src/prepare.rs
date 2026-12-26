@@ -2,6 +2,7 @@
 //! changes that a person makes by hand. A change is looked at first ([`Question`]) and saved later
 //! ([`Draft`]). All times are in beats of the song.
 
+pub mod course;
 pub mod ideas;
 mod look;
 mod loops;
@@ -10,6 +11,7 @@ pub mod takes;
 pub use loops::short;
 
 use crate::{Event, Readiness};
+use course::Course;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -21,12 +23,14 @@ pub const LETTERS: usize = 500;
 /// the [`Spot`].
 pub const ELSEWHERE: &str = "x-only-in-the-file";
 
-/// What cannot be changed on the page: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`.
+/// What cannot be changed on the page: `{"phrase":["main",3]}`, `"backgrounds"`, `"course"` or
+/// `"look"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Spot {
     Phrase(Track, u16),
     Backgrounds,
+    Course,
     Look,
 }
 
@@ -85,6 +89,11 @@ pub struct Song {
     pub motions: Vec<Motion>,
     /// In the order of the file.
     pub backgrounds: Vec<Background>,
+    #[serde(default)]
+    pub course: Course,
+    /// The slides of Presenter start its phrases, so it can have no course.
+    #[serde(default)]
+    pub by_slides: bool,
     pub look: OwnLook,
     /// The style of the event, which the song takes the rest from.
     pub event: Style,
@@ -326,6 +335,9 @@ pub struct Draft {
     /// All backgrounds of the song when one of them is different.
     #[serde(default)]
     pub backgrounds: Option<Vec<Background>>,
+    /// The whole course when it is different.
+    #[serde(default)]
+    pub course: Option<Course>,
     /// The look of the whole song when it is different.
     #[serde(default)]
     pub look: Option<OwnLook>,
@@ -520,6 +532,7 @@ mod tests {
                     ..Change::default()
                 }],
                 backgrounds: None,
+                course: None,
                 look: None,
                 seen: None,
             },

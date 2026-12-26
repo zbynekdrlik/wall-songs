@@ -100,3 +100,68 @@ pub fn join(
         samples: pieces.into_iter().flatten(),
     })
 }
+
+/// How loud these pieces are, in so many equal parts: the largest sample of each, from 0 to 1.
+pub fn loudness(cuts: &[Cut], parts: usize) -> Result<Vec<f32>, String> {
+    let sound = join(cuts)?;
+    let seconds: f64 = cuts.iter().map(|cut| cut.to - cut.from).sum();
+    let samples = seconds * f64::from(sound.rate) * sound.channels as f64;
+    let each = samples / parts as f64;
+    let mut loud = vec![0.0_f32; parts];
+    for (number, sample) in sound.samples.enumerate() {
+        let sample = sample.map_err(|e| e.to_string())?;
+        // The files are cut at whole samples, so the last one can be just behind the end.
+        if let Some(most) = loud.get_mut((number as f64 / each) as usize) {
+            *most = most.max(sample.abs());
+        }
+    }
+    Ok(loud)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hound::{WavSpec, WavWriter};
+
+    /// 1000 samples a second on two channels: a second as loud as each number, on the right.
+    fn file(name: &str, seconds: &[f32]) -> PathBuf {
+        let name = format!("wall-songs-{}-{name}.wav", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let spec = WavSpec {
+            channels: 2,
+            sample_rate: 1_000,
+            bits_per_sample: 32,
+            sample_format: SampleFormat::Float,
+        };
+        let mut wav = WavWriter::create(&path, spec).unwrap();
+        for loud in seconds {
+            for number in 0..1_000 {
+                wav.write_sample(0.0_f32).unwrap();
+                let sample = if number == 500 { -loud } else { 0.0 };
+                wav.write_sample(sample).unwrap();
+            }
+        }
+        wav.finalize().unwrap();
+        path
+    }
+
+    #[test]
+    fn the_loudness_is_told_in_equal_parts_over_all_pieces() {
+        let first = file("first", &[0.1, 0.2, 0.3]);
+        let second = file("second", &[0.4, 0.5]);
+        let cut = |file: &PathBuf, from, to| Cut {
+            file: file.clone(),
+            from,
+            to,
+        };
+        let both = [cut(&first, 1.0, 3.0), cut(&second, 0.0, 2.0)];
+        assert_eq!(loudness(&both, 4).unwrap(), [0.2, 0.3, 0.4, 0.5]);
+        assert_eq!(loudness(&both, 2).unwrap(), [0.3, 0.5]);
+        assert_eq!(loudness(&both[1..], 4).unwrap(), [0.0, 0.4, 0.0, 0.5]);
+        assert_eq!(loudness(&both, 0).unwrap(), []);
+        assert!(loudness(&[], 4).is_err());
+        for file in [first, second] {
+            std::fs::remove_file(file).unwrap();
+        }
+    }
+}
