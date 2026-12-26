@@ -338,6 +338,7 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
         what: api::What::File(file.into()),
         over,
         strength,
+        pulse: 0.0,
     };
     let mut now = song.backgrounds;
     let expected = api::Background {

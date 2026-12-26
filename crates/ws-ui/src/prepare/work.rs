@@ -364,6 +364,7 @@ impl Work {
                     what,
                     over: if is_first { Over::Add } else { Over::Screen },
                     strength: if is_first { 1.0 } else { 0.5 },
+                    pulse: 0.0,
                 });
             }
             None => {}
@@ -847,6 +848,7 @@ mod tests {
             what: file(name),
             over,
             strength,
+            pulse: 0.0,
         }
     }
 

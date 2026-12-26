@@ -17,17 +17,23 @@ struct Corner {
     @builtin(position) position: vec4f,
     @location(0) at: vec2f,
     @location(1) @interpolate(flat) strength: f32,
+    // How much larger than the picture the loop is, from its middle.
+    @location(2) @interpolate(flat) zoom: f32,
 }
 
 @vertex
-fn whole(@builtin(vertex_index) index: u32, @location(0) strength: f32) -> Corner {
+fn whole(
+    @builtin(vertex_index) index: u32,
+    @location(0) strength: f32,
+    @location(1) zoom: f32,
+) -> Corner {
     let at = vec2f(f32(index & 1u) * 2.0, f32(index >> 1u) * 2.0);
-    return Corner(vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0), at, strength);
+    return Corner(vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0), at, strength, zoom);
 }
 
 @fragment
 fn lit(in: Corner) -> @location(0) vec4f {
-    let at = ((in.at - 0.5) * loop_.cover + 0.5) * loop_.part;
+    let at = ((in.at - 0.5) * loop_.cover / in.zoom + 0.5) * loop_.part;
     // Beyond the picture the blocks of the texture hold anything.
     let colour = textureSample(picture, smooth_, clamp(at, loop_.part - loop_.last, loop_.last));
     return vec4f(colour.rgb * colour.a * in.strength, 1.0);

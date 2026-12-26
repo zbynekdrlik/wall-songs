@@ -130,6 +130,7 @@ impl<'a> Backcloth<'a> {
             },
             over: hung.light.over,
             strength: hung.light.strength,
+            pulse: hung.light.pulse,
         });
         let loops = lit.collect();
         let at = self.seconds.next().copied().unwrap_or(self.before);
@@ -198,6 +199,7 @@ mod tests {
             what: What::Live(Drawing::Rings),
             over: Over::Add,
             strength: 1.0,
+            pulse: 0.0,
         }];
         let film = |seconds: &[f64], band| {
             let mut cloth = Backcloth::new(&mixer, &known, &lights, seconds, band).unwrap();
@@ -235,6 +237,7 @@ mod tests {
             what: What::Live(Drawing::Rings),
             over: Over::Add,
             strength: 1.0,
+            pulse: 0.0,
         }];
         let film = |sound: &dyn Fn(f64) -> Option<Sound>| {
             let seconds = [0.0, 0.1, 0.35, 1.25];
@@ -263,6 +266,7 @@ mod tests {
             what: What::File("red.mov".into()),
             over: Over::Add,
             strength: 1.0,
+            pulse: 0.0,
         }];
         let mixer = Mixer::new(16, 16).unwrap();
         // The second picture comes twice: at another time, and again when the loop goes round.

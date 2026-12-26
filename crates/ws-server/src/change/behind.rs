@@ -92,6 +92,7 @@ pub fn lights(lights: &[api::Lit]) -> Result<Vec<Light>, Refused> {
                 api::Over::Screen => Over::Screen,
             },
             strength: lit.strength,
+            pulse: lit.pulse,
         })
     };
     lights.iter().map(light).collect()
@@ -104,6 +105,7 @@ fn written(lights: &[Light], end: &str) -> String {
         what,
         over,
         strength,
+        pulse,
     } in lights
     {
         let (key, name) = match what {
@@ -117,6 +119,9 @@ fn written(lights: &[Light], end: &str) -> String {
         }
         if *strength != 1.0 {
             text += &format!(", strength = {strength:?}");
+        }
+        if *pulse != 0.0 {
+            text += &format!(", pulse = {pulse:?}");
         }
         text += &format!(" }},{end}");
     }
@@ -174,6 +179,7 @@ loops = [
             what: api::What::File(file.into()),
             over,
             strength,
+            pulse: 0.0,
         }
     }
 
@@ -207,6 +213,21 @@ loops = [
         // Again: it is the text of before then, but for the lines.
         let back = backgrounds(&written, &[snow(0.5), neon(3)]).unwrap();
         assert_eq!(read(&back).unwrap(), read(SONG).unwrap());
+    }
+
+    #[test]
+    fn a_loop_keeps_its_jump_when_another_one_changes() {
+        let song = SONG.replace(
+            "{ file = \"Snow.mov\" }",
+            "{ file = \"Snow.mov\", pulse = 0.06 }",
+        );
+        let mut now = snow(0.35);
+        now.loops[0].pulse = 0.06;
+        let written = backgrounds(&song, &[now, neon(3)]).unwrap();
+        assert!(
+            written.contains("    { file = \"Snow.mov\", pulse = 0.06 },\n"),
+            "{written}"
+        );
     }
 
     #[test]

@@ -164,6 +164,7 @@ pub fn made(page: &Page, number: Option<u16>, parts: Value) -> Result<Option<Mad
                     wanted.over
                 },
                 strength: step(wanted.strength, [0.05, 1.0], 20.0) as f32,
+                pulse: 0.0,
             });
         }
     }

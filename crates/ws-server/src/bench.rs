@@ -544,6 +544,7 @@ impl Bench {
             what: What::Live(drawing),
             over: Over::Add,
             strength: 1.0,
+            pulse: 0.0,
         };
         let band = Band {
             bpm: 120.0,

@@ -900,6 +900,7 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
         what: What::Live(Drawing::Rings),
         over: Over::Add,
         strength: 1.0,
+        pulse: 0.0,
     };
     let over_rings = Phrase {
         behind: Behind::Lights(vec![rings.clone()]),

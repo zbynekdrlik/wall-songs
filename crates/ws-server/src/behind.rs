@@ -432,6 +432,7 @@ impl Stage {
                 from,
                 over: one.over,
                 strength: one.strength,
+                pulse: one.pulse,
             })
         };
         let layers = self.layers.iter().filter(|layer| layer.begun);
@@ -514,6 +515,7 @@ mod tests {
             },
             over: Over::Add,
             strength: 1.0,
+            pulse: 0.0,
         };
         Background {
             number,

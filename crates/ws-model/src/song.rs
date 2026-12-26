@@ -527,6 +527,7 @@ mod tests {
             what: What::File(file.into()),
             over,
             strength,
+            pulse: 0.0,
         };
         let expected = [
             (1, vec![of("Neon.mov", Over::Add, 1.0)]),
@@ -543,6 +544,7 @@ mod tests {
                     what: What::Live(Drawing::Rays),
                     over: Over::Add,
                     strength: 0.75,
+                    pulse: 0.0,
                 }],
             ),
         ];
@@ -586,6 +588,22 @@ mod tests {
             ),
             (one(3, "{ file = 'b\\a' }"), "is not the name of a file"),
             (one(3, "{ file = \" \" }"), "is not the name of a file"),
+            (
+                one(3, "{ file = \"a\", pulse = 0.6 }"),
+                "the pulse 0.6 of \"a\" is not from 0 to 0.5",
+            ),
+            (
+                one(3, "{ file = \"a\", pulse = -0.1 }"),
+                "is not from 0 to 0.5",
+            ),
+            (
+                one(3, "{ file = \"a\", pulse = nan }"),
+                "is not from 0 to 0.5",
+            ),
+            (
+                one(3, "{ live = \"rays\", pulse = 0.1 }"),
+                "answers the drums by itself",
+            ),
             (
                 one(3, "{ file = \"a\", strength = 1.1 }"),
                 "the strength 1.1 of \"a\"",

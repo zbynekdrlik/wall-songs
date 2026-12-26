@@ -5,6 +5,8 @@ use serde::Deserialize;
 
 /// More lights than this over each other are one grey light.
 const MOST: usize = 4;
+/// A loop that becomes half as large again at every hit is more than anybody can look at.
+const MOST_PULSE: f32 = 0.5;
 
 /// A background of a song. Ableton starts it by its number.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -23,6 +25,8 @@ pub struct Light {
     pub over: Over,
     /// 1 is the whole of it, 0 is none.
     pub strength: f32,
+    /// How much larger a loop is at a hit of the bass drum: 0.05 is a twentieth.
+    pub pulse: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +48,8 @@ struct InFile {
     over: Over,
     #[serde(default = "whole")]
     strength: f32,
+    #[serde(default)]
+    pulse: f32,
 }
 
 impl TryFrom<InFile> for Light {
@@ -59,6 +65,7 @@ impl TryFrom<InFile> for Light {
             what,
             over: one.over,
             strength: one.strength,
+            pulse: one.pulse,
         })
     }
 }
@@ -116,12 +123,19 @@ impl Light {
         {
             return Some(format!("{file:?} is not the name of a file"));
         }
-        let strength = self.strength;
-        let is_light = (0.0..=1.0).contains(&strength);
-        (!is_light).then(|| {
-            let name = self.name();
-            format!("the strength {strength} of {name:?} is not from 0 to 1")
-        })
+        let (name, strength, pulse) = (self.name(), self.strength, self.pulse);
+        if !(0.0..=1.0).contains(&strength) {
+            return Some(format!(
+                "the strength {strength} of {name:?} is not from 0 to 1"
+            ));
+        }
+        if !(0.0..=MOST_PULSE).contains(&pulse) {
+            return Some(format!(
+                "the pulse {pulse} of {name:?} is not from 0 to {MOST_PULSE}"
+            ));
+        }
+        (pulse > 0.0 && self.file().is_none())
+            .then(|| format!("{name:?} answers the drums by itself, a pulse is for a file"))
     }
 }
 

@@ -33,6 +33,8 @@ pub struct Lit<'a> {
     pub from: Source<'a>,
     pub over: Over,
     pub strength: f32,
+    /// How much larger a loop is at a hit of the bass drum.
+    pub pulse: f32,
 }
 
 /// A background, and how much of it is there already.
@@ -104,6 +106,25 @@ fn live(size: [u32; 2], drawing: Drawing, laid: &Laid, sound: &Sound) -> Live {
         mood,
         _rest: [0.0; 3],
     }
+}
+
+/// What a loop, a drawing or a whole background brings to the shader beside its picture.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Laying {
+    strength: f32,
+    /// How much larger than the picture it is, from its middle.
+    zoom: f32,
+}
+
+/// A hit has settled to a third after so many seconds: before the next one, in quick songs too.
+const SETTLES: f64 = 0.12;
+
+/// How much larger a loop is now. It is never smaller than the picture, so no edge of it shows.
+fn zoom(pulse: f32, Hits(kick): Hits) -> f32 {
+    let left = kick.into_iter().flatten();
+    let left = left.map(|Hit { seconds, strength }| strength * (-seconds / SETTLES).exp() as f32);
+    1.0 + pulse * left.fold(0.0, f32::max)
 }
 
 /// As the shader reads it.
@@ -190,10 +211,10 @@ impl Mixer {
                 ..Default::default()
             })
         });
-        let strength = wgpu::VertexBufferLayout {
-            array_stride: size_of::<f32>() as u64,
+        let laying = wgpu::VertexBufferLayout {
+            array_stride: size_of::<Laying>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![0 => Float32],
+            attributes: &wgpu::vertex_attr_array![0 => Float32, 1 => Float32],
         };
         let pipeline = |module: &wgpu::ShaderModule, fragment, layout, under, over| {
             // What goes out is never transparent.
@@ -214,7 +235,7 @@ impl Mixer {
                     module,
                     entry_point: Some("whole"),
                     compilation_options: Default::default(),
-                    buffers: &[Some(strength.clone())],
+                    buffers: &[Some(laying.clone())],
                 },
                 primitive: Default::default(),
                 depth_stencil: None,
@@ -355,16 +376,22 @@ impl Mixer {
         let Some(room) = self.ring.room()? else {
             return Ok(None);
         };
-        // The strengths in the order in which they are drawn: a loop can be in two backgrounds.
-        let mut strengths: Vec<f32> = Vec::new();
+        // In the order in which they are drawn: a loop can be in two backgrounds.
+        let mut layings: Vec<Laying> = Vec::new();
         for background in backgrounds {
-            strengths.extend(background.loops.iter().map(|lit| lit.strength));
-            strengths.push(background.there.clamp(0.0, 1.0));
+            layings.extend(background.loops.iter().map(|lit| Laying {
+                strength: lit.strength,
+                zoom: zoom(lit.pulse, sound.kick),
+            }));
+            layings.push(Laying {
+                strength: background.there.clamp(0.0, 1.0),
+                zoom: 1.0,
+            });
         }
         let device = &self.card.device;
-        let strengths = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("strengths"),
-            contents: bytemuck::cast_slice(&strengths),
+        let layings = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("strengths and zooms"),
+            contents: bytemuck::cast_slice(&layings),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let mut numbers = 0..;
@@ -374,7 +401,7 @@ impl Mixer {
             let number: u32 = numbers.next().expect("they never end");
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
-            pass.set_vertex_buffer(0, strengths.slice(..));
+            pass.set_vertex_buffer(0, layings.slice(..));
             pass.draw(0..3, number..number + 1);
         };
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -509,6 +536,7 @@ mod tests {
             from: Source::Sheet(sheet),
             over,
             strength,
+            pulse: 0.0,
         }
     }
 
@@ -619,6 +647,54 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_jumps_with_the_bass_drum_and_settles() {
+        let mixer = Mixer::new(64, 64).unwrap();
+        // Green in the middle half of the width.
+        let [red, green] = [rgb(31, 0, 0), rgb(0, 63, 0)];
+        let sheet = blocks(&mixer, [64, 64], |column, _| match column {
+            4..12 => green,
+            _ => red,
+        });
+        let point = |x, pulse, kick| {
+            let lit = Lit {
+                pulse,
+                ..lit(&sheet, Over::Add, 1.0)
+            };
+            let hits = [kick, None, None, None];
+            let sound = Sound {
+                kick: Hits(
+                    hits.map(|hit| hit.map(|(seconds, strength)| Hit { seconds, strength })),
+                ),
+                ..Sound::SILENCE
+            };
+            let picture = mixer.still(&[laid(vec![lit], 1.0)], &sound).unwrap();
+            picture.pixel(x, 32)
+        };
+        let (red, green) = ([255, 0, 0, 255], [0, 255, 0, 255]);
+        near(point(11, 0.5, None), red);
+        near(point(11, 0.0, Some((0.0, 1.0))), red);
+        // Half as large again: the green begins at 8 instead of 16, on the other side it ends at 56.
+        near(point(11, 0.5, Some((0.0, 1.0))), green);
+        near(point(6, 0.5, Some((0.0, 1.0))), red);
+        near(point(53, 0.5, Some((0.0, 1.0))), green);
+        near(point(58, 0.5, Some((0.0, 1.0))), red);
+        near(point(11, 0.5, Some((0.0, 0.2))), red);
+        near(point(11, 0.5, Some((0.5, 1.0))), red);
+    }
+
+    #[test]
+    fn the_strongest_of_the_last_hits_counts() {
+        let hit = |seconds, strength| Some(Hit { seconds, strength });
+        let of = |hits| zoom(0.1, Hits(hits));
+        let near = |got: f32, expected: f32| assert!((got - expected).abs() < 1e-5, "{got}");
+        near(of([None; 4]), 1.0);
+        near(of([hit(0.0, 0.5), hit(9.0, 1.0), None, None]), 1.05);
+        near(of([hit(0.0, 0.1), hit(0.0, 1.0), None, None]), 1.1);
+        // A third is left.
+        near(of([hit(SETTLES, 1.0), None, None, None]), 1.036_788);
+    }
+
+    #[test]
     fn transparent_points_give_no_light() {
         let mixer = Mixer::new(16, 16).unwrap();
         let point = |sheet: &Sheet| {
@@ -666,6 +742,7 @@ mod tests {
             from: Source::Live(Drawing::Aurora),
             over,
             strength,
+            pulse: 0.0,
         };
         Laid {
             way: 20.0,
@@ -679,6 +756,7 @@ mod tests {
             from: Source::Live(drawing),
             over: Over::Add,
             strength: 1.0,
+            pulse: 0.0,
         };
         let laid = Laid {
             way,

@@ -585,6 +585,7 @@ fn backgrounds(song: &Song) -> Vec<api::Background> {
             Over::Screen => api::Over::Screen,
         },
         strength: one.strength,
+        pulse: one.pulse,
     };
     let all = song.background.iter().map(|one| api::Background {
         number: one.number,

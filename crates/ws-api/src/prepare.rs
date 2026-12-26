@@ -110,6 +110,9 @@ pub struct Lit {
     pub over: Over,
     /// From 0 to 1.
     pub strength: f32,
+    /// How much larger a loop is at a hit of the bass drum, 0 is not at all.
+    #[serde(default)]
+    pub pulse: f32,
 }
 
 /// Where a light comes from: `"file": "Neon.mov"` or `"live": "rays"`.
