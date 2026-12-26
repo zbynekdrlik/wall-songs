@@ -117,8 +117,8 @@ async fn readable(root: &Path) {
     }
 }
 
-/// The page under its public name, too, when the configuration has one. Nothing that goes wrong
-/// there ends anything else.
+/// The page under its public name, too, when the configuration has one. An error there ends nothing
+/// else; a panic ends the whole service, as everywhere (`panic` in Cargo.toml).
 async fn public(root: &Path, tls: Option<TlsConfig>, web: Router, board: Arc<Board>) -> Infallible {
     match tls {
         None => std::future::pending().await,
