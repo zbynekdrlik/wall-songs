@@ -4,6 +4,7 @@
 use super::{Begun, Cue, Cues, LATE, Named, place_at};
 use crate::behind::Behind;
 use crate::library::Index;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ws_model::{Course, Step, Track, begun};
 use ws_rig::ableset::Place;
@@ -12,17 +13,18 @@ use ws_rig::ableset::Place;
 /// is asked four times a second, and each answer is a little late.
 const GOES_ON: f64 = 1.0;
 
-/// Up to where the course of a song was played.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Up to where the course of a song was played, and what the song said then.
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Led {
     song: u16,
     beat: f64,
+    course: Arc<Course>,
 }
 
 impl Cues {
     /// The course of the song that Ableton plays, with the place that leads it. Without a place
     /// the notes lead.
-    fn course<'a>(&self, index: &'a Index) -> Option<(&'a Course, Place, Instant)> {
+    fn course<'a>(&self, index: &'a Index) -> Option<(&'a Arc<Course>, Place, Instant)> {
         let (place, told) = self.place?;
         let song = index.song_in(self.deck?)?;
         let course = &index.songs.get(&song)?.course;
@@ -44,14 +46,46 @@ impl Cues {
         let awaited = match self.place {
             Some(known) => Some(place_at(known, at)).filter(|on| on.song == place.song),
             // It goes on after a stop.
-            None => self.led.filter(|led| led.song == place.song).map(|led| {
-                let beat = led.beat;
-                Place { beat, ..place }
-            }),
+            None => {
+                let led = self.led.as_ref().filter(|led| led.song == place.song);
+                led.map(|led| Place {
+                    beat: led.beat,
+                    ..place
+                })
+            }
         };
         if awaited.is_none_or(|awaited| (awaited.beat - place.beat).abs() >= GOES_ON) {
             self.led = None;
         }
+    }
+
+    /// AbleSet has stopped. It did so a moment ago, and what has begun since then only because the
+    /// song would have gone on is taken back.
+    pub(super) fn stop(&mut self, at: Instant, index: &Index) -> Vec<(Instant, Cue)> {
+        let Some((course, place, told)) = self.course(index) else {
+            return Vec::new();
+        };
+        let sure = at.checked_sub(LATE).unwrap_or(told);
+        let [sure_beat, beat] = [sure, at].map(|at| place_at((place, told), at).beat);
+        let mut steps = [&course.background, &course.main, &course.second].into_iter();
+        if !steps.any(|steps| begun(steps, sure_beat) < begun(steps, beat)) {
+            return Vec::new();
+        }
+        self.led = None;
+        self.lead(sure, index)
+    }
+
+    /// When the course begins something next, if AbleSet goes on as it does.
+    pub fn next_step(&self, index: &Index) -> Option<Instant> {
+        let (course, place, told) = self.course(index)?;
+        if place.bpm <= 0.0 {
+            return None;
+        }
+        let led = self.led.as_ref().filter(|led| led.song == place.song)?;
+        let steps = [&course.background, &course.main, &course.second].into_iter();
+        let next = steps.filter_map(|steps| steps.get(begun(steps, led.beat)));
+        let next = next.map(|step| step.beat).min_by(f64::total_cmp)?;
+        Some(moment(next, place, told))
     }
 
     /// Begins what the course has up to `now`, and returns it with the moment it began.
@@ -65,7 +99,23 @@ impl Cues {
         };
         let song = place.song;
         let beat = place_at((place, told), now).beat;
-        let before = self.led.filter(|led| led.song == song).map(|led| led.beat);
+        let led = self.led.as_ref().filter(|led| led.song == song);
+        let mut before = led.map(|led| led.beat);
+        // Presenter can have the wall meanwhile. Then the song waits for its next text, and with
+        // that one all comes back that stands there.
+        let deck = self.deck.map(Named::Deck);
+        let is_away = deck
+            .zip(self.song.as_ref())
+            .is_none_or(|(deck, on)| !on.is(&deck, index));
+        let comes_back = before.is_some_and(|before| {
+            let mut texts = [&course.main, &course.second].into_iter();
+            is_away && texts.any(|steps| begun(steps, before) < begun(steps, beat))
+        });
+        // Somebody saved the song while it plays: what stands there now can be something else.
+        let is_changed = !is_away && led.is_some_and(|led| led.course != *course);
+        if comes_back || is_changed {
+            before = None;
+        }
         if before.is_some_and(|before| beat <= before) {
             return Vec::new();
         }
@@ -89,6 +139,7 @@ impl Cues {
         let mut known = Vec::new();
         if before.is_none() && has_texts(course) {
             known = std::mem::take(&mut self.begun);
+            self.phrase = None;
         }
         let mut began = Vec::new();
         for (place_in, (at, step, cue)) in steps.iter().enumerate() {
@@ -115,7 +166,7 @@ impl Cues {
                         beat: step.beat,
                         ..place
                     };
-                    self.begin_at(track, number, at, Some(place));
+                    self.begin_at(track, number, at, Some(place), true);
                     if on.is_some() {
                         continue;
                     }
@@ -134,7 +185,8 @@ impl Cues {
                 began.push((at, *cue));
             }
         }
-        self.led = Some(Led { song, beat });
+        let course = course.clone();
+        self.led = Some(Led { song, beat, course });
         began
     }
 }
@@ -311,6 +363,7 @@ mod tests {
         assert_eq!(run.on(2_500), [Some(("a", 500)), None]);
         assert_eq!(run.steps(3_999), []);
         assert_eq!(run.steps(4_000), [(4_000, second(1))]);
+        assert_eq!(run.steps(4_010), [], "once");
         assert_eq!(run.on(5_999), [None, Some(("c", 1_999))]);
         let both = [(6_000, Cue::Background(2)), (6_000, main(3))];
         assert_eq!(run.steps(6_010), both);
@@ -418,6 +471,11 @@ mod tests {
         run.place(11_000, 900, 0.5);
         assert_eq!(run.on(11_010), [None, None]);
         assert_eq!(run.behind(), Some(1));
+        // Forward: what is over by then nobody sees.
+        run.place(11_500, 900, 30.0);
+        let steps = run.steps(11_510);
+        let steps: Vec<_> = steps.into_iter().map(|(_, cue)| cue).collect();
+        assert_eq!(steps, [second(1), Cue::Background(2), main(0)]);
     }
 
     #[test]
@@ -481,6 +539,10 @@ mod tests {
         run.push(2_000, Input::Tap(Tap::Phrase(Track::Main, 3)));
         assert_eq!(run.on(2_900), [Some(("b", 900)), None]);
         assert_eq!(run.on(3_100), [None, Some(("c", 100))]);
+        // A stop takes back only what the course began.
+        run.push(3_900, Input::Tap(Tap::Phrase(Track::Main, 3)));
+        run.push(4_100, Input::Place(None));
+        assert_eq!(run.on(4_200), [Some(("b", 300)), None]);
     }
 
     #[test]
@@ -634,6 +696,33 @@ mod tests {
             })
             .collect();
         assert_eq!(began.last(), Some(&(Track::Main, 3, Some(10.0))));
+    }
+
+    #[test]
+    fn the_next_step_is_known_ahead() {
+        let mut run = Run::new(COURSE);
+        let next = |run: &Run| {
+            let next = run.cues.next_step(&run.index)?;
+            Some((next - run.start).as_millis())
+        };
+        assert_eq!(next(&run), None, "nobody knows where AbleSet is");
+        run.place(1_000, 900, 0.0);
+        let mut told = Vec::new();
+        for at in [1_000, 2_000, 4_000, 6_000, 10_000, 21_000] {
+            run.steps(at);
+            told.push(next(&run));
+        }
+        let expected = [2_000, 4_000, 6_000, 10_000, 21_000].map(Some);
+        assert_eq!((&told[..5], told[5]), (&expected[..], None));
+        // It stands: without a tempo nothing comes.
+        let song = Place {
+            song: 900,
+            beat: 0.0,
+            bpm: 0.0,
+        };
+        run.push(22_000, Input::Place(Some(song)));
+        run.steps(22_100);
+        assert_eq!(next(&run), None);
     }
 
     #[test]

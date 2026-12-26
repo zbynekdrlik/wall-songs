@@ -70,6 +70,8 @@ background = [[0, 1]]
 
 - The beats are those of the line in AbleSet, as in a passage below, and go up in each of the three lists, `main`, `second` and `background`. The number 0 takes away the text of that track; a background is only followed by another one.
 - The place in AbleSet leads such a song. When the band goes back to the chorus, what stands there in the course is on again. Notes of Ableton for its phrases do nothing then. When AbleSet does not say where it is, the notes lead as without a course, so leave them in Ableton.
+- AbleSet is asked four times a second, so wall-songs knows of a start, a stop or a jump up to a third of a second late. What the course began only because of that goes back at a stop. At a jump the text that would have come next can be seen for that moment, and at the start of the song the one that a note begins.
+- When a song is saved while it plays, its new course counts at once. After 20 seconds without a text a slide of another song in Presenter takes the wall, as with notes, and the next text of the course brings the song back.
 - The texts, `main` and `second` together, and the backgrounds are led one apart from the other: a course with only `main` leaves the backgrounds to the notes.
 - A song led by the slides (`led_by = "presenter"`) can have no course.
 - A person sets it by ear on the side [`Priebeh`](prepare.md#the-course-of-the-whole-song) of the page.

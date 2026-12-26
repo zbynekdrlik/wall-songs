@@ -145,6 +145,8 @@ struct Begun {
     until: Option<Instant>,
     /// Where AbleSet was at `at`.
     place: Option<Place>,
+    /// That place stands in the course of the song, so AbleSet cannot tell it better.
+    by_course: bool,
 }
 
 /// A slide that is or was on.
@@ -222,6 +224,8 @@ pub struct Cues {
     chosen: Option<(String, Instant)>,
     /// The phrases of this song in the order they were asked for, as far back as they matter.
     begun: Vec<Begun>,
+    /// The last one of them that has a text; the course ends a text with the number 0.
+    phrase: Option<(Track, u16)>,
     /// What Presenter told last.
     told: Option<Slide>,
     /// That slide, or the one the operator tapped after it.
@@ -284,7 +288,13 @@ impl Cues {
                     self.tap(&tap, at, index);
                     due.push(Due::Tap(at, tap));
                 }
-                Input::Place(place) => self.move_to(place, at),
+                Input::Place(place) => {
+                    if place.is_none() {
+                        let steps = self.stop(at, index).into_iter();
+                        due.extend(steps.map(|(at, cue)| Due::Step(at, cue)));
+                    }
+                    self.move_to(place, at);
+                }
                 Input::Live(_) | Input::Ahead(_) => {}
             }
         }
@@ -370,17 +380,28 @@ impl Cues {
     }
 
     fn begin(&mut self, track: Track, number: u16, at: Instant) {
-        self.begin_at(track, number, at, self.place_at(at));
+        self.begin_at(track, number, at, self.place_at(at), false);
     }
 
-    fn begin_at(&mut self, track: Track, number: u16, at: Instant, place: Option<Place>) {
+    fn begin_at(
+        &mut self,
+        track: Track,
+        number: u16,
+        at: Instant,
+        place: Option<Place>,
+        by_course: bool,
+    ) {
         self.begun.push(Begun {
             track,
             number,
             at,
             until: self.hidden.then_some(at),
             place,
+            by_course,
         });
+        if number > 0 {
+            self.phrase = Some((track, number));
+        }
         // What was before the last phrase of the other track cannot be seen any more.
         let other = self.begun.iter().rposition(|b| b.track != track);
         self.begun.drain(..other.unwrap_or(self.begun.len() - 1));
@@ -450,9 +471,13 @@ impl Cues {
             return Effect::SameSong;
         }
         self.begin_behind(&song, index);
+        // Presenter only takes the wall: the song goes on in AbleSet, and its course with it.
+        if let Named::Deck(_) = song {
+            self.led = None;
+        }
         self.song = Some(song);
         self.begun.clear();
-        (self.before, self.source, self.led) = (None, None, None);
+        (self.phrase, self.before, self.source) = (None, None, None);
         Effect::Taken
     }
 
@@ -579,7 +604,7 @@ impl Cues {
 
     /// The phrase asked for last.
     pub fn phrase(&self) -> Option<(Track, u16)> {
-        self.begun.last().map(|begun| (begun.track, begun.number))
+        self.phrase
     }
 
     /// The slide that is on, on the main track, and beside it the one that has just gone.
@@ -639,7 +664,8 @@ impl Cues {
         }
         self.place = place.map(|place| (place, at));
         let Some(place) = place else { return };
-        let begun = self.begun.iter_mut().map(|b| (b.at, &mut b.place));
+        let begun = self.begun.iter_mut().filter(|begun| !begun.by_course);
+        let begun = begun.map(|b| (b.at, &mut b.place));
         let slides = [&mut self.slide, &mut self.before].into_iter().flatten();
         for (began, its) in begun.chain(slides.map(|on| (on.at, &mut on.place))) {
             if at.saturating_duration_since(began) <= LATE {
@@ -711,7 +737,7 @@ impl Cues {
         let last = |track| self.begun.iter().rfind(|b| b.track == track);
         let begun = Track::ALL.into_iter().filter_map(last);
         begun
-            .filter(|begun| position(song, begun).is_none())
+            .filter(|begun| begun.number > 0 && position(song, begun).is_none())
             .map(|begun| Cue::Phrase(begun.track, begun.number))
             .collect()
     }

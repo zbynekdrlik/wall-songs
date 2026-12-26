@@ -15,7 +15,7 @@ use crate::hearing::Sounds;
 use crate::library::Library;
 use crate::recording::kept;
 use crate::words;
-use runs::{Run, best, runs};
+use runs::{Run, best, joined, runs, whole};
 use starts::{Heard, Start, starts};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -37,7 +37,8 @@ const BEFORE: f64 = 60.0;
 const NAMED: Duration = Duration::from_hours(1);
 /// A sample under this, a thousandth of the loudest, is what an open microphone or a cable gives.
 const NOTHING: f32 = 0.001;
-/// The course of a song is looked for in the notes of these days when no recording has it.
+/// The course of a song is looked for in the notes of these days, and of those that have a
+/// recording.
 const DAYS: Duration = Duration::from_hours(30 * 24);
 /// So many numbers say how loud a song is from its beginning to its end.
 const WAVE: usize = 1_200;
@@ -48,6 +49,14 @@ pub struct Takes {
     last: Mutex<Option<Arc<Piece>>>,
     /// The last wave with what it is of: a whole song is read for it.
     wave: Mutex<Option<(SystemTime, SystemTime, Vec<u8>)>>,
+}
+
+/// How a song was played last.
+struct Last {
+    run: Run,
+    tape: Option<Tape>,
+    /// Every time that it was played, as far back as anything is known.
+    all: Vec<Run>,
 }
 
 /// The newest recording in which a song was played.
@@ -107,14 +116,16 @@ impl Takes {
     /// How the song was played last, with its sound if there is a recording. It takes a moment:
     /// the whole song is read for the wave.
     pub fn course(&self, song: &Song) -> Option<api::Heard> {
-        let (run, tape) = self.run(song)?;
+        let Last { run, tape, all } = self.last(song)?;
         let wave = tape.map(|tape| self.wave(&run, &tape));
+        let (course, parts) = joined(&run, &all);
         Some(api::Heard {
             zero: micros(run.zero),
             bpm: run.bpm,
             from: run.from,
             to: run.to,
-            course: steps(&run.course),
+            course: steps(&course),
+            parts,
             wave: wave.unwrap_or_default(),
         })
     }
@@ -122,7 +133,7 @@ impl Takes {
     /// What the hall heard of the song that time, from its beginning to its end. `zero` says which
     /// time the page means: the song may have been played again since.
     pub fn heard(&self, song: &Song, zero: u64) -> Result<Whole, Lack> {
-        let (run, tape) = self.run(song).ok_or(Lack::Song)?;
+        let Last { run, tape, .. } = self.last(song).ok_or(Lack::Song)?;
         let tape = tape.filter(|_| micros(run.zero) == zero);
         let tape = tape.ok_or(Lack::Song)?;
         let [from, to] = [run.from, run.to].map(|beat| seconds_of(&tape, run.moment(beat)));
@@ -131,19 +142,25 @@ impl Takes {
 
     /// The last time that the song was played as a whole, from the newest recording that has it,
     /// else from the notes alone.
-    fn run(&self, song: &Song) -> Option<(Run, Option<Tape>)> {
-        let mut recorded = tapes(&self.root.join("recordings")).into_iter();
-        let recorded = recorded.find_map(|tape| {
-            let arrived = kept(&self.root, tape.from, tape.to()).list;
-            let mut played = runs(song, &arrived, tape.to());
-            played.retain(|run| run.moment(run.from) >= tape.from);
-            Some((best(played)?, Some(tape)))
+    fn last(&self, song: &Song) -> Option<Last> {
+        let now = SystemTime::now();
+        let tapes = tapes(&self.root.join("recordings"));
+        let from = tapes
+            .iter()
+            .map(|tape| tape.from)
+            .fold(now - DAYS, SystemTime::min);
+        let all = runs(song, &kept(&self.root, from, now), now);
+        let recorded = tapes.into_iter().filter_map(|tape| {
+            let played = all
+                .iter()
+                .filter_map(|run| run.within(tape.from, tape.to()));
+            Some((best(played.collect())?, tape))
         });
-        recorded.or_else(|| {
-            let now = SystemTime::now();
-            let arrived = kept(&self.root, now - DAYS, now).list;
-            Some((best(runs(song, &arrived, now))?, None))
-        })
+        let (run, tape) = match whole(recorded.collect()) {
+            Some((run, tape)) => (run, Some(tape)),
+            None => (best(all.clone())?, None),
+        };
+        Some(Last { run, tape, all })
     }
 
     fn wave(&self, run: &Run, tape: &Tape) -> Vec<u8> {

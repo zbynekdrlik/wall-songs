@@ -4,6 +4,7 @@
 use super::starts::TOGETHER;
 use crate::cues::Cue;
 use crate::input::Input;
+use crate::recording::Kept;
 use std::time::{Duration, SystemTime};
 use ws_model::{Course, Song, Step, Track};
 use ws_rig::ableset::Place;
@@ -14,6 +15,8 @@ const LATE: Duration = Duration::from_millis(600);
 const GOES_ON: f64 = 1.0;
 /// A note this close to a quarter of a beat was meant for it, in beats.
 const MEANT: f64 = 0.06;
+/// Between two runs that follow each other so many beats can be missing.
+const SEAM: f64 = 4.0;
 
 /// A song played from one place on without a stop, a jump or another tempo.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +47,54 @@ impl Run {
     fn length(&self) -> f64 {
         self.to - self.from
     }
+
+    /// As much of it as was played between two moments, when it began there.
+    pub fn within(&self, from: SystemTime, to: SystemTime) -> Option<Run> {
+        let to = self.to.min(self.beat(to));
+        let begins = self.moment(self.from) >= from && self.from < to;
+        begins.then(|| Run { to, ..self.clone() })
+    }
+
+    /// The beats of which it knows the notes. The place is told a little late.
+    fn known(&self) -> (f64, f64) {
+        let late = LATE.as_secs_f64() * self.bpm / 60.0;
+        ((self.from - late).max(0.0), self.to)
+    }
+}
+
+/// The notes of the whole song: what a run did not get to comes from the newest other one that
+/// did. The band stops and jumps while it tries a song. Also from which beat to which one they are
+/// known.
+pub fn joined(run: &Run, all: &[Run]) -> (Course, Vec<(f64, f64)>) {
+    let mut course = run.course.clone();
+    let mut parts = vec![run.known()];
+    for other in all.iter().rev() {
+        let is_new = |step: &&Step| {
+            let in_part = |(from, to): &(f64, f64)| (*from..=*to).contains(&step.beat);
+            !parts.iter().any(in_part)
+        };
+        let lists = [
+            (&mut course.main, &other.course.main),
+            (&mut course.second, &other.course.second),
+            (&mut course.background, &other.course.background),
+        ];
+        for (list, more) in lists {
+            list.extend(more.iter().filter(is_new).copied());
+        }
+        parts.push(other.known());
+    }
+    for list in [&mut course.main, &mut course.second, &mut course.background] {
+        list.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    }
+    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut whole: Vec<(f64, f64)> = Vec::new();
+    for (from, to) in parts {
+        match whole.last_mut() {
+            Some(last) if from <= last.1 + SEAM => last.1 = last.1.max(to),
+            _ => whole.push((from, to)),
+        }
+    }
+    (course, whole)
 }
 
 /// The best of them: the newest one of those that are about as long as the longest.
@@ -53,14 +104,28 @@ pub fn best(runs: Vec<Run>) -> Option<Run> {
     whole.find(|run| run.length() > 0.0 && run.length() >= longest * 0.95)
 }
 
+/// The first of these runs that is at least half as long as the longest of them: the band can have
+/// played only a piece of the song after it.
+pub fn whole<T>(runs: Vec<(Run, T)>) -> Option<(Run, T)> {
+    let lengths = runs.iter().map(|(run, _)| run.length());
+    let longest = lengths.fold(0.0, f64::max);
+    let mut runs = runs.into_iter();
+    runs.find(|(run, _)| run.length() >= longest / 2.0)
+}
+
 /// Every time that the song was played, in the order of the time.
-pub fn runs(song: &Song, arrived: &[(SystemTime, Input)], until: SystemTime) -> Vec<Run> {
+pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
     let mut runs = Vec::new();
     let mut open: Option<(Run, Vec<(f64, Cue)>)> = None;
     // A note can come before AbleSet has said that it plays.
     let mut early: Vec<(SystemTime, Cue)> = Vec::new();
     let mut last = SystemTime::UNIX_EPOCH;
-    for (at, input) in arrived.iter().take_while(|(at, _)| *at <= until) {
+    let arrived = kept.list.iter().enumerate();
+    for (place, (at, input)) in arrived.take_while(|(_, (at, _))| *at <= until) {
+        // wall-songs was off before that, and nobody knows how the song went on.
+        if kept.starts.contains(&place) {
+            runs.extend(open.take().and_then(|open| closed(song, open, last + LATE)));
+        }
         last = *at;
         match input {
             Input::Note(note) => {
@@ -193,8 +258,11 @@ mod tests {
             dated(&format!("{} {what}", at.unwrap()), &mut Vec::new()).unwrap()
         };
         let song = Song::from_toml(SONG).unwrap();
-        let arrived: Vec<_> = lines.lines().map(line).collect();
-        runs(&song, &arrived, time(until))
+        let kept = Kept {
+            list: lines.lines().map(line).collect(),
+            ..Kept::default()
+        };
+        runs(&song, &kept, time(until))
     }
 
     fn steps(steps: &[Step]) -> Vec<(f64, u16)> {
@@ -269,6 +337,69 @@ mod tests {
     }
 
     #[test]
+    fn a_place_a_whole_beat_away_is_a_jump_and_two_notes_a_tenth_apart_are_two() {
+        let count = |lines| runs_of(lines, 100.0).len();
+        assert_eq!(count("0 at 900 0 120\n5 at 900 10.99 120\n9 at -"), 1);
+        assert_eq!(count("0 at 900 0 120\n5 at 900 11 120\n9 at -"), 2);
+        let all = runs_of("0 at 900 0 120\n0 main 1\n0.05 main 3\n9 at -", 100.0);
+        assert_eq!(steps(&all[0].course.main), [(0.0, 1), (0.1, 3)]);
+    }
+
+    #[test]
+    fn what_one_run_did_not_get_to_comes_from_the_newest_other_one() {
+        let run = |from: f64, to: f64, main: &[(f64, u16)]| Run {
+            zero: time(0.0),
+            bpm: 60.0,
+            from,
+            to,
+            course: Course {
+                main: main.iter().copied().map(Step::from).collect(),
+                ..Course::default()
+            },
+        };
+        let mut all = [
+            run(0.0, 40.0, &[(2.0, 1), (8.0, 3), (30.0, 1), (36.0, 0)]),
+            run(4.0, 20.0, &[(4.0, 3), (9.0, 1), (16.0, 1)]),
+            run(12.0, 32.0, &[(12.0, 0), (31.5, 3)]),
+            run(80.0, 90.0, &[(80.0, 1)]),
+        ];
+        all[0].course.second = vec![Step::from((38.0, 1))];
+        all[1].course.background = vec![Step::from((5.0, 2)), Step::from((13.0, 1))];
+        let (course, parts) = joined(&all[2], &all);
+        // The one from beat 12 to 32 as it is; up to there what the second knows, then the first.
+        let expected = [
+            (2.0, 1),
+            (4.0, 3),
+            (9.0, 1),
+            (12.0, 0),
+            (31.5, 3),
+            (36.0, 0),
+            (80.0, 1),
+        ];
+        assert_eq!(steps(&course.main), expected);
+        assert_eq!(steps(&course.second), [(38.0, 1)]);
+        assert_eq!(steps(&course.background), [(5.0, 2)]);
+        // The place comes up to 0.6 seconds late.
+        assert_eq!(parts, [(0.0, 40.0), (79.4, 90.0)]);
+        assert_eq!(joined(&all[3], &[]).1, [(79.4, 90.0)]);
+        // Four beats between two runs are the jump from one to the other.
+        let near = [run(0.6, 10.0, &[]), run(14.6, 20.0, &[])];
+        assert_eq!(joined(&near[0], &near).1, [(0.0, 20.0)]);
+        let far = [run(0.6, 10.0, &[]), run(14.7, 20.0, &[])];
+        assert_eq!(joined(&far[0], &far).1.len(), 2);
+    }
+
+    #[test]
+    fn a_recording_can_have_a_part_of_a_run() {
+        let run = &runs_of("10 at 900 0 120\n12 main 1\n30 at -", 100.0)[0];
+        let within = |from: f64, to: f64| run.within(time(from), time(to));
+        assert_eq!(within(10.0, 100.0).as_ref(), Some(run));
+        assert_eq!(within(10.1, 100.0), None, "it began before the recording");
+        assert_eq!(within(0.0, 15.0).unwrap().to, 10.0);
+        assert_eq!(within(0.0, 10.0), None);
+    }
+
+    #[test]
     fn the_newest_of_the_long_ones_is_the_best() {
         let run = |from: f64, to: f64, second: f64| Run {
             zero: time(second),
@@ -286,5 +417,13 @@ mod tests {
         assert_eq!(best(all[2..].to_vec()), Some(all[2].clone()));
         assert_eq!(best(vec![]), None);
         assert_eq!(best(vec![run(3.0, 3.0, 1.0)]), None);
+        let chosen = |lengths: &[f64]| {
+            let runs = lengths.iter().enumerate();
+            let runs = runs.map(|(place, length)| (run(2.0, 2.0 + length, 1.0), place));
+            whole(runs.collect()).map(|(_, place)| place)
+        };
+        assert_eq!(chosen(&[50.0, 100.0]), Some(0));
+        assert_eq!(chosen(&[49.0, 100.0, 80.0]), Some(1));
+        assert_eq!(chosen(&[]), None);
     }
 }

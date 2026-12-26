@@ -66,63 +66,78 @@ impl Open {
     }
 }
 
-/// Goes through what arrived, up to a moment, and returns everything that began while `song` was
-/// on, in the order of the time.
-pub fn starts(
-    song: &Song,
-    index: &Index,
-    arrived: Vec<(SystemTime, Input)>,
-    until: SystemTime,
-) -> Vec<Start> {
-    let Some(first) = arrived.first().map(|(at, _)| *at) else {
-        return Vec::new();
-    };
-    let zero = Instant::now();
-    let mut cues = Cues::default();
-    let mut now = zero;
-    // Since when the song is on, whether a note of it has come since, and the last time that a
-    // note brought it on.
-    let (mut since, mut noted, mut brought) = (None, false, zero);
-    let mut all: Vec<Open> = Vec::new();
-    for (at, input) in arrived.into_iter().take_while(|(at, _)| *at <= until) {
-        // The clock of the PC may have been set back.
-        now = now.max(zero + at.duration_since(first).unwrap_or_default());
-        let names =
-            matches!(&input, Input::Note(note) if matches!(Cue::of(note), Some(Cue::Deck(_))));
-        // A slide can have waited until the song before was over, and be on since then.
-        cues.advance(now, index);
-        let was_on = is_on(&cues.want(index), song);
-        cues.push(Arrived { at: now, input });
-        cues.advance(now, index);
-        let want = cues.want(index);
+/// Goes on this long after the moment at which the course begins something, so that it has begun.
+const TICK: Duration = Duration::from_millis(1);
+
+/// What has begun so far of `song`.
+struct Follower<'a> {
+    song: &'a Song,
+    index: &'a Index,
+    cues: Cues,
+    /// Since when the song is on.
+    since: Option<Instant>,
+    /// Whether a note of the song has come since.
+    noted: bool,
+    /// The last time that a note brought it on.
+    brought: Instant,
+    all: Vec<Open>,
+}
+
+impl Follower<'_> {
+    fn is_on(&self) -> bool {
+        is_on(&self.cues.want(self.index), self.song)
+    }
+
+    /// Goes on to `now`. What the course of the song begins before that is looked at one by one:
+    /// the cues know only what has just begun.
+    fn go_on(&mut self, mut now: Instant, until: Instant) -> Instant {
+        let mut before = None;
+        while let Some(step) = self.cues.next_step(self.index) {
+            if step >= until || before == Some(step) {
+                break;
+            }
+            before = Some(step);
+            now = now.max(step + TICK).min(until);
+            self.cues.advance(now, self.index);
+            self.look(now, None);
+        }
+        now.max(until)
+    }
+
+    /// Writes down what has begun. `named` says that a note has just named the song, and whether
+    /// the song was on before it.
+    fn look(&mut self, now: Instant, named: Option<bool>) {
+        let (song, all) = (self.song, &mut self.all);
+        let want = self.cues.want(self.index);
         if !is_on(&want, song) {
             // Another song sends everything away.
-            if since.take().is_some() {
-                end(&mut all, now, |_| true);
+            if self.since.take().is_some() {
+                end(all, now, |_| true);
             }
-            noted = false;
-            continue;
+            self.noted = false;
+            return;
         }
-        if names {
+        if let Some(was_on) = named {
             if !was_on {
-                brought = now;
+                self.brought = now;
             }
             // What is on now belongs to the time that begins. When the song was played already
             // and is played once more, only a phrase that came together with the note does.
             for open in all.iter_mut().filter(|open| open.until.is_none()) {
-                if !noted || seconds(open.at, now) <= TOGETHER.as_secs_f64() {
+                if !self.noted || seconds(open.at, now) <= TOGETHER.as_secs_f64() {
                     open.since = now;
                 }
             }
-            (since, noted) = (Some(now), true);
+            (self.since, self.noted) = (Some(now), true);
         }
-        let since = *since.get_or_insert(now);
-        let faster = cues.tempo().map_or(1.0, |t| t.faster_than(song.bpm));
-        for Began { what, at, place } in cues.began(&want) {
+        let since = *self.since.get_or_insert(now);
+        let faster = self.cues.tempo();
+        let faster = faster.map_or(1.0, |tempo| tempo.faster_than(song.bpm));
+        for Began { what, at, place } in self.cues.began(&want) {
             let what = heard(&what, song);
             // A slide that waited for its song is seen from the note of the song on.
-            let (at, place) = if at < brought {
-                (brought, None)
+            let (at, place) = if at < self.brought {
+                (self.brought, None)
             } else {
                 (at, place)
             };
@@ -137,7 +152,7 @@ pub fn starts(
             if all.iter().any(|open| open.is_told_again(&what, at)) {
                 continue;
             }
-            end(&mut all, at, |open| goes(open, &what, song));
+            end(all, at, |open| goes(open, &what, song));
             all.push(Open {
                 what,
                 at,
@@ -148,6 +163,46 @@ pub fn starts(
             });
         }
     }
+}
+
+/// Goes through what arrived, up to a moment, and returns everything that began while `song` was
+/// on, in the order of the time.
+pub fn starts(
+    song: &Song,
+    index: &Index,
+    arrived: Vec<(SystemTime, Input)>,
+    until: SystemTime,
+) -> Vec<Start> {
+    let Some(first) = arrived.first().map(|(at, _)| *at) else {
+        return Vec::new();
+    };
+    let zero = Instant::now();
+    let mut now = zero;
+    let mut follower = Follower {
+        song,
+        index,
+        cues: Cues::default(),
+        since: None,
+        noted: false,
+        brought: zero,
+        all: Vec::new(),
+    };
+    let steady = |at: SystemTime| zero + at.duration_since(first).unwrap_or_default();
+    for (at, input) in arrived.into_iter().take_while(|(at, _)| *at <= until) {
+        // The clock of the PC may have been set back.
+        now = follower.go_on(now, now.max(steady(at)));
+        let names =
+            matches!(&input, Input::Note(note) if matches!(Cue::of(note), Some(Cue::Deck(_))));
+        // A slide can have waited until the song before was over, and be on since then.
+        follower.cues.advance(now, index);
+        let was_on = follower.is_on();
+        follower.cues.push(Arrived { at: now, input });
+        follower.cues.advance(now, index);
+        follower.look(now, names.then_some(was_on));
+    }
+    // After the last news the song went on.
+    follower.go_on(now, now.max(steady(until)));
+    let all = follower.all;
     let date = |at: Instant| first + (at - zero);
     // The decks may have had other songs then. When AbleSet played another one, that was heard.
     let its = |open: &Open| open.place.is_none_or(|place| place.song == song.number);
