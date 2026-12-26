@@ -436,6 +436,24 @@ mod tests {
         list.into_iter().map(|(at, n)| (at, cue(n))).collect()
     }
 
+    /// A power failure can end it in the middle of a letter.
+    #[test]
+    fn a_cut_letter_takes_only_its_line_along() {
+        let folder = crate::testing::Folder::new("cut-letter");
+        let file = folder.write("logs/notes.2026-12-22.txt", "");
+        let mut bytes =
+            b"2026-12-22T19:00:00Z 12 4 100\n2026-12-22T19:00:01Z text 163 Vese\xc4".to_vec();
+        bytes.extend(b"\n# start\n2026-12-22T19:05:00Z 14 1 100\n");
+        std::fs::write(file, bytes).unwrap();
+        let (now, _) = dated("2026-12-22T19:06:00Z 1 1 1", &mut Vec::new()).unwrap();
+        let kept = kept(&folder.0, now, now);
+        let notes = kept
+            .list
+            .iter()
+            .filter(|(_, input)| matches!(input, Input::Note(_)));
+        assert_eq!((notes.count(), kept.starts), (2, vec![2]));
+    }
+
     #[test]
     fn a_file_can_be_written_by_hand() {
         let text = "# a song\n\n0 deck 6 # its deck\n4.5  main 1\n  59.999\tsecond 128\n\
