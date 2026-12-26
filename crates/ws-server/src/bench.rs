@@ -5,11 +5,15 @@
 //! folder `songs`. Every step opens the library again: it sees the files, the theme and the fonts
 //! as they are now, and it cannot disturb the one that is drawn.
 
+mod sheet;
+mod stretch;
 mod style;
 
+pub use sheet::Film;
+pub use stretch::Stretch;
 pub use style::parse_theme;
 
-use crate::backcloth::{Backcloth, Band};
+use crate::backcloth::{Backcloth, Band, Hung};
 use crate::choices::Choices;
 use crate::config::Config;
 use crate::films::Films;
@@ -17,7 +21,7 @@ use crate::library::{Library, Listed, Prepared, SAMPLE_SONG};
 use crate::secrets;
 use crate::show;
 use crate::takes::{Played, Takes};
-use jpeg_encoder::ColorType;
+use sheet::{Cut, Sheet, height, jpeg, png};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,7 +33,7 @@ use ws_ai::Model;
 use ws_api::PowerState;
 use ws_api::prepare::LETTERS;
 use ws_engine::{GpuError, Mixer, Renderer, Still};
-use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Sound, Track, What};
+use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Sound, Track, Wall, What};
 use ws_wire::file;
 use wstack_https::Token;
 
@@ -40,11 +44,9 @@ const COLUMNS: usize = 4;
 /// Between two pictures of a row: the wall is black, so their edges would not be seen.
 const GAP: usize = 4;
 const MOST: u32 = 12;
-/// A film: pictures a second, how long it is at most, how many stand next to each other on its
-/// sheet, and how good the JPEG is. 250 pictures are 7680 x 4320 points then.
+/// A film: pictures a second, how long it is at most, and how good the JPEG is.
 const RATE: u32 = 25;
 const FILM_SECONDS: u32 = 10;
-const FILM_COLUMNS: usize = 16;
 const QUALITY: u8 = 82;
 /// The film of a background alone is shorter, because somebody tries one after the other.
 const BEHIND_SECONDS: u32 = 6;
@@ -78,6 +80,8 @@ pub struct Bench {
     films: Films,
     /// The recordings of the band.
     takes: Takes,
+    /// The song that somebody goes through.
+    known: Mutex<Option<stretch::Known>>,
 }
 
 /// The graphics card, opened for pictures of a size. It stays open: every opening holds up the
@@ -167,31 +171,6 @@ impl Default for Behind {
     }
 }
 
-/// All pictures of a phrase on one sheet, in reading order without gaps.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Film {
-    pub jpeg: Vec<u8>,
-    pub count: u32,
-    /// How many stand next to each other; the last line may have fewer.
-    pub columns: u32,
-    /// Width and height of one picture.
-    pub size: [u32; 2],
-    /// How many are shown in a second.
-    pub rate: u32,
-}
-
-impl Film {
-    fn of(sheet: &Sheet, count: usize) -> Result<Film, String> {
-        Ok(Film {
-            jpeg: jpeg(&sheet.still)?,
-            count: count as u32,
-            columns: sheet.columns as u32,
-            size: sheet.size.map(|side| side as u32),
-            rate: RATE,
-        })
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawn {
     pub png: Vec<u8>,
@@ -209,6 +188,7 @@ impl Bench {
             writing: Mutex::default(),
             newest: AtomicU64::default(),
             films: Films::default(),
+            known: Mutex::default(),
         }
     }
 
@@ -242,9 +222,13 @@ impl Bench {
         let mut cards = self.alone();
         let (config, library) = self.open()?;
         let song = library.check(parse(SAMPLE_SONG)?)?;
-        let sizes = WIDTH.map(|width| [width, height(&config, width)]);
+        let on_wall = Cut::of(&config, library.theme().wall).drawn;
+        let mut sizes = WIDTH.map(|width| [width, height(&config, width)]).to_vec();
+        if !sizes.contains(&on_wall) {
+            sizes.push(on_wall);
+        }
         cards.open.retain(|size, _| sizes.contains(size));
-        for size in sizes {
+        for size in sizes.iter().copied() {
             let scene = show::phrase(&song, Track::Main, Playing::new(0, 1.0), None);
             with_card(&mut cards, size, &song, |card| card.still(&scene))?;
         }
@@ -406,11 +390,13 @@ impl Bench {
 
     /// A phrase from its start, as many pictures as a film can have: as it was `played` once, or
     /// with a made-up drum. The card gets one of them at a time, so the wall waits at most for one
-    /// small picture. `None` when a newer film was asked for meanwhile.
+    /// small picture. It shows what the wall shows, or the `whole` picture. `None` when a newer
+    /// film was asked for meanwhile.
     pub fn film(
         &self,
         phrase: &Phrase,
         played: Option<&Played>,
+        whole: bool,
         turn: u64,
     ) -> Result<Option<Film>, String> {
         let mut cards = self.alone();
@@ -433,10 +419,10 @@ impl Bench {
         band.bpm *= faster;
         let prepared = library.check(song)?;
         let seconds = times(pictures_in(length));
-        let size = [WIDTH[1], height(&config, WIDTH[1])];
-        let mut sheet = Sheet::new(seconds.len(), FILM_COLUMNS, size, 0);
+        let cut = cut(&config, &library, whole);
+        let mut sheet = Sheet::of_film(seconds.len(), cut.size);
         let draw = |cards: &mut Cards, mut cloth: Option<&mut Backcloth>| {
-            with_card(cards, size, &prepared, |card| {
+            with_card(cards, cut.drawn, &prepared, |card| {
                 for (i, at) in seconds.iter().enumerate() {
                     if !self.is_newest(turn) {
                         return Ok(false);
@@ -448,16 +434,18 @@ impl Bench {
                     let sounds = played.map(|played| played.sounds(*at));
                     let scene = show::phrase(&prepared, phrase.track, playing, sounds);
                     let heard = sounds.map(|[now, _]| now);
-                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth, heard)?);
+                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth, heard, &cut)?);
                 }
                 Ok(true)
             })
         };
-        let (whole, _) = self.with_text(&mut cards, size, (&behind, band), &seconds, draw)?;
+        let behind = hung(&behind);
+        let (is_whole, _) =
+            self.with_text(&mut cards, cut.drawn, (behind, band), &seconds, draw)?;
         // The card is free for the next one, the rest is work for the processor.
         drop(cards);
         let drawn_ms = start.elapsed().as_millis();
-        if !whole {
+        if !is_whole {
             info!(
                 song = phrase.song,
                 turn, "a film was given up for a newer one"
@@ -477,6 +465,7 @@ impl Bench {
         &self,
         lights: &[Light],
         band: Band,
+        whole: bool,
         turn: u64,
     ) -> Result<Option<Film>, String> {
         let mut cards = self.alone();
@@ -484,22 +473,24 @@ impl Bench {
             return Ok(None);
         }
         let start = Instant::now();
-        let config = Config::load(&self.root)?;
+        let (config, library) = self.open()?;
         let seconds = times(BEHIND_SECONDS * RATE);
-        let size = [WIDTH[1], height(&config, WIDTH[1])];
-        let mut sheet = Sheet::new(seconds.len(), FILM_COLUMNS, size, 0);
+        let cut = cut(&config, &library, whole);
+        let mut sheet = Sheet::of_film(seconds.len(), cut.size);
         let draw = |_: &mut Cards, cloth: &mut Backcloth| {
             for i in 0..seconds.len() {
                 if !self.is_newest(turn) {
                     return Ok(false);
                 }
-                sheet.put(i, &cloth.drawn(None).map_err(|e| e.to_string())?);
+                let still = cloth.drawn(None).map_err(|e| e.to_string())?;
+                sheet.put(i, &cut.take(still));
             }
             Ok(true)
         };
-        let (whole, notes) = self.with_cloth(&mut cards, size, (lights, band), &seconds, draw)?;
+        let behind = (hung(lights), band);
+        let (is_whole, notes) = self.with_cloth(&mut cards, cut.drawn, behind, &seconds, draw)?;
         drop(cards);
-        if !whole {
+        if !is_whole {
             info!(turn, "a film was given up for a newer one");
             return Ok(None);
         }
@@ -530,7 +521,8 @@ impl Bench {
             }
             Ok(())
         };
-        let ((), notes) = self.with_cloth(&mut cards, size, (&lights, band), &seconds, draw)?;
+        let behind = (hung(&lights), band);
+        let ((), notes) = self.with_cloth(&mut cards, size, behind, &seconds, draw)?;
         Ok(Drawn {
             png: png(&sheet.still)?,
             seconds,
@@ -554,7 +546,8 @@ impl Bench {
             |_: &mut Cards, cloth: &mut Backcloth| cloth.drawn(None).map_err(|e| e.to_string());
         let lights = std::slice::from_ref(&light);
         let mut cards = self.alone();
-        let (still, _) = self.with_cloth(&mut cards, SMALL, (lights, band), &[SMALL_AT], draw)?;
+        let behind = (hung(lights), band);
+        let (still, _) = self.with_cloth(&mut cards, SMALL, behind, &[SMALL_AT], draw)?;
         drop(cards);
         jpeg(&still)
     }
@@ -578,6 +571,7 @@ impl Bench {
         let part = phrase.beat.and_then(|beat| song.part_at(beat));
         let height = height(&config, width);
         let size = [width, height];
+        let cut = Cut::whole(size);
         let mut sheet = Sheet::new(seconds.len(), COLUMNS, size, GAP);
         let draw = |cards: &mut Cards, mut cloth: Option<&mut Backcloth>| {
             with_card(cards, size, &prepared, |card| {
@@ -587,12 +581,13 @@ impl Bench {
                         ..Playing::new(index, *at)
                     };
                     let scene = show::phrase(&prepared, phrase.track, playing, None);
-                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth, None)?);
+                    sheet.put(i, &on_wall(card.still(&scene)?, &mut cloth, None, &cut)?);
                 }
                 Ok(())
             })
         };
-        let ((), of_loops) = self.with_text(&mut cards, size, (&behind, band), &seconds, draw)?;
+        let behind = (hung(&behind), band);
+        let ((), of_loops) = self.with_text(&mut cards, size, behind, &seconds, draw)?;
         let png = png(&sheet.still)?;
         let took_ms = start.elapsed().as_millis();
         info!(song = prepared.title(), ?phrase.track, phrase.number, took_ms, "a phrase was drawn");
@@ -603,22 +598,22 @@ impl Bench {
         })
     }
 
-    /// Draws with a background that goes on by `seconds`. Returns also what is missing in it.
+    /// Draws with backgrounds that go on by `seconds`. Returns also what is missing in them.
     fn with_cloth<T>(
         &self,
         cards: &mut Cards,
         size: [u32; 2],
-        (lights, band): (&[Light], Band),
+        (hung, band): (Vec<Hung>, Band),
         seconds: &[f64],
         draw: impl FnOnce(&mut Cards, &mut Backcloth) -> Result<T, String>,
     ) -> Result<(T, Vec<String>), String> {
         let known = match self.films.known() {
             Some(known) => known,
-            None if lights.iter().all(|light| light.file().is_none()) => Arc::default(),
+            None if !hung.iter().any(Hung::has_loops) => Arc::default(),
             None => return Err(UNSEEN.into()),
         };
         let mixer = cards.mixer(size)?;
-        let cloth = Backcloth::new(&mixer, &known, lights, seconds, band);
+        let cloth = Backcloth::new(&mixer, &known, hung, seconds, band);
         let mut cloth = cloth.map_err(|e| e.to_string())?;
         let drawn = draw(cards, &mut cloth)?;
         let notes = cloth.notes;
@@ -631,14 +626,14 @@ impl Bench {
         &self,
         cards: &mut Cards,
         size: [u32; 2],
-        (lights, band): (&[Light], Band),
+        (hung, band): (Vec<Hung>, Band),
         seconds: &[f64],
         draw: impl FnOnce(&mut Cards, Option<&mut Backcloth>) -> Result<T, String>,
     ) -> Result<(T, Vec<String>), String> {
-        if lights.is_empty() {
+        if hung.iter().all(|one| one.lights.is_empty()) {
             return Ok((draw(cards, None)?, Vec::new()));
         }
-        self.with_cloth(cards, size, (lights, band), seconds, |cards, cloth| {
+        self.with_cloth(cards, size, (hung, band), seconds, |cards, cloth| {
             draw(cards, Some(cloth))
         })
     }
@@ -697,11 +692,28 @@ fn on_wall(
     text: Still,
     cloth: &mut Option<&mut Backcloth>,
     sound: Option<Sound>,
+    cut: &Cut,
 ) -> Result<Still, GpuError> {
+    let text = cut.take(text);
     Ok(match cloth {
-        Some(cloth) => text.over(&cloth.drawn(sound)?),
+        Some(cloth) => text.over(&cut.take(cloth.drawn(sound)?)),
         None => text.on_black(),
     })
+}
+
+/// What a film shows of each picture.
+fn cut(config: &Config, library: &Library, whole: bool) -> Cut {
+    let wall = if whole {
+        Wall::default()
+    } else {
+        library.theme().wall
+    };
+    Cut::of(config, wall)
+}
+
+/// One background from the start on, if there is anything in it.
+fn hung(lights: &[Light]) -> Vec<Hung<'_>> {
+    vec![Hung::alone(lights)]
 }
 
 /// What the drawings behind a song follow.
@@ -796,13 +808,6 @@ fn replace(path: &Path, before: Option<&[u8]>, text: &str) -> std::io::Result<Op
     replaced.map(|()| kept)
 }
 
-/// The height that belongs to a width in the shape of the wall. A graphics card has its limits,
-/// and only a wall nobody has would reach them.
-fn height(config: &Config, width: u32) -> u32 {
-    let height = f64::from(width) * f64::from(config.height) / f64::from(config.width);
-    (height.round() as u32).clamp(16, 4096)
-}
-
 /// Draws a song on the card for pictures of a size. A card that fails is not put back, so the
 /// next drawing opens a new one.
 fn with_card<T>(
@@ -830,64 +835,6 @@ fn with_card<T>(
     let drawn = draw(&mut renderer).map_err(told)?;
     cards.insert(size, renderer);
     Ok(drawn)
-}
-
-/// Pictures of one size in reading order on one large one.
-struct Sheet {
-    still: Still,
-    /// How many stand next to each other.
-    columns: usize,
-    size: [usize; 2],
-    gap: usize,
-}
-
-impl Sheet {
-    fn new(count: usize, columns: usize, size: [u32; 2], gap: usize) -> Sheet {
-        let columns = columns.min(count);
-        let rows = count.div_ceil(columns.max(1));
-        let size = size.map(|size| size as usize);
-        let all = |count: usize, one: usize| count * one + count.saturating_sub(1) * gap;
-        let [width, height] = [all(columns, size[0]), all(rows, size[1])];
-        let still = Still {
-            width: width as u32,
-            height: height as u32,
-            rgba: [96, 96, 96, 255].repeat(width * height),
-        };
-        Sheet {
-            still,
-            columns,
-            size,
-            gap,
-        }
-    }
-
-    fn put(&mut self, place: usize, picture: &Still) {
-        let [width, height] = self.size.map(|size| size + self.gap);
-        let (left, top) = (place % self.columns * width, place / self.columns * height);
-        let line = self.still.width as usize;
-        for (y, row) in picture.rgba.chunks_exact(self.size[0] * 4).enumerate() {
-            let at = ((top + y) * line + left) * 4;
-            self.still.rgba[at..at + row.len()].copy_from_slice(row);
-        }
-    }
-}
-
-fn png(picture: &Still) -> Result<Vec<u8>, String> {
-    let mut png = Vec::new();
-    let written = picture.write_png(&mut png);
-    written.map_err(|e| e.to_string())?;
-    Ok(png)
-}
-
-fn jpeg(picture: &Still) -> Result<Vec<u8>, String> {
-    let too_large = |_| format!("{} x {} is too large", picture.width, picture.height);
-    let width = u16::try_from(picture.width).map_err(too_large)?;
-    let height = u16::try_from(picture.height).map_err(too_large)?;
-    let mut jpeg = Vec::new();
-    jpeg_encoder::Encoder::new(&mut jpeg, QUALITY)
-        .encode(&picture.rgba, width, height, ColorType::Rgba)
-        .map_err(|e| e.to_string())?;
-    Ok(jpeg)
 }
 
 #[cfg(test)]

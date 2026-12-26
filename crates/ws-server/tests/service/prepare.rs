@@ -126,6 +126,7 @@ fn question(draft: Draft) -> Question {
         number: 1,
         behind: Vec::new(),
         take: None,
+        whole: false,
     }
 }
 

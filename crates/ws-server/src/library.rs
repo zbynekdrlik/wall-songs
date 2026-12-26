@@ -126,7 +126,32 @@ pub struct InFile {
     pub colours: Colours,
 }
 
+impl InFile {
+    fn of(key: Key, song: &Song, theme: &Theme) -> InFile {
+        let has_phrases = !(song.main.is_empty() && song.second.is_empty());
+        InFile {
+            key,
+            has_phrases: song.led_by == LedBy::Notes && has_phrases,
+            backgrounds: song.background.as_slice().into(),
+            course: Arc::new(song.course.clone()),
+            colours: Colours::of(theme, &song.style),
+        }
+    }
+}
+
 impl Index {
+    /// This song and nothing else. Its deck has its number.
+    pub fn only(song: &Song, theme: &Theme) -> Index {
+        let file = InFile::of(Key::Sample, song, theme);
+        Index {
+            keys: BTreeSet::from([Key::Sample]),
+            decks: Decks::only(song.number),
+            songs: BTreeMap::from([(song.number, file)]),
+            background_fade: theme.background_fade,
+            ..Index::default()
+        }
+    }
+
     pub fn key(&self, want: &Want) -> Option<&Key> {
         match want {
             Want::Alone => self.alone.as_ref(),
@@ -555,14 +580,8 @@ impl Library {
         for (path, file) in self.in_folder() {
             if let Some(song) = file.item.song() {
                 // The first one counts; the state names the others.
-                songs.entry(song.number).or_insert_with(|| InFile {
-                    key: Key::File(path.clone()),
-                    has_phrases: song.led_by == LedBy::Notes
-                        && !(song.main.is_empty() && song.second.is_empty()),
-                    backgrounds: song.background.as_slice().into(),
-                    course: Arc::new(song.course.clone()),
-                    colours: Colours::of(&self.theme, &song.style),
-                });
+                let file = || InFile::of(Key::File(path.clone()), song, &self.theme);
+                songs.entry(song.number).or_insert_with(file);
             }
         }
         let keys = self.items().map(|(key, _)| key);

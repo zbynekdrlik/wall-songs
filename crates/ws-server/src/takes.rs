@@ -49,6 +49,31 @@ pub struct Takes {
     last: Mutex<Option<Arc<Piece>>>,
     /// The last wave with what it is of: a whole song is read for it.
     wave: Mutex<Option<(SystemTime, SystemTime, Vec<u8>)>>,
+    /// The song that somebody looks at from place to place.
+    whole: Mutex<Option<Arc<Playback>>>,
+}
+
+/// A song as it was played once, from its first beat to its last.
+pub struct Playback {
+    song: u16,
+    zero: u64,
+    /// The last beat that was played.
+    to: f64,
+    /// Beats a minute.
+    pub bpm: f64,
+    /// What the notes began.
+    pub course: Course,
+    /// What drove the motions, with its second at which beat 0 was, or would have been.
+    motions: Option<(Recorded, f64)>,
+}
+
+impl Playback {
+    /// What a picture hears so many seconds after beat 0; `None` without a recording.
+    pub fn sounds(&self, seconds: f64) -> Option<Sounds> {
+        let (motions, zero) = self.motions.as_ref()?;
+        let at = zero + seconds;
+        Some([at, at - SHUTTER].map(|at| motions.at(at)))
+    }
 }
 
 /// How a song was played last.
@@ -110,6 +135,7 @@ impl Takes {
             root,
             last: Mutex::default(),
             wave: Mutex::default(),
+            whole: Mutex::default(),
         }
     }
 
@@ -138,6 +164,47 @@ impl Takes {
         let tape = tape.ok_or(Lack::Song)?;
         let [from, to] = [run.from, run.to].map(|beat| seconds_of(&tape, run.moment(beat)));
         Ok(Whole::of(tape.cuts(Side::Hall, from, to)))
+    }
+
+    /// The song as it was played that time, for so many `seconds` from a beat on. The first time it
+    /// takes a moment: the whole song is heard.
+    pub fn playback(
+        &self,
+        song: &Song,
+        zero: u64,
+        (beat, seconds): (f64, f64),
+    ) -> Result<Arc<Playback>, Lack> {
+        // Whoever wants the same meanwhile waits for it.
+        let mut whole = self.whole.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = whole.as_ref();
+        let known = known.filter(|one| (one.song, one.zero) == (song.number, zero));
+        let is_in = |one: &&Arc<Playback>| beat + seconds * one.bpm / 60.0 <= one.to;
+        if let Some(known) = known.filter(is_in) {
+            return Ok(known.clone());
+        }
+        let Last { run, tape, all } = self.last(song).ok_or(Lack::Song)?;
+        if micros(run.zero) != zero {
+            return Err(Lack::Song);
+        }
+        // It can be playing just now, and then there is more of it by and by.
+        if let Some(known) = known.filter(|one| one.to == run.to) {
+            return Ok(known.clone());
+        }
+        let motions = tape.and_then(|tape| {
+            let heard = motions(&run, &tape);
+            let told = |why: &String| warn!(song = song.number, why, "a recording cannot be heard");
+            heard.inspect_err(told).ok()
+        });
+        let one = Arc::new(Playback {
+            song: song.number,
+            zero,
+            to: run.to,
+            bpm: run.bpm,
+            course: joined(&run, &all).0,
+            motions,
+        });
+        *whole = Some(one.clone());
+        Ok(one)
     }
 
     /// The last time that the song was played as a whole, from the newest recording that has it,
@@ -332,6 +399,17 @@ impl Found {
             Ok(places)
         }
     }
+}
+
+/// What drove the motions of a whole song, with the time before, and its second of beat 0.
+fn motions(run: &Run, tape: &Tape) -> Result<(Recorded, f64), String> {
+    let begin = Instant::now();
+    let [from, to] = [run.from, run.to].map(|beat| seconds_of(tape, run.moment(beat)));
+    let heard = Recorded::of(&tape.cuts(Side::Motions, from - BEFORE, to))?;
+    let before = length(&tape.cuts(Side::Motions, from - BEFORE, from));
+    let took_ms = begin.elapsed().as_millis();
+    info!(seconds = to - from, took_ms, "a whole song was heard");
+    Ok((heard, before - run.from * 60.0 / run.bpm))
 }
 
 /// A course as the page has it.

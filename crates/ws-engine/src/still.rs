@@ -39,6 +39,19 @@ impl Still {
         self
     }
 
+    /// The rectangle of it that begins at `left` and `top`. It has to lie inside.
+    pub fn part(&self, [left, top]: [u32; 2], [width, height]: [u32; 2]) -> Still {
+        let bytes = |points: u32| points as usize * 4;
+        let rows = self.rgba.chunks_exact(bytes(self.width));
+        let rows = rows.skip(top as usize).take(height as usize);
+        let rows = rows.map(|row| &row[bytes(left)..bytes(left + width)]);
+        Still {
+            width,
+            height,
+            rgba: rows.collect::<Vec<_>>().concat(),
+        }
+    }
+
     pub fn write_png(&self, to: impl Write) -> Result<(), png::EncodingError> {
         let mut encoder = png::Encoder::new(to, self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
@@ -65,5 +78,23 @@ mod tests {
         let blue = still(&[0, 0, 200, 255].repeat(3));
         let both = still(&[255, 100, 3, 255, 128, 50, 101, 255, 0, 0, 200, 255]);
         assert_eq!(drawn.over(&blue), both);
+    }
+
+    #[test]
+    fn a_part_is_the_rectangle_inside() {
+        // Five points wide and four high; every point says where it is.
+        let points = |xs: std::ops::Range<u8>, ys: std::ops::Range<u8>| {
+            let points = ys.flat_map(|y| xs.clone().map(move |x| [x, y, 0, 255]));
+            points.flatten().collect::<Vec<u8>>()
+        };
+        let still = Still {
+            width: 5,
+            height: 4,
+            rgba: points(0..5, 0..4),
+        };
+        let part = still.part([1, 2], [3, 2]);
+        assert_eq!((part.width, part.height), (3, 2));
+        assert_eq!(part.rgba, points(1..4, 2..4));
+        assert_eq!(still.part([0, 0], [5, 4]), still);
     }
 }

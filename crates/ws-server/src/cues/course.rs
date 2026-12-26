@@ -4,6 +4,7 @@
 use super::{Begun, Cue, Cues, LATE, Named, place_at};
 use crate::behind::Behind;
 use crate::library::Index;
+use crate::tempo::Tempo;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ws_model::{Course, Step, Track, begun};
@@ -22,6 +23,17 @@ pub(super) struct Led {
 }
 
 impl Cues {
+    /// A song that AbleSet plays from its beginning on, with beat 0 at `zero`, for whoever wants
+    /// to see any place of it. Nothing leads it but its course.
+    pub fn along(song: u16, bpm: f64, zero: Instant, index: &Index) -> Cues {
+        let mut cues = Cues::default();
+        cues.take(Cue::Deck(song), zero, index);
+        cues.tempo = Some(Tempo { bpm });
+        let beat = 0.0;
+        cues.move_to(Some(Place { song, beat, bpm }), zero);
+        cues
+    }
+
     /// The course of the song that Ableton plays, with the place that leads it. Without a place
     /// the notes lead.
     fn course<'a>(&self, index: &'a Index) -> Option<(&'a Arc<Course>, Place, Instant)> {

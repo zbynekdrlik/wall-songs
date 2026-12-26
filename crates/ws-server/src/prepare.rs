@@ -11,7 +11,7 @@ mod ideas;
 pub mod looks;
 
 use crate::backcloth::Band;
-use crate::bench::{Behind, Bench, Film, OFF, Phrase, alone, parse};
+use crate::bench::{Behind, Bench, Film, OFF, Phrase, Stretch, alone, parse};
 use crate::board::Board;
 use crate::change::{self, apply, track};
 use crate::choices::Choose;
@@ -30,6 +30,7 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use tracing::info;
 use ws_api::prepare::course::{self, Known};
@@ -134,6 +135,7 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
         .route("/api/prepare/songs/{number}/sound", post(sound))
         .route("/api/prepare/songs/{number}/course", get(course))
         .route("/api/prepare/songs/{number}/heard", get(heard::heard))
+        .route("/api/prepare/songs/{number}/stretch", post(stretch))
         .route("/api/prepare/songs/{number}/ideas", post(ideas::ideas))
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
@@ -222,7 +224,8 @@ async fn film(
         };
         let lack = played.as_ref().and_then(|played| played.as_ref().err());
         let lack = lack.copied();
-        let film = bench.film(&phrase, played.and_then(Result::ok).as_ref(), turn)?;
+        let played = played.and_then(Result::ok);
+        let film = bench.film(&phrase, played.as_ref(), question.whole, turn)?;
         Ok((film, lack))
     });
     let (film, lack) = film.await?;
@@ -290,6 +293,52 @@ async fn course(
     Ok(Json(Known { passages, heard }))
 }
 
+/// Whoever asked is still there. Somebody who goes to another place of a song leaves a question
+/// behind, and the graphics card must not draw for nobody.
+struct Asker(Arc<AtomicBool>);
+
+impl Drop for Asker {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Nothing when somebody has asked for a film meanwhile. It never ends the film of somebody else.
+async fn stretch(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+    Json(asked): Json<api::Stretch>,
+) -> Result<Response, Refused> {
+    let turn = shared.bench.turn(true);
+    let gone = Arc::new(AtomicBool::new(false));
+    let _asker = Asker(gone.clone());
+    let film = work(shared.bench, move |bench| {
+        let wanted = || bench.is_newest(turn) && !gone.load(Ordering::Relaxed);
+        if !wanted() {
+            return Ok(None);
+        }
+        let library = bench.open()?.1;
+        let api::Stretch { beat, count, .. } = asked;
+        let song = changed(bench, &library, number, &asked.draft)?;
+        let playback = match asked.zero {
+            Some(zero) => {
+                let part = (beat, Stretch::seconds(count));
+                let playback = bench.takes().playback(&parse(&song)?, zero, part);
+                Some(playback.map_err(Refused::Unheard)?)
+            }
+            None => None,
+        };
+        let stretch = Stretch {
+            song,
+            beat,
+            count,
+            playback,
+        };
+        Ok(bench.stretch(&stretch, wanted)?)
+    });
+    Ok(sheet(film.await?))
+}
+
 /// What the hall heard in the time of the film that the same question gives. It is the sound of
 /// the band, so like a change it is only for whoever can say that the question is JSON: a player
 /// on another web site cannot.
@@ -328,7 +377,7 @@ async fn film_behind(
         }
         let colours = colours(&alone.colours)?;
         let band = Band { bpm, colours };
-        Ok(bench.film_behind(&lights(&alone.loops)?, band, turn)?)
+        Ok(bench.film_behind(&lights(&alone.loops)?, band, alone.whole, turn)?)
     });
     Ok(sheet(film.await?))
 }

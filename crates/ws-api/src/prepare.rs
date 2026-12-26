@@ -160,6 +160,9 @@ pub struct Alone {
     pub loops: Vec<Lit>,
     pub bpm: f64,
     pub colours: Colours,
+    /// The whole picture, not only what the wall shows of it.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// How a light comes to what is under it.
@@ -353,6 +356,23 @@ pub struct Draft {
 /// So many pictures of songs can be asked for at a time.
 pub const POSTERS: usize = 64;
 
+/// So many pictures a stretch of a song can have, four seconds of it.
+pub const STRETCH: u32 = 100;
+
+/// `POST …/stretch`: a song as the wall would show it from a beat on, with changes that are not
+/// saved. The answer is a film. Its course leads it; a song without one goes as it was played.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Stretch {
+    #[serde(flatten)]
+    pub draft: Draft,
+    pub beat: f64,
+    pub count: u32,
+    /// The time that it was played, by [`course::Heard::zero`]: the pictures go in its tempo and
+    /// with its sound. Without it the tempo is that of the file, and a drum is made up.
+    #[serde(default)]
+    pub zero: Option<u64>,
+}
+
 /// How a phrase would be with changes that are not saved: `POST …/look`, `POST …/film` and
 /// `POST …/sound`, which is what the film of the same question sounds like.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -368,6 +388,9 @@ pub struct Question {
     /// place. Without it a drum is made up.
     #[serde(default)]
     pub take: Option<u64>,
+    /// The film shows the whole picture, not only what the wall shows of it.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// The answer to `POST …/look`.
@@ -543,6 +566,7 @@ mod tests {
             number: 3,
             behind: Vec::new(),
             take: None,
+            whole: false,
         };
         assert_eq!(question, expected);
         let json = serde_json::to_string(&expected).unwrap();

@@ -437,6 +437,61 @@ fn the_course_of_a_song_is_that_of_the_newest_recording_with_its_wave() {
     assert!(newest.wave.is_empty());
 }
 
+#[test]
+fn a_whole_song_is_heard_once_for_all_its_places() {
+    let site = Site::new("playback");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    site.record("22T18-00-00.000000", 20);
+    let (song, takes) = (site.song(), site.bench.takes());
+    let zero = micros(at(2.0));
+    let playback = |part| takes.playback(&song, zero, part);
+    let first = playback((4.0, 3.0)).unwrap();
+    assert_eq!((first.bpm, first.to), (120.0, 30.0));
+    assert_eq!(steps(&first.course).main, [(4.0, 1), (16.0, 2)]);
+    // Beat 0 was two seconds after the start of the recording.
+    let file = "recordings/2026-12-22T18-00-00.000000Z.motions.wav";
+    let whole = Recorded::read(&site.folder.0.join(file)).unwrap();
+    for seconds in [0.0, 2.9, 3.1, 7.7, 14.9] {
+        let [now, before] = first.sounds(seconds).unwrap();
+        assert_eq!(now, whole.at(2.0 + seconds), "at {seconds}");
+        assert_eq!(before, whole.at(2.0 + seconds - SHUTTER));
+    }
+    let quiet = first.sounds(17.0).unwrap()[0].low;
+    assert!(quiet < 0.01, "after its end it is quiet: {quiet}");
+
+    // The same time up to the last beat, and behind it when there is nothing new.
+    for part in [(24.0, 3.0), (24.0, 3.1), (90.0, 1.0)] {
+        assert!(Arc::ptr_eq(&first, &playback(part).unwrap()), "{part:?}");
+    }
+    let other = takes.playback(&song, zero + 1, (0.0, 1.0));
+    assert_eq!(other.err(), Some(Lack::Song));
+    // The song goes on: what is behind the end so far is heard as soon as somebody wants it.
+    let longer = PLAYED.replace("18:00:17.6Z", "18:00:19.6Z");
+    site.folder.write("logs/notes.2026-12-22.txt", &longer);
+    let known = playback((4.0, 3.0)).unwrap();
+    assert_eq!(known.to, 30.0, "as long as that is enough");
+    assert_eq!(playback((28.0, 2.0)).unwrap().to, 34.0);
+    // Another song is not this one, even if it was played at the same time.
+    let another = Song {
+        number: 901,
+        ..song.clone()
+    };
+    let another = takes.playback(&another, zero, (4.0, 3.0));
+    assert_eq!(another.err(), Some(Lack::Song));
+}
+
+#[test]
+fn a_song_without_a_recording_has_its_course_and_no_sound() {
+    let site = Site::new("playback-notes");
+    site.note("0 at 900 0 120\n5 14 0 100\n20 at -");
+    let song = site.song();
+    let takes = site.bench.takes();
+    let zero = takes.course(&song).unwrap().zero;
+    let playback = takes.playback(&song, zero, (0.0, 1.0)).unwrap();
+    assert_eq!(steps(&playback.course).main, [(10.0, 1)]);
+    assert!(playback.sounds(5.0).is_none());
+}
+
 impl Site {
     /// The only notes there are: lines `SECONDS WHAT`, from an hour ago on.
     fn note(&self, lines: &str) {
