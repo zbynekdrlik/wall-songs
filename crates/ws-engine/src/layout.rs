@@ -416,6 +416,54 @@ mod tests {
         }
     }
 
+    /// The line each row stands on, from the first one down.
+    fn lines(laid: &Laid) -> Vec<f32> {
+        let mut lines: Vec<f32> = laid.glyphs.iter().map(|g| g.centre[1] - g.above).collect();
+        lines.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+        lines
+    }
+
+    #[test]
+    fn accents_and_tails_do_not_move_the_line_of_a_text() {
+        let fonts = Fonts::built_in();
+        let shoulders = fonts.find("Big Shoulders", 700.0).unwrap();
+        let near = |got: f32, expected: f32| {
+            assert!((got - expected).abs() < 0.01, "{got}, expected {expected}");
+        };
+        for face in [fonts.fallback(), shoulders] {
+            let line = |text| lines(&laid_in(&face, text, 0.4))[0];
+            // Capitals of 92 units: as much room above them as below.
+            for text in ["HEJ", "ŽEŇ", "ÁNO, ŽE", "Q,"] {
+                near(line(text), 50.0 - 46.0);
+            }
+            // Small letters: from the top of a d to the bottom of a p.
+            let both = laid_in(&face, "dp", 0.4);
+            let [_, bottom, _, top] = ink(&both);
+            assert!((bottom + top - 100.0).abs() < 0.5, "{bottom} {top}");
+            for text in ["mena", "Žena", "ďakujem", "gy"] {
+                near(line(text), lines(&both)[0]);
+            }
+            // The same with two rows.
+            for text in ["ŽEŇ\nHEJ", "HEJ\nQ,"] {
+                let lines = lines(&laid_in(&face, text, 0.4));
+                near(lines[0] + 92.0 + lines[1], 100.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_that_fills_its_room_does_not_leave_it() {
+        let low = Area {
+            size: [1600.0, 200.0],
+            ..AREA
+        };
+        for text in ["ŽEŇ", "gy", "ŽEŇ\nHEJ", "HEJ\nQ,"] {
+            let laid = laid_where(&low, &Fonts::built_in().fallback(), text, 1.0);
+            let [_, bottom, _, top] = ink(&laid);
+            assert!(bottom > -50.1 && top < 150.1, "{text}: {bottom} {top}");
+        }
+    }
+
     #[test]
     fn a_space_in_the_text_is_a_space_on_the_wall() {
         let face = Fonts::built_in().fallback();
