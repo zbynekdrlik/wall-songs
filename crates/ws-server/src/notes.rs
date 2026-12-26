@@ -194,7 +194,8 @@ fn write_down(
         }
     };
     if let Some(papers) = &mut papers {
-        record(&mut papers.recorder, &format!("{START}\n"));
+        // The end of the last run may have cut its last line.
+        record(&mut papers.recorder, &format!("\n{START}\n"));
     }
     for Arrived { at, input } in all {
         let arrived = clock.date(at, || SystemTime::now() - at.elapsed());

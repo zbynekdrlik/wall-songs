@@ -349,8 +349,8 @@ impl Mixer {
     }
 
     /// Starts drawing these backgrounds, the later ones over those before, and does not wait for
-    /// the picture. The drawings follow the `sound`. `None` when every buffer of the ring still carries an
-    /// earlier picture.
+    /// the picture. The drawings follow the `sound`. `None` when every buffer of the ring still
+    /// carries an earlier picture.
     pub fn draw(&self, backgrounds: &[Laid], sound: &Sound) -> Result<Option<Drawn>, GpuError> {
         let Some(room) = self.ring.room()? else {
             return Ok(None);

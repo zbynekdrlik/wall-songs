@@ -5,7 +5,7 @@ use crate::recording::{DAY, Kept, kept};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
-use ws_rig::presenter::Presentation;
+use ws_rig::presenter::{Presentation, Slide};
 
 /// So long after the last note or the last new slide the song is over, and nothing goes on.
 const OVER: Duration = Duration::from_secs(600);
@@ -29,22 +29,28 @@ pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
     // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
     // Where AbleSet is does not say that anything is on, and Presenter tells its slide again after
-    // every start.
+    // every start. When the last start is not known, every slide can be such a one.
     let (mut last, mut slide, mut is_after_start) = (None, None, false);
     for (i, (at, input)) in recorded.iter().enumerate() {
         is_after_start |= starts.contains(&i);
         let news = match input {
             Input::Place(_) => false,
             // Its id was not recorded.
-            Input::Slide(on) => {
-                let on = Some((&on.presentation, &on.text));
+            Input::Slide(Slide {
+                presentation, text, ..
+            }) => {
+                let on = Some((presentation, text));
                 let before = std::mem::replace(&mut slide, on);
-                let is_told_again = before.is_none() || before == on;
-                !(std::mem::take(&mut is_after_start) && is_told_again)
+                if std::mem::take(&mut is_after_start) {
+                    before.is_some() && before != on && !text.is_empty()
+                } else {
+                    before != on || starts.first().is_some_and(|start| *start <= i)
+                }
             }
             _ => true,
         };
-        // What was recorded after it cannot be older: then the clock was wrong before.
+        // What was recorded after it cannot be older: one of the two has the time of a wrong
+        // clock. Rather nothing is on then than an old song.
         last = if news {
             Some(*at)
         } else {
@@ -88,7 +94,6 @@ mod tests {
     use crate::testing::Folder;
     use ws_model::motion::Uses;
     use ws_model::{Playing, Song, Track};
-    use ws_rig::presenter::Slide;
 
     const SONG: &str = "number = 900\ntitle = \"x\"\nbpm = 120\n\
                         [[main]]\nnumber = 1\ntext = \"a\"\n[[main]]\nnumber = 2\ntext = \"b\"";
