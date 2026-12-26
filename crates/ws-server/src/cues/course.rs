@@ -581,8 +581,9 @@ mod tests {
             text: "x".into(),
             ..Slide::default()
         };
-        run.push(5_000, Input::Slide(slide));
+        // The text that ends at nine seconds cancels a wish from before, as a note does.
         run.steps(9_000);
+        run.push(9_500, Input::Slide(slide));
         run.steps(29_100);
         let ours = crate::cues::Want::Phrases(900);
         assert_ne!(run.cues.want(&run.index), ours);
