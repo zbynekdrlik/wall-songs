@@ -91,16 +91,16 @@ The `Skok` of a loop is how much larger it gets at a hit of the bass drum (`puls
 
 ## The course of the whole song
 
-`Priebeh` on the page of a song shows all of it from left to right: the verses and choruses as AbleSet has them, how loud the band was, and in rows below when each background and each text begins. `Prehrať` plays the song as the hall heard it the last time, and a line goes along with it; above the rows stand the text and the background that are on there.
+`Priebeh` on the page of a song shows all of it from left to right: the verses and choruses as AbleSet has them, how loud the band was, and in rows below when each background and each text begins. Texts of both tracks are one row, because on the wall they take turns too; a song with its second texts small below (`second_place = "below"`) has another row for those. `Prehrať` plays the song as the hall heard it the last time, and a line goes along with it; above the rows stand the text and the background that are on there.
 
 As long as the song has no course of its own, the rows show what the notes of Ableton began the last time. The first change on this side writes that down as the [course](songs.md#the-course-of-a-song) of the song, and from then on the wall goes by it, not by the notes. Texts and backgrounds are apart: whoever moves a text leaves the backgrounds to the notes. The way back is `Vrátiť na noty` under the rows.
 
 | | |
 |---|---|
 | A tap on a step | The line goes there, and what is chosen can be changed below |
-| Its beginning, dragged | It begins somewhere else, in quarters of a beat, never past its neighbours |
-| `Skôr`, `Neskôr` | The same by a quarter of a beat |
-| `Začať teraz` | The chosen step begins where the line is. While the song plays the next one is chosen after it, so whoever sings along taps once for each text |
+| Its beginning, dragged | It begins somewhere else, a text in eighths of a beat and a background in quarters, never past its neighbours |
+| `Skôr`, `Neskôr` | The same by one such part |
+| `Začať teraz` | The chosen step begins where the line is. While the song plays the next one is chosen after it, so whoever sings along taps once for each text. What it comes to makes room; a step that goes more than 16 beats away takes its place among the others instead |
 | `+ Text na čiaru`, `+ Pozadie na čiaru` | Something new begins where the line is |
 | `Odobrať` | The step is gone, and what was before it goes on |
 

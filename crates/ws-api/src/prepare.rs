@@ -94,6 +94,9 @@ pub struct Song {
     /// The slides of Presenter start its phrases, so it can have no course.
     #[serde(default)]
     pub by_slides: bool,
+    /// The second texts stand under the main ones. Else both take turns in one place.
+    #[serde(default)]
+    pub second_below: bool,
     pub look: OwnLook,
     /// The style of the event, which the song takes the rest from.
     pub event: Style,

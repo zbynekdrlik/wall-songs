@@ -78,7 +78,7 @@ pub(super) fn draft(version: &str, changes: Vec<Change>) -> Draft {
 
 #[test]
 fn a_song_is_told_in_beats_with_all_that_can_be_changed() {
-    let (_root, bench) = root("told");
+    let (root, bench) = root("told");
     let song = told(&bench, 900, false).unwrap();
     assert_eq!(
         (song.number, &*song.title, song.bpm),
@@ -157,6 +157,12 @@ fn a_song_is_told_in_beats_with_all_that_can_be_changed() {
     };
     assert_eq!(about("mine"), Some(&mine));
     assert!(song.motions.is_sorted_by(|a, b| a.name < b.name));
+
+    // Both tracks take turns in one place, unless the file says otherwise.
+    assert!(!song.second_below && !song.by_slides);
+    let below = "bpm = 120\nsecond_place = \"below\"";
+    root.write("songs/900.toml", &SONG.replacen("bpm = 120", below, 1));
+    assert!(told(&bench, 900, false).unwrap().second_below);
 }
 
 #[test]

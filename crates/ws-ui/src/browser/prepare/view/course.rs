@@ -7,13 +7,15 @@ use super::timeline::mine;
 use super::{Desk, Side, Work, words};
 use crate::browser::prepare::course::{day, failed, sounding};
 use crate::prepare::timeline::{TAP, beats, percent};
-use crate::prepare::work::course::{Row, ZOOMS, dragged, on, passage, time, wave, whole};
+use crate::prepare::work::course::{
+    Item, Row, Step, ZOOMS, dragged, on, passage, time, wave, whole,
+};
 use leptos::ev::{Event, MouseEvent, PointerEvent};
 use leptos::html::{Audio, Div};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use leptos::web_sys::Element;
-use ws_api::prepare::course::{Known, Step};
+use ws_api::prepare::course::Known;
 use ws_api::prepare::{Track, What};
 
 /// What the page knows of the song as a whole, and the line that goes through it.
@@ -134,14 +136,36 @@ impl Board {
             let drag = self.drag.get().filter(|drag| drag.row == row);
             let steps = steps.get();
             let to = drag.and_then(|drag| {
-                let (from, _) = steps.get(drag.place)?;
-                Some((drag.place, from + drag.by?))
+                let step = steps.get(drag.place)?;
+                Some((drag.place, step.from + drag.by?))
             });
             match to {
                 Some((place, to)) => dragged(&steps, row, place, to),
                 None => steps,
             }
         })
+    }
+
+    /// The step of a row that is on where the line is.
+    fn now(self, row: Row) -> Memo<Option<(usize, Item)>> {
+        let steps = self.steps(row);
+        let now = Memo::new(move |_| {
+            steps.with(|steps| {
+                let place = on(steps, self.line.beat.get())?;
+                Some((place, *steps.get(place)?))
+            })
+        });
+        Memo::new(move |_| {
+            let (place, step) = now.get()?;
+            let until = step.from + self.stays(step.item);
+            (self.line.beat.get() < until).then_some((place, step.item))
+        })
+    }
+
+    /// How many beats something stays at most.
+    fn stays(self, item: Item) -> f64 {
+        let its = |work: &Option<Work>| work.as_ref()?.stays(item);
+        self.desk.work.with(its).unwrap_or(f64::INFINITY)
     }
 
     fn at(self, beat: f64) -> String {
@@ -190,7 +214,7 @@ impl Board {
         let drag = self.drag.get_untracked();
         if let Some((by, Drag { row, place, .. })) = drag.and_then(|drag| Some((drag.by?, drag))) {
             self.desk.conduct(|work, known| {
-                let from = work.steps(known, row).get(place).map(|(from, _)| *from);
+                let from = work.steps(known, row).get(place).map(|step| step.from);
                 if let Some(from) = from {
                     work.drag(known, row, place, from + by);
                 }
@@ -205,7 +229,7 @@ impl Board {
         let its = |work: &Option<Work>| {
             let known = self.line.known.get_untracked()?;
             let steps = work.as_ref()?.steps(&known, row);
-            steps.get(place).map(|(from, _)| *from)
+            steps.get(place).map(|step| step.from)
         };
         if !self.line.playing.get_untracked()
             && let Some(from) = self.desk.work.with_untracked(its)
@@ -228,10 +252,7 @@ pub fn Course(desk: Desk, number: u16) -> impl IntoView {
         bpm: desk.bpm(),
         drag: RwSignal::new(None),
     };
-    let second = Row::Text(Track::Second);
-    let has_second = desk.seen_as(move |work, known| {
-        !(work.numbers(second).is_empty() && work.steps(known, second).is_empty())
-    });
+    let rows = desk.part(Work::rows);
     view! {
         <main class="desk course" prop:inert=move || desk.busy.get()>
             <Show
@@ -253,9 +274,9 @@ pub fn Course(desk: Desk, number: u16) -> impl IntoView {
                         <Now board=board/>
                         <Begin board=board/>
                     </div>
-                    <Song board=board has_second=has_second/>
+                    <Song board=board rows=rows/>
                     <Chosen board=board/>
-                    <New board=board has_second=has_second/>
+                    <New board=board rows=rows/>
                     <Leads board=board/>
                 </Show>
             </Show>
@@ -342,22 +363,13 @@ fn Played(line: Line) -> impl IntoView {
 #[component]
 fn Now(board: Board) -> impl IntoView {
     let Board { desk, line, .. } = board;
-    let number = move |row: Row| {
-        let steps = board.steps(row);
-        Memo::new(move |_| {
-            steps.with(|steps| {
-                let (_, number) = steps.get(on(steps, line.beat.get())?)?;
-                Some(*number)
-            })
-        })
-    };
-    let behind = number(Row::Background);
-    let lights = desk.part(move |work| lights(work, behind.get().unwrap_or_default()));
-    let texts = [Track::Main, Track::Second].map(|track| {
-        let number = number(Row::Text(track));
-        let text = desk.part(move |work| said(work, track, number.get().unwrap_or_default()));
+    let behind = board.now(Row::Background);
+    let lights = desk.part(move |work| behind.get().map(|(_, item)| lights(work, item)));
+    let texts = [Row::Texts, Row::Below].map(|row| {
+        let now = board.now(row);
+        let text = desk.part(move |work| now.get().map(|(_, item)| said(work, item)));
         view! {
-            <Show when=move || text.with(|text| !text.is_empty())>
+            <Show when=move || text.with(|text| text.as_ref().is_some_and(|text| !text.is_empty()))>
                 <p class="words">{move || text.get()}</p>
             </Show>
         }
@@ -369,7 +381,7 @@ fn Now(board: Board) -> impl IntoView {
     });
     view! {
         <section class="on-now" data-testid="on-now">
-            <span class="strip">{move || pictures(desk, lights.get())}</span>
+            <span class="strip">{move || pictures(desk, lights.get().unwrap_or_default())}</span>
             <div>
                 <p class="facts" data-testid="passage-now">{move || passage.get()}</p>
                 {texts.into_iter().collect_view()}
@@ -386,19 +398,20 @@ fn Begin(board: Board) -> impl IntoView {
     let its = desk.seen_as(move |work, known| {
         let (row, place) = line.step.get()?;
         let steps = work.steps(known, row);
-        let (_, number) = steps.get(place)?;
-        let next = (place + 1 < steps.len()).then_some((row, place + 1));
-        Some((row, place, called(work, row, *number), next))
+        let item = steps.get(place)?.item;
+        Some((row, place, called(work, item), steps.len()))
     });
     let begin = move |_| {
-        let Some((row, place, _, next)) = its.get_untracked() else {
+        let Some((row, mut place, _, count)) = its.get_untracked() else {
             return;
         };
         let beat = line.beat.get_untracked();
-        desk.conduct(|work, known| work.begin_at(known, row, place, beat));
+        desk.conduct(|work, known| place = work.begin_at(known, row, place, beat));
+        // The next one waits for its tap.
         if line.playing.get_untracked() {
-            line.step.set(next);
+            place += 1;
         }
+        line.step.set((place < count).then_some((row, place)));
     };
     let name = move || match (its.get(), line.playing.get()) {
         (None, _) => "Vyber text alebo pozadie, ktorému chceš zmeniť začiatok".to_string(),
@@ -418,20 +431,23 @@ fn Begin(board: Board) -> impl IntoView {
 }
 
 /// What a person calls that which begins with a step.
-fn called(work: &Work, row: Row, number: u16) -> String {
-    match row {
-        _ if number == 0 => "koniec textu".into(),
-        Row::Background => format!("pozadie {number}"),
-        Row::Text(track) => {
-            let text = said(work, track, number);
+fn called(work: &Work, item: Item) -> String {
+    match item {
+        Item::End => "koniec textu".into(),
+        Item::Background(number) => format!("pozadie {number}"),
+        Item::Phrase(..) => {
+            let text = said(work, item);
             text.lines().collect::<Vec<_>>().join(" / ")
         }
     }
 }
 
 /// What shines in a background.
-fn lights(work: &Work, number: u16) -> Vec<What> {
-    let one = work.background(number);
+fn lights(work: &Work, item: Item) -> Vec<What> {
+    let one = match item {
+        Item::Background(number) => work.background(number),
+        Item::Phrase(..) | Item::End => None,
+    };
     let loops = one.map(|one| one.loops.iter().map(|lit| lit.what.clone()));
     loops.into_iter().flatten().collect()
 }
@@ -442,15 +458,18 @@ fn pictures(desk: Desk, lights: Vec<What>) -> impl IntoView {
 }
 
 /// The words of a phrase.
-fn said(work: &Work, track: Track, number: u16) -> String {
-    let place = work.place_of(track, number);
+fn said(work: &Work, item: Item) -> String {
+    let place = match item {
+        Item::Phrase(track, number) => work.place_of(track, number),
+        Item::Background(_) | Item::End => None,
+    };
     let phrase = place.and_then(|place| work.phrases().get(place));
     phrase.map(|phrase| phrase.text.clone()).unwrap_or_default()
 }
 
 /// The whole song from the left to the right.
 #[component]
-fn Song(board: Board, has_second: Memo<bool>) -> impl IntoView {
+fn Song(board: Board, rows: Memo<Vec<Row>>) -> impl IntoView {
     let Board { line, .. } = board;
     let scroller = NodeRef::<Div>::new();
     let wide = move || ZOOMS[line.zoom.get().min(ZOOMS.len() - 1)];
@@ -459,7 +478,8 @@ fn Song(board: Board, has_second: Memo<bool>) -> impl IntoView {
         let _ = wide();
         let part = line.beat.get() / board.whole.get();
         request_animation_frame(move || {
-            let Some(scroller) = scroller.get_untracked() else {
+            // Somebody may have left this side before the next picture.
+            let Some(scroller) = scroller.try_get_untracked().flatten() else {
                 return;
             };
             let seen = f64::from(scroller.client_width());
@@ -543,11 +563,10 @@ fn Song(board: Board, has_second: Memo<bool>) -> impl IntoView {
                 <div class="long" style:width=move || format!("{}%", wide() * 100.0)>
                     <div class="passages" data-testid="passages" on:click=jump>{passages}</div>
                     <div class="wave" data-testid="wave" on:click=jump>{sound}</div>
-                    <Steps board=board row=Row::Background/>
-                    <Steps board=board row=Row::Text(Track::Main)/>
-                    <Show when=move || has_second.get()>
-                        <Steps board=board row=Row::Text(Track::Second)/>
-                    </Show>
+                    {move || {
+                        let rows = rows.get().into_iter();
+                        rows.map(|row| view! { <Steps board=board row=row/> }).collect_view()
+                    }}
                     <div class="now" style:left=move || board.at(line.beat.get())></div>
                 </div>
             </div>
@@ -559,8 +578,8 @@ fn Song(board: Board, has_second: Memo<bool>) -> impl IntoView {
 fn id(row: Row) -> &'static str {
     match row {
         Row::Background => "steps-behind",
-        Row::Text(Track::Main) => "steps-main",
-        Row::Text(Track::Second) => "steps-second",
+        Row::Texts => "steps-texts",
+        Row::Below => "steps-below",
     }
 }
 
@@ -569,8 +588,7 @@ fn id(row: Row) -> &'static str {
 fn Steps(board: Board, row: Row) -> impl IntoView {
     let steps = board.steps(row);
     let count = Memo::new(move |_| steps.with(Vec::len));
-    let line = board.line;
-    let now = Memo::new(move |_| steps.with(|steps| on(steps, line.beat.get())));
+    let now = board.now(row);
     // A step stays while a finger holds its beginning: only what is in it changes.
     let all = move || {
         let all = 0..count.get();
@@ -579,8 +597,8 @@ fn Steps(board: Board, row: Row) -> impl IntoView {
     };
     let name = match row {
         Row::Background => "Pozadia",
-        Row::Text(Track::Main) => "Texty",
-        Row::Text(Track::Second) => "Druhý text",
+        Row::Texts => "Texty",
+        Row::Below => "Texty dole",
     };
     view! {
         <div class="steps" class:behind-row=row == Row::Background>
@@ -597,45 +615,47 @@ fn Begins(
     row: Row,
     place: usize,
     steps: Memo<Vec<Step>>,
-    now: Memo<Option<usize>>,
+    now: Memo<Option<(usize, Item)>>,
 ) -> impl IntoView {
     let Board { desk, line, .. } = board;
     let its = Memo::new(move |_| {
         steps.with(|steps| {
-            let (from, number) = *steps.get(place)?;
-            let next = steps.get(place + 1).map(|(next, _)| *next);
-            Some((from, next, number))
+            let step = *steps.get(place)?;
+            Some((step, steps.get(place + 1).map(|next| next.from)))
         })
     });
-    let number = Memo::new(move |_| its.get().map_or(0, |(.., number)| number));
-    let left = move || its.get().map(|(from, ..)| board.at(from));
+    let item = Memo::new(move |_| its.get().map_or(Item::End, |(step, _)| step.item));
+    let left = move || its.get().map(|(step, _)| board.at(step.from));
     let width = move || {
-        let (from, next, _) = its.get()?;
+        let (step, next) = its.get()?;
         let whole = board.whole.get();
-        let width = percent(next.unwrap_or(whole) - from, whole);
+        let long = next.unwrap_or(whole) - step.from;
+        let width = percent(long.min(board.stays(step.item)), whole);
         Some(format!("{width}%"))
     };
     let is_chosen = Memo::new(move |_| line.step.get() == Some((row, place)));
-    let inside = match row {
-        Row::Background => {
-            let lights = desk.part(move |work| lights(work, number.get()));
-            view! {
-                <span class="strip">{move || pictures(desk, lights.get())}</span>
-                <span>{move || number.get()}</span>
-            }
-            .into_any()
+    let inside = if row == Row::Background {
+        let lights = desk.part(move |work| lights(work, item.get()));
+        let number = move || match item.get() {
+            Item::Background(number) => Some(number),
+            Item::Phrase(..) | Item::End => None,
+        };
+        view! {
+            <span class="strip">{move || pictures(desk, lights.get())}</span>
+            <span>{number}</span>
         }
-        Row::Text(track) => {
-            let text = desk.part(move |work| said(work, track, number.get()));
-            view! { <span>{move || text.get()}</span> }.into_any()
-        }
+        .into_any()
+    } else {
+        let text = desk.part(move |work| said(work, item.get()));
+        view! { <span>{move || text.get()}</span> }.into_any()
     };
     let name = move || {
-        let from = its.get().map(|(from, ..)| board.time(from));
-        let what = match (row, number.get()) {
-            (_, 0) => "bez textu".to_string(),
-            (Row::Background, number) => format!("pozadie {number}"),
-            (Row::Text(_), number) => format!("fráza {number}"),
+        let from = its.get().map(|(step, _)| board.time(step.from));
+        let what = match item.get() {
+            Item::End => "bez textu".to_string(),
+            Item::Background(number) => format!("pozadie {number}"),
+            Item::Phrase(Track::Main, number) => format!("fráza {number}"),
+            Item::Phrase(Track::Second, number) => format!("druhá fráza {number}"),
         };
         format!("{what} od {}", from.unwrap_or_default())
     };
@@ -656,8 +676,8 @@ fn Begins(
         <div
             class="step"
             class:chosen=is_chosen
-            class:on=move || now.get() == Some(place)
-            class:none=move || number.get() == 0
+            class:on=move || now.get().is_some_and(|(now, _)| now == place)
+            class:none=move || item.get() == Item::End
             style:left=left
             style:width=width
         >
@@ -692,12 +712,12 @@ fn One(board: Board, row: Row) -> impl IntoView {
     });
     let step = Memo::new(move |_| steps.with(|steps| steps.get(place.get()?).copied()));
     let there = Memo::new(move |_| step.get().is_some());
-    let number = Memo::new(move |_| step.get().map_or(0, |(_, number)| number));
+    let item = Memo::new(move |_| step.get().map_or(Item::End, |step| step.item));
     let title = move || {
-        let from = step.get().map(|(from, _)| board.time(from));
+        let from = step.get().map(|step| board.time(step.from));
         let what = match row {
             Row::Background => "Pozadie",
-            Row::Text(_) => "Text",
+            Row::Texts | Row::Below => "Text",
         };
         format!("{what} od {}", from.unwrap_or_default())
     };
@@ -726,13 +746,13 @@ fn One(board: Board, row: Row) -> impl IntoView {
             desk.conduct(|work, known| change(work, known, place));
         }
     };
-    let turn = Callback::new(move |number: u16| {
-        change(&|work, known, place| work.turn_into(known, row, place, number));
+    let turn = Callback::new(move |item: Item| {
+        change(&|work, known, place| work.turn_into(known, row, place, item));
     });
     let nudge = move |by: f64| {
         move |_| {
-            if let Some((from, _)) = step.get_untracked() {
-                change(&|work, known, place| work.drag(known, row, place, from + by));
+            if let Some(step) = step.get_untracked() {
+                change(&|work, known, place| work.drag(known, row, place, step.from + by));
             }
         }
     };
@@ -742,27 +762,25 @@ fn One(board: Board, row: Row) -> impl IntoView {
         line.step.set(None);
     };
     // What is on there is changed on its own side of the page.
-    let work_on = move |_| {
-        let number = number.get_untracked();
-        match row {
-            Row::Background => {
-                desk.number.set(number);
-                desk.side.set(Side::Backgrounds);
-            }
-            Row::Text(track) => {
-                let place = |work: &Option<Work>| work.as_ref()?.place_of(track, number);
-                if let Some(place) = desk.work.with_untracked(place) {
-                    desk.place.set(place);
-                    desk.motion.set(None);
-                    desk.side.set(Side::Texts);
-                }
+    let work_on = move |_| match item.get_untracked() {
+        Item::Background(number) => {
+            desk.number.set(number);
+            desk.side.set(Side::Backgrounds);
+        }
+        Item::Phrase(track, number) => {
+            let place = |work: &Option<Work>| work.as_ref()?.place_of(track, number);
+            if let Some(place) = desk.work.with_untracked(place) {
+                desk.place.set(place);
+                desk.motion.set(None);
+                desk.side.set(Side::Texts);
             }
         }
+        Item::End => {}
     };
     let choice = move || match row {
-        Row::Background => view! { <Behind desk=desk number=number turn=turn/> }.into_any(),
-        Row::Text(track) => {
-            view! { <Text desk=desk track=track number=number turn=turn/> }.into_any()
+        Row::Background => view! { <Behind desk=desk item=item turn=turn/> }.into_any(),
+        Row::Texts | Row::Below => {
+            view! { <Text desk=desk row=row item=item turn=turn/> }.into_any()
         }
     };
     view! {
@@ -783,12 +801,12 @@ fn One(board: Board, row: Row) -> impl IntoView {
                     </button>
                     <button
                         data-testid="work-on"
-                        disabled=move || number.get() == 0
+                        disabled=move || item.get() == Item::End
                         on:click=work_on
                     >
                         {match row {
                             Row::Background => "Upraviť pozadie",
-                            Row::Text(_) => "Upraviť text",
+                            Row::Texts | Row::Below => "Upraviť text",
                         }}
                     </button>
                     <button data-testid="drop-step" disabled=is_last on:click=away>
@@ -802,21 +820,21 @@ fn One(board: Board, row: Row) -> impl IntoView {
 
 /// The backgrounds of the song to choose from.
 #[component]
-fn Behind(desk: Desk, number: Memo<u16>, turn: Callback<u16>) -> impl IntoView {
+fn Behind(desk: Desk, item: Memo<Item>, turn: Callback<Item>) -> impl IntoView {
     let all = desk.part(|work| {
-        let numbers = work.numbers(Row::Background).into_iter();
-        let all = numbers.map(|number| (number, lights(work, number)));
+        let all = work.items(Row::Background).into_iter();
+        let all = all.map(|item| (item, called(work, item), lights(work, item)));
         all.collect::<Vec<_>>()
     });
-    let one = move |(its, lights): (u16, Vec<What>)| {
+    let one = move |(its, name, lights): (Item, String, Vec<What>)| {
         view! {
             <button
                 class="tile"
-                aria-pressed=move || (number.get() == its).to_string()
+                aria-pressed=move || (item.get() == its).to_string()
                 on:click=move |_| turn.run(its)
             >
                 <span class="strip">{pictures(desk, lights)}</span>
-                <span>{format!("Pozadie {its}")}</span>
+                <span>{name}</span>
             </button>
         }
     };
@@ -824,43 +842,53 @@ fn Behind(desk: Desk, number: Memo<u16>, turn: Callback<u16>) -> impl IntoView {
     view! { <div class="wall-of-loops" data-testid="step-behind">{all}</div> }
 }
 
-/// The phrases of a track to choose from.
+/// The phrases of a row to choose from.
 #[component]
-fn Text(desk: Desk, track: Track, number: Memo<u16>, turn: Callback<u16>) -> impl IntoView {
+fn Text(desk: Desk, row: Row, item: Memo<Item>, turn: Callback<Item>) -> impl IntoView {
     let all = desk.part(move |work| {
-        let numbers = work.numbers(Row::Text(track)).into_iter();
-        let all = numbers.map(|number| (number, called(work, Row::Text(track), number)));
-        all.collect::<Vec<_>>()
+        let all = work.items(row).into_iter();
+        all.map(|item| (item, called(work, item)))
+            .collect::<Vec<_>>()
     });
-    let one = move |(its, text): (u16, String)| {
+    let one = move |(place, (its, text)): (usize, (Item, String))| {
+        let number = match its {
+            Item::Phrase(Track::Main, number) => number.to_string(),
+            Item::Phrase(Track::Second, number) => format!("druhá {number}"),
+            Item::Background(_) | Item::End => String::new(),
+        };
         view! {
-            <option value=its.to_string() prop:selected=move || number.get() == its>
-                {format!("{its} {text}")}
+            <option value=place.to_string() prop:selected=move || item.get() == its>
+                {format!("{number} · {text}")}
             </option>
         }
     };
     let choose = move |event: Event| {
-        if let Ok(number) = event_target_value(&event).parse() {
-            turn.run(number);
-        }
+        let place = event_target_value(&event).parse::<usize>();
+        let its = all.with_untracked(|all| Some(all.get(place.ok()?)?.0));
+        turn.run(its.unwrap_or(Item::End));
     };
-    let all = move || all.get().into_iter().map(one).collect_view();
+    let options = move || all.get().into_iter().enumerate().map(one).collect_view();
     view! {
         <select aria-label="Čo sa tu začne" data-testid="step-text" on:change=choose>
-            <option value="0" prop:selected=move || number.get() == 0>
+            <option value="" prop:selected=move || item.get() == Item::End>
                 "Bez textu"
             </option>
-            {all}
+            {options}
         </select>
     }
 }
 
 /// The buttons that put something new where the line is.
 #[component]
-fn New(board: Board, has_second: Memo<bool>) -> impl IntoView {
+fn New(board: Board, rows: Memo<Vec<Row>>) -> impl IntoView {
     let Board { desk, line, .. } = board;
-    let one = move |row: Row, name: &'static str, id: &'static str| {
-        let none = desk.part(move |work| work.numbers(row).is_empty());
+    let one = move |row: Row| {
+        let (name, id) = match row {
+            Row::Background => ("+ Pozadie na čiaru", "new-behind"),
+            Row::Texts => ("+ Text na čiaru", "new-text"),
+            Row::Below => ("+ Text dole na čiaru", "new-below"),
+        };
+        let none = desk.part(move |work| work.items(row).is_empty());
         let put = move |_| {
             let mut place = None;
             let beat = line.beat.get_untracked();
@@ -873,11 +901,7 @@ fn New(board: Board, has_second: Memo<bool>) -> impl IntoView {
     };
     view! {
         <div class="switches">
-            {one(Row::Background, "+ Pozadie na čiaru", "new-behind")}
-            {one(Row::Text(Track::Main), "+ Text na čiaru", "new-main")}
-            <Show when=move || has_second.get()>
-                {one(Row::Text(Track::Second), "+ Druhý text na čiaru", "new-second")}
-            </Show>
+            {move || rows.get().into_iter().map(one).collect_view()}
         </div>
     }
 }
@@ -905,7 +929,7 @@ fn Leads(board: Board) -> impl IntoView {
     view! {
         <section>
             {one(Row::Background, "Pozadia", "led-behind")}
-            {one(Row::Text(Track::Main), "Texty", "led-texts")}
+            {one(Row::Texts, "Texty", "led-texts")}
         </section>
     }
 }

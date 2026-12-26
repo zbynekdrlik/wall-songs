@@ -12,12 +12,12 @@ bpm = 120
 number = 1
 text = "Narodil sa Kristus Pán"
 [[main]]
-number = 2
-text = "Radujme sa!"  # all of them
-[[main]]
 number = 3
 text = "Veseľme sa!"
 motion = []
+[[second]]
+number = 1
+text = "Radujme sa!"  # all of them
 
 [[background]]
 number = 1
@@ -31,7 +31,7 @@ loops = [{ live = "waves" }]
 const NOTES = `2026-12-22T18:00:00.2Z at 900 0.4 120
 2026-12-22T18:00:00.25Z 13 0 100
 2026-12-22T18:00:02Z 14 0 100
-2026-12-22T18:00:08Z 14 1 100
+2026-12-22T18:00:08Z 9 0 100
 2026-12-22T18:00:10Z 13 1 100
 2026-12-22T18:00:14Z 14 0 100
 2026-12-22T18:00:18.6Z at -
@@ -57,7 +57,7 @@ async function open(page: Page, service: Service) {
   await page.getByTestId("halves").getByRole("button", { name: "Priebeh" }).click();
 }
 
-const texts = (page: Page) => page.getByTestId("steps-main").getByRole("button");
+const texts = (page: Page) => page.getByTestId("steps-texts").getByRole("button");
 const behind = (page: Page) => page.getByTestId("steps-behind").getByRole("button");
 
 /** What the browser reads out for every step of a row. */
@@ -84,27 +84,29 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   await start(idle, site);
   await open(page, idle);
 
-  // What the notes began when the band played it last, under the passages of AbleSet.
+  // What the notes began when the band played it last, under the passages of AbleSet. Both tracks
+  // stand in the same place of the wall, so their texts take turns in one row.
   await expect(page.getByTestId("passages").locator("span")).toHaveText(["Sloha", "Refrén"]);
   await expect(texts(page)).toHaveText([
     "Narodil sa Kristus Pán",
     "Radujme sa!",
     "Narodil sa Kristus Pán",
   ]);
-  const notes = ["fráza 1 od 0:02,0", "fráza 2 od 0:08,0", "fráza 1 od 0:14,0"];
-  expect(await told(page, "steps-main")).toEqual(notes);
+  const notes = ["fráza 1 od 0:02,0", "druhá fráza 1 od 0:08,0", "fráza 1 od 0:14,0"];
+  expect(await told(page, "steps-texts")).toEqual(notes);
   const lights = ["pozadie 1 od 0:00,3", "pozadie 2 od 0:10,0"];
   expect(await told(page, "steps-behind")).toEqual(lights);
   await expect(behind(page).first().locator("img")).toBeVisible();
   await expect(page.getByTestId("played")).toContainText("hrala naposledy, 22. 12.");
   await expect(page.getByTestId("led-texts")).toContainText("Texty idú podľa nôt z Abletonu.");
-  await expect(page.getByTestId("steps-second")).toHaveCount(0);
+  await expect(page.getByTestId("steps-below")).toHaveCount(0);
 
   // A tap on a text goes there, and the page says what is on the wall then.
   await expect(page.getByTestId("begin-here")).toBeDisabled();
   await texts(page).nth(1).click();
   await expect(time(page)).toHaveText("0:08,0");
   await expect(page.getByTestId("on-now")).toContainText("Radujme sa!");
+  await expect(page.getByTestId("on-now")).not.toContainText("Narodil sa Kristus Pán");
   await expect(page.getByTestId("passage-now")).toHaveText("Refrén");
   await expect(page.getByTestId("step-from")).toHaveText("Text od 0:08,0");
 
@@ -114,9 +116,13 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   const now = await player(page);
   expect(now.paused).toBe(false);
   expect(now.duration).toBeCloseTo(17.8, 1);
-  const shown = Number(await page.getByTestId("line").inputValue()) / 2;
-  // The recording begins a fifth of a second after beat 0.
-  expect(Math.abs(shown - (await player(page)).currentTime - 0.2)).toBeLessThan(0.3);
+  // The recording begins a fifth of a second after beat 0. Both are read in one moment, however
+  // slowly this computer answers the test.
+  const apart = await page.getByTestId("song-player").evaluate((audio: HTMLAudioElement) => {
+    const line = document.querySelector<HTMLInputElement>("[data-testid=line]")!;
+    return Number(line.value) / 2 - audio.currentTime - 0.2;
+  });
+  expect(Math.abs(apart)).toBeLessThan(0.3);
 
   // Whoever sings along taps at each text, and the next one waits for its tap.
   const begin = page.getByTestId("begin-here");
@@ -126,8 +132,8 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   await expect(page.getByTestId("step-from")).toHaveText("Text od 0:14,0");
   await page.getByTestId("play-song").click();
   await expect.poll(async () => (await player(page)).paused).toBe(true);
-  const sung = (await told(page, "steps-main"))[1]!;
-  expect(sung).toMatch(/^fráza 2 od 0:(08,[2-9]|09,\d|1\d,\d)$/);
+  const sung = (await told(page, "steps-texts"))[1]!;
+  expect(sung).toMatch(/^druhá fráza 1 od 0:(08,[2-9]|09,\d|1\d,\d)$/);
   await expect(page.getByTestId("led-texts")).toContainText("Texty idú podľa tejto osi");
   await expect(page.getByTestId("led-behind")).toContainText("Pozadia idú podľa nôt");
   await expect(page.getByTestId("saved")).toHaveText("Máš neuložené zmeny.");
@@ -152,7 +158,7 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   await expect(page.getByTestId("step-from")).toHaveText("Text od 0:15,3");
   await page.mouse.up();
   await expect(page.getByTestId("step-from")).toHaveText("Text od 0:15,3");
-  await page.getByTestId("step-text").selectOption("3");
+  await page.getByTestId("step-text").selectOption({ label: "3 · Veseľme sa!" });
   await expect(texts(page).nth(2)).toHaveText("Veseľme sa!");
 
   // Something new where the line is: a background, and the end of a text.
@@ -161,8 +167,8 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   await expect(page.getByTestId("step-from")).toHaveText("Pozadie od 0:16,5");
   await page.getByTestId("step-behind").getByRole("button", { name: "Pozadie 2" }).click();
   await page.getByTestId("line").fill("35");
-  await page.getByTestId("new-main").click();
-  await page.getByTestId("step-text").selectOption("0");
+  await page.getByTestId("new-text").click();
+  await page.getByTestId("step-text").selectOption({ label: "Bez textu" });
   await expect(page.getByTestId("work-on")).toBeDisabled();
   await page.getByTestId("step-before").click();
   await expect(page.getByTestId("step-from")).toHaveText("Text od 0:15,3");
@@ -171,19 +177,26 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   await page.getByTestId("work-on").click();
   await expect(page.getByTestId("text")).toHaveValue("Veseľme sa!");
   await page.getByTestId("halves").getByRole("button", { name: "Priebeh" }).click();
+  // Whoever leaves while it plays leaves nothing behind that still moves the line.
+  await page.getByTestId("play-song").click();
+  await page.getByTestId("halves").getByRole("button", { name: "Texty" }).click();
+  await expect(page.getByTestId("text")).toBeVisible();
+  await page.getByTestId("halves").getByRole("button", { name: "Priebeh" }).click();
   await expect(texts(page)).toHaveCount(4);
 
   // It is in the file, and the rest of the file is as it was.
   await page.getByTestId("save").click();
   await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
   const file = idle.read("songs/900.toml");
-  expect(file.startsWith(`${SONG}\n[course]\nmain = [\n    [4, 1], [`)).toBe(true);
-  expect(file).toMatch(/, 2\], \[30.5, 3\], \[35, 0\],\n\]\n/);
+  expect(file.startsWith(`${SONG}\n[course]\nmain = [\n    [4, 1], [30.5, 3], [35, 0],\n]\n`)).toBe(
+    true,
+  );
+  expect(file).toMatch(/\nsecond = \[\n    \[(1[6-9]|2\d)(\.\d+)?, 1\],\n\]\n/);
   expect(file).toContain("background = [\n    [0.5, 1], [20, 2], [33, 2],\n]\n");
   await page.reload();
   await page.getByTestId("halves").getByRole("button", { name: "Priebeh" }).click();
   await expect(texts(page)).toHaveCount(4);
-  expect((await told(page, "steps-main"))[1]).toBe(sung);
+  expect((await told(page, "steps-texts"))[1]).toBe(sung);
 
   // Back to the notes, and without the first text.
   await page.getByTestId("led-behind").getByRole("button").click();

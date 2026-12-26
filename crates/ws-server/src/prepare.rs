@@ -41,8 +41,8 @@ use ws_api::prepare::{
 };
 use ws_api::{ChosenBy, PowerState, Readiness};
 use ws_model::{
-    Background, Block, Blocks, Colour, Colours, Drawing, LedBy, Light, Over, Song, Theme, Track,
-    What,
+    Background, Block, Blocks, Colour, Colours, Drawing, LedBy, Light, Over, SecondPlace, Song,
+    Theme, Track, What,
 };
 use ws_rig::ableset::Passage;
 
@@ -609,6 +609,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         backgrounds: backgrounds(&song),
         course: takes::steps(&song.course),
         by_slides: song.led_by == LedBy::Presenter,
+        second_below: song.second_place == SecondPlace::Below,
         look: change::style::own(theme, &song),
         event: change::style::told(theme),
         fonts,
