@@ -98,7 +98,7 @@ impl Whole {
 mod tests {
     use super::*;
     use hound::{SampleFormat, WavSpec, WavWriter};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     /// A tone that is never the same twice, so that a moment too early or too late is seen.
     fn file(name: &str, rate: u32, seconds: f64) -> PathBuf {
@@ -121,9 +121,9 @@ mod tests {
         path
     }
 
-    fn cut(file: &PathBuf, from: f64, to: f64) -> Cut {
+    fn cut(file: &Path, from: f64, to: f64) -> Cut {
         Cut {
-            file: file.clone(),
+            file: file.into(),
             from,
             to,
         }
@@ -164,8 +164,10 @@ mod tests {
         }
         assert_eq!(joined.len(), all.len());
         let samples = |bytes: &[u8]| {
-            let pairs = bytes[44..].chunks_exact(2);
-            let samples = pairs.map(|pair| i32::from(i16::from_le_bytes([pair[0], pair[1]])));
+            let (pairs, _) = bytes[44..].as_chunks();
+            let samples = pairs
+                .iter()
+                .map(|&pair| i32::from(i16::from_le_bytes(pair)));
             samples.collect::<Vec<_>>()
         };
         let pairs = samples(&joined).into_iter().zip(samples(&all));
