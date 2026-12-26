@@ -215,3 +215,149 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   expect(idle.read("songs/900.toml")).toContain("background = []\n");
   expect(heard).toEqual([]);
 });
+
+/** The picture in the cut of the wall: its size, whether it is of the place of the line, how
+ * light its middle is, and all of it to compare. */
+const wall = (page: Page) =>
+  page.getByTestId("wall-picture").evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    const small = document.createElement("canvas");
+    [small.width, small.height] = [64, 16];
+    const context = small.getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(canvas, width / 4, height / 4, width / 2, height / 2, 0, 0, 64, 16);
+    const { data } = context.getImageData(0, 0, 64, 16);
+    const light = data.reduce((sum, one, i) => sum + (i % 4 < 3 ? one : 0), 0);
+    return {
+      size: [width, height],
+      late: canvas.classList.contains("old"),
+      middle: light / (64 * 16 * 3),
+      all: canvas.toDataURL(),
+    };
+  });
+
+/** Waits for the picture of the place where the line stands. */
+async function shown(page: Page) {
+  await expect(page.getByTestId("wall-picture")).not.toHaveClass(/old/, { timeout: 60_000 });
+  return wall(page);
+}
+
+const WALL = `name = "Vianoce"
+[style]
+font = "Anton"
+weight = 400
+size = 1.0
+capitals = false
+colour = "#ffffff"
+glow = "#ff9a2e"
+[wall]
+width = 2560
+height = 380
+`;
+
+test("the song is seen as on the LED wall, also what is not saved", async ({
+  page,
+  idle,
+  site,
+}) => {
+  const heard = complaints(page);
+  played(idle, NOTES);
+  idle.write("themes/event.toml", WALL);
+  // Without a background only the letters are light.
+  const dark = `${SONG.slice(0, SONG.indexOf("[[background]]"))}[course]\nmain = [[4, 1], [28, 1]]\n`;
+  await start(idle, site, dark);
+  const asked: { beat: number; count: number; zero: number; course?: object }[] = [];
+  page.on("request", (one) => {
+    if (!one.url().endsWith("/api/prepare/songs/900/stretch")) return;
+    const { beat, count, zero, course } = one.postDataJSON();
+    asked.push({ beat, count, zero, course });
+  });
+  await open(page, idle);
+
+  // It begins where the line is, and there is nothing yet.
+  const empty = await shown(page);
+  expect(empty.size).toEqual([960, 142]);
+  expect(empty.middle).toBeLessThan(2);
+  expect(asked[0]).toMatchObject({ beat: 0, count: 1 });
+  expect(asked[0]!.zero, "the time that the band has played it").toBeGreaterThan(1.7e15);
+
+  // Whoever taps at a text sees it when it has come, though the line is at its beginning.
+  await texts(page).first().click();
+  await expect(time(page)).toHaveText("0:02,0");
+  await expect.poll(async () => (await shown(page)).middle).toBeGreaterThan(10);
+  expect(asked.at(-1)).toMatchObject({ beat: 7, count: 1 });
+  // Where the line is put by hand, there is what the wall shows just then.
+  await page.getByTestId("line").fill("3.9");
+  await expect.poll(async () => (await shown(page)).middle).toBeLessThan(2);
+  expect(asked.at(-1)!.beat).toBe(3.9);
+
+  // What is only on the page counts: here the text begins later.
+  await page.getByTestId("line").fill("10");
+  await expect.poll(async () => (await shown(page)).middle).toBeGreaterThan(10);
+  await page.getByTestId("line").fill("12");
+  await page.getByTestId("begin-here").click();
+  await page.getByTestId("line").fill("10");
+  await expect.poll(async () => (await shown(page)).middle).toBeLessThan(2);
+  expect(asked.at(-1)!.course).toMatchObject({ main: [[12, 1], [28, 1]] });
+  expect(idle.read("songs/900.toml")).toBe(dark);
+
+  // A song that plays is asked for in stretches ahead of the line, and it moves.
+  await page.getByTestId("line").fill("13");
+  await page.getByTestId("play-song").click();
+  await expect.poll(() => asked.at(-1)!.count).toBe(75);
+  const seen = new Set<string>();
+  await expect
+    .poll(
+      async () => {
+        const { late, all } = await wall(page);
+        if (!late) seen.add(all);
+        return seen.size;
+      },
+      { intervals: [100], timeout: 15_000 },
+    )
+    .toBeGreaterThan(3);
+  await page.getByTestId("play-song").click();
+  // It stands at the picture where it was stopped.
+  await shown(page);
+  const stands = await wall(page);
+  await page.waitForTimeout(300);
+  expect((await wall(page)).all).toBe(stands.all);
+  expect(heard).toEqual([]);
+});
+
+test("a picture that made room for a film is asked for again, and one of a song that is off waits", async ({
+  page,
+  idle,
+  site,
+}) => {
+  const heard = complaints(page);
+  await start(idle, site, `${SONG}[course]\nmain = [[4, 1]]\n`);
+  let gave = 0;
+  await page.route(
+    "**/stretch",
+    async (route) => {
+      gave += 1;
+      await route.fulfill({ status: 204 });
+    },
+    { times: 2 },
+  );
+  await open(page, idle);
+  await shown(page);
+  expect(gave).toBe(2);
+
+  const turn = (state: string) =>
+    fetch(`${idle.url}/api/state`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ state }),
+    });
+  await turn("off");
+  await page.getByTestId("line").fill("8");
+  const trouble = page.getByTestId("trouble");
+  await expect(trouble).toContainText("wall-songs je vypnutý");
+  await expect(page.getByTestId("wall-picture")).toHaveClass(/old/);
+  await turn("on");
+  await shown(page);
+  await expect(trouble).toHaveCount(0);
+  const refusal = /^(503 .*\/stretch$|error: Failed to load resource: .* 503 )/;
+  expect(heard.filter((line) => !refusal.test(line))).toEqual([]);
+});

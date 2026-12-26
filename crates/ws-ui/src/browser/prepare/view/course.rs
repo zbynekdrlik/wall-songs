@@ -8,10 +8,10 @@ use super::{Desk, Side, Work, words};
 use crate::browser::prepare::course::{day, failed, sounding};
 use crate::prepare::timeline::{TAP, beats, percent};
 use crate::prepare::work::course::{
-    Item, Row, Step, ZOOMS, dragged, on, passage, time, unheard, wave, whole,
+    Item, Row, Step, ZOOMS, dragged, on, passage, seen, time, unheard, wave, whole,
 };
 use leptos::ev::{Event, MouseEvent, PointerEvent};
-use leptos::html::{Audio, Div};
+use leptos::html::{Audio, Canvas, Div};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use leptos::web_sys::Element;
@@ -19,6 +19,9 @@ use ws_api::prepare::course::Known;
 use ws_api::prepare::{Track, What};
 
 /// What the page knows of the song as a whole, and the line that goes through it.
+/// Seconds that the letters of a text have to come before it is seen.
+const COMES: f64 = 1.5;
+
 #[derive(Clone, Copy)]
 pub struct Line {
     /// `None` until the service has told it.
@@ -37,6 +40,14 @@ pub struct Line {
     /// The sound did not come.
     pub failed: RwSignal<bool>,
     pub player: NodeRef<Audio>,
+    /// The picture of the place. It is `drawn` when the song has something at some place, and
+    /// `late` when the picture that is seen is of another place.
+    pub canvas: NodeRef<Canvas>,
+    pub drawn: RwSignal<bool>,
+    pub late: RwSignal<bool>,
+    /// The beat that is seen when it is not the one of the line: a text that was chosen is seen
+    /// when it has come, and not in the moment when it begins to come.
+    pub look: RwSignal<Option<f64>>,
     /// Counts the questions, so that an older answer is not taken for the newest.
     pub asked: StoredValue<u32>,
 }
@@ -53,6 +64,10 @@ impl Line {
             zoom: RwSignal::new(2),
             failed: RwSignal::new(false),
             player: NodeRef::new(),
+            canvas: NodeRef::new(),
+            drawn: RwSignal::new(false),
+            late: RwSignal::new(false),
+            look: RwSignal::new(None),
             asked: StoredValue::new(0),
         }
     }
@@ -64,6 +79,7 @@ impl Line {
     }
 
     pub fn jump(self, beat: f64) {
+        self.look.set(None);
         self.beat.set(beat.max(0.0));
         self.jumps.update(|jumps| *jumps += 1);
     }
@@ -226,15 +242,20 @@ impl Board {
     /// Chooses a step. The line goes there, unless it is playing.
     fn choose(self, row: Row, place: usize) {
         self.line.step.set(Some((row, place)));
+        let most = COMES * self.bpm.get_untracked() / 60.0;
         let its = |work: &Option<Work>| {
             let known = self.line.known.get_untracked()?;
-            let steps = work.as_ref()?.steps(&known, row);
-            steps.get(place).map(|step| step.from)
+            let work = work.as_ref()?;
+            let steps = work.steps(&known, row);
+            let step = steps.get(place)?;
+            let stays = work.stays(step.item).unwrap_or(f64::INFINITY);
+            Some((step.from, seen(&steps, place, stays, most)))
         };
         if !self.line.playing.get_untracked()
-            && let Some(from) = self.desk.work.with_untracked(its)
+            && let Some((from, look)) = self.desk.work.with_untracked(its)
         {
             self.line.jump(from);
+            self.line.look.set(look);
         }
     }
 }
@@ -269,6 +290,7 @@ pub fn Course(desk: Desk, number: u16) -> impl IntoView {
                     when=move || there.get()
                     fallback=|| view! { <p class="remark">"Priebeh sa načítava…"</p> }
                 >
+                    <Wall board=board/>
                     <Playing board=board number=number/>
                     <div class="at-line">
                         <Now board=board/>
@@ -281,6 +303,30 @@ pub fn Course(desk: Desk, number: u16) -> impl IntoView {
                 </Show>
             </Show>
         </main>
+    }
+}
+
+/// What the LED wall shows where the line is.
+#[component]
+fn Wall(board: Board) -> impl IntoView {
+    let Board { desk, line, .. } = board;
+    let wall = desk.part(|work| work.song().event.wall);
+    let shape = move || {
+        let wall = wall.get();
+        format!("{} / {}", wall.width, wall.height)
+    };
+    view! {
+        <Show when=move || line.drawn.get()>
+            <div class="on-wall">
+                <canvas
+                    node_ref=line.canvas
+                    data-testid="wall-picture"
+                    aria-label="Obraz na LED stene"
+                    style:aspect-ratio=shape
+                    class:old=move || line.late.get()
+                ></canvas>
+            </div>
+        </Show>
     }
 }
 

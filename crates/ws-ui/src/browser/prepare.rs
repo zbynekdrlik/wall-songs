@@ -3,6 +3,7 @@
 
 mod course;
 mod sound;
+mod stretch;
 pub mod style;
 mod view;
 
@@ -23,8 +24,8 @@ use view::songs::SongsPage;
 use view::{Act, Desk, SongPage};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
-    RequestInit, Response,
+    AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, HtmlCanvasElement,
+    ImageBitmap, RequestInit, Response,
 };
 use ws_api::prepare::ideas::{Ideas, SILENT};
 use ws_api::prepare::takes::{LACK, Lack};
@@ -137,6 +138,7 @@ pub fn song(number: u16) {
         sound::play(desk, number);
         course::follow(desk, number);
         course::play(desk);
+        stretch::follow(desk, number);
         gallery(desk);
         Effect::new(move |_| draw(desk, film));
         view! { <SongPage number=number desk=desk act=act leave=leave/> }
@@ -356,9 +358,14 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 Side::Texts | Side::Look => {
                     let mut question = work.question(place, desk.behind.get())?;
                     question.take = desk.sound.take(&question);
+                    question.whole = desk.full.get();
                     Subject::Phrase(question.into())
                 }
-                Side::Backgrounds => Subject::Behind(number, work.alone(number)?),
+                Side::Backgrounds => {
+                    let whole = desk.full.get();
+                    let alone = work.alone(number)?;
+                    Subject::Behind(number, Alone { whole, ..alone })
+                }
                 Side::Course => return None,
             })
         })
@@ -615,29 +622,40 @@ fn draw(desk: Desk, film: StoredValue<Option<ImageBitmap>, LocalStorage>) {
     let (Some(canvas), sheet) = (desk.canvas.get(), desk.sheet.get()) else {
         return;
     };
-    let context = canvas.get_context("2d").ok().flatten();
-    let Some(context) = context.and_then(|c| c.dyn_into::<CanvasRenderingContext2d>().ok()) else {
-        return;
-    };
     let Some(sheet) = sheet else {
         let [width, height] = [canvas.width(), canvas.height()].map(f64::from);
-        return context.clear_rect(0.0, 0.0, width, height);
+        if let Some(context) = brush(&canvas) {
+            context.clear_rect(0.0, 0.0, width, height);
+        }
+        return;
     };
+    film.with_value(|film| {
+        if let Some(film) = film {
+            paint(&canvas, &sheet, time, film);
+        }
+    });
+}
+
+fn brush(canvas: &HtmlCanvasElement) -> Option<CanvasRenderingContext2d> {
+    let context = canvas.get_context("2d").ok().flatten()?;
+    context.dyn_into().ok()
+}
+
+/// Shows the picture of a second of a film.
+fn paint(canvas: &HtmlCanvasElement, sheet: &Sheet, second: f64, film: &ImageBitmap) {
+    let Some(context) = brush(canvas) else { return };
     if (canvas.width(), canvas.height()) != (sheet.width, sheet.height) {
         canvas.set_width(sheet.width);
         canvas.set_height(sheet.height);
     }
-    let (left, top) = sheet.picture(time);
+    let (left, top) = sheet.picture(second);
     let [left, top, width, height] = [left, top, sheet.width, sheet.height].map(f64::from);
-    film.with_value(|film| {
-        let Some(film) = film else { return };
-        let drawn = context.draw_image_with_image_bitmap_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
-            film, left, top, width, height, 0.0, 0.0, width, height,
-        );
-        if let Err(e) = drawn {
-            leptos::logging::error!("the picture cannot be shown: {e:?}");
-        }
-    });
+    let drawn = context.draw_image_with_image_bitmap_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+        film, left, top, width, height, 0.0, 0.0, width, height,
+    );
+    if let Err(e) = drawn {
+        leptos::logging::error!("the picture cannot be shown: {e:?}");
+    }
 }
 
 /// Moves the time as long as the film plays, and the line through the song.

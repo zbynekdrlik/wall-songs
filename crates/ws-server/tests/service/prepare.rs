@@ -221,10 +221,10 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
         film::HEIGHT,
         film::RATE,
     ];
-    assert_eq!(facts.map(|name| first.fact(name)), [13, 13, 480, 270, 25]);
+    assert_eq!(facts.map(|name| first.fact(name)), [13, 3, 480, 270, 25]);
     let longer = film(beats(&song.version, 1.5));
     let facts = [film::COUNT, film::COLUMNS];
-    assert_eq!(facts.map(|name| longer.fact(name)), [19, 16]);
+    assert_eq!(facts.map(|name| longer.fact(name)), [19, 4]);
     // The same phrase is the same film, and another text another one.
     let again = asked("/902/film?wait=true", beats(&song.version, 1.0));
     assert!(again.body == first.body);

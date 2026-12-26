@@ -69,6 +69,8 @@ pub struct Desk {
     /// Where the film is, in seconds.
     pub time: RwSignal<f64>,
     pub playing: RwSignal<bool>,
+    /// The film shows the whole picture, not only what the wall shows of it.
+    pub full: RwSignal<bool>,
     pub canvas: NodeRef<Canvas>,
     pub sound: Sound,
     pub drafts: Drafts,
@@ -93,6 +95,7 @@ impl Desk {
             waiting: RwSignal::new(false),
             time: RwSignal::new(0.0),
             playing: RwSignal::new(playing),
+            full: RwSignal::new(false),
             canvas: NodeRef::new(),
             sound: Sound::new(),
             drafts: Drafts::new(),
@@ -489,6 +492,13 @@ fn Film(desk: Desk) -> impl IntoView {
         (false, false) if texts() => "Bubon v ukážke je vymyslený.",
         (false, false) => "Prvé sekundy pozadia.",
     };
+    // A wall that shows the whole picture has no other one.
+    let is_cut = Memo::new(move |_| frame(wall.get()).is_some());
+    let turn = move |_| desk.full.update(|full| *full = !*full);
+    let other = move || match desk.full.get() {
+        true => "Len to, čo je na stene",
+        false => "Celý obraz",
+    };
     view! {
         <section class="film">
             <div class="picture">
@@ -498,7 +508,7 @@ fn Film(desk: Desk) -> impl IntoView {
                     style:aspect-ratio=shape
                     class:old=move || desk.waiting.get()
                 ></canvas>
-                <LedWall wall=wall/>
+                <Show when=move || desk.full.get()><LedWall wall=wall/></Show>
             </div>
             <div class="play">
                 <button
@@ -520,7 +530,12 @@ fn Film(desk: Desk) -> impl IntoView {
                 />
                 <output>{move || words::seconds(desk.time.get())}</output>
             </div>
-            <p class="remark" data-testid="film-state">{state}</p>
+            <div class="about-film">
+                <p class="remark" data-testid="film-state">{state}</p>
+                <Show when=move || is_cut.get()>
+                    <button data-testid="full" on:click=turn>{other}</button>
+                </Show>
+            </div>
             <Show when=texts><Places desk=desk/><Behind desk=desk/></Show>
             <Show when=move || desk.notes.with(|notes| !notes.is_empty())>
                 <p class="remark" data-testid="lack">{words::LETTERS_LACK}</p>

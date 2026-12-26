@@ -8,6 +8,7 @@ pub mod ideas;
 pub mod look;
 pub mod loops;
 pub mod songs;
+pub mod stretch;
 pub mod takes;
 pub mod timeline;
 pub mod words;

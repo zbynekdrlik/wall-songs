@@ -198,6 +198,18 @@ fn a_song_with_a_course_is_led_by_it() {
 }
 
 #[test]
+fn a_step_is_looked_at_when_its_text_has_come() {
+    let item = Item::End;
+    let steps = [4.0, 12.0, 16.0].map(|from| Step { from, item });
+    let at = |place, stays| seen(&steps, place, stays, 3.0);
+    let end = f64::INFINITY;
+    assert_eq!([at(0, end), at(2, end)], [Some(7.0), Some(19.0)]);
+    assert_eq!(at(1, end), Some(14.0), "half the way to the next one");
+    assert_eq!(at(0, 2.0), Some(5.0), "or to where it ends by itself");
+    assert_eq!(at(3, end), None);
+}
+
+#[test]
 fn a_step_cannot_pass_the_ones_beside_it() {
     let item = Item::End;
     let steps = [4.0, 12.0, 16.0].map(|from| Step { from, item });

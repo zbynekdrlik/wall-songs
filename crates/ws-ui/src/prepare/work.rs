@@ -166,6 +166,7 @@ impl Work {
             number: phrase.number,
             behind: behind.map(|one| one.loops.clone()).unwrap_or_default(),
             take: None,
+            whole: false,
         })
     }
 
@@ -348,6 +349,7 @@ impl Work {
             loops: self.background(number)?.loops.clone(),
             bpm: self.song().bpm,
             colours: self.colours(),
+            whole: false,
         })
     }
 
@@ -1003,6 +1005,7 @@ mod tests {
             loops: vec![lit("Neon.mov", Over::Add, 0.5)],
             bpm: work.song().bpm,
             colours: work.colours(),
+            whole: false,
         };
         assert_eq!(work.alone(3), Some(expected));
         assert_eq!(work.alone(9), None);

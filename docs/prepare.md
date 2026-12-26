@@ -7,7 +7,7 @@ An AI writes the songs; the page `/prepare` is for the last touch by a person. N
 | Part | What it does |
 |---|---|
 | Phrases | Both tracks by their numbers, with the length and the motions. A tap chooses one; those of the second track stand further to the right |
-| Film | The chosen phrase drawn by the same engine as the wall, 25 small pictures a second, 10 seconds at most, again and again. It moves by the sound of the song when there is a [recording](#the-sound-of-a-phrase) of it, else by a made-up drum |
+| Film | The chosen phrase drawn by the same engine as the wall, 25 small pictures a second, 10 seconds at most, again and again. It has only what the LED wall shows; `Celý obraz` shows the whole picture, dark where the wall ends. It moves by the sound of the song when there is a [recording](#the-sound-of-a-phrase) of it, else by a made-up drum |
 | Text | The words of the phrase |
 | Timeline | One block for each motion, in beats. The red line is where the film is, the yellow one is the end of the phrase |
 
@@ -74,7 +74,7 @@ It answers `the key is kept`; then delete `key.txt`. The key is sealed in `tls\a
 
 Each property says which songs have their own. `Rovnaké vo všetkých skladbách` gives them the one of the event, in every phrase. The song files are not touched: turned off again, every song looks as before. A font says which characters of the songs it cannot write.
 
-`LED stena`, the last row, is the size of the LED wall in its own points. Every text that has arrived fits into what the wall shows, in every song, so for another wall only these two numbers change. The pictures here and the film on the page of a song are dark where the wall ends.
+`LED stena`, the last row, is the size of the LED wall in its own points. Every text that has arrived fits into what the wall shows, in every song, so for another wall only these two numbers change. The pictures here are dark where the wall ends. On the page of a song the film and the song on its timeline are only the part that the wall shows.
 
 ## The look of one song
 
@@ -92,6 +92,10 @@ The `Skok` of a loop is how much larger it gets at a hit of the bass drum (`puls
 ## The course of the whole song
 
 `Priebeh` on the page of a song shows all of it from left to right: the verses and choruses as AbleSet has them, how loud the band was, and in rows below when each background and each text begins. Texts of both tracks are one row, because on the wall they take turns too; a song with its second texts small below (`second_place = "below"`) has another row for those. `Prehrať` plays the song as the hall heard it the last time, and a line goes along with it; above the rows stand the text and the background that are on there.
+
+On top is the song itself, as the LED wall shows it at the line: the texts over their background, in the shape of the wall, with every change that is not saved yet. A tap on a text shows it when it has come, a second and a half later at most. While the song plays the picture goes by the sound and never holds it up: on a slow line pictures are left out, and the last one stays, paler. So whoever is not in the hall sees and hears the song from anywhere the page opens. Three seconds have about 600 kB, so a line of 2 Mbit/s is enough.
+
+One thing differs from the hall: a loop of a background goes by the second of the song here, so that a place looks the same whenever somebody goes there. On the wall it goes on from where it was left the last time.
 
 As long as the song has no course of its own, the rows show what the notes of Ableton began the last time. The first change on this side writes that down as the [course](songs.md#the-course-of-a-song) of the song, and from then on the wall goes by it, not by the notes. Texts and backgrounds are apart: whoever moves a text leaves the backgrounds to the notes. The way back is `Vrátiť na noty` under the rows.
 
@@ -126,6 +130,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>` | Begins a song of the event with its slides, `{"from":"slides"}`; the answer is the song. 409 when it has phrases already |
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
+| `POST /api/prepare/songs/<number>/stretch` | The song as the wall would show it from a `beat` on, `count` pictures (1 to 100, 25 a second) on one sheet like a film, led by the course that is in the question or saved. With `zero`, the name of a time that the song was played (`course` below), it goes in the tempo of that time, with its notes where the song has no course, and with its sound; without one it goes in its own tempo with a made-up drum. 204 when somebody has asked for a film meanwhile |
 | `GET /api/prepare/songs/<number>/takes` | The places of every phrase of the saved song in the newest recording: the moment `at` in microseconds since 1970, the `second` of the song, how much `faster` than the file it was played, and whether it lies in a `passage`; or the `lack`. With `?before=true` for the version before |
 | `GET /api/prepare/songs/<number>/course` | What is known of the whole song: its `passages` from AbleSet, and as `heard` the newest time it was played, with the `zero` that names it, the `course` its notes gave, the `parts` of the song of which the notes are known and the `wave` of its loudness |
 | `GET /api/prepare/songs/<number>/heard?zero=…` | What the hall heard that time, the whole song as one WAV file. A player can ask for any part of it (`Range`) |
@@ -140,12 +145,16 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `PUT /api/prepare/style` | Saves the style |
 | `GET /api/prepare/fonts/<file>` | A font as it is |
 
+A film has only what the LED wall shows. With `whole` in the question it has the whole picture.
+
 A question for a film names a place with `take`, the `at` of it. Without one the drum is made up; when the place cannot be heard it is made up as well, and the header `x-sound-lack` has the reason. For the sound the same is an answer 422 with that header.
 
 Without drafts the answer is 424, and the header `x-ai-silent` has the reason: `key` (there is none, or it does not count), `credit`, `busy` (too many questions, or somebody else waits for drafts), `away`, or `nothing` that the song could use. Whether there is an AI at all is `ideas` of the song.
 
 The types are in `crates/ws-api/src/prepare.rs` and in `prepare/takes.rs` and `prepare/ideas.rs` beside it. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` that says what it was: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`. The body has to be `application/json`, so a page of a stranger cannot send it.
 
-There is one film at a time for the whole service: a newer question ends the one before, which is answered with 204. With `?wait=true` it ends nothing and comes after the film that is being drawn; the page asks like that after a 204, so that two people do not end the films of each other for ever. The graphics card gets one small picture at a time, so the wall waits for one of them at most. Opening the card would hold up the wall for 40 to 70 ms; so wall-songs opens it for these pictures at once after the start (`a card is open for pictures` in the log, twice). The service logs `a film was drawn` with `drawn_ms`, the time with the card, and `took_ms`, all of it. Whether the wall noticed is in `/api/status`: `engine.late` and `output.long_gaps` must not grow while films are drawn.
+There is one film at a time for the whole service: a newer question ends the one before, which is answered with 204. With `?wait=true` it ends nothing and comes after the film that is being drawn; the page asks like that after a 204, so that two people do not end the films of each other for ever. The graphics card gets one small picture at a time, so the wall waits for one of them at most. Opening the card would hold up the wall for 40 to 70 ms; so wall-songs opens it for these pictures at once after the start (`a card is open for pictures` in the log, for each of the sizes). The service logs `a film was drawn` with `drawn_ms`, the time with the card, and `took_ms`, all of it. Whether the wall noticed is in `/api/status`: `engine.late` and `output.long_gaps` must not grow while films are drawn.
 
 For a film with the real sound the service reads only that piece of the recording, and of the channels that drive the motions a minute before it as well, because the hearing gets used to how loud the band is. It logs `a piece of a recording was heard` with `took_ms` and keeps the last one, so another motion at the same place costs nothing more. All of that happens beside the drawing of the wall and before the card is taken.
+
+A stretch of a song waits for its turn like a question with `?wait=true`, and ends when whoever asked has gone to another place. The letters of the song and the sound of its whole recording are kept for the next stretch, so only the first one takes longer. `a stretch of a song was drawn` in the log says how long it took and how many `bytes` it has.

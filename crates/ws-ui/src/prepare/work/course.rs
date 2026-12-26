@@ -64,6 +64,14 @@ pub fn on(steps: &[Step], beat: f64) -> Option<usize> {
         .checked_sub(1)
 }
 
+/// The beat where a step is seen as it stays: its texts need a moment to come. `most` is how
+/// many beats they get for it, and a short step has only its first half for that.
+pub fn seen(steps: &[Step], place: usize, stays: f64, most: f64) -> Option<f64> {
+    let from = steps.get(place)?.from;
+    let next = steps.get(place + 1).map_or(f64::INFINITY, |next| next.from);
+    Some(from + ((next - from).min(stays) / 2.0).min(most))
+}
+
 /// The steps after one of them was dragged to a beat. It cannot pass the ones beside it.
 pub fn dragged(steps: &[Step], row: Row, place: usize, to: f64) -> Vec<Step> {
     let mut steps = steps.to_vec();

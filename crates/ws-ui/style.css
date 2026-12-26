@@ -180,6 +180,7 @@ a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px soli
 body:has(.desk) { padding-bottom: 110px; }
 /* What the bar at the bottom covers is not in sight. */
 html:has(.desk) { scroll-padding: 20px 0 100px; }
+html:has(.on-wall) { scroll-padding-top: calc(36vh + 20px); }
 .desk[inert] { opacity: 0.6; }
 .desk .line { grid-template-columns: 32px 1fr; }
 .desk .line .number { color: var(--quiet); }
@@ -189,6 +190,14 @@ html:has(.desk) { scroll-padding: 20px 0 100px; }
 .film { margin: 16px 0 0; min-width: 0; }
 .film canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: #05060a; }
 .film canvas.old { opacity: 0.55; }
+.about-film { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.about-film .remark { flex: 1 1 auto; margin: 0; }
+.about-film button { flex: 0 0 auto; min-height: 44px; }
+/* The song as the LED wall shows it, in sight while somebody goes along its timeline. */
+.on-wall { position: sticky; top: 0; z-index: 4; margin: 12px 0 0; padding: 4px 0; background: var(--page); }
+.on-wall canvas { display: block; width: 100%; max-height: 36vh; object-fit: contain; border-radius: 6px; background: #05060a; }
+/* A moment without the picture of the place is nothing to look at. */
+.on-wall canvas.old { opacity: 0.55; transition: opacity 0.2s 0.4s; }
 /* What the LED wall shows of a picture; the rest of the picture is dark. */
 .picture, .poster { position: relative; overflow: hidden; border-radius: 6px; }
 .led { position: absolute; pointer-events: none; outline: 1px solid rgb(255 255 255 / 0.45); box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.6); }
