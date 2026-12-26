@@ -392,6 +392,15 @@ impl Work {
         }
     }
 
+    /// How much larger a loop is at a hit of the bass drum. A drawing answers the drums by itself.
+    pub fn jolt(&mut self, number: u16, place: usize, pulse: f32) {
+        if let Some(lit) = self.loops(number).and_then(|loops| loops.get_mut(place))
+            && matches!(lit.what, What::File(_))
+        {
+            lit.pulse = pulse;
+        }
+    }
+
     /// Takes a light away; a background without one goes as a whole.
     pub fn take_down(&mut self, number: u16, place: usize) {
         if let Some(loops) = self.loops(number)
@@ -952,6 +961,12 @@ mod tests {
         // It answers the drums by itself, and the service refuses a jump of it.
         work.hang(3, Some(0), What::Live("rays".into()));
         assert_eq!(jump(&work), 0.0);
+        work.jolt(3, 0, 0.2);
+        assert_eq!(jump(&work), 0.0);
+        work.hang(3, Some(0), file("Fire.mov"));
+        work.jolt(3, 0, 0.2);
+        assert_eq!(jump(&work), 0.2);
+        assert_eq!(work.draft().backgrounds.unwrap()[1].loops[0].pulse, 0.2);
     }
 
     #[test]

@@ -120,6 +120,12 @@ test("a background is chosen by looking, seen behind the text and saved", async 
   await page.getByTestId("close-gallery").click();
   await expect(page.getByTestId("gallery")).toHaveCount(0);
 
+  // The lower loop jumps with the bass drum.
+  const jolt = layers(page).first().getByTestId("jolt");
+  await expect(jolt).toHaveValue("0");
+  await jolt.fill("0.06");
+  await expect(layers(page).first()).toContainText("6 %");
+
   // Behind the text.
   await side(page, "Texty").click();
   await shows(page, [0, 0, 0]);
@@ -139,7 +145,7 @@ test("a background is chosen by looking, seen behind the text and saved", async 
   const file = idle.read("songs/900.toml");
   // The remark stays, and the texts are as they were.
   expect(file).toContain('# Calm, for the verses.\n[[background]]\nnumber = 1\n');
-  expect(file).toContain('{ file = "Fire - Fast.png" }');
+  expect(file).toContain('{ file = "Fire - Fast.png", pulse = 0.06 }');
   expect(file).toMatch(/\{ file = "Dust - Subtle.png", over = "screen"(, strength = 1(\.0)?)? \}/);
   expect(file).toMatch(/\[\[background\]\]\nnumber = 2\nloops = \[\s*\{ file = "Snow - Slow.png" \}/);
   expect(file.split("[[background]]")[0]).toBe(SONG.split("[[background]]")[0]);
@@ -185,6 +191,8 @@ test("a drawing is chosen like a loop, in the colours of the song", async ({ pag
   await aurora.click();
   await expect(aurora).toHaveAttribute("aria-pressed", "true");
   await expect(layers(page).first()).toContainText("Polárna žiara");
+  // It answers the drums by itself.
+  await expect(page.getByTestId("jolt")).toHaveCount(0);
   await expect(page.getByTestId("backgrounds").getByRole("button")).toHaveText(/^1Polárna žiara1 obraz/);
 
   // The colours of the song come into the drawing.

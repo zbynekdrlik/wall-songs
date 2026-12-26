@@ -254,6 +254,12 @@ mod tests {
     }
 
     #[test]
+    fn it_is_said_who_leads() {
+        assert!(led("Pozadia", true).starts_with("Pozadia idú podľa tejto osi"));
+        assert!(led("Texty", false).starts_with("Texty idú podľa nôt z Abletonu."));
+    }
+
+    #[test]
     fn a_length_is_said_as_a_person_says_it() {
         let said = [1.0, 2.0, 4.0, 5.0, 16.0, 4.5, 0.25, 1.999_9, 21.0, 0.0].map(beats);
         let expected = [

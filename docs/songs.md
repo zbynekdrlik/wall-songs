@@ -42,6 +42,38 @@ motion = ["slam", "punch", "leave"]
 
 A slide of Presenter with the words of a phrase then moves and looks as that phrase does; case, punctuation and line breaks do not matter. What the phrase says of single words and letters (`only`) counts only while they stand in the same places on the slide, so that no other word does it. The text itself and its lines are those of the slide, and it stays as long as the slide; `beats` is only for pictures of the phrase alone. A slide that no phrase has gets the type of animation. Of two phrases with the same words the first one counts, and there is no `[[second]]`.
 
+### The course of a song
+
+A song can say itself when each phrase and each background begins, instead of waiting for the notes:
+
+```toml
+number = 900
+title = "Narodil sa Kristus Pán"
+bpm = 120
+
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+
+[[main]]
+number = 2
+text = "Radujme sa!"
+
+[[background]]
+number = 1
+loops = [{ live = "waves" }]
+
+[course]
+main = [[0, 1], [15.5, 2], [32, 1], [48, 0]]    # at beat 0 phrase 1, at beat 15.5 phrase 2
+background = [[0, 1]]
+```
+
+- The beats are those of the line in AbleSet, as in a passage below, and go up in each of the three lists, `main`, `second` and `background`. The number 0 takes away the text of that track; a background is only followed by another one.
+- The place in AbleSet leads such a song. When the band goes back to the chorus, what stands there in the course is on again. Notes of Ableton for its phrases do nothing then. When AbleSet does not say where it is, the notes lead as without a course, so leave them in Ableton.
+- The texts, `main` and `second` together, and the backgrounds are led one apart from the other: a course with only `main` leaves the backgrounds to the notes.
+- A song led by the slides (`led_by = "presenter"`) can have no course.
+- A person sets it by ear on the side [`Priebeh`](prepare.md#the-course-of-the-whole-song) of the page.
+
 ### The same phrase in a loud and in a quiet part
 
 Ableton starts the same phrase in the last chorus with the whole band and again when only a guitar is left. What hits right the first time is wrong the second time. A passage says how its phrases move instead:

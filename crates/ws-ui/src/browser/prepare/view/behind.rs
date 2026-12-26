@@ -15,6 +15,9 @@ use ws_model::Drawing;
 /// So many loops are in the gallery at first, and so many come with each step.
 const PAGE: usize = 60;
 
+/// A loop that is larger than this at a hit is no background any more. The song file may have more.
+const JOLT: f32 = 0.2;
+
 /// What the gallery is open for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choosing {
@@ -168,6 +171,8 @@ fn Layer(desk: Desk, place: usize) -> impl IntoView {
     let lit = Memo::new(move |_| loops.with(|loops| loops.get(place).cloned()));
     let what = Memo::new(move |_| lit.get().map(|lit| lit.what).unwrap_or_default());
     let strength = move || lit.get().map_or(1.0, |lit| lit.strength);
+    let pulse = move || lit.get().map_or(0.0, |lit| lit.pulse);
+    let is_file = Memo::new(move |_| matches!(what.get(), What::File(_)));
     // Nobody knows yet what is in the folders, or the file is not among them.
     let lack = move || {
         let What::File(file) = what.get() else {
@@ -188,6 +193,12 @@ fn Layer(desk: Desk, place: usize) -> impl IntoView {
         if let Ok(strength) = event_target_value(&event).parse() {
             let number = desk.number.get_untracked();
             desk.edit(|work| work.dim(number, place, strength));
+        }
+    };
+    let jolt = move |event: Event| {
+        if let Ok(pulse) = event_target_value(&event).parse() {
+            let number = desk.number.get_untracked();
+            desk.edit(|work| work.jolt(number, place, pulse));
         }
     };
     let away = move |_| {
@@ -217,6 +228,21 @@ fn Layer(desk: Desk, place: usize) -> impl IntoView {
                     />
                     <output>{move || format!("{:.0} %", strength() * 100.0)}</output>
                 </label>
+                <Show when=move || is_file.get()>
+                    <label class="strength" title="O koľko obraz narastie pri údere veľkého bubna">
+                        "Skok"
+                        <input
+                            type="range"
+                            data-testid="jolt"
+                            min="0"
+                            max=move || pulse().max(JOLT)
+                            step="0.01"
+                            prop:value=move || pulse().to_string()
+                            on:input=jolt
+                        />
+                        <output>{move || format!("{:.0} %", pulse() * 100.0)}</output>
+                    </label>
+                </Show>
                 <div class="switches">
                     <button
                         data-testid="another-loop"

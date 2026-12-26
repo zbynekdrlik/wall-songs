@@ -49,7 +49,7 @@ With an AI turned on (below), `Ako to má pôsobiť?` stands beside the film. A 
 
 A wish after a draft was taken goes on from it: `Pokojnejšie`, look, and `Pokojnejšie` once more. The draft that is on the page stays the first of the new ones, and `Pôvodné` leads back before all of them. Only a new background is another one each time.
 
-The same stands on all three sides of the page, and each of them changes only what it is for:
+The same stands on three sides of the page, and each of them changes only what it is for:
 
 - `Texty`: the motions of the phrase or of the whole song, how strong and how fast they are and when they begin. A phrase that can be changed only in the file stays out of a draft.
 - `Vzhľad`: the font, size, colours and light of the letters in the whole song. What the event holds the same in all songs is not asked for, and what a draft has as the event has it stays with the event.
@@ -87,6 +87,25 @@ Each property says which songs have their own. `Rovnaké vo všetkých skladbác
 
 `Pozadia` on the page of a song has what is behind its texts: each background by its number, as Ableton starts it. `Vymeniť` opens the gallery; a tap puts a picture into the background and the film shows it. First come the drawings (`Kreslené naživo`), in the colours of the song: on the wall they move with the band, in the film of the background alone with a made-up drummer. Then come the loops and photos in the folders, found by name, pace and colour. Up to four lie over each other, each as strong as its `Sila`.
 
+The `Skok` of a loop is how much larger it gets at a hit of the bass drum (`pulse`), so that the words can stay still. A drawing has none, it answers the drums by itself.
+
+## The course of the whole song
+
+`Priebeh` on the page of a song shows all of it from left to right: the verses and choruses as AbleSet has them, how loud the band was, and in rows below when each background and each text begins. `Prehrať` plays the song as the hall heard it the last time, and a line goes along with it; above the rows stand the text and the background that are on there.
+
+As long as the song has no course of its own, the rows show what the notes of Ableton began the last time. The first change on this side writes that down as the [course](songs.md#the-course-of-a-song) of the song, and from then on the wall goes by it, not by the notes. Texts and backgrounds are apart: whoever moves a text leaves the backgrounds to the notes. The way back is `Vrátiť na noty` under the rows.
+
+| | |
+|---|---|
+| A tap on a step | The line goes there, and what is chosen can be changed below |
+| Its beginning, dragged | It begins somewhere else, in quarters of a beat, never past its neighbours |
+| `Skôr`, `Neskôr` | The same by a quarter of a beat |
+| `Začať teraz` | The chosen step begins where the line is. While the song plays the next one is chosen after it, so whoever sings along taps once for each text |
+| `+ Text na čiaru`, `+ Pozadie na čiaru` | Something new begins where the line is |
+| `Odobrať` | The step is gone, and what was before it goes on |
+
+A phrase or background that is taken out of the song goes out of its course as well. Without a recording of the song the line goes in its tempo, silently. When the song was not played in the last 30 days and has no course, the rows are empty and are filled by hand.
+
 ## Saving
 
 After every change the film is drawn again, but only `Uložiť` writes the file, and the wall has the change within seconds, also while the song is on.
@@ -106,6 +125,8 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
 | `GET /api/prepare/songs/<number>/takes` | The places of every phrase of the saved song in the newest recording: the moment `at` in microseconds since 1970, the `second` of the song, how much `faster` than the file it was played, and whether it lies in a `passage`; or the `lack`. With `?before=true` for the version before |
+| `GET /api/prepare/songs/<number>/course` | What is known of the whole song: its `passages` from AbleSet, and as `heard` the newest time it was played, with the `zero` that names it, the `course` its notes gave and the `wave` of its loudness |
+| `GET /api/prepare/songs/<number>/heard?zero=…` | What the hall heard that time, the whole song as one WAV file. A player can ask for any part of it (`Range`) |
 | `POST /api/prepare/songs/<number>/sound` | What the hall heard in the seconds of the film, as a WAV file: 16 bits, 48 000 samples a second, two channels, 2 MB at most. The question is that of the film and has to name a place |
 | `POST /api/prepare/songs/<number>/ideas` | Drafts by an AI: `words` with the wish, what it is `about`, and the changes that are not saved. `about` is `{"phrases":[["main",3]]}` with none for the whole song, `"look"`, or `{"background":2}` with `null` for a new one. Each of the `ideas` has a `name`, a sentence `why`, and what is `made`: `motions` as changes, a `look`, or a `background` as its loops |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |

@@ -28,7 +28,7 @@ fn every_example_can_be_read() {
         .partition(|text| text.contains("\neverywhere = "));
     let (themes, songs): (Vec<&str>, Vec<&str>) =
         examples.iter().partition(|text| text.starts_with("[wall]"));
-    assert_eq!((songs.len(), themes.len(), held.len()), (6, 1, 1));
+    assert_eq!((songs.len(), themes.len(), held.len()), (7, 1, 1));
     for example in held {
         // The style itself is not in the example.
         let style = &THEME[THEME.find("[style]").unwrap()..];
