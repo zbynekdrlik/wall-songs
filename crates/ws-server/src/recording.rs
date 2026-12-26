@@ -349,11 +349,12 @@ pub fn kept(root: &Path, from: SystemTime, to: SystemTime) -> Kept {
     let mut now = Some(day(from));
     while let Some(day) = now.filter(|now| *now <= day(to)) {
         let file = root.join("logs").join(format!("notes.{day}.txt"));
-        let text = crate::files::read_text(&file).unwrap_or_else(|e| {
+        let bytes = crate::files::read(&file).unwrap_or_else(|e| {
             warn!(file = %file.display(), error = %e, "what was on is not known");
             None
         });
-        for line in text.unwrap_or_default().lines() {
+        // The last letter can be cut too.
+        for line in String::from_utf8_lossy(&bytes.unwrap_or_default()).lines() {
             if line == START {
                 kept.starts.push(kept.list.len());
             }
