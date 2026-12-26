@@ -6,6 +6,7 @@
 //! from outside leads out of the folder `songs`. A change has to say that it is JSON, which no
 //! other web site can do from the browser of somebody here.
 
+mod heard;
 mod ideas;
 pub mod looks;
 
@@ -31,7 +32,7 @@ use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::info;
-use ws_api::prepare::course::{self, Known, Listen};
+use ws_api::prepare::course::{self, Known};
 use ws_api::prepare::ideas::{SILENT, Silent};
 use ws_api::prepare::takes::{LACK, Lack, Takes};
 use ws_api::prepare::{
@@ -132,7 +133,7 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
         .route("/api/prepare/songs/{number}/takes", get(takes))
         .route("/api/prepare/songs/{number}/sound", post(sound))
         .route("/api/prepare/songs/{number}/course", get(course))
-        .route("/api/prepare/songs/{number}/listen", post(listen))
+        .route("/api/prepare/songs/{number}/heard", get(heard::heard))
         .route("/api/prepare/songs/{number}/ideas", post(ideas::ideas))
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
@@ -287,21 +288,6 @@ async fn course(
     });
     let heard = heard.await?;
     Ok(Json(Known { passages, heard }))
-}
-
-/// What the hall heard from a beat of the song on. Like [`sound`] it is only for this page.
-async fn listen(
-    State(shared): State<Shared>,
-    Path(number): Path<u16>,
-    Json(wanted): Json<Listen>,
-) -> Result<Response, Refused> {
-    let wav = work(shared.bench, move |bench| {
-        let library = bench.open()?.1;
-        let song = parse(&saved(bench, &library, number)?)?;
-        let wav = bench.takes().listen(&song, &wanted);
-        wav.map_err(Refused::Unheard)
-    });
-    Ok(wave(wav.await?))
 }
 
 /// What the hall heard in the time of the film that the same question gives. It is the sound of

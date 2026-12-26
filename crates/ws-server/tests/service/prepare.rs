@@ -2,7 +2,7 @@
 
 use super::*;
 use ws_api::Readiness;
-use ws_api::prepare::course::{Course, Known, Listen};
+use ws_api::prepare::course::{Course, Known};
 use ws_api::prepare::takes::{LACK, Lack, Take, Takes};
 use ws_api::prepare::{
     Change, Draft, ELSEWHERE, EventStyle, Kind, Looked, Poster, Posters, Question, Song, Songs,
@@ -394,20 +394,31 @@ fn a_song_gets_the_course_in_which_it_was_played() {
     assert_eq!(heard.course.main, [(2.0, 1), (10.0, 2)]);
     assert!(heard.wave.contains(&255));
 
-    let listen = |beat: f64| {
-        let wanted = Listen {
-            zero: heard.zero,
-            beat,
-            seconds: 2.0,
-        };
-        ask(&service, "POST", "/902/listen", JSON, &json(&wanted))
+    // A player gets all of it, or goes on from a place in it.
+    let sound = |zero: u64, range: &str| {
+        let more = format!("{JSON}{range}");
+        let path = format!("/902/heard?zero={zero}");
+        ask(&service, "GET", &path, &more, "")
     };
-    let sound = listen(4.0);
-    assert!(sound.is(200), "{} {}", sound.head, sound.text());
-    assert!(sound.head.contains("content-type: audio/wav"));
-    let wav = hound::WavReader::new(&*sound.body).unwrap();
-    assert_eq!(wav.duration(), 96_000);
-    assert!(listen(14.0).is(422));
+    let whole = sound(heard.zero, "");
+    assert!(whole.is(200), "{} {}", whole.head, whole.text());
+    assert!(whole.head.contains("content-type: audio/wav"));
+    let only_here = "cross-origin-resource-policy: same-origin";
+    assert!(whole.head.contains(only_here), "{}", whole.head);
+    let wav = hound::WavReader::new(&*whole.body).unwrap();
+    assert_eq!(wav.duration(), 312_000, "6.5 seconds");
+    let size = whole.body.len();
+    assert_eq!(whole.fact("content-length") as usize, size);
+    let later = sound(heard.zero, "\r\nRange: bytes=700001-");
+    assert!(later.is(206), "{}", later.head);
+    let range = format!("content-range: bytes 700001-{}/{size}", size - 1);
+    assert!(later.head.contains(&range), "{}", later.head);
+    assert!(later.body == whole.body[700_001..]);
+    let few = sound(heard.zero, "\r\nRange: bytes=44-47");
+    assert!(few.is(206) && few.body == whole.body[44..48]);
+    let behind = sound(heard.zero, "\r\nRange: bytes=9000000-");
+    assert!(behind.is(416), "{}", behind.head);
+    assert!(sound(heard.zero + 1, "").is(422));
 
     // It is taken over, a text is moved, and the file has it.
     let course = Course {
@@ -480,14 +491,12 @@ fn what_is_no_change_of_a_song_is_refused() {
     let song: Song = get(&service, "/902").read();
     let good = json(&beats(&song.version, 6.0));
     let asked = json(&question(beats(&song.version, 6.0)));
-    let listen = json(&Listen::default());
     // A page of a stranger can send a text, but not say that it is JSON.
     for (method, path, body) in [
         ("PUT", "/902", &good),
         ("POST", "/902/look", &asked),
         ("POST", "/902/film", &asked),
         ("POST", "/902/sound", &asked),
-        ("POST", "/902/listen", &listen),
     ] {
         let stranger = ask(&service, method, path, "text/plain", body);
         assert!(stranger.is(415), "{path}: {}", stranger.head);

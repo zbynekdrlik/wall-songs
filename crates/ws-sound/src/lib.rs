@@ -13,8 +13,10 @@ mod excerpt;
 mod filter;
 mod pieces;
 mod recorded;
+mod whole;
 
 pub use ear::{Ear, later};
 pub use excerpt::Excerpt;
 pub use pieces::{Cut, loudness, seconds};
 pub use recorded::Recorded;
+pub use whole::Whole;

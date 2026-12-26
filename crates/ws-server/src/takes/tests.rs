@@ -454,42 +454,25 @@ fn without_a_recording_the_notes_alone_tell_the_course() {
     let heard = site.bench.takes().course(&site.song()).unwrap();
     assert_eq!(steps_of(&heard.course), (vec![(10.0, 1)], vec![]));
     assert!(heard.wave.is_empty());
-    let wanted = api::Listen {
-        zero: heard.zero,
-        beat: 0.0,
-        seconds: 1.0,
-    };
-    let refused = site.bench.takes().listen(&site.song(), &wanted);
-    assert_eq!(refused.unwrap_err(), Lack::Song);
+    let sound = site.bench.takes().heard(&site.song(), heard.zero);
+    assert_eq!(sound.err(), Some(Lack::Song));
 }
 
 #[test]
-fn a_song_is_heard_from_any_beat_on() {
-    let site = Site::new("listen");
+fn a_song_is_heard_from_its_beginning_to_its_end() {
+    let site = Site::new("heard");
     site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
     site.record("22T18-00-00.000000", 20);
     let zero = micros(at(2.0));
-    let listen = |zero, beat, seconds| {
-        let wanted = api::Listen {
-            zero,
-            beat,
-            seconds,
-        };
-        site.bench.takes().listen(&site.song(), &wanted)
-    };
-    let near = |wav: &[f32], second: usize, wanted: usize| {
-        let sample = wav[second * 48_000 + 24_000];
-        assert!((sample - loud(wanted)).abs() < 1e-3, "{sample}");
-    };
-    // Beat 10 is five seconds after beat 0.
-    let wav = left(&listen(zero, 10.0, 2.0).unwrap());
-    assert_eq!(wav.len(), 2 * 48_000);
-    near(&wav, 0, 7);
-    near(&wav, 1, 8);
-    // Not further than the song was played, and not before.
-    assert_eq!(left(&listen(zero, 26.0, 9.0).unwrap()).len(), 2 * 48_000);
-    let whole = left(&listen(zero, -5.0, 900.0).unwrap()).len() as f64 / 48_000.0;
-    assert!((whole - 14.8).abs() < 0.01, "{whole}");
-    assert_eq!(listen(zero, 30.0, 1.0).unwrap_err(), Lack::End);
-    assert_eq!(listen(zero + 1, 10.0, 1.0).unwrap_err(), Lack::Song);
+    let heard = |zero| site.bench.takes().heard(&site.song(), zero);
+    let whole = heard(zero).ok().unwrap();
+    let wav = left(&whole.bytes(0..whole.size()).unwrap());
+    // From 2.2 to 17 seconds.
+    assert!(wav.len().abs_diff(710_400) <= 1, "{}", wav.len());
+    for second in 3..17 {
+        let sample = wav[((second as f64 + 0.5 - 2.2) * 48_000.0) as usize];
+        assert!((sample - loud(second)).abs() < 1e-3, "{second}: {sample}");
+    }
+    // It is played again: the page asks for a time that is not the newest any more.
+    assert_eq!(heard(zero + 1).err(), Some(Lack::Song));
 }

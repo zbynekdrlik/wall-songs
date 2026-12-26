@@ -40,7 +40,9 @@ pub struct Passage {
 /// The newest time that the song was played as a whole, or as much of it as there is.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Heard {
-    /// The moment of beat 0, in microseconds since 1970.
+    /// The moment of beat 0, in microseconds since 1970. It names this time for
+    /// `GET /api/prepare/songs/<number>/heard?zero=<zero>`: what the hall heard from `from` to
+    /// `to`, as a WAV file in which a player can jump.
     pub zero: u64,
     /// Beats a minute, as it was played.
     pub bpm: f64,
@@ -52,20 +54,6 @@ pub struct Heard {
     /// How loud the hall was from `from` to `to`, in equal parts from 0 to 255. Empty without a
     /// recording.
     pub wave: Vec<u8>,
-}
-
-/// The most seconds of one [`Listen`].
-pub const PIECE: f64 = 20.0;
-
-/// `POST /api/prepare/songs/<number>/listen`: what the hall heard from a beat of [`Heard`] on, as
-/// a WAV file like that of a film.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Listen {
-    /// The [`Heard::zero`] that the page knows: the song may have been played again since.
-    pub zero: u64,
-    pub beat: f64,
-    /// At most [`PIECE`].
-    pub seconds: f64,
 }
 
 #[cfg(test)]

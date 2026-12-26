@@ -28,7 +28,7 @@ use ws_api::prepare::course as api;
 use ws_api::prepare::takes::{Lack, Take, Taken, Takes as Told};
 use ws_engine::SHUTTER;
 use ws_model::{Course, Phrase, Song, Step, Track};
-use ws_sound::{Excerpt, Recorded, loudness};
+use ws_sound::{Excerpt, Recorded, Whole, loudness};
 
 /// So much before a phrase is heard as well: the hearing gets used to how loud the band is, and
 /// the mood of the song comes from what was before.
@@ -119,24 +119,14 @@ impl Takes {
         })
     }
 
-    /// What the hall heard from a beat of the song on, as a WAV file.
-    pub fn listen(&self, song: &Song, wanted: &api::Listen) -> Result<Vec<u8>, Lack> {
+    /// What the hall heard of the song that time, from its beginning to its end. `zero` says which
+    /// time the page means: the song may have been played again since.
+    pub fn heard(&self, song: &Song, zero: u64) -> Result<Whole, Lack> {
         let (run, tape) = self.run(song).ok_or(Lack::Song)?;
-        let tape = tape.filter(|_| micros(run.zero) == wanted.zero);
+        let tape = tape.filter(|_| micros(run.zero) == zero);
         let tape = tape.ok_or(Lack::Song)?;
-        let from = wanted.beat.clamp(run.from, run.to);
-        let from = seconds_of(&tape, run.moment(from));
-        let to = seconds_of(&tape, run.moment(run.to));
-        let seconds = wanted.seconds.clamp(0.0, api::PIECE);
-        let cuts = tape.cuts(Side::Hall, from, to.min(from + seconds));
-        if cuts.is_empty() {
-            return Err(Lack::End);
-        }
-        let wav = Excerpt::read(&cuts).and_then(|heard| heard.wav(seconds));
-        wav.map_err(|why| {
-            warn!(song = song.number, why, "a recording cannot be heard");
-            Lack::Files
-        })
+        let [from, to] = [run.from, run.to].map(|beat| seconds_of(&tape, run.moment(beat)));
+        Ok(Whole::of(tape.cuts(Side::Hall, from, to)))
     }
 
     /// The last time that the song was played as a whole, from the newest recording that has it,
