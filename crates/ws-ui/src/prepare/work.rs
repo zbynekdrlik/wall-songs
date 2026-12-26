@@ -365,6 +365,10 @@ impl Work {
         match place {
             Some(place) => {
                 if let Some(lit) = loops.get_mut(place) {
+                    // A drawing answers the drums by itself.
+                    if let What::Live(_) = what {
+                        lit.pulse = 0.0;
+                    }
                     lit.what = what;
                 }
             }
