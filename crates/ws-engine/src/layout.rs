@@ -194,9 +194,23 @@ pub fn lay(
         letters: Vec::new(),
         glyphs: Vec::new(),
     };
-    let top = area.centre[1] + height(rows.len()) * scale / 2.0;
+    let first = {
+        // Not the accents and tails of this phrase are in the middle, but what is the same in every
+        // one: otherwise the line would go up and down from one phrase to the next.
+        let is_small = |word: &&ShapedWord| word.text.contains(char::is_lowercase);
+        let [deep, tall] = if words.iter().any(is_small) {
+            face.small()
+        } else {
+            [0.0, capital]
+        };
+        let rest = pitch * (rows.len() as f32 - 1.0);
+        let middle = (rest + deep - tall) / 2.0;
+        // What fills the whole room stays inside of it.
+        let room = area.size[1] / 2.0 / scale;
+        middle.max(below + rest - room).min(room - above)
+    };
     for (number, row) in rows.iter().enumerate() {
-        let line = top - (above + pitch * number as f32) * scale;
+        let line = area.centre[1] + (first - pitch * number as f32) * scale;
         let middle = line + capital * scale / 2.0;
         let mut x = area.centre[0] - width_of(row) * scale / 2.0;
         // The row by letters; the room between two words counts as one.
