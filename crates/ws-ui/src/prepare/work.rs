@@ -938,6 +938,19 @@ mod tests {
     }
 
     #[test]
+    fn a_drawing_in_the_place_of_a_loop_does_not_jump() {
+        let mut song = behind();
+        song.backgrounds[0].loops[0].pulse = 0.1;
+        let mut work = Work::new(song);
+        let jump = |work: &Work| work.background(3).unwrap().loops[0].pulse;
+        work.hang(3, Some(0), file("Fire.mov"));
+        assert_eq!(jump(&work), 0.1, "another loop goes on like the one before");
+        // It answers the drums by itself, and the service refuses a jump of it.
+        work.hang(3, Some(0), What::Live("rays".into()));
+        assert_eq!(jump(&work), 0.0);
+    }
+
+    #[test]
     fn motions_of_both_tracks_change_and_come_back() {
         let mut work = Work::new(song());
         let before = work.motions();
