@@ -433,7 +433,7 @@ mod tests {
         for face in [fonts.fallback(), shoulders] {
             let line = |text| lines(&laid_in(&face, text, 0.4))[0];
             // Capitals of 92 units: as much room above them as below.
-            for text in ["HEJ", "ŽEŇ", "ÁNO, ŽE", "Q,"] {
+            for text in ["HEJ", "ŽEŇ", "ÁNO,ŽE", "Q,"] {
                 near(line(text), 50.0 - 46.0);
             }
             // Small letters: from the top of a d to the bottom of a p.
