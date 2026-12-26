@@ -5,6 +5,8 @@
 //! The rules, with their reasons, are in the designs on zbynekdrlik/wall-songs#4 (notes) and
 //! zbynekdrlik/wall-songs#6 (slides).
 
+mod course;
+
 use crate::behind::Behind;
 use crate::input::{Arrived, Input, Tap};
 use crate::library::Index;
@@ -101,6 +103,8 @@ pub enum Effect {
     SameBackground,
     /// A phrase or a background, but nobody said of which song.
     NoSong,
+    /// The course of the song says when it begins, and not the note.
+    InCourse,
 }
 
 /// What has to be there to be shown.
@@ -128,6 +132,8 @@ pub enum Due {
     Cue(Heard, Cue, Effect),
     Slide(Instant, Slide),
     Tap(Instant, Tap),
+    /// It stands in the course of the song at the place where AbleSet was then.
+    Step(Instant, Cue),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -233,6 +239,8 @@ pub struct Cues {
     in_tempo: bool,
     /// Where AbleSet was, and when.
     place: Option<(Place, Instant)>,
+    /// Up to where the course of the song was played.
+    led: Option<course::Led>,
     /// What was asked for behind the texts. It stays over a change of the song until another one
     /// is asked for.
     behind: Option<Behind>,
@@ -255,6 +263,7 @@ impl Cues {
         let mut due = Vec::new();
         while let Some(Arrived { at, input }) = self.waiting.pop_front_if(|next| next.at <= now) {
             self.settle(at, index);
+            due.extend(self.steps(at, index));
             match input {
                 Input::Note(note) => {
                     if is_tap(&note) {
@@ -280,7 +289,13 @@ impl Cues {
             }
         }
         self.settle(now, index);
+        due.extend(self.steps(now, index));
         due
+    }
+
+    fn steps(&mut self, now: Instant, index: &Index) -> impl Iterator<Item = Due> + use<> {
+        let steps = self.lead(now, index).into_iter();
+        steps.map(|(at, cue)| Due::Step(at, cue))
     }
 
     fn take(&mut self, cue: Cue, at: Instant, index: &Index) -> Effect {
@@ -307,6 +322,9 @@ impl Cues {
                 if self.song.as_ref().is_some_and(|on| on.has_phrases(index)) {
                     (self.noted, self.claim) = (Some(at), None);
                 }
+                if self.is_in_course(cue, index) {
+                    return Effect::InCourse;
+                }
                 self.begin(track, number, at);
                 Effect::Taken
             }
@@ -315,6 +333,9 @@ impl Cues {
                 let Some(song) = song.and_then(|song| song.number(index)) else {
                     return Effect::NoSong;
                 };
+                if self.is_in_course(cue, index) {
+                    return Effect::InCourse;
+                }
                 let behind = Some(Behind { song, number });
                 if std::mem::replace(&mut self.behind, behind) == behind {
                     return Effect::SameBackground;
@@ -349,12 +370,16 @@ impl Cues {
     }
 
     fn begin(&mut self, track: Track, number: u16, at: Instant) {
+        self.begin_at(track, number, at, self.place_at(at));
+    }
+
+    fn begin_at(&mut self, track: Track, number: u16, at: Instant, place: Option<Place>) {
         self.begun.push(Begun {
             track,
             number,
             at,
             until: self.hidden.then_some(at),
-            place: self.place_at(at),
+            place,
         });
         // What was before the last phrase of the other track cannot be seen any more.
         let other = self.begun.iter().rposition(|b| b.track != track);
@@ -427,7 +452,7 @@ impl Cues {
         self.begin_behind(&song, index);
         self.song = Some(song);
         self.begun.clear();
-        (self.before, self.source) = (None, None);
+        (self.before, self.source, self.led) = (None, None, None);
         Effect::Taken
     }
 
@@ -609,6 +634,9 @@ impl Cues {
 
     /// AbleSet says where it is. What has just begun gets its place from there.
     fn move_to(&mut self, place: Option<Place>, at: Instant) {
+        if let Some(place) = place {
+            self.look_for_jump(place, at);
+        }
         self.place = place.map(|place| (place, at));
         let Some(place) = place else { return };
         let begun = self.begun.iter_mut().map(|b| (b.at, &mut b.place));
@@ -734,6 +762,7 @@ mod tests {
     use super::*;
     use crate::decks::Decks;
     use crate::library::{InFile, Key};
+    use std::sync::Arc;
     use std::time::Duration;
     use ws_model::motion::Uses;
     use ws_model::{Background, Part};
@@ -779,6 +808,7 @@ mod tests {
                 key,
                 has_phrases,
                 backgrounds: [4, 2].map(background).into(),
+                course: Arc::default(),
                 colours: ws_model::Colours::default(),
             };
             (number, file)
@@ -831,7 +861,7 @@ mod tests {
             let due = self.cues.advance(self.start + MS(at), &index());
             let cue = |due| match due {
                 Due::Cue(_, cue, effect) => Some((cue, effect)),
-                Due::Slide(..) | Due::Tap(..) => None,
+                Due::Slide(..) | Due::Tap(..) | Due::Step(..) => None,
             };
             due.into_iter().filter_map(cue).collect()
         }

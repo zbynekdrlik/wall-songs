@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
 use ws_model::motion::Uses;
-use ws_model::{Background, Colours, LedBy, Phrase, Score, Song, Theme};
+use ws_model::{Background, Colours, Course, LedBy, Phrase, Score, Song, Theme};
 use ws_rig::presenter::Presentation;
 
 pub(crate) const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
@@ -121,6 +121,7 @@ pub struct InFile {
     /// and moves.
     pub has_phrases: bool,
     pub backgrounds: Arc<[Background]>,
+    pub course: Arc<Course>,
     /// Those of the backgrounds that are drawn for it.
     pub colours: Colours,
 }
@@ -559,6 +560,7 @@ impl Library {
                     has_phrases: song.led_by == LedBy::Notes
                         && !(song.main.is_empty() && song.second.is_empty()),
                     backgrounds: song.background.as_slice().into(),
+                    course: Arc::new(song.course.clone()),
                     colours: Colours::of(&self.theme, &song.style),
                 });
             }

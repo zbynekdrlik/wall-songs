@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 use ws_api::EngineState;
 use ws_ndi::Refused;
 
@@ -302,6 +302,7 @@ impl Outside {
                         Effect::SameSong => info!(%cue, "this song is on already"),
                         Effect::SameBackground => info!(%cue, "this background is on already"),
                         Effect::NoSong => warn!(%cue, "a phrase, but its song is not known"),
+                        Effect::InCourse => debug!(%cue, "the course of the song leads"),
                     }
                     board.cue(heard, cue);
                     cues.push(cue);
@@ -313,6 +314,11 @@ impl Outside {
                 Taken::Tap(at, tap) => {
                     let after_ms = after(at);
                     info!(?tap, after_ms, "a tap, from this picture on");
+                }
+                Taken::Step(at, cue) => {
+                    let after_ms = after(at);
+                    info!(%cue, after_ms, "in the course of the song, from this picture on");
+                    cues.push(cue);
                 }
             }
         }

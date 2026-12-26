@@ -1,6 +1,7 @@
 //! A song: two text tracks, each a list of phrases. This is the file a person and an AI write.
 
 use crate::background::{self, Background};
+use crate::course::Course;
 use crate::lane::Lane;
 use crate::motion::{Lanes, Library, Motions, Uses};
 use crate::moves::{Blocks, Frame, Moves};
@@ -80,6 +81,9 @@ pub struct Song {
     /// What is behind its texts.
     #[serde(default)]
     pub background: Vec<Background>,
+    /// When its phrases and backgrounds begin. Without it the notes of Ableton say so.
+    #[serde(default)]
+    pub course: Course,
     #[serde(default)]
     pub main: Vec<Phrase>,
     #[serde(default)]
@@ -235,8 +239,15 @@ impl Song {
                 problem: "Presenter shows one text at a time, so it leads only [[main]]".into(),
             });
         }
+        if self.led_by == LedBy::Presenter && !self.course.is_empty() {
+            return Err(SongError::Song {
+                song: self.number,
+                problem: "Presenter starts the phrases, so there is no [course]".into(),
+            });
+        }
         let problem = self.problem_of_parts();
-        if let Some(problem) = problem.or_else(|| background::problem(&self.background)) {
+        let problem = problem.or_else(|| background::problem(&self.background));
+        if let Some(problem) = problem.or_else(|| self.course.problem(|on, n| self.has(on, n))) {
             return Err(SongError::Song {
                 song: self.number,
                 problem,
@@ -257,6 +268,14 @@ impl Song {
             }
         }
         Ok(())
+    }
+
+    /// Whether it has this phrase of a track, or without a track this background.
+    fn has(&self, track: Option<Track>, number: u16) -> bool {
+        match track {
+            Some(track) => self.track(track).iter().any(|p| p.number == number),
+            None => self.background.iter().any(|b| b.number == number),
+        }
     }
 
     fn problem_of_parts(&self) -> Option<String> {

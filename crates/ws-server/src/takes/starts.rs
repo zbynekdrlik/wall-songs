@@ -230,6 +230,7 @@ mod tests {
                 key,
                 has_phrases,
                 backgrounds,
+                course: Arc::default(),
                 colours: ws_model::Colours::default(),
             };
             (number, file)

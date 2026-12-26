@@ -919,6 +919,7 @@ mod tests {
             key: Key::Sample,
             has_phrases: true,
             backgrounds: song.clone(),
+            course: Arc::default(),
             colours: COLOURS,
         };
         let index = Index {
