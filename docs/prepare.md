@@ -95,6 +95,8 @@ The `Skok` of a loop is how much larger it gets at a hit of the bass drum (`puls
 
 As long as the song has no course of its own, the rows show what the notes of Ableton began the last time. The first change on this side writes that down as the [course](songs.md#the-course-of-a-song) of the song, and from then on the wall goes by it, not by the notes. Texts and backgrounds are apart: whoever moves a text leaves the backgrounds to the notes. The way back is `Vrátiť na noty` under the rows.
 
+The band stops and jumps while it tries a song. So the sound is that of the newest recording that has at least half of the longest one, and what was not played that time is in the rows from the newest time that it was. The verses and choruses that nobody has heard in 30 days are named under the picture: they have no texts here until somebody puts them in.
+
 | | |
 |---|---|
 | A tap on a step | The line goes there, and what is chosen can be changed below |
@@ -125,7 +127,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
 | `GET /api/prepare/songs/<number>/takes` | The places of every phrase of the saved song in the newest recording: the moment `at` in microseconds since 1970, the `second` of the song, how much `faster` than the file it was played, and whether it lies in a `passage`; or the `lack`. With `?before=true` for the version before |
-| `GET /api/prepare/songs/<number>/course` | What is known of the whole song: its `passages` from AbleSet, and as `heard` the newest time it was played, with the `zero` that names it, the `course` its notes gave and the `wave` of its loudness |
+| `GET /api/prepare/songs/<number>/course` | What is known of the whole song: its `passages` from AbleSet, and as `heard` the newest time it was played, with the `zero` that names it, the `course` its notes gave, the `parts` of the song of which the notes are known and the `wave` of its loudness |
 | `GET /api/prepare/songs/<number>/heard?zero=…` | What the hall heard that time, the whole song as one WAV file. A player can ask for any part of it (`Range`) |
 | `POST /api/prepare/songs/<number>/sound` | What the hall heard in the seconds of the film, as a WAV file: 16 bits, 48 000 samples a second, two channels, 2 MB at most. The question is that of the film and has to name a place |
 | `POST /api/prepare/songs/<number>/ideas` | Drafts by an AI: `words` with the wish, what it is `about`, and the changes that are not saved. `about` is `{"phrases":[["main",3]]}` with none for the whole song, `"look"`, or `{"background":2}` with `null` for a new one. Each of the `ideas` has a `name`, a sentence `why`, and what is `made`: `motions` as changes, a `look`, or a `background` as its loops |

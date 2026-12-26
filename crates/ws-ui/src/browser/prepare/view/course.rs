@@ -8,7 +8,7 @@ use super::{Desk, Side, Work, words};
 use crate::browser::prepare::course::{day, failed, sounding};
 use crate::prepare::timeline::{TAP, beats, percent};
 use crate::prepare::work::course::{
-    Item, Row, Step, ZOOMS, dragged, on, passage, time, wave, whole,
+    Item, Row, Step, ZOOMS, dragged, on, passage, time, unheard, wave, whole,
 };
 use leptos::ev::{Event, MouseEvent, PointerEvent};
 use leptos::html::{Audio, Div};
@@ -334,9 +334,10 @@ fn Playing(board: Board, number: u16) -> impl IntoView {
     }
 }
 
-/// Which time of the song this is.
+/// Which time of the song this is, and what was not in it.
 #[component]
-fn Played(line: Line) -> impl IntoView {
+fn Played(board: Board) -> impl IntoView {
+    let Board { desk, line, .. } = board;
     let state = move || {
         if line.failed.get() {
             return "Zvuk sa nepodarilo načítať, skús to ešte raz.".to_string();
@@ -356,7 +357,25 @@ fn Played(line: Line) -> impl IntoView {
                 .into(),
         }
     };
-    view! { <p class="remark" data-testid="played">{state}</p> }
+    // Once the song leads itself, that is what a person made of it.
+    let by_notes = desk.part(|work| !(work.is_led(Row::Texts) && work.is_led(Row::Background)));
+    let missing = move || {
+        let missing = line.known.with(|known| {
+            let missing = known.as_ref().map(unheard).unwrap_or_default().into_iter();
+            let missing = missing.map(|one| format!("{} od {}", one.name, board.time(one.beat)));
+            missing.collect::<Vec<_>>().join(", ")
+        });
+        Some(missing).filter(|missing| by_notes.get() && !missing.is_empty())
+    };
+    view! {
+        <p class="remark" data-testid="played">{state}</p>
+        <Show when=move || missing().is_some()>
+            <p class="remark" data-testid="unheard">
+                "Tieto časti kapela za posledných 30 dní nehrala, preto tu nemajú texty ani pozadia: "
+                {missing} ". Doplň ich skôr, než skladba pôjde podľa tejto osi."
+            </p>
+        </Show>
+    }
 }
 
 /// What is on the wall where the line is.
@@ -556,7 +575,7 @@ fn Song(board: Board, rows: Memo<Vec<Row>>) -> impl IntoView {
     view! {
         <section class="whole-song" data-testid="whole-song">
             <div class="zoom">
-                <Played line=line/>
+                <Played board=board/>
                 {zoom(-1, "Oddialiť", "−", "zoom-out")} {zoom(1, "Priblížiť", "+", "zoom-in")}
             </div>
             <div class="scroller" node_ref=scroller>

@@ -8,7 +8,7 @@
 
 use super::Work;
 use ws_api::prepare::Track;
-use ws_api::prepare::course::{Course, Known, Step as Listed};
+use ws_api::prepare::course::{Course, Known, Passage, Step as Listed};
 
 /// How many times wider than the page the course can be seen.
 pub const ZOOMS: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 16.0];
@@ -140,6 +140,23 @@ pub fn passage(known: &Known, beat: f64) -> Option<&str> {
     let passages = &known.passages;
     let begun = passages.partition_point(|passage| passage.beat <= beat);
     Some(&passages[begun.checked_sub(1)?].name)
+}
+
+/// The verses and choruses whose notes nobody has heard yet: the band can have tried only a part
+/// of the song.
+pub fn unheard(known: &Known) -> Vec<&Passage> {
+    let Some(heard) = &known.heard else {
+        return Vec::new();
+    };
+    let ends = known.passages.iter().skip(1).map(|next| Some(next.beat));
+    let all = known.passages.iter().zip(ends.chain([None]));
+    let unheard = all.filter(|(passage, end)| {
+        // Nobody says where the last one ends.
+        let middle = end.map_or(passage.beat + 4.0, |end| f64::midpoint(passage.beat, end));
+        let mut parts = heard.parts.iter();
+        !parts.any(|(from, to)| (*from..=*to).contains(&middle))
+    });
+    unheard.map(|(passage, _)| passage).collect()
 }
 
 /// A beat as a time of the song: `1:12,5`.
@@ -319,7 +336,7 @@ impl Work {
             let mut from = step.from;
             for step in &mut steps[place + 1..] {
                 from += row.grain();
-                if step.from >= from {
+                if step.from.total_cmp(&from).is_ge() {
                     break;
                 }
                 step.from = from;
@@ -335,7 +352,7 @@ impl Work {
         let first = *items.first()?;
         let beat = row.stops(beat);
         let steps = self.steps(known, row);
-        let place = steps.partition_point(|step| step.from <= beat);
+        let place = steps.partition_point(|step| step.from.total_cmp(&beat).is_lt());
         let near = |place: &usize| {
             let step = steps.get(*place);
             step.is_some_and(|step| (step.from - beat).abs() < row.grain())

@@ -242,6 +242,11 @@ fn whoever_goes_along_with_the_singing_pushes_what_comes_next() {
 fn a_step_that_goes_far_leaves_the_others_where_they_are() {
     let known = known();
     let mut work = Work::new(song());
+    // Sixteen beats are not far yet.
+    work.begin_at(&known, TEXTS, 0, 20.0);
+    let expected = "20 m1, 20.125 m2, 20.25 end, 20.375 s1";
+    assert_eq!(row(&work, TEXTS), expected);
+    let mut work = Work::new(song());
     assert_eq!(work.begin_at(&known, TEXTS, 0, 60.0), 3);
     assert_eq!(row(&work, TEXTS), "12 m2, 16 end, 20 s1, 60 m1");
     assert_eq!(work.begin_at(&known, TEXTS, 3, 16.05), 2);
@@ -259,6 +264,7 @@ fn a_new_step_goes_on_with_the_next_text() {
     // Beside another one there is no room: it is that one that is meant.
     assert_eq!(work.put(&known, TEXTS, 12.05), Some(1));
     assert!(!work.unsaved());
+    assert_eq!(work.clone().put(&known, TEXTS, 12.125), Some(2));
     assert_eq!(work.put(&known, TEXTS, 18.0), Some(3));
     let expected = "4 m1, 12 m2, 16 end, 18 m5, 20 s1";
     assert_eq!(row(&work, TEXTS), expected, "after 2, which has ended");
@@ -311,6 +317,41 @@ fn a_phrase_can_end_before_the_next_step() {
         (work.stays(Item::Background(1)), work.stays(Item::End)),
         (None, None)
     );
+}
+
+#[test]
+fn what_nobody_has_heard_is_named() {
+    let passages = [
+        ("Intro", 0.0),
+        ("Verse", 8.0),
+        ("Chorus", 24.0),
+        ("End", 40.0),
+    ];
+    let passages = passages.map(|(name, beat)| Passage {
+        name: name.into(),
+        beat,
+    });
+    let names = |parts: &[(f64, f64)]| {
+        let known = Known {
+            passages: passages.to_vec(),
+            heard: Some(Heard {
+                parts: parts.to_vec(),
+                ..Heard::default()
+            }),
+        };
+        let names = unheard(&known).into_iter().map(|one| one.name.clone());
+        names.collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(names(&[(0.0, 60.0)]), "");
+    assert_eq!(names(&[]), "Intro Verse Chorus End");
+    // What was played up to its middle counts; the last one is as long as nobody knows.
+    assert_eq!(names(&[(0.0, 16.0), (44.0, 45.0)]), "Chorus");
+    assert_eq!(names(&[(3.0, 15.9), (32.0, 43.9)]), "Verse End");
+    let nobody = Known {
+        heard: None,
+        passages: passages.to_vec(),
+    };
+    assert_eq!(unheard(&nobody).len(), 0, "that is said in another place");
 }
 
 #[test]

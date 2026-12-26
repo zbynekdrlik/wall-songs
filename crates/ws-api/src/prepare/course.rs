@@ -49,8 +49,11 @@ pub struct Heard {
     /// From this beat to that one.
     pub from: f64,
     pub to: f64,
-    /// What the notes of Ableton began.
+    /// What the notes of Ableton began. The band stops and jumps while it tries a song: what it
+    /// did not play this time is from the newest time before.
     pub course: Course,
+    /// The beats of which the notes are known, from one to the other.
+    pub parts: Vec<(f64, f64)>,
     /// How loud the hall was from `from` to `to`, in equal parts from 0 to 255. Empty without a
     /// recording.
     pub wave: Vec<u8>,

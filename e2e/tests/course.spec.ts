@@ -43,6 +43,7 @@ async function start(service: Service, site: Site, song = SONG) {
     "900 Koleda {A 120 4/4}": [
       ["Sloha", 0],
       ["Refrén", 16],
+      ["Záver", 40],
     ],
   };
   service.write("songs/900.toml", song);
@@ -86,7 +87,11 @@ test("the course of a song is seen and heard, and changed by hand", async ({
 
   // What the notes began when the band played it last, under the passages of AbleSet. Both tracks
   // stand in the same place of the wall, so their texts take turns in one row.
-  await expect(page.getByTestId("passages").locator("span")).toHaveText(["Sloha", "Refrén"]);
+  await expect(page.getByTestId("passages").locator("span")).toHaveText([
+    "Sloha",
+    "Refrén",
+    "Záver",
+  ]);
   await expect(texts(page)).toHaveText([
     "Narodil sa Kristus Pán",
     "Radujme sa!",
@@ -98,6 +103,7 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   expect(await told(page, "steps-behind")).toEqual(lights);
   await expect(behind(page).first().locator("img")).toBeVisible();
   await expect(page.getByTestId("played")).toContainText("hrala naposledy, 22. 12.");
+  await expect(page.getByTestId("unheard")).toContainText("ani pozadia: Záver od 0:20,0.");
   await expect(page.getByTestId("led-texts")).toContainText("Texty idú podľa nôt z Abletonu.");
   await expect(page.getByTestId("steps-below")).toHaveCount(0);
 
@@ -152,9 +158,9 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.move(x, y);
   await page.mouse.down();
-  // Six beats to the right; all of the song has 36.
-  await page.mouse.move(x + (long / 36) * 3, y, { steps: 4 });
-  await page.mouse.move(x + (long / 36) * 6, y, { steps: 4 });
+  // Six beats to the right; there is room for 56.
+  await page.mouse.move(x + (long / 56) * 3, y, { steps: 4 });
+  await page.mouse.move(x + (long / 56) * 6, y, { steps: 4 });
   await expect(page.getByTestId("step-from")).toHaveText("Text od 0:15,3");
   await page.mouse.up();
   await expect(page.getByTestId("step-from")).toHaveText("Text od 0:15,3");
