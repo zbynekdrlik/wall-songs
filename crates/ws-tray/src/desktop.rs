@@ -2,53 +2,52 @@
 #![allow(unsafe_code)] // plain calls about windows and two keys of the registry
 
 use std::io;
+use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 use tracing::{info, warn};
-use windows::Win32::Foundation::{HWND, LPARAM, WIN32_ERROR};
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_WRITE, REG_CREATE_KEY_DISPOSITION,
-    REG_CREATED_NEW_KEY, REG_OPTION_VOLATILE, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW,
-    RegGetValueW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
 };
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::System::RemoteDesktop::{
+    WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOW, WTSQuerySessionInformationW, WTSSessionInfo,
+};
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentThreadId, NORMAL_PRIORITY_CLASS,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
 };
-use windows::core::{BOOL, HSTRING, PCWSTR};
-use ws_tray::window::{ARENA, Front, TITLE, Windows, arguments};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
+use ws_tray::window::{Front, Windows, arguments, is_arena, is_ours};
 
-const GREETED: &str = r"Software\wall-songs\greeted";
-
-/// Whether nobody asked before since the user logged on. Windows forgets a volatile key when the
-/// session ends.
-pub fn is_first_in_logon() -> io::Result<bool> {
-    is_new(GREETED)
-}
-
-fn is_new(name: &str) -> io::Result<bool> {
-    let (mut key, mut how) = (HKEY::default(), REG_CREATE_KEY_DISPOSITION::default());
-    // SAFETY: the name and both places to write to live over the call, and the key is closed once.
-    unsafe {
-        told(RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            &HSTRING::from(name),
+/// How long ago the user of this session logged on.
+pub fn since_logon() -> io::Result<Duration> {
+    let (mut told, mut bytes) = (PWSTR::null(), 0);
+    // SAFETY: Windows writes the place and the length of an answer of its own, which is read only
+    // when it is long enough, and given back once.
+    let (logon, now) = unsafe {
+        WTSQuerySessionInformationW(
             None,
-            None,
-            REG_OPTION_VOLATILE,
-            KEY_WRITE,
-            None,
-            &mut key,
-            Some(&mut how),
-        ))?;
-        told(RegCloseKey(key))?;
+            WTS_CURRENT_SESSION,
+            WTSSessionInfo,
+            &mut told,
+            &mut bytes,
+        )?;
+        let is_whole = bytes as usize >= size_of::<WTSINFOW>();
+        let info = is_whole.then(|| told.0.cast::<WTSINFOW>().read_unaligned());
+        WTSFreeMemory(told.0.cast());
+        let info = info.ok_or_else(|| io::Error::other("half an answer about the session"))?;
+        (info.LogonTime, info.CurrentTime)
+    };
+    // In steps of 100 ns.
+    match u64::try_from(now - logon) {
+        Ok(steps) if logon > 0 => Ok(Duration::from_micros(steps / 10)),
+        _ => Err(io::Error::other("the session has no time of a logon")),
     }
-    Ok(how == REG_CREATED_NEW_KEY)
-}
-
-fn told(error: WIN32_ERROR) -> io::Result<()> {
-    Ok(error.ok()?)
 }
 
 fn title(window: HWND) -> String {
@@ -82,14 +81,17 @@ pub fn windows() -> Windows {
     Windows {
         // SAFETY: a plain call.
         front: Front::of(&title(unsafe { GetForegroundWindow() })),
-        ours: all.iter().any(|(_, title)| title == TITLE),
-        arena: all.iter().any(|(_, title)| title.starts_with(ARENA)),
+        // SAFETY: a plain call.
+        ours: all
+            .iter()
+            .any(|(window, title)| is_ours(title) && !unsafe { IsIconic(*window) }.as_bool()),
+        arena: all.iter().any(|(_, title)| is_arena(title)),
     }
 }
 
 /// Puts the operator's window in front. Whether there is one.
 pub fn raise() -> bool {
-    let Some((window, _)) = all().into_iter().find(|(_, title)| title == TITLE) else {
+    let Some((window, _)) = all().into_iter().find(|(_, title)| is_ours(title)) else {
         return false;
     };
     // SAFETY: plain calls; a window that is gone meanwhile refuses them.
@@ -122,6 +124,8 @@ pub fn open(page: &str, data: &Path) {
     };
     let mut command = Command::new(&browser);
     command.args(arguments(page, data));
+    // The task of the icon has a lower one, which the browser would take over.
+    command.creation_flags(NORMAL_PRIORITY_CLASS.0);
     // Not the folder of this version, which an update removes one day.
     if let Some(folder) = browser.parent() {
         command.current_dir(folder);
@@ -140,9 +144,9 @@ fn installed(name: &str) -> Option<PathBuf> {
     let key = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{name}");
     [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]
         .into_iter()
-        .find_map(|root| text(root, &key))
+        .filter_map(|root| text(root, &key))
         .map(PathBuf::from)
-        .filter(|path| path.is_file())
+        .find(|path| path.is_file())
 }
 
 /// The unnamed value of a key.
@@ -169,15 +173,16 @@ fn text(root: HKEY, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::System::Registry::RegDeleteKeyW;
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpListener;
+    use std::time::Instant;
+    use windows::Win32::Foundation::WPARAM;
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
     #[test]
-    fn only_the_first_who_asks_in_a_logon_is_the_first() {
-        let name = format!(r"Software\wall-songs-test-{}", std::process::id());
-        assert!(is_new(&name).unwrap());
-        assert!(!is_new(&name).unwrap());
-        // SAFETY: the name lives over the call.
-        told(unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, &HSTRING::from(&name)) }).unwrap();
+    fn the_logon_was_before_this_test() {
+        let since = since_logon().unwrap();
+        assert!(since > Duration::ZERO && since < Duration::from_secs(366 * 86400));
     }
 
     #[test]
@@ -188,9 +193,48 @@ mod tests {
         assert_eq!(installed("wall-songs-no-such-program.exe"), None);
     }
 
+    fn until(what: &str, holds: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !holds() {
+            assert!(started.elapsed() < Duration::from_secs(60), "{what}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    /// In one test, because all of it is about the one window of this session.
     #[test]
-    fn without_a_window_of_ours_nothing_comes_to_the_front() {
+    fn the_page_has_a_window_that_is_found_put_in_front_and_closed() {
         assert!(!windows().ours);
         assert!(!raise());
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                let page = "<!doctype html><title>wall-songs</title>";
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+                    page.len()
+                );
+            }
+        });
+        let data = std::env::temp_dir().join(format!("wall-songs-tray-{}", std::process::id()));
+        open(&ws_tray::window::page(port), &data);
+        let ours = || all().into_iter().find(|(_, title)| title == "wall-songs");
+        until("the page has a window with its title", || ours().is_some());
+        assert!(windows().ours);
+        assert!(raise());
+
+        let (window, _) = ours().unwrap();
+        // SAFETY: a plain call.
+        unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
+        until("it is closed", || !windows().ours);
+        // The browser still writes into its folder for a moment.
+        until("its folder is free", || {
+            std::fs::remove_dir_all(&data).is_ok()
+        });
     }
 }

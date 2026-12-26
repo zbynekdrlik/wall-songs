@@ -52,8 +52,6 @@ try {
     Assert (@(Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log').Count -eq 1) 'there is a log'
     Wait-Until { "$(Get-IconLog | Get-Content -Raw)" -match "the icon says .*wall-songs v$version" } 'the icon says how wall-songs is'
     Assert (@(Get-Process -Name 'wall-songs-tray').Count -eq 1) 'one icon runs'
-    $opened = ' opened .*127\.0\.0\.1:\d+/live.* browser='
-    Wait-Until { "$(Get-IconLog | Get-Content -Raw)" -match $opened } 'the page of the operator opened by itself'
     $priority = (Get-Process -Name 'wall-songs').PriorityClass
     Assert ("$priority" -eq 'Normal') "the priority of the engine is $priority"
 
@@ -103,8 +101,10 @@ try {
     Assert (@(Get-Process -Name 'wall-songs-tray').Count -eq 1) 'and one icon'
     $log = Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log' | Get-Content -Raw
     Assert ("$log" -match 'somebody is about to end this program') 'the wall was left before'
-    Wait-Until { "$(Get-IconLog | Get-Content -Raw)" -match "(?s)(tray starting.*){3}the icon says [^\n]*wall-songs v$version" } 'the icon of the third start knows the service'
-    Assert ([regex]::Matches("$(Get-IconLog | Get-Content -Raw)", $opened).Count -eq 1) 'an update did not open the page again'
+    # This user has been logged on for long. That the page gets a window is told by the tests of ws-tray.
+    $icon = "$(Get-IconLog | Get-Content -Raw)"
+    Assert ($icon -match 'the user logged on so long ago logon=Ok') 'the icon knows when the user logged on'
+    Assert ($icon -notmatch ' opened .*/live') 'an install opens no page over the work of somebody'
 } finally {
     $logs = @(Get-ChildItem (Join-Path $root 'logs') -File -ErrorAction SilentlyContinue) + @(Get-IconLog)
     $logs | ForEach-Object {

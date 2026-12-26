@@ -48,11 +48,11 @@ fn main() -> std::process::ExitCode {
     let (asked, opened, copied) = (port.clone(), port.clone(), port);
     let browser = own.join("browser");
     let open = move |port| desktop::open(&page(port), &browser);
-    let first = desktop::is_first_in_logon().unwrap_or_else(|error| {
-        warn!(%error, "whether this is a new logon is not known, the window stays closed");
-        false
+    let logon = desktop::since_logon().inspect_err(|error| {
+        warn!(%error, "no time of the logon, the window stays closed");
     });
-    let (mut greeting, started) = (Greeting::new(first), Instant::now());
+    info!(?logon, "the user logged on so long ago");
+    let (mut greeting, started) = (Greeting::new(logon.ok()), Instant::now());
     let greets = open.clone();
     let mut told = None;
     let look = move || {
