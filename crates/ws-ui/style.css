@@ -338,8 +338,8 @@ textarea {
 .row { height: 52px; background: var(--card); }
 .behind-row .row { height: 64px; }
 .step { position: absolute; top: 0; bottom: 0; min-width: 2px; }
-.step > button { overflow: hidden; width: 100%; height: 100%; padding: 0 6px; border-width: 0 0 0 2px; border-color: var(--page); border-radius: 0; background: #33508a; font-size: 14px; line-height: 1.25; text-align: left; }
-.behind-row .step > button { display: flex; align-items: center; gap: 8px; background: #2c4a44; }
+.step > button { display: flex; align-items: flex-start; overflow: hidden; width: 100%; height: 100%; padding: 2px 6px; border-width: 0 0 0 2px; border-color: var(--page); border-radius: 0; background: #33508a; font-size: 14px; line-height: 1.25; text-align: left; }
+.behind-row .step > button { align-items: center; gap: 8px; background: #2c4a44; }
 .behind-row .strip { flex: 0 0 auto; }
 .behind-row .strip img, .behind-row .strip .dark { flex: 0 0 72px; }
 .step.none > button { background: none; }
