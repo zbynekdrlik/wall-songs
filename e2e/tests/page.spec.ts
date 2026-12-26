@@ -349,13 +349,19 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   const beside = await context.newPage();
   await beside.goto(idle.url);
   await beside.evaluate(() => {
-    const socket = new WebSocket(`ws://${location.host}/api/wall/ws`);
     const told = { shows: "resolume", receivers: [1, 1], resolume: true, direct: false, error: null };
-    socket.onmessage = (message) => {
-      told.shows = JSON.parse(message.data).show;
-      socket.send(JSON.stringify(told));
+    const beside = { told, obeys: true };
+    const meet = () => {
+      const socket = new WebSocket(`ws://${location.host}/api/wall/ws`);
+      socket.onmessage = (message) => {
+        if (beside.obeys) told.shows = JSON.parse(message.data).show;
+        socket.send(JSON.stringify(told));
+      };
+      // As the real one does when the service has left it for a silence.
+      socket.onclose = () => setTimeout(meet, 200);
     };
-    Object.assign(window, { socket, told });
+    meet();
+    Object.assign(window, { beside });
   });
   await expect(wall).toContainText("Na stene je Resolume. Čo robíš tu, tam teraz nevidno.");
   await expect(resolume).toHaveText("Resolumevysiela");
@@ -367,7 +373,10 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   await expect(resolume).toHaveAttribute("aria-pressed", "false");
   await expect(wall).toContainText("wall-songs sa ukáže, keď bude 10 sekúnd vysielať");
   await expect(page.getByTestId("trouble")).toBeVisible();
-  expect(JSON.parse(idle.read("wall.json"))).toEqual({ show: "wall-songs" });
+  // The wall comes first, the file after it.
+  await expect(() => {
+    expect(JSON.parse(idle.read("wall.json"))).toEqual({ show: "wall-songs" });
+  }).toPass();
 
   await resolume.click();
   await expect(resolume).toHaveAttribute("aria-pressed", "true");
@@ -384,9 +393,9 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
 
   // Resolume still has the names of the wall.
   await beside.evaluate(() => {
-    const { socket, told } = window as unknown as { socket: WebSocket; told: object };
-    Object.assign(told, { shows: null, direct: true });
-    socket.onmessage = () => socket.send(JSON.stringify(told));
+    const { beside } = window as unknown as { beside: { told: object; obeys: boolean } };
+    beside.obeys = false;
+    Object.assign(beside.told, { shows: null, direct: true });
   });
   await expect(wall).toContainText("Stena berie Resolume priamo");
   await expect(ours).toBeDisabled();
@@ -394,8 +403,8 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
 
   // Nobody takes the picture from there.
   await beside.evaluate(() => {
-    const { told } = window as unknown as { told: object };
-    Object.assign(told, { shows: "resolume", direct: false, receivers: [0, 0] });
+    const { beside } = window as unknown as { beside: { told: object } };
+    Object.assign(beside.told, { shows: "resolume", direct: false, receivers: [0, 0] });
   });
   await expect(wall).toContainText("Stena si tento obraz ešte neberie");
   await beside.close();
