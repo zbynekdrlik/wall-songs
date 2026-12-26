@@ -210,6 +210,21 @@ mod tests {
         assert_eq!(want("Radujme sa!"), Want::Text { id, number });
     }
 
+    /// Versions before 1.1.3 did not write where they started.
+    #[test]
+    fn without_a_known_start_the_same_text_is_no_news() {
+        let text = "2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:00:00Z 12 4 100\n\
+                    2026-12-22T19:15:00Z text 163 Haj\n# start\n";
+        assert_eq!(want("19:20:00", &[("22", text)]), Want::Alone);
+    }
+
+    #[test]
+    fn nothing_on_after_a_start_is_no_news() {
+        let text = "2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:00:00Z 12 4 100\n\
+                    # start\n2026-12-22T19:15:00Z text -\n";
+        assert_eq!(want("19:20:00", &[("22", text)]), Want::Alone);
+    }
+
     #[test]
     fn the_same_text_once_more_is_a_new_slide_when_nobody_started() {
         let text =

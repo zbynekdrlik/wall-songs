@@ -320,7 +320,23 @@ mod tests {
         let expected = drawn.iter().map(|h| (h.at - drawn[0].at, h.input.clone()));
         let expected: Vec<_> = expected.collect();
         assert_eq!(read, expected, "{written}");
-        assert!(written.starts_with("# start\n"), "{written}");
+    }
+
+    /// The last line can be a part of one, after a power failure.
+    #[test]
+    fn the_start_has_a_line_of_its_own() {
+        let disk = Disk::default();
+        disk.0.lock().unwrap().0 = "2026-12-22T19:00:1".into();
+        send(&[PRESSED], &disk);
+        let written = disk.0.lock().unwrap().0.clone();
+        assert!(written.lines().any(|line| line == START), "{written}");
+        assert_eq!(
+            written
+                .lines()
+                .filter(|l| l.ends_with("14 2 100  # main 3"))
+                .count(),
+            1
+        );
     }
 
     #[test]
