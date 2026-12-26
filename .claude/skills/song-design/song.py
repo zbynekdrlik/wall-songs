@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Draws every phrase of a song file on one sheet, and finds what breaks the design rules.
+
+song.py sheet <address> <song.toml> <picture.png> [second] [background]
+song.py check <address> <song.toml>
+
+The address is that of wall-songs, http://<computer>:8940. Nothing is saved there: the file goes
+as a draft with every question. Needs Pillow.
+"""
+
+import base64
+import io
+import json
+import sys
+import tomllib
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+from PIL import Image, ImageDraw
+
+# The part of the picture of 1920 x 1080 that a wall of 2560 x 380 shows.
+WALL = 1920 * 380 / 2560
+LIVELY = {"slam", "land", "pop", "drop", "cascade", "rise", "crack", "ripple", "twitch", "glitch", "punch"}
+JUMPING = {"punch", "ripple", "crack", "pulse", "twitch"}
+LIGHTS = {"light", "breathe", "flash", "settle"}
+SLOW = 80
+LONG = 8.0
+
+
+def call(address, name, arguments):
+    ask = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+    headers = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
+    request = urllib.request.Request(address.rstrip("/") + "/mcp", json.dumps(ask).encode(), headers)
+    with urllib.request.urlopen(request, timeout=60) as answer:
+        text = answer.read().decode()
+    said = json.loads(text[text.index("{") :].splitlines()[0])
+    if "error" in said:
+        raise SystemExit(str(said["error"])[:500])
+    return said["result"]["content"]
+
+
+def draw(address, draft, song, track, phrase, second, behind=None):
+    arguments = {"song": song, "draft": draft, "track": track, "phrase": phrase, "second": second}
+    if behind is not None:
+        arguments["behind"] = behind
+    content = call(address, "draw_phrase", arguments)
+    for part in content:
+        if part["type"] == "image":
+            return Image.open(io.BytesIO(base64.b64decode(part["data"]))).convert("RGB")
+    raise SystemExit(f"{track} {phrase}: {content[0].get('text', '')[:300]}")
+
+
+def phrases(song):
+    every = [(one["number"], track != "second", track, one) for track in ("second", "main") for one in song.get(track, [])]
+    return [(track, one) for _, _, track, one in sorted(every, key=lambda one: one[:3])]
+
+
+def sheet(address, file, picture, second=2.0, behind=1):
+    draft = open(file, encoding="utf-8").read()
+    song = tomllib.loads(draft)
+    every = phrases(song)
+    with ThreadPoolExecutor(3) as pool:
+        images = list(pool.map(lambda one: draw(address, draft, song["number"], one[0], one[1]["number"], second, behind), every))
+    width, height = 620, round(620 * WALL / 1920)
+    whole = Image.new("RGB", (3 * (width + 4), (len(every) + 2) // 3 * (height + 4)), "#666")
+    for place, ((track, one), image) in enumerate(zip(every, images)):
+        points = image.height / 1080
+        image = image.crop((0, round((540 - WALL / 2) * points), image.width, round((540 + WALL / 2) * points))).resize((width, height))
+        ImageDraw.Draw(image).text((3, 2), f"{track[0]}{one['number']}", fill="#ff0")
+        whole.paste(image, (place % 3 * (width + 4), place // 3 * (height + 4)))
+    whole.save(picture)
+    print(f"{len(every)} phrases on {picture}")
+
+
+def names(motion):
+    motion = motion if isinstance(motion, list) else [motion] if motion else []
+    return {one["use"] if isinstance(one, dict) else one for one in motion}
+
+
+def measure(address, draft, song, track, one):
+    """How far the text is from the middle, how high its letters are and how much room is free."""
+    lasts = one.get("beats", 8) * 60 / song["bpm"]
+    image = draw(address, draft, song["number"], track, one["number"], min(2.0, max(0.7, lasts * 0.5))).convert("L")
+    points = 1080 / image.height
+    most = image.getextrema()[1]
+    if most < 60:
+        return None
+    ink = image.point(lambda value: 255 if value > most * 0.62 else 0)
+    box = ink.getbbox()
+    rows = list(ink.resize((1, image.height), Image.BOX).getdata())
+    # The bodies of the letters: accents and tails cover little of a row.
+    bodies = []
+    for y, value in enumerate(rows):
+        near = max(rows[max(0, y - round(60 / points)) : y + round(60 / points)])
+        if value > max(4, near * 0.36):
+            if bodies and bodies[-1][1] >= y - 2:
+                bodies[-1][1] = y
+            else:
+                bodies.append([y, y])
+    bodies = [body for body in bodies if (body[1] - body[0]) * points > 25]
+    if not bodies:
+        return None
+    middle = (bodies[0][0] + bodies[-1][1] + 1) / 2 * points - 540
+    return {
+        "down": middle,
+        "side": (box[0] + box[2]) / 2 * points - 960,
+        "high": max(end - start + 1 for start, end in bodies) * points,
+        "free": min(box[1] * points - (540 - WALL / 2), 540 + WALL / 2 - box[3] * points),
+    }
+
+
+def check(address, file):
+    draft = open(file, encoding="utf-8").read()
+    song = tomllib.loads(draft)
+    found = []
+    lowest = {}
+    for one in song.get("background", []):
+        first = one["loops"][0]
+        lowest.setdefault(first.get("file") or first.get("live"), []).append(one["number"])
+    if len(lowest) > 1:
+        found.append(f"one song, one design: {len(lowest)} different lowest loops: {lowest}")
+    colours = {song.get("style", {}).get("colour")} | {one["lock"]["colour"] for _, one in phrases(song) if "colour" in one.get("lock", {})}
+    if len(colours - {None}) > 2:
+        found.append(f"more than two colours of the words: {sorted(colours - {None})}")
+    slow = song["bpm"] < SLOW
+    for track, one in phrases(song):
+        name = f"{track} {one['number']}"
+        used = names(one.get("motion", song.get("motion")))
+        if used & JUMPING:
+            found.append(f"{name}: the words jump with the drums: {sorted(used & JUMPING)}")
+        if slow and used & LIVELY - JUMPING:
+            found.append(f"{name}: too lively for {song['bpm']} beats a minute: {sorted(used & LIVELY - JUMPING)}")
+        if one.get("beats", 0) * 60 / song["bpm"] > LONG and used & LIGHTS:
+            found.append(f"{name}: is on for more than {LONG:.0f} s and has a light around it: {sorted(used & LIGHTS)}")
+    with ThreadPoolExecutor(4) as pool:
+        measured = list(pool.map(lambda one: measure(address, draft, song, *one), phrases(song)))
+    seen = [(f"{track} {one['number']}", got) for (track, one), got in zip(phrases(song), measured) if got]
+    if len(seen) < len(measured):
+        found.append(f"{len(measured) - len(seen)} phrases could not be measured, look at the sheet")
+    small = not song.get("style", {}).get("capitals", False)
+    for name, got in seen:
+        # The bodies of small letters are lower than the whole text with its tall ones.
+        if not (-6 <= got["down"] <= (22 if small else 6)):
+            found.append(f"{name}: {got['down']:+.0f} points from the middle, up or down")
+        if abs(got["side"]) > 8:
+            found.append(f"{name}: {got['side']:+.0f} points from the middle, sideways")
+        if got["free"] < 5:
+            found.append(f"{name}: only {got['free']:.0f} points from the edge of the wall")
+    # The body of a small letter is lower than that of a capital in the same size.
+    capitals = {f"{track} {one['number']}" for track, one in phrases(song) if not small or one["text"].isupper()}
+    for kind, some in (("capitals", capitals), ("small letters", {name for name, _ in seen} - capitals)):
+        high = sorted(got["high"] for name, got in seen if name in some)
+        if high and high[-1] > high[0] * 1.5:
+            found.append(f"sizes differ: {kind} from {high[0]:.0f} to {high[-1]:.0f} points")
+    print("\n".join(found) if found else f"{len(seen)} phrases, nothing found")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case ["sheet", address, file, picture, *rest]:
+            sheet(address, file, picture, *[kind(one) for kind, one in zip((float, int), rest)])
+        case ["check", address, file]:
+            sys.exit(check(address, file))
+        case _:
+            sys.exit(__doc__)
