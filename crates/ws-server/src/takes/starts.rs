@@ -222,7 +222,7 @@ mod tests {
         [[second]]\nnumber = 1\ntext = \"Radujme sa!\"";
 
     /// Deck 6 is song 900, which has phrases, and deck 7 is 901, which has none.
-    fn index() -> Index {
+    fn index(song: &Song) -> Index {
         let file = |number: u16, has_phrases| {
             let key = Key::File(number.to_string().into());
             let backgrounds = Arc::default();
@@ -230,7 +230,7 @@ mod tests {
                 key,
                 has_phrases,
                 backgrounds,
-                course: Arc::default(),
+                course: Arc::new(song.course.clone()),
                 colours: ws_model::Colours::default(),
             };
             (number, file)
@@ -257,7 +257,7 @@ mod tests {
         };
         let song = Song::from_toml(song).unwrap();
         let arrived = lines.lines().map(line).collect();
-        starts(&song, &index(), arrived, time(until))
+        starts(&song, &index(&song), arrived, time(until))
     }
 
     /// What began, when, and how long it was on.
@@ -299,10 +299,28 @@ mod tests {
         assert_eq!(told(&starts_of(SONG, lines, 9.5)).len(), 3);
         assert_eq!(told(&starts_of(SONG, lines, 9.4)).len(), 2);
         assert_eq!(starts_of(SONG, "0 main 1\n1 deck 9\n2 main 1", 9.0), []);
-        assert_eq!(
-            starts(&Song::from_toml(SONG).unwrap(), &index(), vec![], time(9.0)),
-            []
+        let song = Song::from_toml(SONG).unwrap();
+        assert_eq!(starts(&song, &index(&song), vec![], time(9.0)), []);
+    }
+
+    #[test]
+    fn what_the_course_begins_between_two_notes_is_known_too() {
+        let song = format!(
+            "{SONG}\n[course]\nmain = [[2, 1], [6, 3], [10, 0], [60, 1]]\nsecond = [[4, 1]]"
         );
+        let expected = [
+            one("main 1", 1.0, Some(1.0)),
+            one("second 1", 2.0, Some(1.0)),
+            one("main 3", 3.0, Some(2.0)),
+            one("main 0", 5.0, None),
+        ];
+        // Nothing arrives while the song goes on; the recording ends in its ninth second.
+        let all = starts_of(&song, "0 deck 6\n0 at 900 0 120", 9.0);
+        assert_eq!(told(&all), expected);
+        let beats: Vec<_> = all.iter().map(|start| start.beat).collect();
+        assert_eq!(beats, [Some(2.0), Some(4.0), Some(6.0), Some(10.0)]);
+        let all = starts_of(&song, "0 deck 6\n0 at 900 0 120\n8 at -", 100.0);
+        assert_eq!(told(&all), expected);
     }
 
     #[test]
@@ -494,8 +512,8 @@ mod tests {
                 cues.push(Arrived { at, input });
                 // Late enough that what had to leave is gone.
                 let now = at + Duration::from_millis(990);
-                cues.advance(now, &index());
-                let stage = cues.stage(&cues.want(&index()), &song, now);
+                cues.advance(now, &index(&song));
+                let stage = cues.stage(&cues.want(&index(&song)), &song, now);
                 let on_wall = Track::ALL.map(|track| {
                     let playing = stage[track as usize].as_ref()?;
                     let phrase = &song.track(track)[playing.phrase];

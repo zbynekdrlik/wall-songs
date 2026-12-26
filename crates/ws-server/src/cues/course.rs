@@ -291,6 +291,13 @@ mod tests {
         fn behind(&self) -> Option<u16> {
             self.cues.behind().map(|behind| behind.number)
         }
+
+        /// Somebody saves the song with another course while it is on.
+        fn save(&mut self, course: &str) {
+            let song = Song::from_toml(&format!("{SONG}{course}")).unwrap();
+            let file = self.index.songs.get_mut(&900).unwrap();
+            file.course = Arc::new(song.course);
+        }
     }
 
     #[test]
@@ -497,6 +504,118 @@ mod tests {
         run.steps(26_600);
         assert_eq!(on(&run), crate::cues::Want::Phrases(900));
         assert_eq!(run.on(26_600), [Some(("a", 100)), None]);
+    }
+
+    #[test]
+    fn presenter_takes_over_where_the_course_has_nothing_for_long() {
+        let course = "[course]\nmain = [[2, 1], [100, 3]]\nbackground = [[0, 1], [4, 2]]\n";
+        let mut run = Run::new(course);
+        run.place(0, 900, 0.0);
+        run.steps(1_000);
+        run.steps(2_000);
+        let slide = Slide {
+            presentation: Some("other".into()),
+            number: Some(901),
+            text: "x".into(),
+            ..Slide::default()
+        };
+        run.push(5_000, Input::Slide(slide));
+        let on = |run: &mut Run, at: u64| {
+            run.steps(at);
+            let behind = run.cues.behind().map(|on| (on.song, on.number));
+            (run.cues.want(&run.index), behind)
+        };
+        // AbleSet plays the song all the time, and its last text came in the first second.
+        let ours = crate::cues::Want::Phrases(900);
+        assert_eq!(on(&mut run, 20_900), (ours.clone(), Some((900, 2))));
+        let (want, behind) = on(&mut run, 21_100);
+        assert_ne!(want, ours);
+        assert_eq!(behind, Some((901, 1)));
+        assert_ne!(on(&mut run, 49_900).0, ours, "it stays");
+        // The next text brings the song back with all that stands there.
+        assert_eq!(on(&mut run, 50_100), (ours, Some((900, 2))));
+        assert_eq!(run.on(50_100), [Some(("b", 100)), None]);
+    }
+
+    #[test]
+    fn what_began_only_because_nobody_knew_of_the_stop_goes_back() {
+        let mut run = Run::new(COURSE);
+        run.place(0, 900, 0.0);
+        assert_eq!(run.on(4_900), [None, Some(("c", 1_900))]);
+        assert_eq!(run.on(5_200), [Some(("b", 200)), None]);
+        assert_eq!(run.behind(), Some(2));
+        // The band stopped right before beat 10, and AbleSet is asked only now and then.
+        run.push(5_250, Input::Place(None));
+        assert_eq!(run.on(5_300), [None, Some(("c", 2_300))]);
+        assert_eq!(run.behind(), Some(1));
+        // It goes on from there.
+        run.place(8_000, 900, 9.9);
+        let both = [(8_050, Cue::Background(2)), (8_050, main(3))];
+        assert_eq!(run.steps(8_100), both);
+        // What had been on for longer than that was meant.
+        run.push(8_900, Input::Place(None));
+        assert_eq!(run.on(9_000), [Some(("b", 950)), None]);
+    }
+
+    #[test]
+    fn a_course_that_is_saved_while_the_song_plays_counts_at_once() {
+        let mut run = Run::new(COURSE);
+        run.place(0, 900, 0.0);
+        assert_eq!(run.on(4_000), [None, Some(("c", 1_000))]);
+        // What came at beat 10 comes at beat 7 now, where the song has been already.
+        let earlier = "[course]\nmain = [[2, 1], [7, 3], [18, 0]]\nsecond = [[6, 1]]\n\
+                       background = [[0, 1], [7, 2]]\n";
+        run.save(earlier);
+        assert_eq!(run.on(4_010), [Some(("b", 510)), None]);
+        assert_eq!(run.behind(), Some(2));
+        // The same again changes nothing.
+        run.push(4_100, Input::Tap(Tap::Phrase(Track::Main, 1)));
+        assert_eq!(run.on(4_150), [Some(("a", 50)), None]);
+        run.save(earlier);
+        assert_eq!(run.steps(4_200), []);
+        assert_eq!(run.on(4_200), [Some(("a", 100)), None]);
+        // A song that has lost the wall to Presenter waits for its next text also then.
+        let slide = Slide {
+            presentation: Some("other".into()),
+            number: Some(901),
+            text: "x".into(),
+            ..Slide::default()
+        };
+        run.push(5_000, Input::Slide(slide));
+        run.steps(9_000);
+        run.steps(29_100);
+        let ours = crate::cues::Want::Phrases(900);
+        assert_ne!(run.cues.want(&run.index), ours);
+        run.save(COURSE);
+        run.steps(29_200);
+        assert_ne!(run.cues.want(&run.index), ours);
+    }
+
+    #[test]
+    fn the_end_of_a_text_is_no_phrase() {
+        let mut run = Run::new(COURSE);
+        run.place(0, 900, 0.0);
+        run.steps(9_500);
+        assert_eq!(run.on(9_500), [None, None]);
+        assert_eq!(run.cues.phrase(), Some((Track::Main, 3)), "the last one");
+        let want = run.cues.want(&run.index);
+        assert_eq!(run.cues.missing(&want, &run.song), []);
+        // Before the first text there was none.
+        run.place(10_000, 900, 0.5);
+        run.steps(10_100);
+        assert_eq!(run.cues.phrase(), None);
+    }
+
+    #[test]
+    fn a_step_keeps_its_beat_when_the_place_is_told_better() {
+        let mut run = Run::new(COURSE);
+        run.place(1_000, 900, 9.0);
+        run.steps(1_600);
+        run.place(1_700, 900, 10.1);
+        run.steps(1_800);
+        let want = run.cues.want(&run.index);
+        let began = run.cues.began(&want).pop().unwrap();
+        assert_eq!(began.place.map(|place| place.beat), Some(10.0));
     }
 
     #[test]

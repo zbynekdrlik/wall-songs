@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::bench::{Bench, parse};
+use crate::recording::START;
 use crate::testing::{Folder, tone};
 
 /// Half a second a beat. The third passage of eight beats has motions of its own.
@@ -436,26 +437,63 @@ fn the_course_of_a_song_is_that_of_the_newest_recording_with_its_wave() {
     assert!(newest.wave.is_empty());
 }
 
+impl Site {
+    /// The only notes there are: lines `SECONDS WHAT`, from an hour ago on.
+    fn note(&self, lines: &str) {
+        let now = time::OffsetDateTime::now_utc() - time::Duration::HOUR;
+        let line = |line: &str| {
+            let Some((seconds, what)) = line.split_once(' ').filter(|_| line != START) else {
+                return format!("{line}\n");
+            };
+            let at = now + time::Duration::seconds(seconds.parse().unwrap());
+            let at = at.format(&time::format_description::well_known::Rfc3339);
+            format!("{} {what}\n", at.unwrap())
+        };
+        let lines: String = lines.lines().map(line).collect();
+        // Those of the other tests are of a day that is not long ago, or that will be.
+        self.folder.write("logs/notes.2026-12-22.txt", "");
+        let file = format!("logs/notes.{}.txt", now.date());
+        self.folder.write(&file, &lines);
+    }
+}
+
 #[test]
 fn without_a_recording_the_notes_alone_tell_the_course() {
     let site = Site::new("course-notes");
-    let now = time::OffsetDateTime::now_utc() - time::Duration::HOUR;
-    let day = now.date();
-    let line = |seconds: i64, what: &str| {
-        let at = now + time::Duration::seconds(seconds);
-        let at = at.format(&time::format_description::well_known::Rfc3339);
-        format!("{} {what}\n", at.unwrap())
-    };
-    let lines = line(0, "at 900 0 120") + &line(5, "14 0 100") + &line(20, "at -");
-    // Those of the other tests are of a day that is not long ago, or that will be.
-    site.folder.write("logs/notes.2026-12-22.txt", "");
+    site.note("");
     assert_eq!(site.bench.takes().course(&site.song()), None);
-    site.folder.write(&format!("logs/notes.{day}.txt"), &lines);
+    site.note("0 at 900 0 120\n5 14 0 100\n20 at -");
     let heard = site.bench.takes().course(&site.song()).unwrap();
     assert_eq!(steps_of(&heard.course), (vec![(10.0, 1)], vec![]));
     assert!(heard.wave.is_empty());
     let sound = site.bench.takes().heard(&site.song(), heard.zero);
     assert_eq!(sound.err(), Some(Lack::Song));
+}
+
+#[test]
+fn a_song_that_wall_songs_did_not_see_end_is_as_long_as_what_it_heard() {
+    let site = Site::new("course-cut");
+    // It was off when the song ended, and half an hour later AbleSet does not play.
+    site.note("0 at 900 0 120\n2 14 0 100\n8 14 1 100\n# start\n1800 at -");
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(heard.to.round(), 16.0);
+    assert_eq!(steps_of(&heard.course).0, [(4.0, 1), (16.0, 2)]);
+}
+
+#[test]
+fn a_piece_of_a_song_does_not_take_the_place_of_the_whole() {
+    let site = Site::new("course-piece");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    site.record("22T18-00-00.000000", 20);
+    // The next day the band tries only beats 14 to 22, and the second track.
+    let piece = "2026-12-23T18:00:02Z at 900 14 120\n2026-12-23T18:00:03Z 9 0 100\n\
+                 2026-12-23T18:00:06.6Z at -\n";
+    site.folder.write("logs/notes.2026-12-23.txt", piece);
+    site.record("23T18-00-00.000000", 10);
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!((heard.zero, heard.to), (micros(at(2.0)), 30.0));
+    let main = vec![(4.0, 1), (16.0, 2)];
+    assert_eq!(steps_of(&heard.course), (main, vec![]));
 }
 
 #[test]
