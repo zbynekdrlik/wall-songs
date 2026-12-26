@@ -5,7 +5,7 @@ use crate::board::Board;
 use crate::choices::{Choices, Keeper};
 use crate::cues::Cue;
 use crate::input::{Arrived, Inlet, Input, Tap};
-use crate::recording::{Clock, Recording, line};
+use crate::recording::{Clock, Recording, START, line};
 use std::io::Write;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -188,6 +188,15 @@ fn write_down(
     board: &Board,
 ) {
     let mut trouble = Trouble::default();
+    let mut record = |recorder: &mut dyn Write, line: &str| {
+        if let Some(e) = trouble.news(recorder.write_all(line.as_bytes()).err()) {
+            error!(error = %e, "the notes cannot be recorded");
+        }
+    };
+    if let Some(papers) = &mut papers {
+        // The end of the last run may have cut its last line.
+        record(&mut papers.recorder, &format!("\n{START}\n"));
+    }
     for Arrived { at, input } in all {
         let arrived = clock.date(at, || SystemTime::now() - at.elapsed());
         match &input {
@@ -214,10 +223,7 @@ fn write_down(
             error!(error = e, "after a restart the type will not be as chosen");
         }
         if let Some(line) = line(&arrived, &input) {
-            let written = papers.recorder.write_all(line.as_bytes());
-            if let Some(e) = trouble.news(written.err()) {
-                error!(error = %e, "the notes cannot be recorded");
-            }
+            record(&mut papers.recorder, &line);
         }
     }
 }
@@ -315,6 +321,23 @@ mod tests {
         let expected = drawn.iter().map(|h| (h.at - drawn[0].at, h.input.clone()));
         let expected: Vec<_> = expected.collect();
         assert_eq!(read, expected, "{written}");
+    }
+
+    /// The last line can be a part of one, after a power failure.
+    #[test]
+    fn the_start_has_a_line_of_its_own() {
+        let disk = Disk::default();
+        disk.0.lock().unwrap().0 = "2026-12-22T19:00:1".into();
+        send(&[PRESSED], &disk);
+        let written = disk.0.lock().unwrap().0.clone();
+        assert!(written.lines().any(|line| line == START), "{written}");
+        assert_eq!(
+            written
+                .lines()
+                .filter(|l| l.ends_with("14 2 100  # main 3"))
+                .count(),
+            1
+        );
     }
 
     #[test]

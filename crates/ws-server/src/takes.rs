@@ -162,7 +162,7 @@ impl Takes {
         let index = library.index();
         let mut tapes = tapes(&self.root.join("recordings")).into_iter();
         let (tape, starts) = tapes.find_map(|tape| {
-            let (arrived, _) = kept(&self.root, tape.from - NAMED, tape.to());
+            let arrived = kept(&self.root, tape.from - NAMED, tape.to()).list;
             let mut starts = starts(song, &index, arrived, tape.to());
             starts.retain(|start| start.at >= tape.from && start.at < tape.to());
             // An empty slide alone is no song.

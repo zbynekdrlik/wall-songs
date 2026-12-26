@@ -119,7 +119,8 @@ impl Ring {
         Ok(self.free.try_recv().ok().map(slot))
     }
 
-    /// Ends the work of `encoder` with sending the picture away, and returns at once.
+    /// Ends the work of `encoder` with sending the picture away, and does not wait until that
+    /// is done.
     pub fn send(&self, mut encoder: wgpu::CommandEncoder, slot: Slot) -> Result<Drawn, GpuError> {
         let (width, height) = (self.out.width(), self.out.height());
         encoder.copy_texture_to_buffer(

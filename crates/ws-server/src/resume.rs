@@ -1,11 +1,11 @@
 //! After a restart in the middle of a song: what was recorded before it says what is on.
 
 use crate::input::{Arrived, Input};
-use crate::recording::{DAY, kept};
+use crate::recording::{DAY, Kept, kept};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
-use ws_rig::presenter::Presentation;
+use ws_rig::presenter::{Presentation, Slide};
 
 /// So long after the last note or the last new slide the song is over, and nothing goes on.
 const OVER: Duration = Duration::from_secs(600);
@@ -19,27 +19,43 @@ pub struct Before {
 }
 
 /// What was recorded in `root` as if this program had heard it; `now` and `date` are the same
-/// moment. Empty when the last of it is too old.
+/// moment. Empty when the last new thing in it is too old.
 pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
-    let (recorded, mut texts) = kept(root, date - DAY, date);
+    let Kept {
+        list: recorded,
+        mut texts,
+        starts,
+    } = kept(root, date - DAY, date);
     // What came after `date` comes from a clock that was set back since.
     let age = |at: SystemTime| date.duration_since(at).unwrap_or_default();
     // Where AbleSet is does not say that anything is on, and Presenter tells its slide again after
-    // every start.
-    let (mut last, mut slide) = (None, None);
-    for (at, input) in &recorded {
+    // every start. When the last start is not known, every slide can be such a one.
+    let (mut last, mut slide, mut is_after_start) = (None, None, false);
+    for (i, (at, input)) in recorded.iter().enumerate() {
+        is_after_start |= starts.contains(&i);
         let news = match input {
             Input::Place(_) => false,
             // Its id was not recorded.
-            Input::Slide(on) => {
-                let on = Some((&on.presentation, &on.text));
-                std::mem::replace(&mut slide, on) != on
+            Input::Slide(Slide {
+                presentation, text, ..
+            }) => {
+                let on = Some((presentation, text));
+                let before = std::mem::replace(&mut slide, on);
+                if std::mem::take(&mut is_after_start) {
+                    before.is_some() && before != on && !text.is_empty()
+                } else {
+                    before != on || starts.first().is_some_and(|start| *start <= i)
+                }
             }
             _ => true,
         };
-        if news {
-            last = Some(*at);
-        }
+        // What was recorded after it cannot be older: one of the two has the time of a wrong
+        // clock. Rather nothing is on then than an old song.
+        last = if news {
+            Some(*at)
+        } else {
+            last.map(|last: SystemTime| last.min(*at))
+        };
     }
     if last.is_none_or(|at| age(at) > OVER) {
         return Before::default();
@@ -78,7 +94,6 @@ mod tests {
     use crate::testing::Folder;
     use ws_model::motion::Uses;
     use ws_model::{Playing, Song, Track};
-    use ws_rig::presenter::Slide;
 
     const SONG: &str = "number = 900\ntitle = \"x\"\nbpm = 120\n\
                         [[main]]\nnumber = 1\ntext = \"a\"\n[[main]]\nnumber = 2\ntext = \"b\"";
@@ -193,11 +208,53 @@ mod tests {
     #[test]
     fn what_presenter_tells_again_does_not_bring_an_old_song_back() {
         let before = "2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:00:00Z 12 4 100\n\
-                      2026-12-22T19:15:00Z text 163 ";
+                      # start\n2026-12-22T19:15:00Z text 163 ";
         let want = |text: &str| want("19:20:00", &[("22", &format!("{before}{text}\n"))]);
         assert_eq!(want("Haj"), Want::Alone);
         let (id, number) = (Some("163".to_string()), Some(163));
         assert_eq!(want("Radujme sa!"), Want::Text { id, number });
+    }
+
+    /// Versions before 1.1.3 did not write where they started.
+    #[test]
+    fn without_a_known_start_the_same_text_is_no_news() {
+        let text = "2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:00:00Z 12 4 100\n\
+                    2026-12-22T19:15:00Z text 163 Haj\n# start\n";
+        assert_eq!(want("19:20:00", &[("22", text)]), Want::Alone);
+    }
+
+    #[test]
+    fn nothing_on_after_a_start_is_no_news() {
+        let text = "2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:00:00Z 12 4 100\n\
+                    # start\n2026-12-22T19:15:00Z text -\n";
+        assert_eq!(want("19:20:00", &[("22", text)]), Want::Alone);
+    }
+
+    #[test]
+    fn the_same_text_once_more_is_a_new_slide_when_nobody_started() {
+        let text =
+            "# start\n2026-12-22T18:00:00Z text 163 Haj\n2026-12-22T19:15:00Z text 163 Haj\n";
+        let (id, number) = (Some("163".to_string()), Some(163));
+        assert_eq!(want("19:20:00", &[("22", text)]), Want::Text { id, number });
+    }
+
+    /// The slide before it can be older than what is read here.
+    #[test]
+    fn the_first_slide_after_a_start_is_no_news_when_none_is_known_before() {
+        for slide in ["163 Haj", "-"] {
+            let text = format!(
+                "2026-12-22T19:00:00Z 12 4 100\n# start\n2026-12-22T19:15:00Z text {slide}\n"
+            );
+            assert_eq!(want("19:20:00", &[("22", &text)]), Want::Alone, "{slide}");
+        }
+    }
+
+    #[test]
+    fn a_clock_that_was_wrong_does_not_bring_an_old_song_back() {
+        let text = "2026-12-22T21:59:00Z text 163 Haj\n2026-12-22T22:00:00Z 12 4 100\n\
+                    # start\n2026-12-22T19:20:00Z text 163 Haj\n";
+        assert_ne!(want("19:29:00", &[("22", text)]), Want::Alone);
+        assert_eq!(want("19:40:00", &[("22", text)]), Want::Alone);
     }
 
     #[test]
