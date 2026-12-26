@@ -57,6 +57,11 @@ impl Trouble {
                  popros o to AI."
                     .into()
             }
+            Trouble::Elsewhere(Spot::Course) => {
+                "Priebeh má v súbore skladby poznámky, ktoré by sa zmenou stratili, preto sa dá \
+                 zmeniť len tam. Vráť to späť a popros o to AI."
+                    .into()
+            }
             Trouble::Unheard(why) => lack(*why).into(),
             Trouble::Silent(_) => silent(self),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
@@ -348,6 +353,8 @@ mod tests {
         assert!(elsewhere.contains("na pozadiach"), "{elsewhere}");
         let elsewhere = Trouble::Elsewhere(Spot::Look).text();
         assert!(elsewhere.contains("na vzhľade"), "{elsewhere}");
+        let elsewhere = Trouble::Elsewhere(Spot::Course).text();
+        assert!(elsewhere.starts_with("Priebeh má"), "{elsewhere}");
         let unheard = Trouble::Unheard(Lack::End);
         assert_eq!(unheard.text(), lack(Lack::End));
         let refused = Trouble::Refused("the text is empty".into());

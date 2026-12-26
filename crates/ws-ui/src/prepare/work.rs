@@ -1,7 +1,10 @@
 //! A song while somebody works on it: what the service told, what is different by now, and what
 //! has to be sent to look at it or to save it.
 
+pub mod course;
+
 use std::collections::BTreeSet;
+use ws_api::prepare::course::Course;
 use ws_api::prepare::{
     Alone, Background, Block, Change, Colours, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook,
     Phrase, Property, Question, Shape, Song, Track, Used, What,
@@ -16,6 +19,8 @@ pub enum Side {
     Texts,
     Look,
     Backgrounds,
+    /// When its texts and backgrounds begin.
+    Course,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -29,6 +34,7 @@ pub struct Work {
     /// The same for what is behind them, by the number.
     backgrounds: Vec<Background>,
     look: OwnLook,
+    course: Course,
 }
 
 impl Work {
@@ -41,6 +47,7 @@ impl Work {
             phrases: base.phrases.clone(),
             backgrounds: base.backgrounds.clone(),
             look: base.look.clone(),
+            course: base.course.clone(),
             base,
         }
     }
@@ -101,6 +108,7 @@ impl Work {
             || !self.changes().is_empty()
             || self.backgrounds != self.base.backgrounds
             || self.look != self.base.look
+            || self.course != self.base.course
     }
 
     /// The phrases that are different, and what of them is.
@@ -132,6 +140,7 @@ impl Work {
             changes: self.changes(),
             backgrounds: (self.backgrounds != self.base.backgrounds)
                 .then(|| self.backgrounds.clone()),
+            course: (self.course != self.base.course).then(|| self.course.clone()),
             look: (self.look != self.base.look).then(|| self.look.clone()),
             seen: (self.look != self.base.look).then(|| self.base.look.look.clone()),
         }
@@ -146,6 +155,7 @@ impl Work {
         let this = |change: &Change| (change.track, change.number) == (phrase.track, phrase.number);
         draft.changes.retain(this);
         draft.backgrounds = None;
+        draft.course = None;
         let behind = self
             .backgrounds
             .iter()
@@ -386,6 +396,7 @@ impl Work {
             loops.remove(place);
         }
         self.backgrounds.retain(|one| !one.loops.is_empty());
+        self.tidy();
     }
 
     /// The first number that no background has.
@@ -401,6 +412,7 @@ impl Work {
             self.backgrounds.push(Background { number, loops });
             self.backgrounds.sort_by_key(|one| one.number);
         }
+        self.tidy();
     }
 
     /// A new background of one light, with the first number that is free. Returns the number.
@@ -417,11 +429,13 @@ impl Work {
 
     pub fn drop_background(&mut self, number: u16) {
         self.backgrounds.retain(|one| one.number != number);
+        self.tidy();
     }
 
-    /// Puts all backgrounds back as they were.
+    /// Puts all backgrounds back as they were, and where they begin.
     pub fn restore_backgrounds(&mut self) {
         self.backgrounds.clone_from(&self.base.backgrounds);
+        self.course.background.clone_from(&self.base.course.background);
     }
 
     /// The look of the song on the wall: what the event holds in all songs is the one of the event.
