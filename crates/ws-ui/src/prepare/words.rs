@@ -117,6 +117,18 @@ pub fn beats(value: f64) -> String {
     format!("{text} {name}")
 }
 
+/// Who says when the texts or the backgrounds begin, by their name.
+pub fn led(name: &str, by_the_course: bool) -> String {
+    if by_the_course {
+        format!(
+            "{name} idú podľa tejto osi, podľa miesta skladby v AbleSete. Keď AbleSet neodpovedá, \
+             idú podľa nôt z Abletonu."
+        )
+    } else {
+        format!("{name} idú podľa nôt z Abletonu. Prvou zmenou tu prejdú na túto os.")
+    }
+}
+
 /// A time of the film.
 pub fn seconds(value: f64) -> String {
     format!("{value:.1} s").replace('.', ",")

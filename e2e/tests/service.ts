@@ -112,6 +112,8 @@ export class Service {
 export class Site {
   /** The names of the setlist; those that begin with `-` are switched off. */
   setlist: string[] = [];
+  /** The passages of a song of the setlist, by its name there: each with its first beat. */
+  passages: Record<string, [string, number][]> = {};
   /** The slides of the presentations in the library of the band, by name. */
   library: Record<string, string[]> = {};
   private readonly server = createServer((question, answer) => {
@@ -137,7 +139,11 @@ export class Site {
       const entry = (name: string) => {
         const raw = name.replace(/^-/, "");
         const meta = { raw, name: raw.split("{")[0].trim() };
-        return { meta, internalMeta: { skipped: name.startsWith("-") } };
+        // The beats of the setlist go on from song to song.
+        const time = 1_000;
+        const part = ([name, beat]: [string, number]) => ({ meta: { name }, time: time + beat });
+        const children = (this.passages[name] ?? []).map(part);
+        return { meta, internalMeta: { skipped: name.startsWith("-") }, time, children };
       };
       return { songs: this.setlist.map(entry) };
     }

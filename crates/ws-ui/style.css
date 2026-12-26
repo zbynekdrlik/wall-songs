@@ -287,9 +287,9 @@ textarea {
 .motions button { display: grid; grid-template-columns: 1fr auto; align-content: start; gap: 4px 10px; width: 100%; height: 100%; min-height: 60px; padding: 10px 12px; text-align: left; }
 .motions span { grid-column: 1 / -1; color: var(--quiet); font-size: 14px; }
 .motions em { color: var(--quiet); font-size: 14px; font-style: normal; }
-/* The two sides of a song, and what is chosen by a tap on one of a few words. */
-.halves { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
-.halves button { min-height: 52px; font-size: 18px; }
+/* The sides of a song, and what is chosen by a tap on one of a few words. */
+.halves { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0; }
+.halves button { min-width: 0; min-height: 52px; padding: 6px 2px; font-size: clamp(15px, 4.4vw, 18px); }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; color: var(--quiet); }
 .chips button { min-width: 44px; min-height: 44px; padding: 6px 14px; border-radius: 999px; }
 .halves button[aria-pressed="true"], .chips button[aria-pressed="true"], .tile[aria-pressed="true"] {
@@ -313,6 +313,48 @@ textarea {
 .shade.pink { --shade: #e36bb4; }
 .shade.many { --shade: conic-gradient(#e2453c, #e0a83a, #4fb35f, #4a86e8, #8f63e0, #e2453c); }
 .shade.none { --shade: #c9ccd6; }
+/* The whole song from the left to the right, and the line that goes through it. */
+.at-line { display: grid; gap: 10px; margin: 12px 0; }
+.begin-here { overflow: hidden; min-height: 60px; padding: 6px 14px; font-size: 18px; text-overflow: ellipsis; }
+.begin-here:not(:disabled) { border-color: var(--good); }
+.on-now { display: grid; grid-template-columns: auto 1fr; gap: 14px; min-height: 84px; padding: 10px 12px; border-radius: 6px; background: var(--card); }
+.on-now .strip { align-self: start; }
+.on-now .strip img, .on-now .strip .dark { flex: 0 0 112px; }
+.on-now p { margin: 0; }
+.on-now .facts { min-height: 20px; }
+.whole-song { margin: 12px 0 0; }
+.zoom { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.zoom .remark { flex: 1 1 auto; margin: 0; }
+.zoom button { flex: 0 0 auto; width: 52px; min-height: 44px; font-size: 22px; }
+.scroller { overflow-x: auto; padding: 0 0 10px; }
+.long { position: relative; min-width: 100%; }
+.passages, .wave, .row { position: relative; }
+.passages { height: 32px; cursor: pointer; }
+.passages span { position: absolute; overflow: hidden; height: 100%; padding: 6px 0 0 6px; border-left: 2px solid var(--attention); color: var(--quiet); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.wave { height: 56px; background: var(--card); cursor: pointer; }
+.wave svg { position: absolute; height: 100%; fill: #5b6aa8; }
+.steps { margin: 8px 0 0; }
+.steps > .facts { position: sticky; left: 0; width: max-content; }
+.row { height: 52px; background: var(--card); }
+.behind-row .row { height: 64px; }
+.step { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+.step > button { overflow: hidden; width: 100%; height: 100%; padding: 0 6px; border-width: 0 0 0 2px; border-color: var(--page); border-radius: 0; background: #33508a; font-size: 14px; line-height: 1.25; text-align: left; }
+.behind-row .step > button { display: flex; align-items: center; gap: 8px; background: #2c4a44; }
+.behind-row .strip { flex: 0 0 auto; }
+.behind-row .strip img, .behind-row .strip .dark { flex: 0 0 72px; }
+.step.none > button { background: none; }
+.step.on > button { box-shadow: inset 0 3px 0 var(--bad); }
+.step.chosen { z-index: 1; }
+.step.chosen > button { outline: 2px solid var(--text); outline-offset: -2px; }
+.step > .grip { top: 0; bottom: 0; right: auto; left: -22px; }
+.step > .grip::after { right: auto; left: 18px; }
+.long > .now { z-index: 3; pointer-events: none; }
+.course .switches { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.course .switches button { min-height: 52px; }
+.course .places output { flex: 1 1 120px; text-align: center; }
+.course .wall-of-loops { max-height: none; }
+.course .reach .remark { flex-basis: 260px; }
+select { width: 100%; min-height: 52px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: inherit; font: inherit; }
 /* The loops of a background. */
 .strip { display: flex; gap: 4px; }
 .strip img, .strip .dark { flex: 0 1 72px; min-width: 0; }
@@ -488,6 +530,8 @@ input[type="color"] {
   /* It scrolls as one, so a thousand loops leave the drawings their room. */
   .behind .gallery .top { position: sticky; top: 0; z-index: 2; padding: 14px 0 8px; background: var(--card); }
   .behind .wall-of-loops { overflow: visible; max-height: none; }
+  .desk.course { display: block; }
+  .at-line { grid-template-columns: 2fr 1fr; }
   .styling { grid-template-columns: 1.3fr 1fr; }
   .posters { overflow-y: auto; max-height: calc(100vh - 100px); }
   .wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }

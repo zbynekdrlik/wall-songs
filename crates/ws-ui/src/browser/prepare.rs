@@ -1,6 +1,7 @@
 //! The pages for preparation in the browser: what they ask the service, the film on the canvas,
 //! and the warning before something that is not saved is lost.
 
+mod course;
 mod sound;
 pub mod style;
 mod view;
@@ -116,6 +117,7 @@ pub fn song(number: u16) {
                 Spot::Phrase(track, phrase) => work.restore(track, phrase),
                 Spot::Backgrounds => work.restore_backgrounds(),
                 Spot::Look => work.restore_look(),
+                Spot::Course => work.restore_course(),
             });
             desk.settle();
         }
@@ -133,6 +135,8 @@ pub fn song(number: u16) {
         let film = StoredValue::new_local(None::<ImageBitmap>);
         follow(desk, number, film);
         sound::play(desk, number);
+        course::follow(desk, number);
+        course::play(desk);
         gallery(desk);
         Effect::new(move |_| draw(desk, film));
         view! { <SongPage number=number desk=desk act=act leave=leave/> }
@@ -164,7 +168,7 @@ fn guard(
     (sure, leave)
 }
 
-/// Asks for the loops once somebody works on the backgrounds, and again until each of them has a
+/// Asks for the loops once somebody sees the backgrounds, and again until each of them has a
 /// picture.
 fn gallery(desk: Desk) {
     let asking = StoredValue::new(false);
@@ -174,11 +178,9 @@ fn gallery(desk: Desk) {
             let all = |loops: &Loops| loops.unseen == 0 && !loops.files.is_empty();
             loops.as_ref().is_some_and(all)
         };
-        let is_there = move || desk.side.get_untracked() == Side::Backgrounds;
-        if desk.side.get() != Side::Backgrounds
-            || asking.get_value()
-            || desk.loops.with_untracked(done)
-        {
+        let shows = |side: &Side| matches!(side, Side::Backgrounds | Side::Course);
+        let is_there = move || desk.side.with_untracked(shows);
+        if !desk.side.with(shows) || asking.get_value() || desk.loops.with_untracked(done) {
             return;
         }
         asking.set_value(true);
@@ -256,6 +258,7 @@ fn show(desk: Desk, number: u16, work: Work) {
     // With other words a phrase is not the one of the recording any more.
     sound::find(desk.sound, number, work.is_before());
     desk.motion.set(None);
+    desk.line.step.set(None);
     desk.trouble.set(None);
     desk.drafts.forget();
     desk.work.set(Some(work));
@@ -356,6 +359,7 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                     Subject::Phrase(question.into())
                 }
                 Side::Backgrounds => Subject::Behind(number, work.alone(number)?),
+                Side::Course => return None,
             })
         })
     });
@@ -636,9 +640,20 @@ fn draw(desk: Desk, film: StoredValue<Option<ImageBitmap>, LocalStorage>) {
     });
 }
 
-/// Moves the time as long as the film plays.
+/// Moves the time as long as the film plays, and the line through the song.
 fn play(desk: Desk) {
-    fn step(desk: Desk, before: f64) {
+    let (whole, bpm) = (desk.whole(), desk.bpm());
+    let course = move |passed| {
+        course::step(
+            desk.line,
+            passed,
+            bpm.get_untracked(),
+            whole.get_untracked(),
+        );
+    };
+    step(desk, course, f64::MAX);
+
+    fn step(desk: Desk, course: impl Fn(f64) + Copy + 'static, before: f64) {
         request_animation_frame(move || {
             let now = window().performance().map_or(before, |clock| clock.now());
             // The browser stops this while nobody sees the page.
@@ -650,10 +665,10 @@ fn play(desk: Desk) {
                 desk.time
                     .update(|time| *time = sheet.again(by_sound.unwrap_or(*time + passed)));
             }
-            step(desk, now);
+            course(passed);
+            step(desk, course, now);
         });
     }
-    step(desk, f64::MAX);
 }
 
 async fn sleep(time: Duration) {

@@ -57,6 +57,7 @@ impl Drafts {
             // The letters look the same in the whole song.
             Side::Look => None,
             Side::Backgrounds => Some(self.new),
+            Side::Course => None,
         }
     }
 }
@@ -82,7 +83,7 @@ pub fn Wishes(desk: Desk, act: Callback<Act>) -> impl IntoView {
             Side::Texts => ["táto fráza", "celá skladba"],
             Side::Backgrounds if !none.get() => ["toto pozadie", "nové pozadie"],
             // There is nothing to choose.
-            Side::Look | Side::Backgrounds => return None,
+            Side::Look | Side::Backgrounds | Side::Course => return None,
         };
         let wide = drafts.wide(side)?;
         let one = move |(is_wide, name)| {

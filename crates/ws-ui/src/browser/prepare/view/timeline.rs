@@ -1,7 +1,7 @@
 //! The motions of a phrase as blocks, and the finger that moves them.
 
 use super::Desk;
-use crate::prepare::timeline::{Grip, beats, dragged, grips, longer, numbers, percent, shown};
+use crate::prepare::timeline::{Grip, TAP, beats, dragged, grips, longer, numbers, percent, shown};
 use crate::prepare::words;
 use crate::prepare::work::Work;
 use leptos::ev::{PointerEvent, TouchEvent};
@@ -9,9 +9,6 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use leptos::web_sys::Element;
 use ws_api::prepare::{Block, Kind, Phrase, Used};
-
-/// A finger that only taps moves a little. In pixels.
-const TAP: f64 = 6.0;
 
 /// What is held now.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -157,7 +154,7 @@ impl Board {
 
 /// The movement of the finger belongs to the page. Else the browser takes a quick one for a throw,
 /// and the next tap, wherever it is, only for the end of that.
-fn mine(event: &TouchEvent) {
+pub fn mine(event: &TouchEvent) {
     if event.cancelable() {
         event.prevent_default();
     }

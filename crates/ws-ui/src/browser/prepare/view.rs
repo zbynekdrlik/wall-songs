@@ -2,6 +2,7 @@
 //! blocks that a finger moves. What is behind them is on the other side of the page.
 
 pub mod behind;
+pub mod course;
 pub mod ideas;
 mod rows;
 pub mod songs;
@@ -15,6 +16,7 @@ use crate::prepare::look::frame;
 use crate::prepare::words::{self, Trouble};
 use crate::prepare::work::{Side, Work};
 use behind::{Backgrounds, Choosing};
+use course::{Course, Line};
 use ideas::{Drafts, Wishes};
 use leptos::ev::{Event, MouseEvent};
 use leptos::html::Canvas;
@@ -70,6 +72,7 @@ pub struct Desk {
     pub canvas: NodeRef<Canvas>,
     pub sound: Sound,
     pub drafts: Drafts,
+    pub line: Line,
 }
 
 impl Desk {
@@ -93,6 +96,7 @@ impl Desk {
             canvas: NodeRef::new(),
             sound: Sound::new(),
             drafts: Drafts::new(),
+            line: Line::new(),
         }
     }
 
@@ -272,6 +276,7 @@ pub fn SongPage(
     let is_open = Memo::new(move |_| desk.work.with(Option::is_some));
     let there = desk.part(|work| !work.phrases().is_empty());
     let behind = Memo::new(move |_| desk.side.get() == Side::Backgrounds);
+    let course = Memo::new(move |_| desk.side.get() == Side::Course);
     let texts = Memo::new(move |_| desk.side.get() == Side::Texts);
     let opening = move || desk.work.with(Option::is_none) && desk.trouble.with(Option::is_none);
     let saved = move || {
@@ -287,8 +292,17 @@ pub fn SongPage(
         <Show when=move || is_open.get()>
             <Halves desk=desk/>
             <Show
-                when=move || !behind.get()
-                fallback=move || view! { <Backgrounds desk=desk act=act/> }
+                when=move || !(behind.get() || course.get())
+                fallback=move || {
+                    view! {
+                        <Show
+                            when=move || course.get()
+                            fallback=move || view! { <Backgrounds desk=desk act=act/> }
+                        >
+                            <Course desk=desk number=number/>
+                        </Show>
+                    }
+                }
             >
                 <Show
                     when=move || there.get()
@@ -328,7 +342,7 @@ pub fn SongPage(
     }
 }
 
-/// The two sides of a song.
+/// The sides of a song.
 #[component]
 fn Halves(desk: Desk) -> impl IntoView {
     let one = move |side, name| {
@@ -342,7 +356,7 @@ fn Halves(desk: Desk) -> impl IntoView {
     view! {
         <nav class="halves" data-testid="halves">
             {one(Side::Texts, "Texty")} {one(Side::Look, "Vzhľad")}
-            {one(Side::Backgrounds, "Pozadia")}
+            {one(Side::Backgrounds, "Pozadia")} {one(Side::Course, "Priebeh")}
         </nav>
     }
 }

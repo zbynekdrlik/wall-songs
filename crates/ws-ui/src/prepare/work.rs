@@ -435,7 +435,9 @@ impl Work {
     /// Puts all backgrounds back as they were, and where they begin.
     pub fn restore_backgrounds(&mut self) {
         self.backgrounds.clone_from(&self.base.backgrounds);
-        self.course.background.clone_from(&self.base.course.background);
+        self.course
+            .background
+            .clone_from(&self.base.course.background);
     }
 
     /// The look of the song on the wall: what the event holds in all songs is the one of the event.
