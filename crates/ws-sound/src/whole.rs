@@ -33,15 +33,15 @@ impl Whole {
     /// Some of its bytes. Only what they are made of is read.
     pub fn bytes(&self, wanted: Range<u64>) -> Result<Vec<u8>, String> {
         let end = wanted.end.min(self.size());
-        let first = wanted.start.saturating_sub(HEAD) / FRAME;
+        let from = wanted.start.max(HEAD) - HEAD;
+        let first = from / FRAME;
         let last = end.saturating_sub(HEAD).div_ceil(FRAME);
-        let is_head = wanted.start < HEAD;
-        let mut bytes = if is_head { self.head() } else { Vec::new() };
-        bytes.extend(self.sound(first, last)?);
-        let from = if is_head { 0 } else { HEAD + first * FRAME };
-        bytes.truncate(end.saturating_sub(from) as usize);
-        bytes.drain(..((wanted.start - from) as usize).min(bytes.len()));
-        Ok(bytes)
+        let head = self.head().into_iter().skip(wanted.start as usize);
+        // The first moment can begin before what is wanted.
+        let sound = self.sound(first, last.saturating_sub(first))?;
+        let sound = sound.into_iter().skip((from % FRAME) as usize);
+        let long = end.saturating_sub(wanted.start) as usize;
+        Ok(head.chain(sound).take(long).collect())
     }
 
     fn head(&self) -> Vec<u8> {
@@ -63,17 +63,19 @@ impl Whole {
         head
     }
 
-    fn sound(&self, first: u64, last: u64) -> Result<Vec<u8>, String> {
-        if first >= last {
+    /// So many moments from the first one on.
+    fn sound(&self, first: u64, count: u64) -> Result<Vec<u8>, String> {
+        if count == 0 {
             return Ok(Vec::new());
         }
         let before = first.min(BEFORE);
         let seconds = |frame: u64| frame as f64 / f64::from(Excerpt::RATE);
-        let heard = Excerpt::read(&self.between(seconds(first - before), seconds(last)))?;
+        let heard = self.between(seconds(first - before), seconds(first + count));
+        let heard = Excerpt::read(&heard)?;
         let heard = heard.frames().iter().skip(before as usize).copied();
         // The files are cut at their own samples, so the last moment can be missing.
         let heard = heard.chain(std::iter::repeat([0.0; 2]));
-        let heard = heard.take((last - first) as usize).flatten();
+        let heard = heard.take(count as usize).flatten();
         Ok(heard.flat_map(|one| sample(one).to_le_bytes()).collect())
     }
 
@@ -174,6 +176,22 @@ mod tests {
         let apart = pairs.map(|(one, other)| (one - other).abs()).max();
         assert!(apart.unwrap() <= 1, "{apart:?}");
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[test]
+    fn only_the_pieces_that_are_wanted_are_read() {
+        let (first, second) = (Path::new("a"), Path::new("b"));
+        let whole = Whole::of(vec![cut(first, 0.25, 1.0), cut(second, 0.5, 1.0)]);
+        let between = |from, to| {
+            let cuts = whole.between(from, to).into_iter();
+            let cuts = cuts.map(|cut| (cut.file.display().to_string(), cut.from, cut.to));
+            cuts.collect::<Vec<_>>()
+        };
+        assert_eq!(between(0.0, 0.25), [("a".into(), 0.25, 0.5)]);
+        assert_eq!(between(0.75, 1.0), [("b".into(), 0.5, 0.75)]);
+        let both = [("a".into(), 0.75, 1.0), ("b".into(), 0.5, 0.75)];
+        assert_eq!(between(0.5, 1.0), both);
+        assert_eq!(between(1.25, 9.0), []);
     }
 
     #[test]
