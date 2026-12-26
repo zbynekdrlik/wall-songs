@@ -127,21 +127,20 @@ impl Greeting {
             }
             State::Waits => Step::Nothing,
             State::Opened {
-                mut came,
+                came,
                 is_arena_there,
             } => {
-                if windows.arena && !is_arena_there {
-                    came = now;
-                    self.0 = State::Opened {
-                        came,
-                        is_arena_there: true,
-                    };
+                let is_new = windows.arena && !is_arena_there;
+                let came = if is_new { now } else { came };
+                let is_arena_there = is_arena_there || is_new;
+                if (is_arena_there && now.saturating_sub(came) > SETTLES) || now > LOGON {
+                    return self.end();
                 }
-                let is_settled = now.saturating_sub(came) > SETTLES;
-                let is_all_there = is_arena_there || windows.arena;
-                if (is_settled && is_all_there) || now > LOGON {
-                    self.end()
-                } else if windows.front == Front::Arena && windows.ours {
+                self.0 = State::Opened {
+                    came,
+                    is_arena_there,
+                };
+                if windows.front == Front::Arena && windows.ours {
                     Step::Raise
                 } else {
                     Step::Nothing
