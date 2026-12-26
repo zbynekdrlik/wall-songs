@@ -30,7 +30,7 @@ songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.6.1 si
 | load of the service, the wall on wall-songs | about 130 % of a core | 54 % | 26 % |
 | changes of the wall | 5 stalls of 2.5 s in about 2700 | none in 600 | none in 150 |
 
-Not older than 0.5.7: before it, the page counted too few receivers of the wall after quick starts of the switch. 0.6.0 sends as fast, with the same load, and had 32 changes without a stall. 0.6.1 says that a stream ended before its program is gone; with every version before it a closed source stayed in the lists of the others for up to 75 minutes (zbynekdrlik/nstack#44). It watches the clock of the PC besides, and says so after each start: `dsync keeps the clock of this computer`, `the clock of this computer has the time of N other computers`.
+Not older than 0.5.7: before it, the page counted too few receivers of the wall after quick starts of the switch. 0.6.0 sends as fast, with the same load, and had 32 changes without a stall. 0.6.1 says that a stream ended before its program is gone; before it, a source whose program ended right after it stayed in the lists of the others for up to 75 minutes (zbynekdrlik/nstack#44). It watches the clock of the PC besides, and says so after each start: `dsync keeps the clock of this computer`, `the clock of this computer has the time of N other computers`.
 
 With loops and texts that move, the service needs about 85 % of a core while the wall is on wall-songs, and 60 % while it is on Resolume.
 
