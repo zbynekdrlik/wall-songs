@@ -250,6 +250,26 @@ loud = 1
         assert_eq!(seen(song, &that_time, beat), 0, "at {beat}");
     }
     assert!(seen(song, &that_time, 5.5) > 0);
+    // A drawing goes by the loudness of each moment; the last step is as long as what is left.
+    let going = Going::new(&own, that_time.clone());
+    assert_eq!(
+        (going.counted, going.bpm, going.second(5.0)),
+        (75.0, 75.0, 4.0)
+    );
+    let mut by_hand = Flow::default();
+    for (at, seconds) in [(4.5, 0.04), (4.54, 0.04), (4.58, 0.03)] {
+        by_hand.go_on(seconds, 75.0, &going.sounds(at)[0]);
+    }
+    let far = going.flow(4.5, 4.61).way() - by_hand.way();
+    assert!(far.abs() < 1e-9 && by_hand.way() > 0.0, "{far} off");
+    assert_eq!(going.flow(4.5, 4.0), Flow::default());
+    // Who counts every second beat of a song means the same tempo.
+    let twice = Song {
+        bpm: 150.0,
+        ..own.clone()
+    };
+    let twice = Going::new(&twice, that_time.clone());
+    assert_eq!((twice.counted, twice.bpm), (75.0, 150.0));
     // Without that time nothing leads the song.
     assert_eq!(seen(song, &None, 5.5), 0);
     // With a course the sound is the same, and without the sound there is a made-up drum.

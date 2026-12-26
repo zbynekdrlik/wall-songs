@@ -408,7 +408,7 @@ fn motions(run: &Run, tape: &Tape) -> Result<(Recorded, f64), String> {
     let heard = Recorded::of(&tape.cuts(Side::Motions, from - BEFORE, to))?;
     let before = length(&tape.cuts(Side::Motions, from - BEFORE, from));
     let took_ms = begin.elapsed().as_millis();
-    info!(seconds = to - from, took_ms, "a whole song was heard");
+    info!(from, to, took_ms, "a whole song was heard");
     Ok((heard, before - run.from * 60.0 / run.bpm))
 }
 

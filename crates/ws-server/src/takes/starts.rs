@@ -93,7 +93,8 @@ impl Follower<'_> {
     fn go_on(&mut self, mut now: Instant, until: Instant) -> Instant {
         let mut before = None;
         while let Some(step) = self.cues.next_step(self.index) {
-            if step >= until || before == Some(step) {
+            // What begins later stays the next one.
+            if before == Some(step) {
                 break;
             }
             before = Some(step);

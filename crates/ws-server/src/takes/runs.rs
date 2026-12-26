@@ -337,6 +337,18 @@ mod tests {
     }
 
     #[test]
+    fn what_was_before_the_first_beat_is_not_of_the_song() {
+        // Beat 0 is at the second 1. A hand is not that exact, but half a beat before it is meant
+        // for what was played before.
+        let first = |at: f64| {
+            let all = runs_of(&format!("{at} main 1\n1.1 at 900 0.2 120\n9 at -"), 100.0);
+            steps(&all[0].course.main)
+        };
+        assert_eq!(first(0.98), [(0.0, 1)]);
+        assert_eq!(first(0.75), []);
+    }
+
+    #[test]
     fn a_place_a_whole_beat_away_is_a_jump_and_two_notes_a_tenth_apart_are_two() {
         let count = |lines| runs_of(lines, 100.0).len();
         assert_eq!(count("0 at 900 0 120\n5 at 900 10.99 120\n9 at -"), 1);

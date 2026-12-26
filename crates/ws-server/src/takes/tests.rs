@@ -470,6 +470,7 @@ fn a_whole_song_is_heard_once_for_all_its_places() {
     site.folder.write("logs/notes.2026-12-22.txt", &longer);
     let known = playback((4.0, 3.0)).unwrap();
     assert_eq!(known.to, 30.0, "as long as that is enough");
+    assert_eq!(playback((28.5, 0.5)).unwrap().to, 30.0);
     assert_eq!(playback((28.0, 2.0)).unwrap().to, 34.0);
     // Another song is not this one, even if it was played at the same time.
     let another = Song {
@@ -495,7 +496,11 @@ fn a_song_without_a_recording_has_its_course_and_no_sound() {
 impl Site {
     /// The only notes there are: lines `SECONDS WHAT`, from an hour ago on.
     fn note(&self, lines: &str) {
-        let now = time::OffsetDateTime::now_utc() - time::Duration::HOUR;
+        self.note_before(time::Duration::HOUR, lines);
+    }
+
+    fn note_before(&self, before: time::Duration, lines: &str) {
+        let now = time::OffsetDateTime::now_utc() - before;
         let line = |line: &str| {
             let Some((seconds, what)) = line.split_once(' ').filter(|_| line != START) else {
                 return format!("{line}\n");
@@ -523,6 +528,19 @@ fn without_a_recording_the_notes_alone_tell_the_course() {
     assert!(heard.wave.is_empty());
     let sound = site.bench.takes().heard(&site.song(), heard.zero);
     assert_eq!(sound.err(), Some(Lack::Song));
+}
+
+#[test]
+fn the_notes_of_a_month_are_looked_through() {
+    let before = |days| {
+        let site = Site::new(&format!("course-{days}"));
+        site.note_before(
+            time::Duration::days(days),
+            "0 at 900 0 120\n5 14 0 100\n20 at -",
+        );
+        site.bench.takes().course(&site.song()).is_some()
+    };
+    assert_eq!([before(28), before(32)], [true, false]);
 }
 
 #[test]

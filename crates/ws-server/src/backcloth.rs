@@ -48,11 +48,12 @@ impl<'a> Hung<'a> {
 
     /// How much of it is there.
     pub fn there(&self, at: f64) -> f64 {
-        match at - self.comes {
-            after if after < 0.0 => 0.0,
-            after if after < self.fade => after / self.fade,
-            _ => 1.0,
+        let after = at - self.comes;
+        if after < 0.0 {
+            return 0.0;
         }
+        // Without a fade this is no number in the first moment, and `min` leaves that out.
+        (after / self.fade).min(1.0)
     }
 }
 

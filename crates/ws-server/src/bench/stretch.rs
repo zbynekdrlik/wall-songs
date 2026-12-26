@@ -74,10 +74,10 @@ impl Going {
         heard.unwrap_or_else(|| show::made_up(second, self.bpm))
     }
 
-    /// How far a drawing has come from one second to another.
+    /// How far a drawing has come from one second to another, if that is a later one.
     fn flow(&self, from: f64, to: f64) -> Flow {
         let step = 1.0 / f64::from(RATE);
-        let steps = ((to - from) / step).ceil().max(0.0) as u32;
+        let steps = ((to - from) / step).ceil() as u32;
         let mut flow = Flow::default();
         for i in 0..steps {
             let at = from + f64::from(i) * step;
@@ -213,11 +213,11 @@ fn hung<'a>(song: &'a Song, going: &Going, fade: f64, seconds: &[f64]) -> Vec<Hu
     };
     let range = seen(&hung, *first).start..seen(&hung, *last).end;
     let mut hung = hung.drain(range).collect::<Vec<_>>();
-    for one in hung.iter_mut().filter(|one| one.comes < *first) {
+    for one in &mut hung {
         if one.lights.iter().any(|light| light.file().is_none()) {
             one.flow = going.flow(one.comes, *first);
         }
-        one.since = *first;
+        one.since = one.comes.max(*first);
     }
     hung
 }

@@ -227,7 +227,7 @@ fn moment(beat: f64, place: Place, told: Instant) -> Instant {
     }
     let seconds = (beat - place.beat) * 60.0 / place.bpm;
     let apart = Duration::try_from_secs_f64(seconds.abs()).unwrap_or_default();
-    if seconds < 0.0 {
+    if seconds.is_sign_negative() {
         told.checked_sub(apart).unwrap_or(told)
     } else {
         told + apart
@@ -605,6 +605,9 @@ mod tests {
         let (want, behind) = on(&mut run, 21_100);
         assert_ne!(want, ours);
         assert_eq!(behind, Some((901, 1)));
+        // AbleSet says again and again where the song is. That is no jump.
+        run.place(30_000, 900, 60.0);
+        run.place(40_000, 900, 80.0);
         assert_ne!(on(&mut run, 49_900).0, ours, "it stays");
         // The next text brings the song back with all that stands there.
         assert_eq!(on(&mut run, 50_100), (ours, Some((900, 2))));
