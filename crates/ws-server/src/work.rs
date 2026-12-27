@@ -146,8 +146,7 @@ fn follow(config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<
             }
         };
         let ahead = |texts| take(Input::Ahead(texts));
-        let place = |place| take(Input::Place(place));
-        match event::follow(&event, &desk, ahead, place).await {}
+        match event::follow(&event, &desk, ahead, take).await {}
     });
     if let Some(inlet) = inlet {
         let (from, board_of_link) = (config.midi.from.clone(), board.clone());

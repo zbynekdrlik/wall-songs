@@ -236,10 +236,9 @@ impl Tools {
             .board
             .event(|desk| desk.passages(number).map(<[_]>::to_vec));
         let passages = passages.ok_or_else(|| format!("song {number} is not in the event"))?;
-        let ends = passages.iter().skip(1).map(|next| Some(next.beat));
-        let lines = passages.iter().zip(ends.chain([None]));
-        let lines = lines
-            .map(|(passage, to)| json!({ "name": passage.name, "from": passage.beat, "to": to }));
+        let lines = passages
+            .iter()
+            .map(|one| json!({ "name": one.name, "from": one.beat, "to": one.to }));
         pretty(&lines.collect::<Vec<_>>())
     }
 

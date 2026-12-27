@@ -247,8 +247,12 @@ pub struct Cues {
     /// What was asked for behind the texts. It stays over a change of the song until another one
     /// is asked for.
     behind: Option<Behind>,
+    /// It begins its song, or the band begins there after a stop or a jump.
+    at_once: bool,
     /// The course lets it be calm from here on.
     calm: bool,
+    /// AbleSet played when it was heard of last.
+    plays: bool,
     /// Since when the song of that background is over: AbleSet stopped then. `None` while it plays,
     /// and when the song goes on by hand.
     stands: Option<Instant>,
@@ -300,14 +304,19 @@ impl Cues {
                     if let Some(place) = &place {
                         due.extend(self.name_by_place(place, at, index));
                         // What was behind another song waits for the one of this song.
-                        self.stands.take_if(|_| is_behind(self.behind, place.song));
+                        if is_behind(self.behind, place.song) && self.stands.is_some() {
+                            (self.at_once, self.stands) = (true, None);
+                        }
                     } else {
                         let steps = self.stop(at, index).into_iter();
                         due.extend(steps.map(|(at, cue)| Due::Step(at, cue)));
-                        self.stands = self.place.map(|_| at).or(self.stands);
+                        self.stands = self.plays.then_some(at).or(self.stands);
                     }
+                    self.plays = place.is_some();
                     self.move_to(place, at);
                 }
+                // The band can be playing on: only a stop lets the background be calm.
+                Input::Away => self.move_to(None, at),
                 Input::Live(_) | Input::Ahead(_) => {}
             }
         }
@@ -360,12 +369,11 @@ impl Cues {
                 if self.is_in_course(cue, index) {
                     return Effect::InCourse;
                 }
-                let behind = Some(Behind { song, number });
                 self.wake();
-                if std::mem::replace(&mut self.behind, behind) == behind {
-                    return Effect::SameBackground;
+                match self.hang(Behind { song, number }) {
+                    true => Effect::Taken,
+                    false => Effect::SameBackground,
                 }
-                Effect::Taken
             }
         }
     }
@@ -375,12 +383,27 @@ impl Cues {
         self.behind
     }
 
+    /// Whether that is to be there without the slow change from one to the next.
+    pub fn comes_at_once(&self) -> bool {
+        self.at_once
+    }
+
     /// Whether that is to be calm: its song got quiet or is over.
     pub fn is_calm(&self, now: Instant) -> bool {
         let stood = self
             .stands
             .map(|since| now.saturating_duration_since(since));
         self.calm || stood.is_some_and(|stood| stood >= STANDS)
+    }
+
+    /// This is behind the texts now. `false` when it was already.
+    fn hang(&mut self, behind: Behind) -> bool {
+        let is_new = self.behind != Some(behind);
+        if is_new {
+            self.at_once = !is_behind(self.behind, behind.song);
+            self.behind = Some(behind);
+        }
+        is_new
     }
 
     fn wake(&mut self) {
@@ -400,23 +423,22 @@ impl Cues {
         self.song.as_ref().and_then(|song| song.number(index))
     }
 
-    /// Nobody plays the notes of a song that comes from Presenter alone, so it begins with its
-    /// first background.
-    fn begin_behind(&mut self, song: &Named, index: &Index) {
-        let Named::Presentation { number, .. } = song else {
+    /// A song does not begin with what was behind the one before: it has the background that its
+    /// course has at the beginning, or its first one. Where Ableton names a song whose texts it
+    /// starts, its notes for the backgrounds come as well.
+    fn begin_behind(&mut self, song: &Named, by_notes: bool, index: &Index) {
+        let its = song.number(index);
+        let its = its.and_then(|number| Some((number, index.songs.get(&number)?)));
+        let Some((song, file)) = its.filter(|(song, _)| !is_behind(self.behind, *song)) else {
             return;
         };
-        let song = number.and_then(|number| Some((number, index.songs.get(&number)?)));
-        let first = song.and_then(|(song, file)| {
-            let numbers = file.backgrounds.iter().map(|one| one.number);
-            let number = numbers.min()?;
-            Some(Behind { song, number })
-        });
-        if let Some(first) = first
-            && self.behind.is_none_or(|on| on.song != first.song)
-        {
+        let course = file.course.background.first();
+        let begins = course.filter(|step| step.beat <= 0.0 && step.number > 0);
+        let lowest = || file.backgrounds.iter().map(|one| one.number).min();
+        let lowest = || lowest().filter(|_| !(by_notes && file.has_phrases));
+        if let Some(number) = begins.map(|step| step.number).or_else(lowest) {
             self.wake();
-            self.behind = Some(first);
+            self.hang(Behind { song, number });
         }
     }
 
@@ -512,7 +534,7 @@ impl Cues {
         if self.song.as_ref().is_some_and(|on| on.is(&song, index)) {
             return Effect::SameSong;
         }
-        self.begin_behind(&song, index);
+        self.begin_behind(&song, matches!(song, Named::Deck(_)), index);
         // Presenter only takes the wall: the song goes on in AbleSet, and its course with it.
         if let Named::Deck(_) = song {
             self.led = None;

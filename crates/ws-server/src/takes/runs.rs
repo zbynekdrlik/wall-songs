@@ -154,7 +154,11 @@ pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
                     cues.push((run.beat(*at), cue));
                 }
             }
-            Input::Place(place) => {
+            Input::Place(_) | Input::Away => {
+                let place = match input {
+                    Input::Place(place) => *place,
+                    _ => None,
+                };
                 let its = |place: &Place| place.song == song.number && place.bpm > 0.0;
                 let place = place.filter(its);
                 let goes_on = open.as_ref().zip(place).is_some_and(|((run, _), place)| {

@@ -17,6 +17,7 @@ use std::fmt::Write;
 use ws_api::prepare::course::Course;
 use ws_api::prepare::ideas::{Dynamics, Made};
 use ws_api::prepare::{Background, Draft, Lit, Part, Shade, What};
+use ws_rig::ableset::Passage as Named;
 
 const RULES: &str = include_str!("dynamics.md");
 /// From the weakest one on.
@@ -27,11 +28,14 @@ const OVER: usize = 2;
 const SLOW: f64 = 80.0;
 /// A text often begins so many beats before its passage.
 const EARLY: f64 = 2.0;
-/// The last passage is the end of the song when it falls silent by so many decibels. Else the
-/// calm comes so many beats before the end.
+/// The song is as good as over where its last passage falls silent by so many decibels and stays so.
+/// Else the calm comes so many beats before the end.
 const FALLS: f64 = 4.0;
 const LAST: f64 = 4.0;
-/// Nobody knows how long the last passage is; its texts have begun after so many beats.
+/// The last passage is heard in pieces of so many beats, and has no more than so many of them.
+const BAR: f64 = 4.0;
+const BARS: u32 = 64;
+/// Where nobody knows how long the last passage is, its texts have begun after so many beats.
 const LONG: f64 = 64.0;
 
 /// What the AI calls a passage.
@@ -51,10 +55,9 @@ fn lowest(all: &[Background]) -> Option<&Lit> {
     all.first()?.loops.first()
 }
 
-/// How the band played its passages; without a recording nobody knows.
-fn played(page: &Page) -> Vec<Option<Passage>> {
-    let begins: Vec<f64> = page.passages.iter().map(|(_, beat)| *beat).collect();
-    let heard = page.bench.takes().passages(&page.now, &begins);
+/// How the band played what begins at these beats; without a recording nobody knows.
+fn played(page: &Page, begins: &[f64]) -> Vec<Option<Passage>> {
+    let heard = page.bench.takes().passages(&page.now, begins);
     heard.unwrap_or_else(|_| vec![None; begins.len()])
 }
 
@@ -69,14 +72,13 @@ pub fn told(page: &Page) -> Result<Told, Refused> {
         return Err("AbleSet has no passages of the song".to_string().into());
     }
     let mut text = String::from("Its passages:\n");
-    let ends = page.passages.iter().skip(1).map(|(_, beat)| *beat);
-    let ends = ends.chain([f64::INFINITY]);
-    for (place, (((name, begin), end), played)) in
-        page.passages.iter().zip(ends).zip(played(page)).enumerate()
-    {
+    let begins: Vec<f64> = page.passages.iter().map(|one| one.beat).collect();
+    let texts = texts(page);
+    let all = page.passages.iter().zip(played(page, &begins));
+    for (place, (Named { name, beat, to }, played)) in all.enumerate() {
         let _ = write!(text, "- {} {name:?}", key(place));
-        if end.is_finite() {
-            let _ = write!(text, ", {:.0} beats", end - begin);
+        if let Some(to) = to {
+            let _ = write!(text, ", {:.0} beats", to - beat);
         }
         if let Some(Passage { loud, hits, .. }) = played {
             // Not `-0`.
@@ -88,7 +90,7 @@ pub fn told(page: &Page) -> Result<Told, Refused> {
         } else {
             text += ", not measured";
         }
-        let sung = sung(page, *begin, end);
+        let sung = sung(page, &texts, *beat, to.unwrap_or(f64::INFINITY));
         let sung = if sung.is_empty() { "nothing" } else { &sung };
         let _ = writeln!(text, "; sung: {sung}");
     }
@@ -114,6 +116,14 @@ pub fn told(page: &Page) -> Result<Told, Refused> {
         library(page),
         with_motions(page)
     );
+    let parts = change::parts_of(&page.now);
+    if !parts.is_empty() {
+        text += "\nWhere the texts move otherwise now, in beats of the song:\n";
+    }
+    for Part { from, to, motion } in &parts {
+        let motion: Vec<Value> = motion.iter().map(motions::written).collect();
+        let _ = writeln!(text, "- {from} to {to}: {}", Value::from(motion));
+    }
     let light = object([
         ("light", a("string")),
         ("over", one_of(&["add", "screen"])),
@@ -137,16 +147,25 @@ pub fn told(page: &Page) -> Result<Told, Refused> {
     })
 }
 
+/// When its texts begin: by its course, or as it was played last when the notes lead it.
+fn texts(page: &Page) -> Course {
+    let its = steps(&page.now.course);
+    match its.main.is_empty() && its.second.is_empty() {
+        true => page.bench.takes().steps(&page.now).unwrap_or(its),
+        false => its,
+    }
+}
+
 /// What is sung in a passage.
-fn sung(page: &Page, begin: f64, end: f64) -> String {
+fn sung(page: &Page, texts: &Course, begin: f64, end: f64) -> String {
     let song = &page.now;
-    let main = song.course.main.iter().map(|step| (step, &song.main));
-    let second = song.course.second.iter().map(|step| (step, &song.second));
+    let main = texts.main.iter().map(|step| (step, &song.main));
+    let second = texts.second.iter().map(|step| (step, &song.second));
     let mut its: Vec<_> = main.chain(second).collect();
-    its.retain(|(step, _)| (begin..end).contains(&(step.beat + EARLY)));
-    its.sort_by(|(a, _), (b, _)| a.beat.total_cmp(&b.beat));
-    let text = |(step, phrases): (&ws_model::Step, &Vec<ws_model::Phrase>)| {
-        let phrase = phrases.iter().find(|one| one.number == step.number)?;
+    its.retain(|((beat, _), _)| (begin..end).contains(&(beat + EARLY)));
+    its.sort_by(|((a, _), _), ((b, _), _)| a.total_cmp(b));
+    let text = |((_, number), phrases): (&(f64, u16), &Vec<ws_model::Phrase>)| {
+        let phrase = phrases.iter().find(|one| one.number == *number)?;
         Some(phrase.text.replace('\n', " "))
     };
     let texts: Vec<String> = its.into_iter().filter_map(text).collect();
@@ -237,12 +256,14 @@ pub fn made(page: &Page, parts: Value) -> Result<Option<Made>, Refused> {
     })))
 }
 
-/// The passages in which the texts move otherwise than they say themselves.
+/// The passages in which the texts move otherwise than they say themselves. One that the song has
+/// already stays where the draft says nothing else.
 fn moving(page: &Page, strengths: &[usize], looks: &BTreeMap<String, Look>) -> Vec<Part> {
-    let begins = page.passages.iter().map(|(_, beat)| beat - EARLY);
     let mut parts: Vec<(usize, Part)> = Vec::new();
-    for (from, strength) in begins.zip(strengths) {
-        let from = from.max(0.0);
+    for (passage, strength) in page.passages.iter().zip(strengths) {
+        let from = (passage.beat - EARLY).max(0.0);
+        // The next one ends where it begins.
+        let to = passage.to.map_or(from + LONG, |to| to - EARLY);
         if let Some((_, part)) = parts.last_mut() {
             part.to = from;
         }
@@ -250,8 +271,9 @@ fn moving(page: &Page, strengths: &[usize], looks: &BTreeMap<String, Look>) -> V
             let look = looks.get(STRENGTHS[*strength]);
             let wanted = look.map_or(&[][..], |look| &look.motion);
             let motion = placed(&[], &[], &motions::known(page, wanted));
-            let to = from + LONG;
             parts.push((*strength, Part { from, to, motion }));
+        } else if let Some((_, part)) = parts.last_mut() {
+            part.to = to;
         }
     }
     let parts = parts.into_iter().map(|(_, part)| part);
@@ -263,24 +285,59 @@ fn moving(page: &Page, strengths: &[usize], looks: &BTreeMap<String, Look>) -> V
             used.was = Some(place);
         }
     }
+    let is_free = |one: &Part| {
+        let mut new = moving.iter();
+        new.all(|new| one.to <= new.from || new.to <= one.from)
+    };
+    let mut stays = change::parts_of(&page.now);
+    stays.retain(is_free);
+    moving.extend(stays);
+    moving.sort_by(|a, b| a.from.total_cmp(&b.from));
     moving
+}
+
+/// Where the background gets calm at the end. `None` when nobody knows where that is.
+fn end(page: &Page) -> Option<f64> {
+    // Somebody has said it already.
+    if let Some(step) = page.now.course.background.last()
+        && step.number == 0
+    {
+        return Some(step.beat);
+    }
+    let [.., before, last] = page.passages else {
+        return None;
+    };
+    let bars = (0..BARS).map(|bar| last.beat + f64::from(bar) * BAR);
+    let bars = bars.filter(|beat| last.to.is_none_or(|to| *beat < to));
+    let begins: Vec<f64> = [before.beat].into_iter().chain(bars).collect();
+    let played = played(page, &begins);
+    let heard: Vec<&Passage> = played[1..].iter().flatten().collect();
+    let to = heard.last().map(|bar| bar.to);
+    // The band can be stopped long before the end, in a place that is only a breath.
+    let half = last.to.map_or(last.beat, |to| f64::midpoint(last.beat, to));
+    let calm = played[0].filter(|_| to >= Some(half)).and_then(|before| {
+        let is_loud = |bar: &&&Passage| before.loud[1] - bar.loud[0].max(bar.loud[1]) < FALLS;
+        let loud = heard.iter().rev().find(is_loud);
+        let calm = loud.map_or(last.beat, |bar| bar.to);
+        (Some(calm) < to).then_some(calm)
+    });
+    let calm = calm.or(last.to.or(to).map(|to| to - LAST));
+    calm.map(|calm| calm.round())
 }
 
 /// When each background begins, by the strengths of the passages.
 fn background(page: &Page, strengths: &[usize], used: &BTreeSet<usize>) -> Vec<(f64, u16)> {
     let mut steps: Vec<(f64, u16)> = Vec::new();
-    for ((_, beat), strength) in page.passages.iter().zip(strengths) {
+    for (passage, strength) in page.passages.iter().zip(strengths) {
         let number = used.iter().zip(1..).find(|(one, _)| *one == strength);
         let number = number.map_or(1, |(_, number)| number);
         if steps.last().is_none_or(|(_, last)| *last != number) {
             // It is there when the song begins, before the band comes in.
-            steps.push((if steps.is_empty() { 0.0 } else { *beat }, number));
+            let beat = if steps.is_empty() { 0.0 } else { passage.beat };
+            steps.push((beat, number));
         }
     }
-    if let [.., before, Some(last)] = &played(page)[..] {
-        let falls = before.is_some_and(|before| before.loud[1] - last.loud[1] >= FALLS);
-        let calm = if falls { last.from } else { last.to - LAST };
-        let calm = calm.round();
+    if let Some(calm) = end(page) {
         steps.retain(|(beat, _)| *beat < calm);
         steps.push((calm, 0));
     }

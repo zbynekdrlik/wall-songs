@@ -179,6 +179,12 @@ impl Takes {
         })
     }
 
+    /// What began when the song was played last, as `course` has it but without the wave.
+    pub fn steps(&self, song: &Song) -> Option<api::Course> {
+        let Last { run, all, .. } = self.last(song)?;
+        Some(steps(&joined(&run, &all).0))
+    }
+
     /// What the hall heard of the song that time, from its beginning to its end. `zero` says which
     /// time the page means: the song may have been played again since.
     pub fn heard(&self, song: &Song, zero: u64) -> Result<Whole, Lack> {

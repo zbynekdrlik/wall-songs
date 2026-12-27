@@ -288,7 +288,7 @@ async fn course(
 ) -> Result<Json<Known>, Refused> {
     let passages = |desk: &mut Desk| desk.passages(number).map(<[_]>::to_vec);
     let passages = shared.board.event(passages).unwrap_or_default().into_iter();
-    let passages = passages.map(|Passage { name, beat }| course::Passage { name, beat });
+    let passages = passages.map(|Passage { name, beat, .. }| course::Passage { name, beat });
     let passages = passages.collect();
     let heard = work(shared.bench, move |bench| {
         let library = bench.open()?.1;

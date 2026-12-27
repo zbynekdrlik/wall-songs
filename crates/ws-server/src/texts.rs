@@ -49,7 +49,9 @@ impl Texts {
             Input::Live(live) => self.live = Some(live.clone()),
             Input::Ahead(ahead) => self.ahead.clone_from(ahead),
             Input::Tap(Tap::Type(choose)) => self.choices.set(choose),
-            Input::Note(_) | Input::Slide(_) | Input::Place(_) | Input::Tap(_) => return false,
+            Input::Note(_) | Input::Slide(_) | Input::Place(_) | Input::Away | Input::Tap(_) => {
+                return false;
+            }
         }
         true
     }

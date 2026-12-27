@@ -115,7 +115,7 @@ pub fn fits() -> &'static str {
 }
 
 /// A motion as the AI writes it.
-fn written(used: &Used) -> Value {
+pub fn written(used: &Used) -> Value {
     let [strength, speed, delay] = seen(used).map(|value| value / 100.0);
     json!({ "use": used.name, "strength": strength, "speed": speed, "delay": delay })
 }

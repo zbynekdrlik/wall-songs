@@ -34,7 +34,7 @@ pub fn before(root: &Path, now: Instant, date: SystemTime) -> Before {
     for (i, (at, input)) in recorded.iter().enumerate() {
         is_after_start |= starts.contains(&i);
         let news = match input {
-            Input::Place(_) => false,
+            Input::Place(_) | Input::Away => false,
             // Its id was not recorded.
             Input::Slide(Slide {
                 presentation, text, ..

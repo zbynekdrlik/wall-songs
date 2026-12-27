@@ -3,6 +3,7 @@
 
 use super::{Bench, Cards, Cut, Film, RATE, Sheet, band, on_wall, parse, with_card};
 use crate::backcloth::{Backcloth, Band, Hung, seen};
+use crate::behind::BEGINS;
 use crate::cues::Cues;
 use crate::hearing::Sounds;
 use crate::library::{Index, Library, Prepared};
@@ -202,6 +203,8 @@ impl Bench {
 /// The backgrounds that can be seen at these times. On the wall a loop goes on from where it was
 /// left; here it goes by the second of the song, so a place looks the same at every look. That is
 /// why one that is calm is not slower here.
+///
+/// The first one is there after a moment, as on the wall.
 fn hung<'a>(
     song: &'a Song,
     going: &Going,
@@ -230,7 +233,11 @@ fn hung<'a>(
         let comes = going.second(step.beat);
         hung.push(Hung {
             lights,
-            fade: if is_calm { calm.seconds } else { fade },
+            fade: match (is_calm, hung.is_empty()) {
+                (true, _) => calm.seconds,
+                (false, true) => fade.min(BEGINS.as_secs_f64()),
+                (false, false) => fade,
+            },
             comes,
             ..Hung::alone(&[])
         });

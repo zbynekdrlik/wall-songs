@@ -53,7 +53,7 @@ struct InFile {
 }
 
 /// What becomes of a background when its song gets quiet or is over: only its lowest light stays,
-/// darker and slower. The theme says it once for all songs.
+/// and it goes slowly. The theme says it once for all songs.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Calm {
@@ -68,7 +68,7 @@ pub struct Calm {
 impl Default for Calm {
     fn default() -> Calm {
         Calm {
-            strength: 0.4,
+            strength: 1.0,
             speed: 0.25,
             seconds: 4.0,
         }

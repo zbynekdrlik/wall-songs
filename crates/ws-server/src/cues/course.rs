@@ -82,6 +82,8 @@ impl Cues {
         }
         let deck = Cue::Deck(index.decks.deck(place.song)?);
         self.take(deck, at, index);
+        // The notes of its beginning were not heard either.
+        self.begin_behind(&Named::Deck(self.deck?), false, index);
         Some(Due::Step(at, deck))
     }
 
@@ -224,12 +226,15 @@ impl Cues {
                         Cue::Background(number) if number > 0 => Some(Behind { song, number }),
                         _ => None,
                     });
-                    let on = (on.or(self.behind), number == 0);
+                    let (on, calm) = (on.or(self.behind), number == 0);
                     self.stands = None;
-                    if on == (self.behind, self.calm) {
+                    let is_new = on.is_some_and(|on| self.hang(on));
+                    if !is_new && calm == self.calm {
                         continue;
                     }
-                    (self.behind, self.calm) = on;
+                    self.calm = calm;
+                    // The band begins here, or has jumped here.
+                    self.at_once |= before.is_none();
                 }
                 Cue::Deck(_) => {}
             }

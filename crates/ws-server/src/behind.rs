@@ -27,6 +27,9 @@ use ws_sound::later;
 const REPORT: Duration = Duration::from_secs(1);
 /// A loop that cannot be opened is tried again: it may be just being copied there.
 const AGAIN: Duration = Duration::from_secs(5);
+/// The first background of a song is there after this time: too short to wait for it, and not a
+/// flash.
+pub const BEGINS: Duration = Duration::from_millis(333);
 /// Beats a minute while nobody knows them.
 pub const UNKNOWN_TEMPO: f64 = 120.0;
 
@@ -72,6 +75,15 @@ impl Asked {
 
     pub fn black(self, black: bool) -> Asked {
         Asked { black, ..self }
+    }
+
+    /// The same background when it begins its song: the beats of the usual change are a time in
+    /// which nothing of the song is seen.
+    pub fn at_once(self) -> Asked {
+        Asked {
+            fade: self.fade.min(BEGINS),
+            ..self
+        }
     }
 
     /// The same background when it is calm.

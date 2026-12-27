@@ -7,6 +7,7 @@
 use crate::board::Board;
 use crate::config::{Config, PresenterConfig};
 use crate::decks::Decks;
+use crate::input::Input;
 use crate::words;
 use futures_util::future::join_all;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +18,7 @@ use tokio::sync::watch;
 use tokio::time::sleep;
 use tracing::{info, warn};
 use ws_api::{Event, EventSong, EventState, Readiness};
-use ws_rig::ableset::{self, Passage, Place, Told};
+use ws_rig::ableset::{self, Passage, Told};
 use ws_rig::presenter::{Presentation, Reader};
 
 /// How often the slides are looked at: one of them may have been corrected. Each time Presenter
@@ -164,7 +165,7 @@ impl Desk {
                 (self.told.state, self.told.error) = (EventState::Lost, Some(why));
             }
             // It is for the drawing.
-            Told::Place(_) => {}
+            Told::Place(_) | Told::Away => {}
         }
     }
 
@@ -238,7 +239,7 @@ pub async fn follow(
     config: &Config,
     board: &Board,
     ahead: impl FnMut(Vec<Arc<Presentation>>),
-    place: impl FnMut(Option<Place>),
+    place: impl FnMut(Input),
 ) -> Infallible {
     if let Some(ableset) = &config.ableset.url {
         follow_both(ableset, &config.presenter, LOOK, board, ahead, place).await
@@ -254,7 +255,7 @@ async fn follow_both(
     every: Duration,
     board: &Board,
     ahead: impl FnMut(Vec<Arc<Presentation>>),
-    mut place: impl FnMut(Option<Place>),
+    mut place: impl FnMut(Input),
 ) -> Infallible {
     board.event(Desk::asking);
     let (changed, event) = watch::channel(());
@@ -267,7 +268,11 @@ async fn follow_both(
             Told::Lost(why) => warn!(why, "the next event is not known now"),
             Told::Place(now) => {
                 board.singing.plays(now.is_some());
-                return place(*now);
+                return place(Input::Place(*now));
+            }
+            Told::Away => {
+                board.singing.plays(false);
+                return place(Input::Away);
             }
         }
         board.event(|event| event.setlist(news));

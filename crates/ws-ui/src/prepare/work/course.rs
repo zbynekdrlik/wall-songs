@@ -50,7 +50,7 @@ pub enum Item {
     Phrase(Track, u16),
     /// The text that is on goes, and none comes.
     End,
-    /// The background that is on gets darker and slower.
+    /// The background that is on gets slow and calm.
     Calm,
 }
 

@@ -95,6 +95,7 @@ fn input(written: &str, texts: &mut Vec<Presentation>) -> Result<Input, String> 
     Ok(match word(written) {
         ("text", text) => Input::Slide(slide(text, texts)?),
         ("tap", what) => Input::Tap(tap(what, texts)?),
+        ("at", "?") => Input::Away,
         ("at", place) => Input::Place(self::place(place)?),
         _ => Input::Note(note(written)?),
     })
@@ -381,6 +382,7 @@ pub fn line(time: &str, input: &Input) -> Option<String> {
         }
         Input::Slide(slide) => format!("{time} {}", text_line(slide)),
         Input::Place(None) => format!("{time} at -"),
+        Input::Away => format!("{time} at ?"),
         Input::Place(Some(Place { song, beat, bpm })) => {
             format!("{time} at {song} {beat:.2} {bpm}")
         }

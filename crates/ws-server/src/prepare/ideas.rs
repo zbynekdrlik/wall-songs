@@ -10,6 +10,7 @@ mod motions;
 
 use super::{Refused, Shared, changed, saved, work};
 use crate::bench::{Bench, parse};
+use crate::change;
 use crate::event::Desk;
 use crate::library::Library;
 use axum::extract::{Path, State};
@@ -23,6 +24,7 @@ use ws_ai::{Question, Silence, ask};
 use ws_api::prepare::Draft;
 use ws_api::prepare::ideas::{About, Idea, Ideas, Silent, WORDS, Wish};
 use ws_model::{Song, Theme};
+use ws_rig::ableset::Passage;
 
 /// What counts for every draft. What it is made of has rules of its own.
 const RULES: &str = include_str!("ideas/rules.md");
@@ -44,8 +46,7 @@ pub async fn ideas(
     let wish = Arc::new(wish);
     // Only a draft of the whole song asks where its passages are.
     let passages = |desk: &mut Desk| desk.passages(number).map(<[_]>::to_vec);
-    let passages = shared.board.event(passages).unwrap_or_default().into_iter();
-    let passages: Arc<[_]> = passages.map(|one| (one.name, one.beat)).collect();
+    let passages: Arc<[_]> = shared.board.event(passages).unwrap_or_default().into();
     let (model, key, question) = {
         let (wish, passages) = (wish.clone(), passages.clone());
         work(shared.bench.clone(), move |bench| {
@@ -72,8 +73,6 @@ pub async fn ideas(
     Ok(Json(ideas.await?))
 }
 
-type Passages = [(String, f64)];
-
 /// The song that a wish is about.
 struct Page<'a> {
     bench: &'a Bench,
@@ -85,8 +84,8 @@ struct Page<'a> {
     saved: Song,
     /// With the changes.
     now: Song,
-    /// What AbleSet calls its passages, and where they begin.
-    passages: &'a Passages,
+    /// What AbleSet calls its passages, and where they are.
+    passages: &'a [Passage],
 }
 
 impl Page<'_> {
@@ -94,7 +93,7 @@ impl Page<'_> {
         bench: &'a Bench,
         number: u16,
         draft: &'a Draft,
-        passages: &'a Passages,
+        passages: &'a [Passage],
     ) -> Result<Page<'a>, Refused> {
         let library = bench.open()?.1;
         let now = parse(&changed(bench, &library, number, draft)?)?;
@@ -149,7 +148,7 @@ fn asked(
     bench: &Bench,
     number: u16,
     wish: &Wish,
-    passages: &Passages,
+    passages: &[Passage],
 ) -> Result<Question, Refused> {
     let words = wish.words.trim();
     let length = words.chars().count();
@@ -237,7 +236,7 @@ fn drafts(
     bench: &Bench,
     number: u16,
     wish: &Wish,
-    passages: &Passages,
+    passages: &[Passage],
     answer: Value,
 ) -> Result<Ideas, Refused> {
     let nothing = || Refused::Silent(Silent::Nothing);
@@ -247,6 +246,7 @@ fn drafts(
     })?;
     let page = Page::open(bench, number, &wish.draft, passages)?;
     let mut ideas = Vec::new();
+    let mut in_the_way = None;
     for Written { name, why, parts } in answer.into_values() {
         let made = match &wish.about {
             About::Dynamics => dynamics::made(&page, parts),
@@ -262,12 +262,20 @@ fn drafts(
             }),
             Ok(None) => warn!(draft = name, "a draft of the AI changes nothing"),
             Err(Refused::Stale) => return Err(Refused::Stale),
-            Err(why) => warn!(draft = name, ?why, "a draft of the AI is not possible"),
+            Err(why) => {
+                warn!(draft = name, ?why, "a draft of the AI is not possible");
+                // Another wish does not help where the file itself is in the way.
+                if let Refused::Change(refused) = &why
+                    && !matches!(refused, change::Refused::Wrong(_))
+                {
+                    in_the_way = Some(why);
+                }
+            }
         }
     }
     info!(song = number, count = ideas.len(), "drafts by an AI");
     match ideas.is_empty() {
-        true => Err(nothing()),
+        true => Err(in_the_way.unwrap_or_else(nothing)),
         false => Ok(Ideas { ideas }),
     }
 }

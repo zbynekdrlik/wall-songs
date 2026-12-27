@@ -110,7 +110,7 @@ The band stops and jumps while it tries a song. So the sound is that of the newe
 | `Skôr`, `Neskôr` | The same by one such part |
 | `Začať teraz` | The chosen step begins where the line is. While the song plays the next one is chosen after it, so whoever sings along taps once for each text. What it comes to makes room; a step that goes more than 16 beats away takes its place among the others instead |
 | `+ Text na čiaru`, `+ Pozadie na čiaru` | Something new begins where the line is |
-| `pokoj` among the backgrounds of a step | The background that is on gets [darker and slower](songs.md#after-the-song) from there on: for the end of the song or a quiet place in it |
+| `pokoj` among the backgrounds of a step | The background that is on gets [slow and calm](songs.md#after-the-song) from there on, with its light: for the end of the song or a quiet place in it |
 | `Odobrať` | The step is gone, and what was before it goes on |
 
 `Časovať texty podľa spevu` lets the texts begin where they are sung in the recording. It takes a few minutes, needs a recording with singing and the network of [words](words.md) on the computer, and does not run while the band plays. The backgrounds stay. Each phrase learns when its words are sung as well, so that [motions](songs.md#with-the-singing) can go with them. The new times are a change like any other, so listen to the song and save it. The texts that were not heard well, or only more than four seconds away, are yellow and stay where they were; `Ďalší označený` goes from one to the next.
@@ -126,9 +126,9 @@ The AI hears nothing. The service measures in the newest recording how loud each
 - the light under all others stays the one that the song has, in the whole song, and a stronger passage is never darker;
 - over it come at most two lights, drawings or loops in the colours of the song;
 - nothing jumps with the drums in a song under 80 beats a minute;
-- the first background begins at beat 0, and the background gets [calm](songs.md#after-the-song) with the last passage when the band gets quieter there by 4 dB, else a bar before the end of the recording. Without a recording the calm comes only when AbleSet stops.
+- the first background begins at beat 0, and the background gets [calm](songs.md#after-the-song) where the band has got quieter by 4 dB in the last passage and stays so, else a bar before the end that AbleSet knows. A calm that the song has at its end already stays where it is.
 
-A strength can also have motions for the texts of its passages, softer in a quiet one or with more force in the strongest one. Then these passages are in the file of the song as its [`[[part]]`s](songs.md#the-same-phrase-in-a-loud-and-in-a-quiet-part), and the list `Kde prídu texty inak` on this side shows them: `Ísť tam` takes the line there, and `Nechať podľa fráz` takes one back, so that its texts move as they say themselves. Most drafts leave the texts as they are, because somebody has tuned them phrase by phrase.
+A strength can also have motions for the texts of its passages, softer in a quiet one or with more force in the strongest one. Then these passages are in the file of the song as its [`[[part]]`s](songs.md#the-same-phrase-in-a-loud-and-in-a-quiet-part), and the list `Kde prídu texty inak` on this side shows them: `Ísť tam` takes the line there, and `Nechať podľa fráz` takes one back, so that its texts move as they say themselves. A passage that the song had before stays when the draft says nothing else there. Most drafts leave the texts as they are, because somebody has tuned them phrase by phrase.
 
 Without a recording the AI has only the names of the passages, their lengths and the words.
 

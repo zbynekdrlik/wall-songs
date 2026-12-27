@@ -14,7 +14,8 @@ The owner and the designer said all of this while they went through the songs of
 - The pace of the loop is the pace of the song: a fast song needs a fast loop, a slow one a calm loop.
 - All backgrounds of a song are looked at side by side before it is saved.
 - The backgrounds stand in the course of the song (`background` in `[course]`), not on the notes of Ableton: the first one at beat 0, so that it is there when the song begins, the others at the first beat of their passage.
-- At the end of the song the background gets calm: number 0 where the band gets quiet or holds its last chord. No wild background between two songs.
+- The first background is on the wall at once when the song starts, not two seconds later. wall-songs does it by itself for the one at beat 0.
+- At the end of the song the background gets calm: number 0 where the band gets quiet or holds its last chord. No wild background between two songs, and no dark one either: it keeps its light and only goes slowly. So the lowest loop alone has to look good and bright enough.
 
 **Colours come from the background**
 - Look at the drawn background first and take the palette from it. The words get the lightest tint of its main colour, or a warm light tint (cream, light gold) on violet and blue. The shadow gets its darkest tint.
@@ -51,6 +52,7 @@ The owner and the designer said all of this while they went through the songs of
 6. Time the texts by the singing (owner, 26.12.2026), not by the notes: they come up to a second too early or too late. The song has to be played once while wall-songs records, with the singing; or ask fohmixer for the vocal tracks of the band, one singer is enough, and lay them beside the notes with
    `python3 scripts/voice.py <address> <song> <first beat> <folder> <voice.flac> ...`
    The file goes into `recordings` on the PC, then `Časovať texty podľa spevu` on the side `Priebeh`, look at the yellow texts, save. After that take the file away again, so that the page plays the whole band. The voices alone are heard better than with the band around them.
+   No yellow text is left to the owner. Where two sing at once, hear it again from one singer's track alone: `wall-songs words` with that text and its neighbours answers for that place ([by hand](../../../docs/words.md#by-hand)). For a text that comes again and again with other last words ask it at each repetition; the one it is surest of is right.
 7. Save with `write_song`, then do steps 3 and 4 for **every** song of the event, not only for the one that was changed. A remark about one song is checked in all the others at once.
 
 The text of a song never goes into the repository, into a ticket or into a test: drafts and pictures stay in the scratchpad.
