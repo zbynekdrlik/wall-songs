@@ -221,7 +221,28 @@ mod tests {
             pulse: 0.0,
             ..light("a", 0.0)
         };
-        assert_eq!(calm.lights(&[light("a", 0.8), light("b", 1.0)]), [lowest]);
-        assert_eq!(calm.lights(&[]), []);
+        let moves = |_: &str| false;
+        let all = [light("a", 0.8), light("b", 1.0)];
+        assert_eq!(calm.lights(&all, moves), [lowest]);
+        assert_eq!(calm.lights(&[], moves), []);
+    }
+
+    /// Calm is slow, it does not stand (owner, 27.12.2026).
+    #[test]
+    fn over_a_photo_something_still_moves_when_it_is_calm() {
+        let light = |what| Light {
+            what,
+            over: Over::Add,
+            strength: 0.5,
+            pulse: 0.0,
+        };
+        let file = |name: &str| light(What::File(name.into()));
+        let live = light(What::Live(Drawing::Waves));
+        let stands = |name: &str| name.starts_with("photo");
+        let stays = |all: &[Light]| Calm::default().lights(all, stands).len();
+        let photos = [file("photo 1"), file("photo 2")];
+        assert_eq!(stays(&[&photos[..], &[file("a"), file("b")]].concat()), 3);
+        assert_eq!(stays(&[&photos[..1], &[live.clone(), live]].concat()), 2);
+        assert_eq!(stays(&photos), 1, "nothing of it moves");
     }
 }
