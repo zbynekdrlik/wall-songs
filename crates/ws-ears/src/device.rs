@@ -638,6 +638,62 @@ mod tests {
     }
 
     #[test]
+    fn what_the_device_leaves_out_is_silence_and_a_set_clock_is_not() {
+        const FRAMES: usize = 128;
+        let group = |channels| Group {
+            channels,
+            way: Arc::new(Way {
+                rate: 48_000,
+                handover: 0,
+                now: AtomicI64::new(0),
+            }),
+        };
+        // With a sound that comes early and without one.
+        for early_ms in [0, 10] {
+            let name = format!("ws-hole-{early_ms}-{}", std::process::id());
+            let folder = std::env::temp_dir().join(name);
+            let parts = [(1..2, ".wav"), (0..1, ".motions.wav")];
+            let parts = parts.map(|(channels, ending)| Part { channels, ending });
+            let tape = Tape::new(folder.clone(), parts.into(), 48_000);
+            tape.want(Some(SystemTime::now() + Duration::from_secs(60)));
+            let recorder = recorder(group(1..2), &tape);
+            let (hear, _heard) = sync_channel(1_000);
+            let mut listener = Listener::new(group(0..1), early_ms, recorder, hear);
+            let mut out = [];
+            for number in (0..100).chain(140..250_usize) {
+                let loud = [0.0, 0.5].map(|sample| [sample; FRAMES]).concat();
+                // The clock of the network is set when nothing is lost.
+                let set = if number < 200 { 7 } else { 4_800_007 };
+                let at = number as i64 * 128_000_000 / 48;
+                let block = Block::new(FRAMES, &loud, &mut out).played_at(at);
+                listener.process(&mut block.at(set + (number * FRAMES) as u64));
+            }
+            drop(listener);
+            let end = Instant::now() + Duration::from_secs(30);
+            let samples: Vec<i32> = loop {
+                let files = std::fs::read_dir(&folder).into_iter().flatten();
+                let files = files.map(|file| file.unwrap().path());
+                let is_hall = |file: &PathBuf| !file.to_string_lossy().ends_with(".motions.wav");
+                let file = files.filter(is_hall).find_map(|file| {
+                    let file = hound::WavReader::open(file).ok()?;
+                    // Until it is closed it may not say how long it is.
+                    (file.len() >= 210 * FRAMES as u32).then_some(file)
+                });
+                if let Some(file) = file {
+                    break file.into_samples().map(Result::unwrap).collect();
+                }
+                assert!(Instant::now() < end, "no file");
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            std::fs::remove_dir_all(&folder).unwrap();
+            assert_eq!(samples.len(), 250 * FRAMES);
+            let silent = |place: &usize| samples[*place] == 0;
+            let silence: Vec<usize> = (0..samples.len()).filter(silent).collect();
+            assert_eq!(silence, (100 * FRAMES..140 * FRAMES).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
     fn a_recording_has_the_moment_of_its_own_way() {
         // A block that was taken over now, and a way of an hour.
         let folder = std::env::temp_dir().join(format!("ws-way-{}", std::process::id()));
