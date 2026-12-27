@@ -1557,11 +1557,11 @@ mod tests {
         run.push(12_000, second(1));
         assert_eq!(run.parts(12_050), [Some(Some(0)), Some(Some(1))]);
 
-        // A jump back, then another song on the line of AbleSet, then a stop.
+        // A jump back, then a song on the line of AbleSet that is not here, then a stop.
         run.place(13_000, 900, 12.0);
         run.push(13_100, main(3));
         assert_eq!(run.parts(14_000), [Some(Some(0)), None]);
-        run.place(14_500, 901, 12.0);
+        run.place(14_500, 903, 12.0);
         run.push(14_600, main(3));
         assert_eq!(run.parts(15_000), [Some(None), None]);
         run.place(15_500, 900, 22.0);

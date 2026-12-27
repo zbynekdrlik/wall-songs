@@ -547,10 +547,10 @@ mod tests {
         assert_eq!(run.effects(1_200), [InCourse, InCourse, InCourse]);
         assert_eq!(run.on(1_200), [Some(("a", 700)), None]);
         assert_eq!(run.behind(), Some(1));
-        // AbleSet cannot be asked any more, or plays another song.
+        // AbleSet cannot be asked any more, or plays a song that is not here.
         run.push(2_000, Input::Place(None));
         run.note(2_100, main(3));
-        run.place(3_000, 901, 3.0);
+        run.place(3_000, 903, 3.0);
         run.note(3_100, main(1));
         assert_eq!(run.effects(3_200), [Taken, Taken]);
         assert_eq!(run.on(3_200), [Some(("a", 100)), None]);
@@ -628,7 +628,7 @@ mod tests {
         assert_eq!(run.source(5_100), SLIDES);
         assert_eq!(run.behind(), Some(2), "its backgrounds go by the place");
         let mut run = Run::by_slides(COURSE);
-        run.place(0, 901, 4.0);
+        run.place(0, 903, 4.0);
         assert_eq!(run.source(100), SLIDES);
     }
 
