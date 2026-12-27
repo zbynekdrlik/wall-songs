@@ -279,6 +279,25 @@ mod tests {
     }
 
     #[test]
+    fn a_text_that_is_heard_far_from_its_note_is_for_a_person() {
+        let course = Course {
+            main: vec![(14.0, 1), (40.0, 3), (60.0, 1), (80.0, 3)],
+            ..Course::default()
+        };
+        // The notes are in the seconds 2, 15, 25 and 35.
+        let heard = [
+            sung((Track::Main, 0), 6.1, 1.0),
+            sung((Track::Main, 1), 19.0, 1.0),
+            sung((Track::Main, 2), 21.0, 1.0),
+            sung((Track::Main, 3), 30.9, 1.0),
+        ];
+        let timed = timed(&course, &heard, &sounding()).unwrap();
+        let main = [(14.0, 1), (47.5, 3), (51.5, 1), (80.0, 3)];
+        assert_eq!(timed.course.main, main);
+        assert_eq!(timed.unsure, [(Track::Main, 14.0), (Track::Main, 80.0)]);
+    }
+
+    #[test]
     fn a_text_never_begins_before_the_song() {
         let course = Course {
             main: vec![(0.5, 1)],
