@@ -522,15 +522,24 @@ mod tests {
         assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
         run.steps(5_100);
         assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(2), false));
+        // It jumps within that one.
+        run.place(5_200, 900, 12.0);
+        run.steps(5_200);
+        assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(2), false));
         // The band begins the song anew.
         run.place(6_000, 900, 0.0);
         run.steps(6_000);
         assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
 
-        // This one has nothing behind its first beats.
-        let mut run = Run::new("[course]\nbackground = [[4, 1]]\n");
-        run.steps(0);
-        assert_eq!(run.behind(), None);
+        // These have nothing behind their first beats.
+        for course in ["[[4, 1]]", "[[0, 0], [4, 1]]"] {
+            let mut run = Run::new(&format!("[course]\nbackground = {course}\n"));
+            run.steps(0);
+            assert_eq!(run.behind(), None, "{course}");
+            run.place(100, 900, 8.0);
+            run.steps(100);
+            assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
+        }
     }
 
     /// Ableton plays the note with the name of a song at its beginning only. Who begins in the

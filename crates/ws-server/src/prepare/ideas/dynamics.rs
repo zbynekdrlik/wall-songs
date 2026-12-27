@@ -32,9 +32,9 @@ const EARLY: f64 = 2.0;
 /// Else the calm comes so many beats before the end.
 const FALLS: f64 = 4.0;
 const LAST: f64 = 4.0;
-/// The last passage is heard in pieces of so many beats, and has no more than so many of them.
-const BAR: f64 = 4.0;
-const BARS: u32 = 64;
+/// The last passage is heard in pieces of so many beats, and no more than so many beats of it.
+const BAR: usize = 4;
+const HEARD: u32 = 256;
 /// Where nobody knows how long the last passage is, its texts have begun after so many beats.
 const LONG: f64 = 64.0;
 
@@ -307,7 +307,8 @@ fn end(page: &Page) -> Option<f64> {
     let [.., before, last] = page.passages else {
         return None;
     };
-    let bars = (0..BARS).map(|bar| last.beat + f64::from(bar) * BAR);
+    let bars = (0..HEARD).step_by(BAR);
+    let bars = bars.map(|beat| last.beat + f64::from(beat));
     let bars = bars.filter(|beat| last.to.is_none_or(|to| *beat < to));
     let begins: Vec<f64> = [before.beat].into_iter().chain(bars).collect();
     let played = played(page, &begins);
@@ -316,8 +317,8 @@ fn end(page: &Page) -> Option<f64> {
     // The band can be stopped long before the end, in a place that is only a breath.
     let half = last.to.map_or(last.beat, |to| f64::midpoint(last.beat, to));
     let calm = played[0].filter(|_| to >= Some(half)).and_then(|before| {
-        let is_loud = |bar: &&&Passage| before.loud[1] - bar.loud[0].max(bar.loud[1]) < FALLS;
-        let loud = heard.iter().rev().find(is_loud);
+        let falls = |bar: &Passage| before.loud[1] - bar.loud[0].max(bar.loud[1]) >= FALLS;
+        let loud = heard.iter().rev().find(|bar| !falls(bar));
         let calm = loud.map_or(last.beat, |bar| bar.to);
         (Some(calm) < to).then_some(calm)
     });
