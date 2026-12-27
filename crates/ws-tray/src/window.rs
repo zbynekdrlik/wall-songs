@@ -87,7 +87,7 @@ pub enum Step {
 }
 
 /// Opens the window by itself after a logon, puts it in front of an Arena that starts at the same
-/// time, and leaves both alone from then on.
+/// time and of all that nobody has opened, and leaves the windows alone from then on.
 #[derive(Debug)]
 pub struct Greeting(State);
 
@@ -96,6 +96,7 @@ enum State {
     /// For the first answer of the service.
     Waits,
     Opened {
+        at: Duration,
         /// When the later one of the two windows came.
         came: Duration,
         is_arena_there: bool,
@@ -117,6 +118,7 @@ impl Greeting {
             State::Waits if now > LOGON => self.end(),
             State::Waits if answers => {
                 self.0 = State::Opened {
+                    at: now,
                     came: now,
                     is_arena_there: windows.arena,
                 };
@@ -129,6 +131,7 @@ impl Greeting {
             }
             State::Waits => Step::Nothing,
             State::Opened {
+                at,
                 came,
                 is_arena_there,
             } => {
@@ -139,10 +142,17 @@ impl Greeting {
                     return self.end();
                 }
                 self.0 = State::Opened {
+                    at,
                     came,
                     is_arena_there,
                 };
-                if windows.front == Front::Arena && windows.ours {
+                let is_covered = match windows.front {
+                    Front::Ours => false,
+                    Front::Arena => true,
+                    // It came by itself when nobody was there since.
+                    Front::Other => windows.untouched >= now.saturating_sub(at),
+                };
+                if is_covered && windows.ours {
                     Step::Raise
                 } else {
                     Step::Nothing
