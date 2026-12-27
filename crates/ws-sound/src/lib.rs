@@ -17,6 +17,6 @@ mod whole;
 
 pub use ear::{Ear, later};
 pub use excerpt::Excerpt;
-pub use pieces::{Cut, loudness, seconds};
+pub use pieces::{Cut, loudness, power, seconds};
 pub use recorded::Recorded;
 pub use whole::Whole;

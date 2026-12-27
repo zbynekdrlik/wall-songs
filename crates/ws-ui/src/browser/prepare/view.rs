@@ -303,7 +303,7 @@ pub fn SongPage(
                             when=move || course.get()
                             fallback=move || view! { <Backgrounds desk=desk act=act/> }
                         >
-                            <Course desk=desk number=number/>
+                            <Course desk=desk number=number act=act/>
                         </Show>
                     }
                 }

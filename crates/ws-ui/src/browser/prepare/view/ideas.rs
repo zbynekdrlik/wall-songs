@@ -3,7 +3,7 @@
 
 use super::behind::small;
 use super::{Act, Desk};
-use crate::prepare::ideas::{Offer, TAPS, reach, silent};
+use crate::prepare::ideas::{HEARD, Offer, TAPS, reach, silent, turns};
 use crate::prepare::loops;
 use crate::prepare::words::Trouble;
 use crate::prepare::work::Side;
@@ -65,10 +65,25 @@ impl Drafts {
 #[component]
 pub fn Wishes(desk: Desk, act: Callback<Act>) -> impl IntoView {
     let drafts = desk.drafts;
+    let has_passages = move || {
+        let known = desk.line.known;
+        known.with(|known| {
+            known
+                .as_ref()
+                .is_some_and(|known| !known.passages.is_empty())
+        })
+    };
     let there = desk.part(move |work| {
-        // What the event holds the song cannot change.
-        work.song().ideas && (desk.side.get() != Side::Look || work.has_a_say())
+        let can = match desk.side.get() {
+            // What the event holds the song cannot change.
+            Side::Look => work.has_a_say(),
+            // The background that the song has goes on through all of it.
+            Side::Course => !work.backgrounds().is_empty() && has_passages(),
+            Side::Texts | Side::Backgrounds => true,
+        };
+        work.song().ideas && can
     });
+    let is_whole = Memo::new(move |_| desk.side.get() == Side::Course);
     let tap = move |(name, words): (&'static str, &'static str)| {
         let ask = move |_| {
             drafts.words.set(words.into());
@@ -103,6 +118,7 @@ pub fn Wishes(desk: Desk, act: Callback<Act>) -> impl IntoView {
     };
     let nothing = move || drafts.words.with(|words| words.trim().is_empty());
     let state = move || match (drafts.asking.get(), drafts.silent.get()) {
+        (true, _) if is_whole.get() => Some("AI pripravuje návrh…".to_string()),
         (true, _) => Some("AI pripravuje tri návrhy…".to_string()),
         (false, trouble) => trouble.as_ref().map(silent),
     };
@@ -120,9 +136,16 @@ pub fn Wishes(desk: Desk, act: Callback<Act>) -> impl IntoView {
     view! {
         <Show when=move || there.get()>
             <form class="wish" data-testid="wish" on:submit=ask>
-                <h2>"Ako to má pôsobiť?"</h2>
+                <h2>
+                    {move || match is_whole.get() {
+                        true => "Ako majú pozadia ísť so skladbou?",
+                        false => "Ako to má pôsobiť?",
+                    }}
+                </h2>
                 {about}
-                <div class="chips" data-testid="feelings">{TAPS.map(tap)}</div>
+                <div class="chips" data-testid="feelings">
+                    {move || is_whole.get().then(|| tap(HEARD))} {TAPS.map(tap)}
+                </div>
                 <div class="words">
                     <input
                         type="text"
@@ -205,5 +228,6 @@ fn more(desk: Desk, idea: &Idea, is_wide: bool) -> AnyView {
             }
             .into_any()
         }
+        Made::Dynamics(dynamics) => view! { <em>{turns(dynamics)}</em> }.into_any(),
     }
 }

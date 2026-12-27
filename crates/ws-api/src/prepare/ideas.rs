@@ -2,7 +2,8 @@
 //! an AI makes drafts of it. A draft is only an offer: it is looked at and saved like a change by
 //! hand.
 
-use super::{Change, Draft, Lit, OwnLook, Track};
+use super::course::Step;
+use super::{Background, Change, Draft, Lit, OwnLook, Track};
 use serde::{Deserialize, Serialize};
 
 /// The most letters of a wish.
@@ -22,7 +23,7 @@ pub struct Wish {
     pub words: String,
 }
 
-/// What a wish is about: `{"phrases":[["main",3]]}`, `"look"` or `{"background":2}`.
+/// What a wish is about: `{"phrases":[["main",3]]}`, `"look"`, `{"background":2}` or `"dynamics"`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum About {
@@ -32,6 +33,9 @@ pub enum About {
     Look,
     /// The background with this number, or a new one.
     Background(Option<u16>),
+    /// How the backgrounds go with the whole song, from its beginning to its end. That is one
+    /// draft, not three.
+    Dynamics,
 }
 
 impl Default for About {
@@ -63,6 +67,14 @@ pub enum Made {
     Look(OwnLook),
     /// All lights of the background.
     Background(Vec<Lit>),
+    Dynamics(Dynamics),
+}
+
+/// All backgrounds of a song, and when each of them begins.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Dynamics {
+    pub backgrounds: Vec<Background>,
+    pub steps: Vec<Step>,
 }
 
 impl Default for Made {

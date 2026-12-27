@@ -3,9 +3,10 @@
 //! moves where each of them begins.
 
 use super::behind::small;
+use super::ideas::Wishes;
 use super::sung::BySinging;
 use super::timeline::mine;
-use super::{Desk, Side, Work, words};
+use super::{Act, Desk, Side, Work, words};
 use crate::browser::prepare::course::{day, failed, sounding};
 use crate::prepare::sung::State;
 use crate::prepare::timeline::{TAP, beats, percent};
@@ -272,7 +273,7 @@ impl Board {
 }
 
 #[component]
-pub fn Course(desk: Desk, number: u16) -> impl IntoView {
+pub fn Course(desk: Desk, number: u16, act: Callback<Act>) -> impl IntoView {
     let line = desk.line;
     on_cleanup(move || line.playing.set(false));
     let there = Memo::new(move |_| line.known.with(Option::is_some));
@@ -301,6 +302,7 @@ pub fn Course(desk: Desk, number: u16) -> impl IntoView {
                 <Chosen board=board/>
                 <New board=board rows=rows/>
                 <Leads board=board/>
+                <Wishes desk=desk act=act/>
             </Show>
         </main>
     }

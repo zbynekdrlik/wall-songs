@@ -5,6 +5,7 @@
 //! Only the newest recording in which the song was played counts. When a place cannot be heard, or
 //! what was written then speaks against it, there is a reason ([`Lack`]) and no sound.
 
+mod passages;
 mod runs;
 mod starts;
 mod tapes;
@@ -15,6 +16,7 @@ use crate::hearing::Sounds;
 use crate::library::Library;
 use crate::recording::kept;
 use crate::words;
+pub use passages::Played as Passage;
 use runs::{Run, best, joined, runs, whole};
 use starts::{Heard, Start, starts};
 use std::path::PathBuf;
@@ -236,6 +238,26 @@ impl Takes {
         });
         *whole = Some(one.clone());
         Ok(one)
+    }
+
+    /// How the band played the passages that begin at these beats, that time. It takes a moment:
+    /// the whole song is heard.
+    pub fn passages(&self, song: &Song, begins: &[f64]) -> Result<Vec<Option<Passage>>, Lack> {
+        let zero = micros(self.last(song).ok_or(Lack::Song)?.run.zero);
+        let sounding = self.sounding(song, zero)?;
+        let seconds = sounding.second(sounding.to);
+        let playback = self.playback(song, zero, (sounding.from, seconds))?;
+        let begin = Instant::now();
+        let heard = passages::passages(&sounding, &playback, begins);
+        let took_ms = begin.elapsed().as_millis();
+        info!(
+            song = song.number,
+            took_ms, "the passages of a song were heard"
+        );
+        heard.map_err(|why| {
+            warn!(song = song.number, why, "the passages cannot be heard");
+            Lack::Files
+        })
     }
 
     /// The last time that the song was played as a whole, from the newest recording that has it,

@@ -117,6 +117,19 @@ The band stops and jumps while it tries a song. So the sound is that of the newe
 
 A phrase or background that is taken out of the song goes out of its course as well. Without a recording of the song the line goes in its tempo, silently. When the song was not played in the last 30 days and has no course, the rows are empty and are filled by hand.
 
+### The draft of the whole song
+
+`Podľa nahrávky` under the rows asks an AI for one draft of how the backgrounds go with the song from its beginning to its end; a wish in words of one's own does the same. It is there when AbleSet knows the passages of the song and the song has a background to begin with. The way back is `Pôvodné`, and like every draft it is saved only by `Uložiť`.
+
+The AI hears nothing. The service measures in the newest recording how loud each passage was in its first and in its second half and how often the drums hit, and sends that with the words that are sung there. The AI gives each passage one of four strengths and says once what each strength looks like. The rest is not left to it:
+
+- the light under all others stays the one that the song has, in the whole song, and a stronger passage is never darker;
+- over it come at most two lights, drawings or loops in the colours of the song;
+- nothing jumps with the drums in a song under 80 beats a minute;
+- the first background begins at beat 0, and the background gets [calm](songs.md#after-the-song) with the last passage when the band falls silent there by 6 dB, else a bar before the end of the recording. Without a recording the calm comes only when AbleSet stops.
+
+Without a recording the AI has only the names of the passages, their lengths and the words.
+
 ## Saving
 
 After every change the film is drawn again, but only `Uložiť` writes the file, and the wall has the change within seconds, also while the song is on.
@@ -141,7 +154,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `GET /api/prepare/songs/<number>/heard?zero=…` | What the hall heard that time, the whole song as one WAV file. A player can ask for any part of it (`Range`) |
 | `POST /api/prepare/songs/<number>/sung` | Finds when the texts of the `course` in the question are sung in the recording `zero`. The answer says how far it is, `{"heard":0.4}`, and so does `GET` at the same address, until it is `{"timed":{"course":…,"unsure":[["main",14.0]],"words":[{"track":"main","number":1,"sung":[0.25,1.0]}]}}` or `{"failed":"silent"}`. One song at a time; `DELETE` ends it |
 | `POST /api/prepare/songs/<number>/sound` | What the hall heard in the seconds of the film, as a WAV file: 16 bits, 48 000 samples a second, two channels, 2 MB at most. The question is that of the film and has to name a place |
-| `POST /api/prepare/songs/<number>/ideas` | Drafts by an AI: `words` with the wish, what it is `about`, and the changes that are not saved. `about` is `{"phrases":[["main",3]]}` with none for the whole song, `"look"`, or `{"background":2}` with `null` for a new one. Each of the `ideas` has a `name`, a sentence `why`, and what is `made`: `motions` as changes, a `look`, or a `background` as its loops |
+| `POST /api/prepare/songs/<number>/ideas` | Drafts by an AI: `words` with the wish, what it is `about`, and the changes that are not saved. `about` is `{"phrases":[["main",3]]}` with none for the whole song, `"look"`, `{"background":2}` with `null` for a new one, or `"dynamics"` for how the backgrounds go with the whole song (one draft, [above](#the-draft-of-the-whole-song)). Each of the `ideas` has a `name`, a sentence `why`, and what is `made`: `motions` as changes, a `look`, a `background` as its loops, or the `dynamics`: all `backgrounds` of the song and the `steps` at which they begin |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
 | `POST /api/prepare/film` | The film of a background alone: its `loops`, the `bpm` and the `colours` for what is drawn live |
 | `GET /api/prepare/loops` | The loops and photos in the folders; the small picture of one is at `GET /api/prepare/loops/<name>` |

@@ -5,6 +5,7 @@ pub mod course;
 
 use std::collections::BTreeSet;
 use ws_api::prepare::course::Course;
+use ws_api::prepare::ideas::Dynamics;
 use ws_api::prepare::sung::Words;
 use ws_api::prepare::{
     Alone, Background, Block, Change, Colours, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook,
@@ -440,6 +441,21 @@ impl Work {
             self.backgrounds.push(Background { number, loops });
             self.backgrounds.sort_by_key(|one| one.number);
         }
+        self.tidy();
+    }
+
+    /// The backgrounds of the whole song and when they begin.
+    pub fn dynamics(&self) -> Dynamics {
+        Dynamics {
+            backgrounds: self.backgrounds.clone(),
+            steps: self.course.background.clone(),
+        }
+    }
+
+    /// Lets the backgrounds of the whole song go like this. Without steps the notes lead them.
+    pub fn go(&mut self, dynamics: Dynamics) {
+        self.backgrounds = dynamics.backgrounds;
+        self.course.background = dynamics.steps;
         self.tidy();
     }
 

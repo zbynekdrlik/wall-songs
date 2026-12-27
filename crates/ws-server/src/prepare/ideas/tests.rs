@@ -14,6 +14,7 @@ use ws_api::prepare::{Change, Track as Named, Used};
 use wstack_https::Token;
 
 mod behind;
+mod dynamics;
 mod look;
 
 /// What the AI was asked.
