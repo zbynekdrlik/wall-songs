@@ -3,6 +3,7 @@
 //! A song that has a course is led by its place in AbleSet. When the band goes back to the chorus,
 //! the place goes back too, and what stands there in the course is on again.
 
+use crate::background::Background;
 use crate::song::Track;
 use serde::Deserialize;
 
@@ -44,6 +45,14 @@ impl Course {
 
     pub fn is_empty(&self) -> bool {
         self.background.is_empty() && !self.has_texts()
+    }
+
+    /// The background with which a song begins that has these: the first one in its course, from
+    /// the first beat on, or else the one with the lowest number.
+    pub fn first_background(&self, has: &[Background]) -> Option<u16> {
+        let mut named = self.background.iter().map(|step| step.number);
+        let first = named.find(|number| *number > 0);
+        first.or_else(|| has.iter().map(|one| one.number).min())
     }
 
     /// Whether it leads the phrases. Those of both tracks go together.

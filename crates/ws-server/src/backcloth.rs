@@ -23,6 +23,7 @@ pub struct Band {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hung<'a> {
     pub lights: Cow<'a, [Light]>,
+    pub calm: bool,
     pub comes: f64,
     /// So many seconds later it is all there.
     pub fade: f64,
@@ -36,6 +37,7 @@ impl<'a> Hung<'a> {
     pub fn alone(lights: &'a [Light]) -> Hung<'a> {
         Hung {
             lights: lights.into(),
+            calm: false,
             comes: 0.0,
             fade: 0.0,
             flow: Flow::default(),
@@ -183,6 +185,7 @@ impl<'a> Backcloth<'a> {
                 there: one.there(at) as f32,
                 colours: self.band.colours,
                 way: one.flow.way(),
+                calm: one.calm,
             }
         });
         let laid = laid.collect::<Vec<_>>();

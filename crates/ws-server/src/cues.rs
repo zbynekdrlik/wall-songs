@@ -253,9 +253,10 @@ pub struct Cues {
     calm: bool,
     /// AbleSet played when it was heard of last.
     plays: bool,
-    /// Since when the song of that background is over: AbleSet stopped then. `None` while it plays,
-    /// and when the song goes on by hand.
+    /// Since when the song of that background is over: AbleSet stopped then. `None` while it plays.
     stands: Option<Instant>,
+    /// It is not over, because somebody goes on by hand.
+    by_hand: bool,
 }
 
 /// Arena's tempo tap in the same MIDI preset.
@@ -302,6 +303,7 @@ impl Cues {
                 }
                 Input::Place(place) => {
                     if let Some(place) = &place {
+                        self.by_hand = false;
                         due.extend(self.name_by_place(place, at, index));
                         // What was behind another song waits for the one of this song.
                         if is_behind(self.behind, place.song) && self.stands.is_some() {
@@ -310,7 +312,8 @@ impl Cues {
                     } else {
                         let steps = self.stop(at, index).into_iter();
                         due.extend(steps.map(|(at, cue)| Due::Step(at, cue)));
-                        self.stands = self.plays.then_some(at).or(self.stands);
+                        // A song without a background can stop after it.
+                        self.stands = self.stands.or(self.plays.then_some(at));
                     }
                     self.plays = place.is_some();
                     self.move_to(place, at);
@@ -393,7 +396,7 @@ impl Cues {
         let stood = self
             .stands
             .map(|since| now.saturating_duration_since(since));
-        self.calm || stood.is_some_and(|stood| stood >= STANDS)
+        !self.by_hand && (self.calm || stood.is_some_and(|stood| stood >= STANDS))
     }
 
     /// This is behind the texts now. `false` when it was already.
@@ -407,15 +410,15 @@ impl Cues {
     }
 
     fn wake(&mut self) {
-        (self.calm, self.stands) = (false, None);
+        (self.calm, self.stands, self.by_hand) = (false, None, false);
     }
 
     /// A text of a song comes, and not from its course. If AbleSet has stopped the song goes on
-    /// without it.
+    /// without it, until there is no text any more or another song comes.
     fn go_on_by_hand(&mut self, song: Option<u16>) {
         let has_stopped = self.stands.is_some() && self.place.is_none();
         if has_stopped && song.is_some_and(|song| is_behind(self.behind, song)) {
-            self.wake();
+            self.by_hand = true;
         }
     }
 
@@ -423,20 +426,18 @@ impl Cues {
         self.song.as_ref().and_then(|song| song.number(index))
     }
 
-    /// A song does not begin with what was behind the one before: it has the background that its
-    /// course has at the beginning, or its first one. Where Ableton names a song whose texts it
-    /// starts, its notes for the backgrounds come as well.
+    /// A song does not begin with what was behind the one before: it has the first background of
+    /// its course, or its first one. Where Ableton names a song whose texts it starts, its notes
+    /// for the backgrounds come as well.
     fn begin_behind(&mut self, song: &Named, by_notes: bool, index: &Index) {
         let its = song.number(index);
         let its = its.and_then(|number| Some((number, index.songs.get(&number)?)));
         let Some((song, file)) = its.filter(|(song, _)| !is_behind(self.behind, *song)) else {
             return;
         };
-        let course = file.course.background.first();
-        let begins = course.filter(|step| step.beat <= 0.0 && step.number > 0);
-        let lowest = || file.backgrounds.iter().map(|one| one.number).min();
-        let lowest = || lowest().filter(|_| !(by_notes && file.has_phrases));
-        if let Some(number) = begins.map(|step| step.number).or_else(lowest) {
+        let is_led = by_notes && file.has_phrases && file.course.background.is_empty();
+        let first = file.course.first_background(&file.backgrounds);
+        if let Some(number) = first.filter(|_| !is_led) {
             self.wake();
             self.hang(Behind { song, number });
         }
@@ -497,6 +498,7 @@ impl Cues {
             Tap::Hide(hide) => {
                 self.hidden = *hide;
                 if *hide {
+                    self.by_hand = false;
                     let phrases = self.begun.iter_mut().map(|begun| &mut begun.until);
                     let slide = self.slide.iter_mut().map(|on| &mut on.until);
                     for until in phrases.chain(slide) {
@@ -535,6 +537,10 @@ impl Cues {
             return Effect::SameSong;
         }
         self.begin_behind(&song, matches!(song, Named::Deck(_)), index);
+        let number = song.number(index);
+        if number.is_none_or(|number| !is_behind(self.behind, number)) {
+            self.by_hand = false;
+        }
         // Presenter only takes the wall: the song goes on in AbleSet, and its course with it.
         if let Named::Deck(_) = song {
             self.led = None;
@@ -553,11 +559,15 @@ impl Cues {
             }
             return;
         }
-        if !slide.text.is_empty() {
-            self.go_on_by_hand(slide.number);
-        }
         self.put(slide.clone(), at);
         self.leave_to_slides(index);
+        // One that the wall does not show, a last click after the song, says nothing.
+        if self.source(index) == Some(Source::Presenter) {
+            match slide.text.is_empty() {
+                true => self.by_hand = false,
+                false => self.go_on_by_hand(slide.number),
+            }
+        }
         self.claim = None;
         let Some(id) = slide.presentation else {
             self.chosen = None;

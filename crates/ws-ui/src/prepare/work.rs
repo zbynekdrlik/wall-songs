@@ -156,6 +156,7 @@ impl Work {
 
     /// How a phrase would be. The changes of the others do not matter for it, so its film is not
     /// drawn again because of them, and of the backgrounds only the one that is seen `behind` it.
+    /// The passages do: it can move otherwise in them.
     /// There is nothing to ask about a phrase without a text.
     pub fn question(&self, place: usize, behind: Option<u16>) -> Option<Question> {
         let phrase = self.phrases.get(place).filter(|phrase| has_text(phrase))?;
@@ -163,7 +164,6 @@ impl Work {
         let this = |change: &Change| (change.track, change.number) == (phrase.track, phrase.number);
         draft.changes.retain(this);
         draft.backgrounds = None;
-        draft.parts = None;
         draft.course = None;
         let behind = self
             .backgrounds

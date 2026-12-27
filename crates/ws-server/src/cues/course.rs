@@ -234,7 +234,7 @@ impl Cues {
                     }
                     self.calm = calm;
                     // The band begins here, or has jumped here.
-                    self.at_once |= before.is_none();
+                    self.at_once = before.is_none() || is_new && self.at_once;
                 }
                 Cue::Deck(_) => {}
             }

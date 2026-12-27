@@ -534,6 +534,7 @@ impl Stage {
             there: layer.there as f32,
             colours: layer.colours,
             way: layer.flow.way(),
+            calm: layer.calm.is_some(),
         });
         laid.collect()
     }
@@ -1052,6 +1053,13 @@ mod tests {
         let calm = drawn.clone().calm(Calm::default());
         hall.step(&calm);
         assert_eq!(ways(&hall), [0.0, 36.0, 36.0]);
+        let quiet = hall
+            .stage
+            .laid()
+            .iter()
+            .map(|laid| laid.calm)
+            .collect::<Vec<_>>();
+        assert_eq!(quiet, [false, false, true]);
         // It begins anew when it comes again.
         for asked in [&red, &drawn] {
             for _ in 0..6 {

@@ -112,13 +112,16 @@ fn a_background_that_gets_calm_keeps_its_lowest_light() {
 fn a_calm_drawing_does_not_jump_with_the_drums() {
     let root = Root::new("stretch-calm-drawing");
     let bench = root.bench();
-    let waves = "[[background]]\nnumber = 2\nloops = [{ live = \"waves\" }]";
+    let drawn = "[[background]]\nnumber = 2\nloops = [{ live = \"waves\" }]\n\
+                 [[background]]\nnumber = 5\nloops = [{ live = \"rays\" }]\n";
     // How much more light there is with a hit than shortly before the next one.
-    let jump = |course: &str| {
+    let seen = |course: &str, beat| {
         let course = format!("[course]\nbackground = {course}");
-        let song = dark().replace("[course]", &course) + waves;
+        at(&bench, &(dark().replace("[course]", &course) + drawn), beat)
+    };
+    let jump = |course: &str| {
         let [hit, later] = [20.0, 20.9].map(|beat| {
-            let still = at(&bench, &song, beat);
+            let still = seen(course, beat);
             let parts = still.rgba.iter().map(|part| f64::from(*part));
             parts.sum::<f64>()
         });
@@ -126,6 +129,13 @@ fn a_calm_drawing_does_not_jump_with_the_drums() {
     };
     let (loud, calm) = (jump("[[0, 2]]"), jump("[[0, 2], [2, 0]]"));
     assert!(loud > 1.08 && (calm - 1.0).abs() < 0.03, "{loud} {calm}");
+    // It goes on from where it was, and from there it wakes.
+    let on = seen("[[0, 2]]", 20.9);
+    let far = |course| difference(&seen(course, 20.9), &on);
+    let (calm, awake) = (far("[[0, 2], [2, 0]]"), far("[[0, 2], [2, 0], [9, 2]]"));
+    assert!(calm < 1.5 && awake < 0.1, "{calm} {awake}");
+    let anew = far("[[0, 5], [9, 2]]");
+    assert!(anew > 3.0, "{anew}");
 }
 
 #[test]
