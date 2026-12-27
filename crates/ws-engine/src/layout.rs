@@ -206,11 +206,12 @@ pub fn lay(
         } else {
             [0.0, capital]
         };
+        // How much more the accents reach over that than the tails below it. All of the text is in
+        // the middle without it. What fills the whole room may go over it only a little.
+        let off = (above - tall) - (below - deep);
+        let free = area.size[1] * (1.0 + 2.0 * OVER) / scale - height(rows.len());
         let rest = pitch * (rows.len() as f32 - 1.0);
-        let middle = (rest + deep - tall) / 2.0;
-        // What fills the whole room may go over it a little for that.
-        let room = area.size[1] * (0.5 + OVER) / scale;
-        middle.max(below + rest - room).min(room - above)
+        (rest + below - above + off.clamp(-free, free)) / 2.0
     };
     for (number, row) in rows.iter().enumerate() {
         let line = area.centre[1] + (first - pitch * number as f32) * scale;
