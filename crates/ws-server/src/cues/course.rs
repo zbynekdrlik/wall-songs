@@ -486,6 +486,37 @@ mod tests {
         assert_eq!(run.behind(), Some(1));
     }
 
+    /// Ableton plays the note with the name of a song at its beginning only. Who begins in the
+    /// middle, at a rehearsal or after wall-songs has started, hears none.
+    #[test]
+    fn a_song_that_begins_in_its_middle_is_named_by_its_place() {
+        let course =
+            "[course]\nmain = [[2, 1], [10, 3]]\nbackground = [[0, 1], [10, 2], [20, 0]]\n";
+        let mut run = Run::new(course);
+        run.cues = Cues::default();
+        run.place(0, 900, 12.0);
+        assert_eq!(run.on(100), [Some(("b", 1_100)), None]);
+        assert_eq!(run.behind(), Some(2));
+        assert!(run.is_calm(4_100), "at beat 20");
+
+        // Another song was on before.
+        let mut run = Run::new(course);
+        run.note(0, Cue::Deck(7));
+        run.place(1_000, 901, 0.0);
+        assert_eq!(run.behind(), None);
+        run.push(5_000, Input::Place(None));
+        run.place(6_000, 900, 12.0);
+        assert_eq!(run.source(6_100), (Some(Source::Notes), Some(900)));
+        assert_eq!(run.behind(), Some(2));
+        // What Ableton names after that counts.
+        run.note(7_000, Cue::Deck(7));
+        run.place(7_100, 900, 14.2);
+        assert_eq!(run.source(7_200), (Some(Source::Notes), Some(901)));
+        // A song that no note can ask for is not named.
+        run.place(8_000, 903, 0.0);
+        assert_eq!(run.source(8_100), (Some(Source::Notes), Some(901)));
+    }
+
     #[test]
     fn a_long_look_ahead_finds_every_step_at_its_moment() {
         let mut run = Run::new(COURSE);
