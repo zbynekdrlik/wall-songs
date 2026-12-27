@@ -1,6 +1,6 @@
 //! What docs/songs.md says is what the program reads.
 
-use ws_model::{Property, Song, Theme};
+use ws_model::{Calm, Property, Song, Theme};
 
 const GUIDE: &str = include_str!("../../../docs/songs.md");
 const THEME: &str = include_str!("../../../assets/sample/theme.toml");
@@ -28,7 +28,10 @@ fn every_example_can_be_read() {
         .partition(|text| text.contains("\neverywhere = "));
     let (themes, songs): (Vec<&str>, Vec<&str>) =
         examples.iter().partition(|text| text.starts_with("[wall]"));
-    assert_eq!((songs.len(), themes.len(), held.len()), (7, 1, 1));
+    let (calm, songs): (Vec<&str>, Vec<&str>) =
+        songs.iter().partition(|text| text.starts_with("[calm]"));
+    let count = (songs.len(), themes.len(), held.len(), calm.len());
+    assert_eq!(count, (7, 1, 1, 1));
     for example in held {
         // The style itself is not in the example.
         let style = &THEME[THEME.find("[style]").unwrap()..];
@@ -42,6 +45,11 @@ fn every_example_can_be_read() {
     for example in themes {
         let theme = Theme::from_toml(&format!("{THEME}\n{example}"));
         assert_eq!(theme.unwrap().wall.height, 380, "{example}");
+    }
+    for example in calm {
+        let theme = Theme::from_toml(&format!("{THEME}\n{example}"));
+        // The guide says that these are the values without the lines.
+        assert_eq!(theme.unwrap().calm, Calm::default(), "{example}");
     }
 }
 
