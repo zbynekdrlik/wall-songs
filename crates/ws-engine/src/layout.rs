@@ -471,6 +471,16 @@ mod tests {
     }
 
     #[test]
+    fn two_rows_that_fill_their_room_stand_in_the_middle() {
+        for text in ["HEJ\nHEJ", "ŽEŇ\nHEJ", "HEJ\nQ,"] {
+            let laid = laid_where(&LOW, &Fonts::built_in().fallback(), text, 1.0);
+            let lines = lines(&laid);
+            let middle = (lines[0] + laid.capital + lines[1]) / 2.0;
+            assert!((middle - 50.0).abs() < 0.1, "{text}: {middle}");
+        }
+    }
+
+    #[test]
     fn a_text_that_fills_its_room_hardly_leaves_it() {
         for text in ["ŽEŇ", "gy", "ŽEŇ\nHEJ", "HEJ\nQ,"] {
             let laid = laid_where(&LOW, &Fonts::built_in().fallback(), text, 1.0);
