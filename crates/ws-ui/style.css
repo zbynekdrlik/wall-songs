@@ -341,8 +341,8 @@ textarea {
 .on-now p { margin: 0; }
 .on-now .facts { min-height: 20px; }
 .whole-song { margin: 12px 0 0; }
-.zoom { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
-.zoom .remark { flex: 1 1 auto; margin: 0; }
+.zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.zoom .remark { flex: 1 1 260px; margin: 0; }
 .zoom button { flex: 0 0 auto; width: 52px; min-height: 44px; font-size: 22px; }
 .scroller { overflow-x: auto; padding: 0 0 10px; }
 .long { position: relative; min-width: 100%; }

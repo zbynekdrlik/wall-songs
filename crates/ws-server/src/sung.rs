@@ -1,5 +1,5 @@
 //! Finds in a recording when the words of a song are sung. The network that listens wants all it
-//! can get of the processor and two gigabytes of memory, and the wall must never wait for that. So
+//! can get of the processor and three gigabytes of memory, and the wall must never wait for that. So
 //! it works in a process of its own, `wall-songs words`: one question comes in on the standard
 //! input, and what is known goes out line by line, each one a [`News`].
 
