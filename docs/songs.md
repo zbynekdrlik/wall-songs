@@ -273,7 +273,7 @@ width = 2560
 height = 380
 ```
 
-That wall shows 1920 x 285 points of the picture. Every text that has arrived stands wholly inside of it, as large as it fits, with 9 % of the wall free on each side, so that it stays on the wall while it jumps with the band; while it comes and leaves it may go over the edge, and so may its light. For another wall only these two numbers change, no song is touched. Without them the wall shows the whole picture. A second text with `second_place = "below"` takes the lowest part of the wall.
+That wall shows 1920 x 285 points of the picture. Every text that has arrived stands wholly inside of it, as large as it fits, with 9 % of the wall free on each side, so that it stays on the wall while it jumps with the band. The rows stand in the middle by their letters alone; an accent or a tail may use 6 of the 9 % for that. While it comes and leaves it may go over the edge, and so may its light. For another wall only these two numbers change, no song is touched. Without them the wall shows the whole picture. A second text with `second_place = "below"` takes the lowest part of the wall.
 
 ## Backgrounds
 

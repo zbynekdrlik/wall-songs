@@ -540,11 +540,14 @@ mod tests {
                     [left + 960.0, 540.0 - top, right + 960.0, 540.0 - bottom]
                 })
             };
+            // An accent or a tail may go over the room by 7 % of it, which is still on the wall.
+            let over = 0.07 * (room.bottom - room.top) + 0.1;
+            assert!(room.top - over > wall.shown().top && room.bottom + over < wall.shown().bottom);
             let inside = |[left, top, right, bottom]: [f32; 4]| {
                 left >= room.left - 0.1
-                    && top >= room.top - 0.1
+                    && top >= room.top - over
                     && right <= room.right + 0.1
-                    && bottom <= room.bottom + 0.1
+                    && bottom <= room.bottom + over
             };
             let height = |[_, top, _, bottom]: [f32; 4]| bottom - top;
             for text in [

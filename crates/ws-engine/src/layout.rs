@@ -18,6 +18,9 @@ pub struct Area {
 const MAX_ROWS: usize = 4;
 /// The free room between two rows, in heights of a capital letter.
 const ROW_GAP: f32 = 0.14;
+/// How far an accent or a tail may go over the room, in parts of its height. From the room to the
+/// edge of the wall it is 0.11.
+const OVER: f32 = 0.07;
 /// One more row has to be better by at least this much.
 const WORTH_A_ROW: f32 = 1.03;
 /// How much more even rows are worth when each of them ends with a thought, and at most. With
@@ -205,8 +208,8 @@ pub fn lay(
         };
         let rest = pitch * (rows.len() as f32 - 1.0);
         let middle = (rest + deep - tall) / 2.0;
-        // What fills the whole room stays inside of it.
-        let room = area.size[1] / 2.0 / scale;
+        // What fills the whole room may go over it a little for that.
+        let room = area.size[1] * (0.5 + OVER) / scale;
         middle.max(below + rest - room).min(room - above)
     };
     for (number, row) in rows.iter().enumerate() {
@@ -334,6 +337,11 @@ mod tests {
         centre: [100.0, 50.0],
         size: [1600.0, 670.0],
         capital: 230.0,
+    };
+    /// The size of a text in it comes from its height.
+    const LOW: Area = Area {
+        size: [1600.0, 200.0],
+        ..AREA
     };
 
     fn laid(text: &str, size: f32) -> Laid {
@@ -466,15 +474,22 @@ mod tests {
     }
 
     #[test]
-    fn a_text_that_fills_its_room_does_not_leave_it() {
-        let low = Area {
-            size: [1600.0, 200.0],
-            ..AREA
-        };
+    fn two_rows_that_fill_their_room_stand_in_the_middle() {
+        for text in ["HEJ\nHEJ", "ŽEŇ\nHEJ", "HEJ\nQ,"] {
+            let laid = laid_where(&LOW, &Fonts::built_in().fallback(), text, 1.0);
+            let lines = lines(&laid);
+            let middle = (lines[0] + laid.capital + lines[1]) / 2.0;
+            assert!((middle - 50.0).abs() < 0.1, "{text}: {middle}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_fills_its_room_hardly_leaves_it() {
         for text in ["ŽEŇ", "gy", "ŽEŇ\nHEJ", "HEJ\nQ,"] {
-            let laid = laid_where(&low, &Fonts::built_in().fallback(), text, 1.0);
+            let laid = laid_where(&LOW, &Fonts::built_in().fallback(), text, 1.0);
             let [_, bottom, _, top] = ink(&laid);
-            assert!(bottom > -50.1 && top < 150.1, "{text}: {bottom} {top}");
+            // 7 % of the room, for an accent or a tail.
+            assert!(bottom > -64.1 && top < 164.1, "{text}: {bottom} {top}");
         }
     }
 
