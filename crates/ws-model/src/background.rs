@@ -53,7 +53,7 @@ struct InFile {
 }
 
 /// What becomes of a background when its song gets quiet or is over: only its lowest light stays,
-/// and it goes slowly. The theme says it once for all songs.
+/// with one that moves when that is a photo, and it goes slowly. The theme says it once for all songs.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Calm {
@@ -76,14 +76,18 @@ impl Default for Calm {
 }
 
 impl Calm {
-    /// What stays of these lights.
-    pub fn lights(&self, lights: &[Light]) -> Vec<Light> {
-        let lowest = lights.first().map(|lowest| Light {
-            strength: lowest.strength * self.strength,
+    /// What stays of these lights: the lowest one, and over a photo those up to the first one that
+    /// moves. `is_photo` says it of a file.
+    pub fn lights(&self, lights: &[Light], is_photo: impl Fn(&str) -> bool) -> Vec<Light> {
+        let moves = |light: &Light| light.file().is_none_or(|file| !is_photo(file));
+        let last = lights.iter().position(moves).unwrap_or(0);
+        let stays = lights.iter().take(last + 1);
+        let stays = stays.map(|light| Light {
+            strength: light.strength * self.strength,
             pulse: 0.0,
-            ..lowest.clone()
+            ..light.clone()
         });
-        lowest.into_iter().collect()
+        stays.collect()
     }
 
     /// What is wrong with it.

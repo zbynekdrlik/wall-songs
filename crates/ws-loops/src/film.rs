@@ -133,7 +133,7 @@ impl Film {
 }
 
 /// Whether the name says that a file is a photo.
-fn is_photo(path: &Path) -> bool {
+pub fn is_photo(path: &Path) -> bool {
     let end = path.extension().unwrap_or_default().to_ascii_lowercase();
     ["jpg", "jpeg", "png"].iter().any(|photo| end == *photo)
 }

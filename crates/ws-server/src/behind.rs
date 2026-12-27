@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 use ws_api::EngineState;
 use ws_engine::{Laid, Lit, Mixer, Sheet, Source};
-use ws_loops::Player;
+use ws_loops::{Player, is_photo};
 use ws_model::{Background, Calm, Colours, Flow, Light, Over, Sound, What};
 use ws_ndi::Refused;
 use ws_sound::later;
@@ -105,7 +105,7 @@ impl Asked {
     fn lights(&self) -> Cow<'_, [Light]> {
         let lights = self.background().map_or(&[][..], |one| &one.loops);
         match &self.calm {
-            Some(calm) => calm.lights(lights).into(),
+            Some(calm) => calm.lights(lights, |file| is_photo(file.as_ref())).into(),
             None => lights.into(),
         }
     }

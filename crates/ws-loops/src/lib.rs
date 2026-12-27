@@ -16,6 +16,6 @@ mod unpack;
 #[cfg(any(test, feature = "write"))]
 pub mod write;
 
-pub use film::{Facts, Film, Kind, Picture};
+pub use film::{Facts, Film, Kind, Picture, is_photo};
 pub use player::Player;
 pub use small::Small;

@@ -310,7 +310,7 @@ loops = [{ live = "waves" }, { live = "stars", over = "screen", strength = 0.6 }
 
 ### After the song
 
-Between two songs the background must not flash on with nobody playing, and the wall must not be dark either. It gets calm: only its lowest loop stays, as bright as it was, slower and without the jumps with the drums. That happens where the course has the number 0, for example `background = [[0, 1], [312, 0]]`, best where the band gets quiet at the end. Without one it happens by itself two seconds after AbleSet has stopped; a shorter stop or a jump shows nothing. When AbleSet only does not answer, the background goes on, because the band can be playing.
+Between two songs the background must not flash on with nobody playing, and the wall must not be dark either. It gets calm: only its lowest loop stays, as bright as it was, slower and without the jumps with the drums. When the lowest one is a photo, the first loop or drawing over it stays as well, so that something moves. That happens where the course has the number 0, for example `background = [[0, 1], [312, 0]]`, best where the band gets quiet at the end. Without one it happens by itself two seconds after AbleSet has stopped; a shorter stop or a jump shows nothing. When AbleSet only does not answer, the background goes on, because the band can be playing.
 
 The next background wakes it, and so does AbleSet when it plays on. When the song goes on by hand after a stop, a note of a phrase or a slide with words wakes it as well. The theme says for all songs how calm it gets; these are the values it has without the lines:
 

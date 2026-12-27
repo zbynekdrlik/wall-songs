@@ -15,6 +15,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::info;
 use ws_api::prepare::STRETCH;
+use ws_loops::is_photo;
 use ws_model::{Calm, Course, Flow, Light, Song};
 
 /// No song is longer, in beats.
@@ -223,7 +224,7 @@ fn hung<'a>(
             on = found.map_or(&[], |one| &one.loops);
         }
         let lights: Cow<[Light]> = match is_calm {
-            true => calm.lights(on).into(),
+            true => calm.lights(on, |file| is_photo(file.as_ref())).into(),
             false => on.into(),
         };
         // As on the wall, what is on goes on.
