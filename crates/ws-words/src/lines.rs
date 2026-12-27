@@ -8,12 +8,13 @@ use std::ops::Range;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
-/// A line of the text and the seconds between which it is sung.
+/// A line of the text, the seconds between which it is sung, and the one at which it is expected.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Line {
     pub words: Vec<String>,
     pub from: f64,
     pub to: f64,
+    pub due: f64,
 }
 
 /// Where a line is sung.
@@ -152,6 +153,7 @@ mod tests {
             words: words.iter().map(|word| word.to_string()).collect(),
             from,
             to,
+            due: from,
         }
     }
 
@@ -224,12 +226,37 @@ mod tests {
             let words = sung.into_iter().flat_map(|one| one.words);
             words.collect::<Vec<_>>()
         };
-        let one = [line(&["s", "a", "–"], 0.0, 9.0)];
+        let due = |words, due| Line {
+            due,
+            ..line(words, 0.0, 9.0)
+        };
+        let one = [due(&["s", "a", "–"], 3.0)];
         assert_eq!(find(0.5, &one), [3.04, 3.08, 3.08]);
         assert_eq!(find(0.005, &one), [0.02, 3.08, 3.08], "it is only there");
-        // Between two lines there may be any time.
-        let two = [line(&["s", "–"], 0.0, 9.0), line(&["a"], 0.0, 9.0)];
+        // Between two lines there may be any time, until the next one is expected.
+        let two = [due(&["s", "–"], 3.0), due(&["a"], 3.0)];
         assert_eq!(find(0.5, &two), [0.02, 0.02, 3.08]);
+    }
+
+    #[test]
+    fn a_line_that_is_sung_twice_is_taken_where_it_is_expected() {
+        let far = ".".repeat(200);
+        let steps = [(" sa ", 0.8), (&far, 0.9), (" sa ", 0.9)];
+        let said: Vec<f32> = steps
+            .iter()
+            .flat_map(|(its, sure)| heard(its, *sure))
+            .collect();
+        let find = |due| {
+            let line = Line {
+                due,
+                ..line(&["sa"], 0.0, 9.0)
+            };
+            let sung = alphabet().find(&said, 12, &[line]).expect("it fits");
+            sung[0].words[0]
+        };
+        assert_eq!(find(0.0), 0.02);
+        assert_eq!(find(-1.0), 0.02);
+        assert_eq!(find(4.0), 4.1);
     }
 
     #[test]

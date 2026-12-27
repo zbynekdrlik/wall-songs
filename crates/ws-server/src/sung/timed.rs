@@ -55,6 +55,7 @@ pub fn lines(song: &Song, course: &Course, sounding: &Sounding) -> Vec<(Place, L
                 words,
                 from: begins - AROUND,
                 to: ends + AROUND,
+                due: begins,
             },
         ))
     };
@@ -186,6 +187,7 @@ mod tests {
             words: words.iter().map(|word| word.to_string()).collect(),
             from,
             to,
+            due: from + 4.0,
         };
         let whole = ["Haleluja", "spievaj", "mu"];
         let expected = [
