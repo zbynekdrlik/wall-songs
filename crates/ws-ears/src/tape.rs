@@ -27,6 +27,9 @@ const LEAVE: u64 = 20_000_000_000;
 /// The seconds of sound after which the disk is looked at, and the file is made readable as far as
 /// it goes.
 const CHECK: u64 = 10;
+/// How far the clock of the computer may go away from the one that is never set. In an hour the two
+/// drift apart by half as much.
+const SET: Duration = Duration::from_millis(100);
 /// The seconds of one file. A file of this kind cannot have more than 4 GB, which are two hours of
 /// two channels; the next one goes on without a hole.
 const LONGEST: u64 = 3_600;
@@ -111,6 +114,13 @@ impl Tape {
         seconds * u64::from(self.rate)
     }
 
+    /// The date at which [`clock`] was at 0. It is always the same until somebody sets the clock of
+    /// the computer.
+    fn zero(&self) -> SystemTime {
+        let now = u64::try_from(clock::now()).unwrap_or(0);
+        (self.today)() - Duration::from_nanos(now)
+    }
+
     fn room(&self) -> Result<(), String> {
         let free = (self.free)(&self.folder);
         let free = free.map_err(|e| format!("{}: {e}", self.folder.display()))?;
@@ -124,8 +134,16 @@ impl Tape {
     }
 }
 
+/// How long it is from one of them to the other.
+fn apart(one: SystemTime, other: SystemTime) -> Duration {
+    let way = one.duration_since(other);
+    way.unwrap_or_else(|the_other_way| the_other_way.duration())
+}
+
 struct Open {
     name: String,
+    /// The date at which [`clock`] was at 0, as the computer said when the file began.
+    zero: SystemTime,
     /// One for each part.
     files: Vec<WavWriter<BufWriter<File>>>,
     /// The number of the sample that comes next.
@@ -212,8 +230,9 @@ impl Writer {
             })
         });
         open.next = piece.number + (piece.samples.len() / channels) as u64;
+        let is_look = open.next >= open.look;
         let looked = written.map_err(|e| e.to_string()).and_then(|()| {
-            if open.next < open.look {
+            if !is_look {
                 return Ok(());
             }
             open.look = open.next + self.tape.seconds(CHECK);
@@ -222,7 +241,13 @@ impl Writer {
             flushed.map_err(|e| e.to_string())?;
             self.tape.room()
         });
+        // The notes have the new time from now on, so the sound needs it as well.
+        let is_set = is_look && apart(open.zero, self.tape.zero()) > SET;
         self.open = Some(open);
+        if is_set && looked.is_ok() {
+            info!("the clock of the computer was set, so another file begins");
+            self.close();
+        }
         looked
     }
 
@@ -230,8 +255,9 @@ impl Writer {
         let told = |e: std::io::Error| format!("{}: {e}", self.tape.folder.display());
         std::fs::create_dir_all(&self.tape.folder).map_err(told)?;
         self.tape.room()?;
-        let ago = Duration::from_nanos(u64::try_from(clock::now() - piece.at).unwrap_or(0));
-        let moment = stamp(((self.tape.today)() - ago).into());
+        let zero = self.tape.zero();
+        let at = Duration::from_nanos(u64::try_from(piece.at).unwrap_or(0));
+        let moment = stamp((zero + at).into());
         let files = self.tape.parts.iter().map(|part| {
             let name = format!("{moment}{}", part.ending);
             let spec = WavSpec {
@@ -249,6 +275,7 @@ impl Writer {
         self.tape.tell(Some(name.clone()), None);
         Ok(Open {
             name,
+            zero,
             files,
             next: piece.number,
             look: piece.number + self.tape.seconds(CHECK),

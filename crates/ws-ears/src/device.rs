@@ -301,7 +301,15 @@ struct Listener {
     early: Option<Early>,
     /// The channels with the real sound: for the file, and for a page.
     recorder: Option<(Group, [Feed; 2])>,
+    last: Option<Last>,
     hear: SyncSender<Heard>,
+}
+
+/// Where the last block ended: the number of the next sample, as the network counts them, and when
+/// that one is played.
+struct Last {
+    start: u64,
+    at: i64,
 }
 
 impl Listener {
@@ -319,8 +327,32 @@ impl Listener {
             early: Early::new(heard.channels.clone(), early_ms, rate),
             heard,
             recorder,
+            last: None,
             hear,
         }
+    }
+
+    /// How many samples the device left out before this block, because the computer was too busy.
+    /// The number says it exactly, but it also jumps when the clock of the network is set. Then the
+    /// block is played right after the last one, and nothing is missing.
+    fn left_out(&mut self, block: &Block<'_>) -> u64 {
+        let place = block.start().zip(block.play_at());
+        let long = |samples: u64| (samples as f64 * self.sample) as i64;
+        let missing = self
+            .last
+            .as_ref()
+            .zip(place)
+            .map_or(0, |(last, (start, at))| {
+                let missing = start.saturating_sub(last.start);
+                let is_later = at - last.at >= long(missing) / 2;
+                if is_later { missing } else { 0 }
+            });
+        let frames = block.frames() as u64;
+        self.last = place.map(|(start, at)| Last {
+            start: start + frames,
+            at: at + long(frames),
+        });
+        missing
     }
 }
 
@@ -330,6 +362,7 @@ impl Process for Listener {
         let used = block.play_at().unwrap_or_else(clock::now);
         let played = |group: &Group| used - group.way.now.load(Ordering::Relaxed);
         let frames = block.frames();
+        let missing = self.left_out(block);
         let mut no_output = [];
         let block: &Block<'_> = match &mut self.early {
             Some(early) => &Block::new(frames, early.back(block), &mut no_output),
@@ -337,7 +370,11 @@ impl Process for Listener {
         };
         if let Some((group, feeds)) = &mut self.recorder {
             let at = played(group);
-            feeds.iter_mut().for_each(|feed| feed.take(at, block));
+            // The file has its place for it. A page that listens hears less of a hole without one.
+            let [file, page] = feeds;
+            file.skip(missing);
+            file.take(at, block);
+            page.take(at, block);
         }
         let start = played(&self.heard);
         for i in 0..frames {
