@@ -217,9 +217,9 @@ mod tests {
     fn the_words_of_a_line_stay_together() {
         // An "s" that is heard a little better three seconds before the one at the "a". Neither is
         // clear: to pass over a clear one is worth more than three seconds.
-        let find = |late, lines: &[Line]| {
+        let find = |early, late, lines: &[Line]| {
             let far = ".".repeat(150);
-            let steps = [(" ", 0.9), ("s", 0.6), (&far, 0.9)];
+            let steps = [(" ", 0.9), ("s", early), (&far, 0.9)];
             let steps = steps.into_iter().chain([("s", late), (" a .", 0.9)]);
             let said: Vec<f32> = steps.flat_map(|(its, sure)| heard(its, sure)).collect();
             let sung = alphabet().find(&said, 12, lines).expect("they fit");
@@ -231,11 +231,12 @@ mod tests {
             ..line(words, 0.0, 9.0)
         };
         let one = [due(&["s", "a", "–"], 3.0)];
-        assert_eq!(find(0.5, &one), [3.04, 3.08, 3.08]);
-        assert_eq!(find(0.005, &one), [0.02, 3.08, 3.08], "it is only there");
+        assert_eq!(find(0.6, 0.5, &one), [3.04, 3.08, 3.08]);
+        let there = find(0.999, 0.0005, &one);
+        assert_eq!(there, [0.02, 3.08, 3.08], "it is only there");
         // Between two lines there may be any time, until the next one is expected.
         let two = [due(&["s", "–"], 3.0), due(&["a"], 3.0)];
-        assert_eq!(find(0.5, &two), [0.02, 0.02, 3.08]);
+        assert_eq!(find(0.6, 0.5, &two), [0.02, 0.02, 3.08]);
     }
 
     #[test]
