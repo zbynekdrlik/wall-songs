@@ -14,9 +14,11 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOW, WTSQuerySessionInformationW, WTSSessionInfo,
 };
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, NORMAL_PRIORITY_CLASS,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
@@ -86,7 +88,23 @@ pub fn windows() -> Windows {
             .iter()
             .any(|(window, title)| is_ours(title) && !unsafe { IsIconic(*window) }.as_bool()),
         arena: all.iter().any(|(_, title)| is_arena(title)),
+        untouched: untouched(),
     }
+}
+
+/// How long nobody has touched the keyboard or the mouse; no time when Windows does not say it.
+fn untouched() -> Duration {
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: plain calls; Windows writes into the place that is given with its length.
+    let since = unsafe {
+        let is_known = GetLastInputInfo(&mut last).as_bool();
+        // Both count milliseconds in 32 bits and begin anew after 49 days.
+        is_known.then(|| GetTickCount().wrapping_sub(last.dwTime))
+    };
+    Duration::from_millis(since.unwrap_or(0).into())
 }
 
 /// Puts the operator's window in front. Whether there is one.
