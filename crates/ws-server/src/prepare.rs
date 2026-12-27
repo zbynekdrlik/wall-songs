@@ -638,6 +638,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
                 number: phrase.number,
                 text: phrase.text.clone(),
                 beats: phrase.beats,
+                sung: phrase.sung.clone(),
                 usual: phrase.motion.is_none(),
                 motion: motion(&song, theme, phrase),
                 shape: shape(&song, theme, of, place)?,
@@ -658,6 +659,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
             ws_model::Feel::Hard => Feel::Hard,
         }),
         kind: known.kind(name).map(kind),
+        sung: one.is_sung(),
     });
     Ok(api::Song {
         number: song.number,

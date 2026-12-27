@@ -240,6 +240,9 @@ pub struct Motion {
     pub feel: Option<Feel>,
     /// `None` when it does nothing.
     pub kind: Option<Kind>,
+    /// Its words go in the moment they are sung.
+    #[serde(default)]
+    pub sung: bool,
 }
 
 /// The feeling that a motion gives to the words, from the softest to the hardest.
@@ -259,6 +262,10 @@ pub struct Phrase {
     pub text: String,
     /// How long it stays; without it the next phrase of its track ends it.
     pub beats: Option<f64>,
+    /// When each word is sung, in beats from the start of the phrase. With another number of
+    /// words than the text has it is not known.
+    #[serde(default)]
+    pub sung: Vec<f64>,
     /// Its motions are those of the song or of the event. A change here is for this phrase alone.
     pub usual: bool,
     pub motion: Vec<Used>,
@@ -325,6 +332,7 @@ pub struct Change {
     pub number: u16,
     pub text: Option<String>,
     pub beats: Option<f64>,
+    pub sung: Option<Vec<f64>>,
     /// The whole list: those that were there in their order, then the new ones.
     pub motion: Option<Vec<Used>>,
 }

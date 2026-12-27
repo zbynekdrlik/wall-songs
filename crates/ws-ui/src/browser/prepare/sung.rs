@@ -88,7 +88,7 @@ fn take(desk: Desk, asked: &Ask, timed: Timed) {
     let line = desk.line;
     let mut is_taken = false;
     desk.conduct(|work, known| {
-        is_taken = work.take_timed(known, &asked.course, &timed.course);
+        is_taken = work.take_timed(known, &asked.course, &timed);
     });
     if is_taken {
         line.step.set(None);

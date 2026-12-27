@@ -69,10 +69,15 @@ pub fn told(page: &Page, wanted: &[Id]) -> Result<Told, Refused> {
     text += "\nPhrases with what they have now:\n";
     for (id, phrase) in ids(song) {
         let long = phrase.beats.map(|beats| format!(", {beats} beats"));
+        let sung = if phrase.is_timed() {
+            ", words timed"
+        } else {
+            ""
+        };
         let has: Vec<Value> = motion(song, theme, phrase).iter().map(written).collect();
         let _ = writeln!(
             text,
-            "- {}{}: {:?} {}",
+            "- {}{}{sung}: {:?} {}",
             name(id),
             long.unwrap_or_default(),
             phrase.text,

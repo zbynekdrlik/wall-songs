@@ -1,9 +1,10 @@
 //! What to listen for in the recording of a song, and its course by what was heard.
 
 use crate::takes::Sounding;
+use std::collections::BTreeMap;
 use ws_api::prepare::Track;
 use ws_api::prepare::course::{Course, Step};
-use ws_api::prepare::sung::{Timed, Why};
+use ws_api::prepare::sung::{Timed, Why, Words};
 use ws_model::Song;
 use ws_words::{Line, Sung};
 
@@ -68,12 +69,27 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
     let begins = |place: Place| {
         let (_, sung) = sung.iter().find(|(its, _)| *its == place)?;
         let first = sung.words.first().filter(|_| sung.sure >= SURE)?;
-        let beat = sounding.beat(first - BEFORE).max(0.0);
-        Some((beat * 100.0).round() / 100.0)
+        Some(rounded(sounding.beat(first - BEFORE)))
     };
+    // Each time that a phrase is sung, its words in beats from where it begins then.
+    let mut times: BTreeMap<(Track, u16), Vec<Vec<f64>>> = BTreeMap::new();
+    for (place, sung) in sung {
+        if let Some(begins) = begins(*place) {
+            let (track, i) = *place;
+            let words = sung.words.iter().map(|word| sounding.beat(*word) - begins);
+            let times = times.entry((track, list(course, track)[i].1));
+            times.or_default().push(words.collect());
+        }
+    }
+    let words = times.into_iter().map(|((track, number), times)| Words {
+        track,
+        number,
+        sung: middle(&times),
+    });
     let mut timed = Timed {
         course: course.clone(),
         unsure: Vec::new(),
+        words: words.collect(),
     };
     for track in [Track::Main, Track::Second] {
         let steps = list(course, track);
@@ -88,6 +104,22 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
         }
     }
     Ok(timed)
+}
+
+/// Beats as they are written into the file.
+fn rounded(beat: f64) -> f64 {
+    (beat.max(0.0) * 100.0).round() / 100.0
+}
+
+/// The middle time of each word, so that one place where it was heard wrong does not count.
+fn middle(times: &[Vec<f64>]) -> Vec<f64> {
+    let words = times.first().map_or(0, Vec::len);
+    let word = |word: usize| {
+        let mut its: Vec<f64> = times.iter().map(|time| time[word]).collect();
+        its.sort_by(f64::total_cmp);
+        rounded(its[its.len() / 2])
+    };
+    (0..words).map(word).collect()
 }
 
 /// The steps with those moved that have a new beat, and the beats of the texts that have none.
@@ -203,6 +235,28 @@ mod tests {
         assert_eq!(timed.course.second, [(17.5, 1)]);
         assert_eq!(timed.course.background, course.background);
         assert_eq!(timed.unsure, [(Track::Main, 40.0)]);
+        let words = |track, number, sung: [f64; 2]| Words {
+            track,
+            number,
+            sung: sung.to_vec(),
+        };
+        let expected = [
+            words(Track::Main, 1, [0.5, 18.5]),
+            words(Track::Second, 1, [0.5, 18.5]),
+        ];
+        assert_eq!(timed.words, expected);
+    }
+
+    #[test]
+    fn one_place_where_a_word_was_heard_wrong_does_not_count() {
+        let times = [
+            vec![0.5, 1.504, 3.0],
+            vec![-0.1, 1.51, 9.0],
+            vec![0.6, 1.0, 3.1],
+        ];
+        assert_eq!(middle(&times), [0.5, 1.5, 3.1]);
+        assert_eq!(middle(&times[1..2]), [0.0, 1.51, 9.0]);
+        assert!(middle(&[]).is_empty());
     }
 
     #[test]

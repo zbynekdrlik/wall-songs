@@ -5,6 +5,7 @@ pub mod course;
 
 use std::collections::BTreeSet;
 use ws_api::prepare::course::Course;
+use ws_api::prepare::sung::Words;
 use ws_api::prepare::{
     Alone, Background, Block, Change, Colours, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook,
     Phrase, Property, Question, Shape, Song, Track, Used, What,
@@ -120,6 +121,7 @@ impl Work {
                 number: now.number,
                 text: (now.text != was.text).then(|| now.text.clone()),
                 beats: now.beats.filter(|_| now.beats != was.beats),
+                sung: (now.sung != was.sung).then(|| now.sung.clone()),
                 motion: (now.motion != was.motion).then(|| now.motion.clone()),
             };
             let nothing = Change {
@@ -221,6 +223,17 @@ impl Work {
                 phrase.shape.blocks = vec![None; motion.len()];
                 phrase.shape.dark.clear();
             }
+        }
+    }
+
+    /// Tells a phrase when its words are sung. With another text on the page than was listened to
+    /// nobody knows it.
+    fn time(&mut self, words: &Words) {
+        let place = self.place_of(words.track, words.number);
+        if let Some(phrase) = place.and_then(|place| self.phrases.get_mut(place))
+            && words_of(phrase) == words.sung.len()
+        {
+            phrase.sung.clone_from(&words.sung);
         }
     }
 
@@ -549,6 +562,15 @@ fn has_text(phrase: &Phrase) -> bool {
     !phrase.text.trim().is_empty()
 }
 
+fn words_of(phrase: &Phrase) -> usize {
+    phrase.text.split_whitespace().count()
+}
+
+/// It is known when each word of the phrase is sung.
+pub fn is_timed(phrase: &Phrase) -> bool {
+    phrase.sung.len() == words_of(phrase)
+}
+
 /// A motion as it is without any change.
 fn fresh(name: &str) -> Used {
     Used {
@@ -587,6 +609,7 @@ mod tests {
                 number,
                 text: "Radujme sa!".into(),
                 beats: None,
+                sung: Vec::new(),
                 usual: true,
                 shape: Shape {
                     length: 4.0,
@@ -796,6 +819,7 @@ mod tests {
             about: String::new(),
             feel,
             kind,
+            sung: false,
         };
         let (comes, lasts) = (Some(Kind::Comes), Some(Kind::Lasts));
         let work = Work::new(Song {

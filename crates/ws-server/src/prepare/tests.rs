@@ -154,6 +154,7 @@ fn a_song_is_told_in_beats_with_all_that_can_be_changed() {
         about: "It shines.".into(),
         feel: None,
         kind: None,
+        sung: false,
     };
     assert_eq!(about("mine"), Some(&mine));
     assert!(song.motions.is_sorted_by(|a, b| a.name < b.name));

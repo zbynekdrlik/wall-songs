@@ -15,7 +15,8 @@
 
 # ---------------------------------------------------------------- how a text comes
 #
-# All of a text can be read 0.4 seconds after its note, in every tempo: what comes in parts comes
+# All of a text can be read 0.4 seconds after its note, in every tempo, but for the two that wait
+# for the singing: what comes in parts comes
 # in seconds, and only what goes on in the light and in the last bit of a movement follows the
 # beat. A test watches that. A phrase that should grow as it is sung says so: `speed = 0.2`.
 
@@ -409,6 +410,76 @@ set = "accent"
 across = { beat = 1 }
 repeat = { beat = 4 }
 keys = [{ beat = 0, to = 0 }, { beat = 0.3, to = 1, ease = "out" }, { beat = 1, to = 0 }]
+
+# ---------------------------------------------------------------- what the singing does with it
+#
+# With `each = "sung"` every word goes in the moment it is sung. A phrase knows those moments after
+# `Časovať texty podľa spevu` on the page (`sung = [...]` in the song file); until then a word goes
+# every half a beat. The first two are how a text comes, the others go together with such a motion.
+
+[sung-light]
+about = "Comes: the whole text is there at once, but dim, and each word lights up in the moment it is sung. People can read ahead and see where the singing is."
+label = "Rozsvietenie so spevom"
+feel = "calm"
+says = "Celý text je hneď vidieť, ale tlmene. Každé slovo sa rozsvieti vtedy, keď sa spieva."
+[[sung-light.whole]]
+set = "opacity"
+keys = [{ second = 0, to = 0 }, { second = 0.2, to = 1, ease = "smooth" }]
+[[sung-light.words]]
+set = "opacity"
+each = "sung"
+keys = [{ second = -0.05, to = 0.4 }, { second = 0.15, to = 1, ease = "smooth" }]
+
+[sung-word]
+about = "Comes: each word jumps up in the moment it is sung. Nobody can read ahead, so it is for a few strong words, not for what people sing along."
+label = "Slovo, keď sa spieva"
+feel = "joyful"
+says = "Každé slovo vyskočí až vtedy, keď sa spieva. Dopredu ho nevidieť, preto len na pár silných slov."
+[[sung-word.words]]
+set = "scale"
+each = "sung"
+keys = [{ second = -0.08, to = 0.6 }, { second = 0.2, to = 1, ease = "over" }]
+[[sung-word.words]]
+set = "opacity"
+each = "sung"
+keys = [{ second = -0.08, to = 0 }, { second = 0.02, to = 1 }]
+
+[sung-hit]
+about = "While it is on: each word jumps a little nearer in the moment it is sung and settles."
+label = "Poskok na slovo"
+feel = "joyful"
+says = "Každé slovo trochu poskočí dopredu vtedy, keď sa spieva."
+when = "lasts"
+[[sung-hit.words]]
+set = "scale"
+each = "sung"
+keys = [{ second = -0.05, to = 1 }, { second = 0.05, to = 1.06, ease = "out" }, { second = 0.4, to = 1, ease = "smooth" }]
+
+[sung-shine]
+about = "While it is on: each word shines in the second colour in the moment it is sung, and its light dies away."
+label = "Zažiarenie na slovo"
+feel = "strong"
+says = "Každé slovo zažiari druhou farbou vtedy, keď sa spieva, a svetlo dohasne."
+when = "lasts"
+[[sung-shine.words]]
+set = "accent"
+each = "sung"
+keys = [{ second = -0.05, to = 0 }, { second = 0.05, to = 1, ease = "out" }, { second = 0.6, to = 0, ease = "smooth" }]
+[[sung-shine.words]]
+set = "glow"
+each = "sung"
+keys = [{ second = -0.05, to = 0 }, { second = 0.05, to = 0.8, ease = "out" }, { second = 0.6, to = 0, ease = "smooth" }]
+
+[sung-colour]
+about = "While it is on: the second colour goes through the letters exactly as they are sung, and stays."
+label = "Farba so spevom"
+feel = "calm"
+says = "Druhá farba prechádza písmenami presne tak, ako sa spievajú, a ostane na nich."
+when = "lasts"
+[[sung-colour.letters]]
+set = "accent"
+each = "sung"
+keys = [{ second = -0.05, to = 0 }, { second = 0.1, to = 1, ease = "smooth" }]
 
 # ---------------------------------------------------------------- what the band does with it
 #

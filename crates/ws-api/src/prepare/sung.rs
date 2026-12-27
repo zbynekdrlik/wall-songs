@@ -31,6 +31,18 @@ pub struct Timed {
     /// The texts that were not heard well enough, by their beats in this course. They stayed
     /// where they were, or as near as the others let them.
     pub unsure: Vec<(Track, f64)>,
+    /// The phrases of which it is known now when each word is sung.
+    #[serde(default)]
+    pub words: Vec<Words>,
+}
+
+/// When the words of a phrase are sung.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Words {
+    pub track: Track,
+    pub number: u16,
+    /// In beats from the start of the phrase.
+    pub sung: Vec<f64>,
 }
 
 /// Why there is no answer.
@@ -63,6 +75,10 @@ mod tests {
                 ..Course::default()
             },
             unsure: vec![(Track::Main, 1.5)],
+            words: vec![Words {
+                sung: vec![0.5],
+                ..Words::default()
+            }],
         };
         for (answer, json) in [
             (Sung::Heard(0.25), r#"{"heard":0.25}"#),
@@ -70,7 +86,7 @@ mod tests {
                 Sung::Timed(timed),
                 concat!(
                     r#"{"timed":{"course":{"main":[[1.5,2]],"second":[],"background":[]},"#,
-                    r#""unsure":[["main",1.5]]}}"#
+                    r#""unsure":[["main",1.5]],"words":[{"track":"main","number":0,"sung":[0.5]}]}}"#
                 ),
             ),
             (Sung::Failed(Why::Playing), r#"{"failed":"playing"}"#),

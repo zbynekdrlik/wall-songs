@@ -376,6 +376,7 @@ impl Theme {
                 letters: 9,
                 bpm: 120.0,
                 seconds: None,
+                sung: None,
             };
             let problem = if one.name.trim() != one.name || one.name.is_empty() {
                 Some("a type needs a name without spaces around it".to_string())
@@ -751,6 +752,7 @@ mod tests {
             letters: 12,
             bpm: 120.0,
             seconds: None,
+            sung: None,
         };
         let moment = |seconds, leaving| crate::Moment {
             seconds,

@@ -4,7 +4,7 @@ use crate::background::{self, Background};
 use crate::course::Course;
 use crate::lane::Lane;
 use crate::motion::{Lanes, Library, Motions, Uses};
-use crate::moves::{Blocks, Frame, Moves};
+use crate::moves::{Blocks, Frame, Moves, Sung};
 use crate::style::{StylePatch, Theme};
 use serde::Deserialize;
 use unicode_segmentation::UnicodeSegmentation;
@@ -113,6 +113,10 @@ pub struct Phrase {
     pub text: String,
     /// How long it stays. Without it the phrase stays until the next one of its track.
     pub beats: Option<f64>,
+    /// When each of its words is sung, in beats from its start. A motion can go by it. With
+    /// another number of words than the text has it says nothing.
+    #[serde(default)]
+    pub sung: Vec<f64>,
     /// Style that holds for this phrase whatever the song and the theme say.
     #[serde(default)]
     pub lock: StylePatch,
@@ -299,6 +303,7 @@ impl Phrase {
             number,
             text: text.into(),
             beats: None,
+            sung: Vec::new(),
             lock: StylePatch::default(),
             motion: None,
             whole: Vec::new(),
@@ -337,6 +342,30 @@ impl Phrase {
             letters: self.letter_count(),
             bpm,
             seconds: self.beats.map(|beats| beats * 60.0 / bpm),
+            sung: self.is_timed().then(|| self.sung()),
+        }
+    }
+
+    /// It is known when each word is sung.
+    pub fn is_timed(&self) -> bool {
+        self.sung.len() == self.word_count()
+    }
+
+    /// The letters of a word are sung one after another until the next word, but nobody spells a
+    /// word that is held for long.
+    fn sung(&self) -> Sung {
+        /// The most beats from the first letter of a word to behind its last one.
+        const HELD: f64 = 1.0;
+        let ends = self.sung.iter().skip(1).copied().chain([f64::INFINITY]);
+        let words = self.text.split_whitespace().zip(&self.sung).zip(ends);
+        let letters = words.flat_map(|((word, begins), ends)| {
+            let count = letter_count(word);
+            let each = (ends - begins).min(HELD) / count as f64;
+            (0..count).map(move |letter| begins + letter as f64 * each)
+        });
+        Sung {
+            words: self.sung.clone(),
+            letters: letters.collect(),
         }
     }
 
@@ -351,6 +380,10 @@ impl Phrase {
         }
         if self.beats.is_some_and(|b| !(b.is_finite() && b > 0.0)) {
             return Some("`beats` must be more than zero".into());
+        }
+        let forward = self.sung.is_sorted() && self.sung.iter().all(|beat| beat.is_finite());
+        if !forward || self.sung.first().is_some_and(|first| *first < 0.0) {
+            return Some("the beats in `sung` go forward from zero".into());
         }
         None
     }
@@ -382,6 +415,31 @@ mod tests {
 
     fn refused(phrases: &str) -> String {
         song(phrases).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn a_phrase_knows_when_its_words_and_letters_are_sung() {
+        let phrase = |sung: &str| {
+            let text = "[[main]]\nnumber = 1\ntext = \"Ra\u{301}d\\n sa mu\"\n";
+            song(&format!("{text}{sung}")).map(|song| song.main[0].clone())
+        };
+        let known = phrase("sung = [0.25, 0.85, 4]").unwrap();
+        let sung = known.frame(120.0).sung.unwrap();
+        assert_eq!(sung.words, [0.25, 0.85, 4.0]);
+        // Until the next word, and a held one for one beat.
+        let expected = [0.25, 0.45, 0.65, 0.85, 1.35, 4.0, 4.5];
+        assert_eq!(sung.letters.len(), 7);
+        let near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-9;
+        assert!(sung.letters.iter().zip(&expected).all(near), "{sung:?}");
+        // With other words it is not known any more, but the song goes on.
+        for other in ["", "sung = [0.25, 0.75]", "sung = [0, 1, 2, 3]"] {
+            let phrase = phrase(other).unwrap();
+            assert!(!phrase.is_timed() && phrase.frame(120.0).sung.is_none());
+        }
+        for wrong in ["[-0.5, 1, 2]", "[1, 0.5, 2]", "[0, 1, inf]", "[nan, 1, 2]"] {
+            let error = phrase(&format!("sung = {wrong}")).unwrap_err().to_string();
+            assert!(error.contains("go forward from zero"), "{wrong}: {error}");
+        }
     }
 
     #[test]

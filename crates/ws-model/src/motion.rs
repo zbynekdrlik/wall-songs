@@ -1,7 +1,7 @@
 //! Motions with a name: made once and used by many phrases. The nearest one counts: that of the
 //! song, then that of the event, then the one that comes with wall-songs.
 
-use crate::lane::{At, Lane, Property};
+use crate::lane::{At, Delay, Lane, Property};
 use crate::moves::{Blocks, Frame, Kind};
 use serde::de::value::MapAccessDeserializer;
 use serde::{Deserialize, Deserializer};
@@ -38,6 +38,17 @@ pub struct Motion {
     pub whole: Vec<Lane>,
     pub words: Vec<Lane>,
     pub letters: Vec<Lane>,
+}
+
+impl Motion {
+    /// Something in it goes in the moment it is sung.
+    pub fn is_sung(&self) -> bool {
+        let lanes = [&self.whole, &self.words, &self.letters];
+        lanes
+            .into_iter()
+            .flatten()
+            .any(|lane| lane.parts.delay == Delay::Sung)
+    }
 }
 
 /// The feeling that a motion gives to the words. It is what a person chooses by.
@@ -198,6 +209,7 @@ impl Library {
             letters: 12,
             bpm: 60.0,
             seconds: Some(16.0),
+            sung: None,
         };
         if let Some(when) = self.find(name).ok()?.when {
             return Some(when);
@@ -222,7 +234,7 @@ impl Library {
 mod tests {
     use super::*;
     use crate::look::Look;
-    use crate::moves::{Frame, Moment, Moves};
+    use crate::moves::{Frame, Moment, Moves, Sung};
     use crate::sound::Sound;
 
     #[derive(Deserialize)]
@@ -385,6 +397,11 @@ mod tests {
             ..Sound::SILENCE
         };
         let mut problems = Vec::new();
+        // What goes with the singing is there 0.4 seconds after its word was sung.
+        let at_once = Sung {
+            words: vec![0.0; 8],
+            letters: vec![0.0; 40],
+        };
         for (bpm, sound) in [60.0, 90.0, 140.0]
             .into_iter()
             .flat_map(|bpm| [(bpm, Sound::SILENCE), (bpm, loud)])
@@ -394,6 +411,7 @@ mod tests {
                 letters: 40,
                 bpm,
                 seconds: Some(8.0),
+                sung: Some(at_once.clone()),
             };
             let moves = Moves::new(uses, &Library::shipped(), &Lanes::default(), &frame).unwrap();
             let problem = |picture: u32| {
@@ -461,6 +479,7 @@ mod tests {
             let label = &motion.label;
             let same = library.all().filter(|(_, one)| one.label == *label);
             assert!(!label.is_empty() && same.count() == 1, "{name}: {label:?}");
+            assert_eq!(motion.is_sung(), name.starts_with("sung-"), "{name}");
             let lanes = motion.whole.len() + motion.words.len() + motion.letters.len();
             assert!(lanes > 0, "{name}");
         }

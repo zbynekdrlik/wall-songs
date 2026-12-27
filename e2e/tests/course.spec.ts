@@ -448,7 +448,8 @@ test("the texts go where they are sung in the recording", async ({ page, idle, s
 
   await page.getByTestId("time-by-singing").click();
   await expect(part).toContainText("Texty začínajú podľa spevu.", { timeout: 60_000 });
-  const { course, unsure } = (await answer()).timed;
+  const { timed } = await answer();
+  const { course, unsure } = timed;
   expect(unsure.length).toBeGreaterThan(0);
   expect(unsure.length).toBeLessThan(3);
   const steps = [
@@ -478,6 +479,26 @@ test("the texts go where they are sung in the recording", async ({ page, idle, s
   await page.getByTestId("later-step").click();
   await expect(page.locator(".step.unsure")).toHaveCount(unsure.length - 1);
   await page.getByTestId("save").click();
-  await expect.poll(() => idle.read("songs/900.toml")).toContain("[course]\nmain = [\n");
+  const song = () => idle.read("songs/900.toml");
+  await expect.poll(song).toContain("[course]\nmain = [\n");
+
+  // Each phrase that was heard knows its words now, and a motion can go with them.
+  expect(timed.words.length).toBeGreaterThan(0);
+  for (const { sung } of timed.words) expect(song()).toContain(`sung = [${sung.join(", ")}]`);
+  const known = new Set(timed.words.map(({ track, number }: any) => `${track} ${number}`));
+  const phrases = {
+    "Narodil sa Kristus Pán": "main 1",
+    "Veseľme sa!": "main 3",
+    "Radujme sa!": "second 1",
+  };
+  for (const [text, name] of Object.entries(phrases)) {
+    await page.getByTestId("halves").getByRole("button", { name: "Texty" }).click();
+    await page.getByTestId("phrases").getByRole("button", { name: text }).click();
+    await page.getByTestId("add").click();
+    await page.locator('[data-motion="sung-hit"]').click();
+    await expect(page.getByTestId("sung-words")).toContainText(
+      known.has(name) ? "Slová idú presne vtedy, keď sa spievajú." : "ešte nevie",
+    );
+  }
   expect(heard).toEqual([]);
 });

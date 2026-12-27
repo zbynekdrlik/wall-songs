@@ -215,7 +215,9 @@ async fn the_ai_gets_the_song_as_it_is_on_the_page_and_the_form_of_an_answer() {
     let seen = answers(&root, 200, "{}").await;
     let mut wish = wish(&[THIRD]);
     wish.words = "  tvrdšie  ".into();
-    wish.draft = draft(&version(SONG), beats(3, 6.0));
+    let mut changes = beats(3, 6.0);
+    changes[0].sung = Some(vec![0.5, 1.0]);
+    wish.draft = draft(&version(SONG), changes);
     let refused = ask_for(&shared, wish).await.unwrap_err();
     assert_eq!(refused, Refused::Silent(Silent::Nothing), "no drafts in it");
     let seen = seen.lock().unwrap();
@@ -231,7 +233,7 @@ async fn the_ai_gets_the_song_as_it_is_on_the_page_and_the_form_of_an_answer() {
         { "use": "land", "strength": 1.0, "speed": 2.0, "delay": 0.0 },
         { "use": "leave", "strength": 1.0, "speed": 1.0, "delay": 0.0 },
     ]);
-    let third = format!("- main 3, 6 beats: \"Radujme sa!\" {has}\n");
+    let third = format!("- main 3, 6 beats, words timed: \"Radujme sa!\" {has}\n");
     assert!(text.contains(&third), "{third} in {text}");
     assert!(
         text.contains("- second 1, 4 beats: \"Veseľme sa!\" []"),

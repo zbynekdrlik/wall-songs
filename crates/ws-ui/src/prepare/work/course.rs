@@ -9,6 +9,7 @@
 use super::Work;
 use ws_api::prepare::Track;
 use ws_api::prepare::course::{Course, Known, Passage, Step as Listed};
+use ws_api::prepare::sung::Timed;
 
 /// How many times wider than the page the course can be seen.
 pub const ZOOMS: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 16.0];
@@ -385,13 +386,16 @@ impl Work {
         });
     }
 
-    /// Puts the texts where they are sung. Only on the timeline that was `asked` about: what
+    /// Puts the texts where they are sung, and tells them when their words are. Only on the timeline that was `asked` about: what
     /// somebody has changed since is not lost. Whether it did.
-    pub fn take_timed(&mut self, known: &Known, asked: &Course, timed: &Course) -> bool {
+    pub fn take_timed(&mut self, known: &Known, asked: &Course, timed: &Timed) -> bool {
         let is_same = self.course(known) == *asked;
         if is_same {
-            self.course.main.clone_from(&timed.main);
-            self.course.second.clone_from(&timed.second);
+            self.course.main.clone_from(&timed.course.main);
+            self.course.second.clone_from(&timed.course.second);
+            for words in &timed.words {
+                self.time(words);
+            }
         }
         is_same
     }

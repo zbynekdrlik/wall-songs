@@ -240,8 +240,13 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
 }
 
 /// Song 902 in a recording of eight seconds: its first phrase after one second, and half a
-/// second before the recording ends.
+/// second before the recording ends. The hall hears a hum.
 fn played(root: &Root) {
+    sounded(root, |second| 60.0 * second);
+}
+
+/// The same with another tone: how many waves there were until a second.
+fn sounded(root: &Root, waves: impl Fn(f64) -> f64) {
     for folder in ["logs", "recordings"] {
         std::fs::create_dir_all(root.path.join(folder)).unwrap();
     }
@@ -259,7 +264,7 @@ fn played(root: &Root) {
         };
         let mut file = hound::WavWriter::create(root.path.join(name), spec).unwrap();
         for i in 0..2 * 8 * 48_000 {
-            let wave = (f64::from(i / 2) / 48_000.0 * 60.0 * std::f64::consts::TAU).sin();
+            let wave = (waves(f64::from(i / 2) / 48_000.0) * std::f64::consts::TAU).sin();
             file.write_sample((height * wave * 8_388_607.0) as i32)
                 .unwrap();
         }
@@ -448,7 +453,9 @@ fn a_song_gets_the_course_in_which_it_was_played() {
 #[test]
 fn the_texts_are_timed_by_the_singing_in_the_recording() {
     let root = root("sung");
-    played(&root);
+    // The small network of the tests of ws-words has accidental weights. Of a tone that climbs it
+    // hears those of the second phrase well, and those of the first one not.
+    sounded(&root, |second| 600.0 * second + 50.0 * second * second);
     let notes = "2026-12-22T18:00:00.5Z at 902 1 120\n2026-12-22T18:00:01Z 14 0 100\n\
                  2026-12-22T18:00:03Z 14 1 100\n2026-12-22T18:00:07.6Z at -";
     root.write("logs/notes.2026-12-22.txt", notes);
@@ -471,7 +478,6 @@ fn the_texts_are_timed_by_the_singing_in_the_recording() {
     assert_eq!(texts.read::<Sung>(), Sung::Failed(Why::Network));
     assert!(!before.listens);
 
-    // The small network of the tests of ws-words hears nothing in a hum.
     std::fs::create_dir(root.path.join("words")).unwrap();
     let network = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ws-words/tests/data");
     for name in ["model.safetensors", "config.json", "vocab.json"] {
@@ -505,6 +511,10 @@ fn the_texts_are_timed_by_the_singing_in_the_recording() {
         .map(|(_, number)| *number)
         .collect();
     assert_eq!(numbers, [1, 2]);
+    let unsure: Vec<_> = timed.unsure.iter().map(|(track, _)| *track).collect();
+    assert_eq!(unsure, [Track::Main]);
+    let words = timed.words.iter().map(|one| (one.number, one.sung.len()));
+    assert_eq!(words.collect::<Vec<_>>(), [(2, 2)]);
     let again = question(heard.zero, &heard.course);
     assert_eq!(
         again.read::<Sung>(),
