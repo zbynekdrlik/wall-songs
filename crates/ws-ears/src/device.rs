@@ -699,9 +699,14 @@ mod tests {
             let mut out = [];
             for number in (0..100).chain(140..250_usize) {
                 let loud = [0.0, 0.5].map(|sample| [sample; FRAMES]).concat();
-                // The clock of the network is set when nothing is lost.
-                let set = if number < 200 { 7 } else { 4_800_007 };
-                let at = number as i64 * 128_000_000 / 48;
+                // The clock of the network is set twice when nothing is lost, by 2 ms and by 100 s.
+                let set = match number {
+                    ..180 => 7,
+                    180..200 => 107,
+                    _ => 4_800_107,
+                };
+                // The computer has been on for eleven days.
+                let at = 1_000_000_000_000_000 + number as i64 * 128_000_000 / 48;
                 let block = Block::new(FRAMES, &loud, &mut out).played_at(at);
                 listener.process(&mut block.at(set + (number * FRAMES) as u64));
             }

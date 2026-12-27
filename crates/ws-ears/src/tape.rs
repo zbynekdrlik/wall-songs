@@ -242,7 +242,7 @@ impl Writer {
             self.tape.room()
         });
         // The notes have the new time from now on, so the sound needs it as well.
-        let is_set = is_look && apart(open.zero, self.tape.zero()) > SET;
+        let is_set = is_look && !(..SET).contains(&apart(open.zero, self.tape.zero()));
         self.open = Some(open);
         if is_set && looked.is_ok() {
             info!("the clock of the computer was set, so another file begins");
