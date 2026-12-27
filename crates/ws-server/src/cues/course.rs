@@ -1,7 +1,7 @@
 //! A song with a course is led by its place in AbleSet: what stands in the course at a beat begins
 //! when the place gets there. Where the band jumps, what stands there in the course is on at once.
 
-use super::{Begun, Cue, Cues, LATE, Named, place_at};
+use super::{Begun, Cue, Cues, Due, LATE, Named, place_at};
 use crate::behind::Behind;
 use crate::library::Index;
 use crate::tempo::Tempo;
@@ -64,6 +64,25 @@ impl Cues {
         if self.place.is_none() && led.is_some_and(|song| !index.has_phrases(song)) {
             self.led = None;
         }
+    }
+
+    /// Ableton plays the note with the name of a song only at its beginning. AbleSet knows the song
+    /// everywhere, so where one begins in its middle it is named here. The same song is named once:
+    /// what Ableton says after that counts.
+    pub(super) fn name_by_place(
+        &mut self,
+        place: &Place,
+        at: Instant,
+        index: &Index,
+    ) -> Option<Due> {
+        let is_new = self.place.is_none_or(|(known, _)| known.song != place.song);
+        let named = self.deck.and_then(|deck| index.song_in(deck));
+        if !is_new || named == Some(place.song) || !index.songs.contains_key(&place.song) {
+            return None;
+        }
+        let deck = Cue::Deck(index.decks.deck(place.song)?);
+        self.take(deck, at, index);
+        Some(Due::Step(at, deck))
     }
 
     /// AbleSet tells a place. Is it another one than where the song would be by now, everything
@@ -255,7 +274,7 @@ fn moment(beat: f64, place: Place, told: Instant) -> Instant {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cues::{Due, Effect, Want, What};
+    use crate::cues::{Effect, Want, What};
     use crate::decks::Decks;
     use crate::input::{Arrived, Input, Tap};
     use crate::library::{InFile, Key};

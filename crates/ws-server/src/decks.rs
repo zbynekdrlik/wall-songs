@@ -50,10 +50,19 @@ impl Decks {
         (!self.is_named(song)).then_some(song)
     }
 
+    /// The deck by which a note asks for this song.
+    pub fn deck(&self, song: u16) -> Option<u16> {
+        let named = self.iter().find(|(_, named)| *named == song);
+        let usual = || {
+            let deck = song.checked_add(1)?;
+            (self.usual(deck) == Some(song)).then_some(deck)
+        };
+        named.map(|(deck, _)| deck).or_else(usual)
+    }
+
     /// Whether a note can ask for this song.
     pub fn has(&self, song: u16) -> bool {
-        let deck = song.checked_add(1);
-        self.is_named(song) || deck.and_then(|deck| self.usual(deck)) == Some(song)
+        self.deck(song).is_some()
     }
 
     fn is_named(&self, song: u16) -> bool {
@@ -72,6 +81,7 @@ mod tests {
         assert_eq!(decks.song(7), Some(54));
         assert_eq!(decks.song(54), None);
         assert!(decks.has(900) && decks.has(54));
+        assert_eq!((decks.deck(900), decks.deck(54)), (Some(6), Some(7)));
         assert_eq!(Decks::parse("").unwrap(), Decks::default());
     }
 
@@ -80,6 +90,7 @@ mod tests {
         let decks = Decks::parse("6 = 900\n7 = 54\n").unwrap();
         assert_eq!(decks.usual(168), Some(167));
         assert!(decks.has(167));
+        assert_eq!(decks.deck(167), Some(168));
         // Song 54 is in deck 7, so nobody knows what is in the deck where it would be.
         assert_eq!(decks.usual(55), None);
         // Another song has the deck of song 5, and no note can ask for it.

@@ -298,6 +298,7 @@ impl Cues {
                 }
                 Input::Place(place) => {
                     if let Some(place) = &place {
+                        due.extend(self.name_by_place(place, at, index));
                         // What was behind another song waits for the one of this song.
                         self.stands.take_if(|_| is_behind(self.behind, place.song));
                     } else {
