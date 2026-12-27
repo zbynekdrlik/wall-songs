@@ -45,6 +45,7 @@ fn stretch(song: &str, beat: f64, count: u32) -> Stretch {
         song: song.into(),
         beat,
         count,
+        rate: RATE,
         playback: None,
     }
 }
@@ -89,6 +90,33 @@ fn a_stretch_goes_on_as_the_same_places_alone_look() {
         let alone = at(&bench, SONG, 0.6 + f64::from(place) / 25.0);
         let far = difference(&picture_of(&film, place), &alone);
         assert!(far < 2.0, "picture {place} is {far} off");
+    }
+}
+
+#[test]
+fn fewer_pictures_are_for_the_same_time() {
+    let (_root, bench) = with_loops("stretch-few");
+    let few = Stretch {
+        rate: 5,
+        ..stretch(SONG, 0.6, 9)
+    };
+    let film = film(&bench, &few);
+    assert_eq!((film.count, film.rate), (9, 5));
+    for place in [0, 1, 8] {
+        let alone = at(&bench, SONG, 0.6 + f64::from(place) / 5.0);
+        let far = difference(&picture_of(&film, place), &alone);
+        assert!(far < 2.0, "picture {place} is {far} off");
+    }
+    for rate in [0, RATE + 1] {
+        let refused = bench.stretch(
+            &Stretch {
+                rate,
+                ..few.clone()
+            },
+            || true,
+        );
+        let told = format!("{rate} pictures a second: 1 to 25 are possible");
+        assert_eq!(refused.err(), Some(told));
     }
 }
 

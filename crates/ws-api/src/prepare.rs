@@ -359,6 +359,9 @@ pub const POSTERS: usize = 64;
 /// So many pictures a stretch of a song can have, four seconds of it.
 pub const STRETCH: u32 = 100;
 
+/// The pictures of a film in a second.
+pub const RATE: u32 = 25;
+
 /// `POST …/stretch`: a song as the wall would show it from a beat on, with changes that are not
 /// saved. The answer is a film. Its course leads it; a song without one goes as it was played.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -367,10 +370,17 @@ pub struct Stretch {
     pub draft: Draft,
     pub beat: f64,
     pub count: u32,
+    /// So many pictures are for a second. Fewer than usual are for a slow computer or line.
+    #[serde(default = "usual")]
+    pub rate: u32,
     /// The time that it was played, by [`course::Heard::zero`]: the pictures go in its tempo and
     /// with its sound. Without it the tempo is that of the file, and a drum is made up.
     #[serde(default)]
     pub zero: Option<u64>,
+}
+
+fn usual() -> u32 {
+    RATE
 }
 
 /// How a phrase would be with changes that are not saved: `POST …/look`, `POST …/film` and
@@ -541,6 +551,16 @@ pub mod film {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stretch_has_the_usual_pictures_unless_it_says_so() {
+        let stretch = |more: &str| {
+            let text = format!(r#"{{"version":"a1","beat":4.5,"count":3{more}}}"#);
+            serde_json::from_str::<Stretch>(&text).unwrap()
+        };
+        assert_eq!(stretch("").rate, 25);
+        assert_eq!(stretch(r#","rate":6"#).rate, 6);
+    }
 
     #[test]
     fn what_a_person_changes_is_short_on_the_wire() {

@@ -32,7 +32,7 @@ use time::OffsetDateTime;
 use tracing::{info, warn};
 use ws_ai::Model;
 use ws_api::PowerState;
-use ws_api::prepare::LETTERS;
+use ws_api::prepare::{LETTERS, RATE};
 use ws_engine::{GpuError, Mixer, Renderer, Still};
 use ws_model::{Colours, Drawing, Light, Over, Playing, Song, Sound, Track, Wall, What};
 use ws_wire::file;
@@ -45,8 +45,7 @@ const COLUMNS: usize = 4;
 /// Between two pictures of a row: the wall is black, so their edges would not be seen.
 const GAP: usize = 4;
 const MOST: u32 = 12;
-/// A film: pictures a second, how long it is at most, and how good the JPEG is.
-const RATE: u32 = 25;
+/// A film: how many seconds it has at most, and how good the JPEG is.
 const FILM_SECONDS: u32 = 10;
 const QUALITY: u8 = 82;
 /// The film of a background alone is shorter, because somebody tries one after the other.

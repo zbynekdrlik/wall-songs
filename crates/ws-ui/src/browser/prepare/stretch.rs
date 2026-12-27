@@ -4,7 +4,7 @@
 use super::view::Desk;
 use super::view::course::Line;
 use super::{PAUSE, TRY_AGAIN, TURN, address, ask, course, open, paint, picture, sleep};
-use crate::prepare::stretch::{At, Piece, Wanted};
+use crate::prepare::stretch::{At, Pace, Piece, Wanted};
 use crate::prepare::words::Trouble;
 use crate::prepare::work::{Side, Work};
 use leptos::prelude::*;
@@ -15,10 +15,6 @@ use ws_api::prepare::{Draft, Stretch};
 
 /// So often is looked whether the line needs more pictures.
 const LOOK: Duration = Duration::from_millis(40);
-/// Seconds that the first answer may take, and what is counted with at most: on a slow line the
-/// next pictures would be put farther and farther ahead.
-const FIRST: f64 = 0.6;
-const LONGEST: f64 = 2.5;
 
 /// What the pictures depend on beside the place.
 #[derive(Debug, Clone, PartialEq)]
@@ -133,13 +129,13 @@ pub fn follow(desk: Desk, number: u16) {
     });
 
     spawn_local(async move {
-        let (mut takes, mut refused) = (FIRST, None);
+        let (mut pace, mut refused) = (Pace::default(), None);
         loop {
             let is_quiet = clock() - changed.get_value() >= PAUSE.as_secs_f64();
             let asked = asked.get_untracked().filter(|_| is_quiet);
             let asked = asked.filter(|asked| refused.as_ref() != Some(asked));
             let wanted = asked.and_then(|asked| {
-                let wanted = at().wants(&reel.known(), takes)?;
+                let wanted = at().wants(&reel.known(), pace)?;
                 Some((asked, wanted, AbortController::new().ok()?))
             });
             let Some((asked, wanted, control)) = wanted else {
@@ -153,6 +149,7 @@ pub fn follow(desk: Desk, number: u16) {
                 draft: asked.draft.clone(),
                 beat: wanted.beat,
                 count: wanted.count,
+                rate: wanted.rate,
                 zero: asked.zero,
             };
             let address = address(number, "/stretch");
@@ -178,7 +175,7 @@ pub fn follow(desk: Desk, number: u16) {
                             .update_value(|pieces| pieces.push((Piece { beat, sheet }, picture)));
                         show(line, reel, at());
                         if wanted.count > 1 {
-                            takes = (clock() - begin).min(LONGEST);
+                            pace = Pace::after(wanted.count, clock() - begin);
                         }
                         if desk.trouble.get_untracked() == Some(Trouble::Off) {
                             desk.trouble.set(None);

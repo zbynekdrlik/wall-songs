@@ -265,11 +265,11 @@ test("the song is seen as on the LED wall, also what is not saved", async ({
   // Without a background only the letters are light.
   const dark = `${SONG.slice(0, SONG.indexOf("[[background]]"))}[course]\nmain = [[4, 1], [28, 1]]\n`;
   await start(idle, site, dark);
-  const asked: { beat: number; count: number; zero: number; course?: object }[] = [];
+  const asked: { beat: number; count: number; rate: number; zero: number; course?: object }[] = [];
   page.on("request", (one) => {
     if (!one.url().endsWith("/api/prepare/songs/900/stretch")) return;
-    const { beat, count, zero, course } = one.postDataJSON();
-    asked.push({ beat, count, zero, course });
+    const { beat, count, rate, zero, course } = one.postDataJSON();
+    asked.push({ beat, count, rate, zero, course });
   });
   await open(page, idle);
 
@@ -303,7 +303,8 @@ test("the song is seen as on the LED wall, also what is not saved", async ({
   // A song that plays is asked for in stretches ahead of the line, and it moves.
   await page.getByTestId("line").fill("13");
   await page.getByTestId("play-song").click();
-  await expect.poll(() => asked.at(-1)!.count).toBe(75);
+  const stretches = () => asked.filter(({ count }) => count > 1);
+  await expect.poll(() => stretches()[0]).toMatchObject({ count: 25, rate: 25 });
   const seen = new Set<string>();
   await expect
     .poll(
@@ -315,6 +316,10 @@ test("the song is seen as on the LED wall, also what is not saved", async ({
       { intervals: [100], timeout: 15_000 },
     )
     .toBeGreaterThan(3);
+  // How many pictures a second there are is up to this computer; a stretch has three seconds.
+  const last = stretches().at(-1)!;
+  expect([25, 12, 6, 3]).toContain(last.rate);
+  expect(last.count).toBe(last.rate * 3);
   await page.getByTestId("play-song").click();
   // It stands at the picture where it was stopped.
   await shown(page);

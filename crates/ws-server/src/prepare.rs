@@ -318,11 +318,13 @@ async fn stretch(
             return Ok(None);
         }
         let library = bench.open()?.1;
-        let api::Stretch { beat, count, .. } = asked;
+        let api::Stretch {
+            beat, count, rate, ..
+        } = asked;
         let song = changed(bench, &library, number, &asked.draft)?;
         let playback = match asked.zero {
             Some(zero) => {
-                let part = (beat, Stretch::seconds(count));
+                let part = (beat, Stretch::seconds(count, rate.max(1)));
                 let playback = bench.takes().playback(&parse(&song)?, zero, part);
                 Some(playback.map_err(Refused::Unheard)?)
             }
@@ -332,6 +334,7 @@ async fn stretch(
             song,
             beat,
             count,
+            rate,
             playback,
         };
         Ok(bench.stretch(&stretch, wanted)?)

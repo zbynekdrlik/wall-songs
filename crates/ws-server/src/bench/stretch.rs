@@ -26,6 +26,8 @@ pub struct Stretch {
     /// The first picture is at this beat.
     pub beat: f64,
     pub count: u32,
+    /// So many pictures are for a second.
+    pub rate: u32,
     /// The pictures go in the tempo of that time and with its sound. Without it the tempo is that
     /// of the file, and a drum is made up.
     pub playback: Option<Arc<Playback>>,
@@ -33,8 +35,8 @@ pub struct Stretch {
 
 impl Stretch {
     /// How long so many pictures are.
-    pub fn seconds(count: u32) -> f64 {
-        f64::from(count) / f64::from(RATE)
+    pub fn seconds(count: u32, rate: u32) -> f64 {
+        f64::from(count) / f64::from(rate)
     }
 }
 
@@ -96,13 +98,20 @@ impl Bench {
         stretch: &Stretch,
         wanted: impl Fn() -> bool,
     ) -> Result<Option<Film>, String> {
-        let Stretch { beat, count, .. } = *stretch;
+        let Stretch {
+            beat, count, rate, ..
+        } = *stretch;
         let playback = stretch.playback.clone();
         if !(0.0..=LAST).contains(&beat) {
             return Err(format!("beat {beat} is not a place in a song"));
         }
         if !(1..=STRETCH).contains(&count) {
             return Err(format!("{count} pictures: a stretch has 1 to {STRETCH}"));
+        }
+        if !(1..=RATE).contains(&rate) {
+            return Err(format!(
+                "{rate} pictures a second: 1 to {RATE} are possible"
+            ));
         }
         let start = Instant::now();
         let (config, library) = self.open()?;
@@ -122,7 +131,7 @@ impl Bench {
         }
         let going = Going::new(song, playback);
         let from = going.second(beat);
-        let seconds = (0..count).map(|i| from + Stretch::seconds(i));
+        let seconds = (0..count).map(|i| from + Stretch::seconds(i, rate));
         let seconds: Vec<f64> = seconds.collect();
         let index = Index::only(&led, library.theme());
         let fade = index.background_fade * 60.0 / going.bpm;
@@ -159,12 +168,15 @@ impl Bench {
         if !is_whole {
             return Ok(None);
         }
-        let film = Film::of(&sheet, seconds.len())?;
+        let film = Film {
+            rate,
+            ..Film::of(&sheet, seconds.len())?
+        };
         let took_ms = start.elapsed().as_millis();
         let (song, bytes) = (prepared.title(), film.jpeg.len());
         info!(
             song,
-            beat, count, bytes, took_ms, "a stretch of a song was drawn"
+            beat, count, rate, bytes, took_ms, "a stretch of a song was drawn"
         );
         Ok(Some(film))
     }
@@ -204,7 +216,6 @@ fn hung<'a>(song: &'a Song, going: &Going, fade: f64, seconds: &[f64]) -> Vec<Hu
         hung.push(Hung {
             fade,
             comes,
-            since: comes,
             ..Hung::alone(lights)
         });
     }

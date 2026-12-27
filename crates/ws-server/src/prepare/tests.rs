@@ -669,6 +669,7 @@ async fn a_song_is_shown_from_a_beat_on_with_what_is_not_saved() {
         },
         beat,
         count,
+        rate: 12,
         zero: None,
     };
     let answer = async |asked| {
@@ -688,7 +689,7 @@ async fn a_song_is_shown_from_a_beat_on_with_what_is_not_saved() {
         Ok::<_, Refused>((status, facts, bytes.unwrap()))
     };
     let (status, facts, text) = answer(asked(&[(0.0, 1)], 4.0, 2)).await.unwrap();
-    assert_eq!((status, facts), (StatusCode::OK, [Some(2), Some(25)]));
+    assert_eq!((status, facts), (StatusCode::OK, [Some(2), Some(12)]));
     let (.., nothing) = answer(asked(&[(9.0, 1)], 4.0, 2)).await.unwrap();
     assert!(text.starts_with(&[0xff, 0xd8]) && text.len() > nothing.len());
 
