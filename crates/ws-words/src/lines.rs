@@ -8,12 +8,13 @@ use std::ops::Range;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
-/// A line of the text and the seconds between which it is sung.
+/// A line of the text, the seconds between which it is sung, and the one at which it is expected.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Line {
     pub words: Vec<String>,
     pub from: f64,
     pub to: f64,
+    pub due: f64,
 }
 
 /// Where a line is sung.
@@ -64,24 +65,40 @@ impl Alphabet {
         let gap = Token {
             letter: self.gap,
             steps: 0..usize::MAX,
+            since: 0,
         };
         let mut tokens = vec![gap.clone()];
         // For each line its words, each as the places of its letters among the tokens.
         let mut places = Vec::new();
+        // Silence costs nothing by itself. So a short word would go wherever something sounds a
+        // little like it, seconds away from the others, and a line that is sung twice to either
+        // of the two. That is why every second costs, from the one at which a line is expected or
+        // begins to its last word.
         for line in lines {
+            let due = step(line.due);
+            let begin = tokens.len();
+            tokens[begin - 1].since = due;
             let mut words = Vec::new();
             for word in &line.words {
                 let first = tokens.len();
                 tokens.extend(self.spell(word).into_iter().map(|letter| Token {
                     letter,
                     steps: step(line.from)..step(line.to),
+                    since: 0,
                 }));
                 words.push(first..tokens.len());
                 if tokens.len() > first {
                     tokens.push(gap.clone());
                 }
             }
+            if let Some(first) = tokens.get_mut(begin) {
+                first.since = due;
+            }
             places.push(words);
+        }
+        // After the last word nothing is waited for.
+        if let Some(last) = tokens.last_mut() {
+            last.since = usize::MAX;
         }
         let ways = through(said, wide, self.blank, &tokens)?;
         // The best moment of a letter says how much it was heard.
@@ -152,6 +169,7 @@ mod tests {
             words: words.iter().map(|word| word.to_string()).collect(),
             from,
             to,
+            due: from,
         }
     }
 
@@ -209,6 +227,53 @@ mod tests {
         assert_eq!(find(0.2, 9.0), 0.28);
         assert_eq!(find(0.02, 0.06), 0.02);
         assert_eq!(find(0.28, 0.32), 0.28);
+    }
+
+    #[test]
+    fn the_words_of_a_line_stay_together() {
+        // An "s" that is heard a little better three seconds before the one at the "a". Neither is
+        // clear: to pass over a clear one is worth more than three seconds.
+        let find = |early, late, lines: &[Line]| {
+            let far = ".".repeat(150);
+            let steps = [(" ", 0.9), ("s", early), (&far, 0.9)];
+            let steps = steps.into_iter().chain([("s", late), (" a .", 0.9)]);
+            let said: Vec<f32> = steps.flat_map(|(its, sure)| heard(its, sure)).collect();
+            let sung = alphabet().find(&said, 12, lines).expect("they fit");
+            let words = sung.into_iter().flat_map(|one| one.words);
+            words.collect::<Vec<_>>()
+        };
+        let due = |words, due| Line {
+            due,
+            ..line(words, 0.0, 9.0)
+        };
+        let one = [due(&["s", "a", "–"], 3.0)];
+        assert_eq!(find(0.6, 0.5, &one), [3.04, 3.08, 3.08]);
+        let there = find(0.999, 0.0005, &one);
+        assert_eq!(there, [0.02, 3.08, 3.08], "it is only there");
+        // Between two lines there may be any time, until the next one is expected.
+        let two = [due(&["s", "–"], 3.0), due(&["a"], 3.0)];
+        assert_eq!(find(0.6, 0.5, &two), [0.02, 0.02, 3.08]);
+    }
+
+    #[test]
+    fn a_line_that_is_sung_twice_is_taken_where_it_is_expected() {
+        let far = ".".repeat(200);
+        let steps = [(" sa ", 0.8), (&far, 0.9), (" sa ", 0.9)];
+        let said: Vec<f32> = steps
+            .iter()
+            .flat_map(|(its, sure)| heard(its, *sure))
+            .collect();
+        let find = |due| {
+            let line = Line {
+                due,
+                ..line(&["sa"], 0.0, 9.0)
+            };
+            let sung = alphabet().find(&said, 12, &[line]).expect("it fits");
+            sung[0].words[0]
+        };
+        assert_eq!(find(0.0), 0.02);
+        assert_eq!(find(-1.0), 0.02);
+        assert_eq!(find(4.0), 4.1);
     }
 
     #[test]

@@ -81,8 +81,8 @@ fn it_says_how_far_it_is_and_then_where_the_words_are() {
         news.collect::<Vec<Value>>()
     };
     let news = ask(json!([
-        { "words": ["doba", "sa"], "from": 2.0, "to": 5.0 },
-        { "words": ["mám"], "from": 26.0, "to": 40.0 },
+        { "words": ["doba", "sa"], "from": 2.0, "to": 5.0, "due": 2.0 },
+        { "words": ["mám"], "from": 26.0, "to": 40.0, "due": 26.0 },
     ]));
     assert_eq!(news.len(), 3, "{news:?}");
     assert_eq!(news[0], json!({ "heard": 0.0 }));
@@ -94,7 +94,7 @@ fn it_says_how_far_it_is_and_then_where_the_words_are() {
     assert!(begins(1, 0) >= 26.0 && begins(1, 0) < 28.0, "{found:?}");
     assert!((0.0..=1.0).contains(&found[1]["sure"].as_f64().unwrap()));
 
-    let late = ask(json!([{ "words": ["mám"], "from": 30.0, "to": 40.0 }]));
+    let late = ask(json!([{ "words": ["mám"], "from": 30.0, "to": 40.0, "due": 30.0 }]));
     assert_eq!(
         late[2],
         json!({ "found": null }),
@@ -142,7 +142,12 @@ impl Asker {
         let question = Question {
             network,
             sound: vec![(sound.0.clone(), 0.0, 60.0)],
-            lines: vec![Line { words, from, to }],
+            lines: vec![Line {
+                words,
+                from,
+                to,
+                due: from,
+            }],
         };
         let then = |found: Vec<ws_words::Sung>| {
             let track = ws_api::prepare::Track::Main;

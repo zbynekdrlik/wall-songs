@@ -301,7 +301,15 @@ struct Listener {
     early: Option<Early>,
     /// The channels with the real sound: for the file, and for a page.
     recorder: Option<(Group, [Feed; 2])>,
+    last: Option<Last>,
     hear: SyncSender<Heard>,
+}
+
+/// Where the last block ended: the number of the next sample, as the network counts them, and when
+/// that one is played.
+struct Last {
+    start: u64,
+    at: i64,
 }
 
 impl Listener {
@@ -319,8 +327,32 @@ impl Listener {
             early: Early::new(heard.channels.clone(), early_ms, rate),
             heard,
             recorder,
+            last: None,
             hear,
         }
+    }
+
+    /// How many samples the device left out before this block, because the computer was too busy.
+    /// The number says it exactly, but it also jumps when the clock of the network is set. Then the
+    /// block is played right after the last one, and nothing is missing.
+    fn left_out(&mut self, block: &Block<'_>) -> u64 {
+        let place = block.start().zip(block.play_at());
+        let long = |samples: u64| (samples as f64 * self.sample) as i64;
+        let missing = self
+            .last
+            .as_ref()
+            .zip(place)
+            .map_or(0, |(last, (start, at))| {
+                let missing = start.saturating_sub(last.start);
+                let is_later = at - last.at >= long(missing) / 2;
+                if is_later { missing } else { 0 }
+            });
+        let frames = block.frames() as u64;
+        self.last = place.map(|(start, at)| Last {
+            start: start + frames,
+            at: at + long(frames),
+        });
+        missing
     }
 }
 
@@ -330,6 +362,7 @@ impl Process for Listener {
         let used = block.play_at().unwrap_or_else(clock::now);
         let played = |group: &Group| used - group.way.now.load(Ordering::Relaxed);
         let frames = block.frames();
+        let missing = self.left_out(block);
         let mut no_output = [];
         let block: &Block<'_> = match &mut self.early {
             Some(early) => &Block::new(frames, early.back(block), &mut no_output),
@@ -337,7 +370,11 @@ impl Process for Listener {
         };
         if let Some((group, feeds)) = &mut self.recorder {
             let at = played(group);
-            feeds.iter_mut().for_each(|feed| feed.take(at, block));
+            // The file has its place for it. A page that listens hears less of a hole without one.
+            let [file, page] = feeds;
+            file.skip(missing);
+            file.take(at, block);
+            page.take(at, block);
         }
         let start = played(&self.heard);
         for i in 0..frames {
@@ -635,6 +672,67 @@ mod tests {
         };
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(clicks, [24_000; 2], "both files have it at the same place");
+    }
+
+    #[test]
+    fn what_the_device_leaves_out_is_silence_and_a_set_clock_is_not() {
+        const FRAMES: usize = 128;
+        let group = |channels| Group {
+            channels,
+            way: Arc::new(Way {
+                rate: 48_000,
+                handover: 0,
+                now: AtomicI64::new(0),
+            }),
+        };
+        // With a sound that comes early and without one.
+        for early_ms in [0, 10] {
+            let name = format!("ws-hole-{early_ms}-{}", std::process::id());
+            let folder = std::env::temp_dir().join(name);
+            let parts = [(1..2, ".wav"), (0..1, ".motions.wav")];
+            let parts = parts.map(|(channels, ending)| Part { channels, ending });
+            let tape = Tape::new(folder.clone(), parts.into(), 48_000);
+            tape.want(Some(SystemTime::now() + Duration::from_secs(60)));
+            let recorder = recorder(group(1..2), &tape);
+            let (hear, _heard) = sync_channel(1_000);
+            let mut listener = Listener::new(group(0..1), early_ms, recorder, hear);
+            let mut out = [];
+            for number in (0..100).chain(140..250_usize) {
+                let loud = [0.0, 0.5].map(|sample| [sample; FRAMES]).concat();
+                // The clock of the network is set twice when nothing is lost, by 2 ms and by 100 s.
+                let set = match number {
+                    ..180 => 7,
+                    180..200 => 107,
+                    _ => 4_800_107,
+                };
+                // The computer has been on for eleven days.
+                let at = 1_000_000_000_000_000 + number as i64 * 128_000_000 / 48;
+                let block = Block::new(FRAMES, &loud, &mut out).played_at(at);
+                listener.process(&mut block.at(set + (number * FRAMES) as u64));
+            }
+            drop(listener);
+            let end = Instant::now() + Duration::from_secs(30);
+            let samples: Vec<i32> = loop {
+                let files = std::fs::read_dir(&folder).into_iter().flatten();
+                let files = files.map(|file| file.unwrap().path());
+                let is_hall = |file: &PathBuf| !file.to_string_lossy().ends_with(".motions.wav");
+                let file = files.filter(is_hall).find_map(|file| {
+                    let file = hound::WavReader::open(file).ok()?;
+                    // Until it is closed it may not say how long it is.
+                    (file.len() >= 210 * FRAMES as u32).then_some(file)
+                });
+                if let Some(file) = file {
+                    break file.into_samples().map(Result::unwrap).collect();
+                }
+                assert!(Instant::now() < end, "no file");
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            std::fs::remove_dir_all(&folder).unwrap();
+            assert_eq!(samples.len(), 250 * FRAMES);
+            let silent = |place: &usize| samples[*place] == 0;
+            let silence: Vec<usize> = (0..samples.len()).filter(silent).collect();
+            assert_eq!(silence, (100 * FRAMES..140 * FRAMES).collect::<Vec<_>>());
+        }
     }
 
     #[test]

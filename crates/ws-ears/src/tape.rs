@@ -27,6 +27,9 @@ const LEAVE: u64 = 20_000_000_000;
 /// The seconds of sound after which the disk is looked at, and the file is made readable as far as
 /// it goes.
 const CHECK: u64 = 10;
+/// How far the clock of the computer may go away from the one that is never set. In an hour the two
+/// drift apart by half as much.
+const SET: Duration = Duration::from_millis(100);
 /// The seconds of one file. A file of this kind cannot have more than 4 GB, which are two hours of
 /// two channels; the next one goes on without a hole.
 const LONGEST: u64 = 3_600;
@@ -47,6 +50,8 @@ pub struct Tape {
     rate: u32,
     /// How much of the disk is free, in bytes.
     free: fn(&Path) -> std::io::Result<u64>,
+    /// The clock that the notes have as well. It can be set at any moment.
+    today: fn() -> SystemTime,
     /// Until when somebody wants the sound, in seconds since 1970.
     wanted: Arc<AtomicU64>,
     told: Arc<Mutex<(Option<String>, Option<String>)>>,
@@ -59,6 +64,7 @@ impl Tape {
             parts,
             rate,
             free: |folder| fs4::available_space(folder),
+            today: SystemTime::now,
             wanted: Arc::default(),
             told: Arc::default(),
         }
@@ -108,6 +114,12 @@ impl Tape {
         seconds * u64::from(self.rate)
     }
 
+    /// The date at which [`clock`] was at 0. It is always the same until somebody sets the clock of
+    /// the computer.
+    fn zero(&self) -> SystemTime {
+        date((self.today)(), -clock::now())
+    }
+
     fn room(&self) -> Result<(), String> {
         let free = (self.free)(&self.folder);
         let free = free.map_err(|e| format!("{}: {e}", self.folder.display()))?;
@@ -121,8 +133,24 @@ impl Tape {
     }
 }
 
+/// So many nanoseconds after that date, or before it.
+fn date(from: SystemTime, nanos: i64) -> SystemTime {
+    match u64::try_from(nanos) {
+        Ok(after) => from + Duration::from_nanos(after),
+        Err(_) => from - Duration::from_nanos(nanos.unsigned_abs()),
+    }
+}
+
+/// How long it is from one of them to the other.
+fn apart(one: SystemTime, other: SystemTime) -> Duration {
+    let way = one.duration_since(other);
+    way.unwrap_or_else(|the_other_way| the_other_way.duration())
+}
+
 struct Open {
     name: String,
+    /// The date at which [`clock`] was at 0, as the computer said when the file began.
+    zero: SystemTime,
     /// One for each part.
     files: Vec<WavWriter<BufWriter<File>>>,
     /// The number of the sample that comes next.
@@ -209,8 +237,9 @@ impl Writer {
             })
         });
         open.next = piece.number + (piece.samples.len() / channels) as u64;
+        let is_look = open.next >= open.look;
         let looked = written.map_err(|e| e.to_string()).and_then(|()| {
-            if open.next < open.look {
+            if !is_look {
                 return Ok(());
             }
             open.look = open.next + self.tape.seconds(CHECK);
@@ -219,7 +248,13 @@ impl Writer {
             flushed.map_err(|e| e.to_string())?;
             self.tape.room()
         });
+        // The notes have the new time from now on, so the sound needs it as well.
+        let is_set = is_look && !(..SET).contains(&apart(open.zero, self.tape.zero()));
         self.open = Some(open);
+        if is_set && looked.is_ok() {
+            info!("the clock of the computer was set, so another file begins");
+            self.close();
+        }
         looked
     }
 
@@ -227,8 +262,8 @@ impl Writer {
         let told = |e: std::io::Error| format!("{}: {e}", self.tape.folder.display());
         std::fs::create_dir_all(&self.tape.folder).map_err(told)?;
         self.tape.room()?;
-        let ago = Duration::from_nanos(u64::try_from(clock::now() - piece.at).unwrap_or(0));
-        let moment = stamp((SystemTime::now() - ago).into());
+        let zero = self.tape.zero();
+        let moment = stamp(date(zero, piece.at).into());
         let files = self.tape.parts.iter().map(|part| {
             let name = format!("{moment}{}", part.ending);
             let spec = WavSpec {
@@ -246,6 +281,7 @@ impl Writer {
         self.tape.tell(Some(name.clone()), None);
         Ok(Open {
             name,
+            zero,
             files,
             next: piece.number,
             look: piece.number + self.tape.seconds(CHECK),
@@ -492,6 +528,73 @@ mod tests {
         assert_eq!(first[first.len() - 4..], [0, 0, 4, 4]);
         let second = [5, 5, 6, 6, 6, 6, 0, 0, 0, 0, 6, 6, 6, 6, 0, 0, 6, 6];
         assert_eq!(folder.read(&both[1]), second);
+    }
+
+    #[test]
+    fn a_new_file_begins_when_the_clock_of_the_computer_is_set() {
+        const RATE: u32 = 100;
+        static SET: AtomicU64 = AtomicU64::new(0);
+        let folder = Folder::new("set");
+        let mut writer = Writer {
+            tape: Tape {
+                today: || SystemTime::now() + Duration::from_millis(SET.load(Ordering::Relaxed)),
+                ..Tape::new(folder.0.clone(), parts(), RATE)
+            },
+            open: None,
+            given_up: None,
+        };
+        writer.tape.want(later(60));
+        let mut take = |numbers: Range<u64>| {
+            for number in numbers {
+                writer.take(&Piece {
+                    number,
+                    at: clock::now(),
+                    samples: vec![7; 3],
+                });
+            }
+        };
+        let every = CHECK * u64::from(RATE);
+        // So much two clocks drift apart in an hour, and it is nothing to begin anew for.
+        take(0..5);
+        SET.store(50, Ordering::Relaxed);
+        take(5..every + 5);
+        assert_eq!(folder.names().len(), 1);
+        SET.store(5_050, Ordering::Relaxed);
+        let before = SystemTime::now();
+        take(every + 5..3 * every);
+        writer.close();
+        let names = folder.names();
+        assert_eq!(names.len(), 2, "{names:?}");
+        let late = |ms| format!("{}.wav", stamp((before + Duration::from_millis(ms)).into()));
+        assert!((late(5_000)..late(35_000)).contains(&names[1]), "{names:?}");
+        let long: Vec<usize> = names.iter().map(|name| folder.read(name).len()).collect();
+        assert_eq!(long.iter().sum::<usize>(), 2 * 3 * every as usize);
+        assert_eq!(
+            long[0],
+            2 * 2 * every as usize,
+            "it is seen at the next look"
+        );
+    }
+
+    #[test]
+    fn a_sound_from_before_the_computer_was_on_has_its_moment_too() {
+        let folder = Folder::new("early");
+        let mut writer = Writer {
+            tape: Tape::new(folder.0.clone(), parts(), 100),
+            open: None,
+            given_up: None,
+        };
+        writer.tape.want(later(60));
+        let on = SystemTime::now() - Duration::from_nanos(clock::now() as u64);
+        writer.take(&Piece {
+            number: 0,
+            at: -3_600_000_000_000,
+            samples: vec![7; 3],
+        });
+        writer.close();
+        let from = |s| format!("{}.wav", stamp((on - Duration::from_secs(s)).into()));
+        let names = folder.names();
+        assert!((from(3_601)..from(3_599)).contains(&names[0]), "{names:?}");
     }
 
     #[test]

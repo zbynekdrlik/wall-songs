@@ -1,6 +1,6 @@
 # When the words are sung
 
-The texts of a song are known, only their time is not. `Časovať texty podľa spevu` on the side [`Priebeh`](prepare.md#the-course-of-the-whole-song) finds it in the recording: a network says for every fiftieth of a second how much it sounds like each letter, and of all ways in which the letters of the song can go through that, one after another, the likeliest is taken. Nothing goes to the internet.
+The texts of a song are known, only their time is not. `Časovať texty podľa spevu` on the side [`Priebeh`](prepare.md#the-course-of-the-whole-song) finds it in the recording: a network says for every fiftieth of a second how much it sounds like each letter, and of all ways in which the letters of the song can go through that, one after another, the likeliest is taken. Every second from the note of a text to its last word makes a way a little less likely, so that the words of a text stay together and a text that is sung twice begins at the first time. Nothing goes to the internet.
 
 ## The network
 
@@ -34,7 +34,7 @@ It cannot know that somebody sings the same line again when the timeline has it 
 
 ```json
 {"network": "/path/of/words", "sound": [["/path/of/song.wav", 0.0, 240.0]],
- "lines": [{"words": ["Narodil", "sa", "Kristus", "Pán"], "from": 1.0, "to": 9.0}]}
+ "lines": [{"words": ["Narodil", "sa", "Kristus", "Pán"], "from": 1.0, "to": 9.0, "due": 1.5}]}
 ```
 
 `{"heard": 0.4}` says how far it is, and the last line is `{"found": [{"words": [1.62, 2.1, 2.3, 2.9], "sure": 0.8}]}` with the second of each word, or `{"found": null}` when the lines do not fit.

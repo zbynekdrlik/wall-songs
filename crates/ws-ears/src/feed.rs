@@ -64,6 +64,11 @@ pub fn feed(wanted: Arc<AtomicU64>, channels: Range<usize>, count: usize) -> (Fe
 }
 
 impl Feed {
+    /// So many samples are missing before the next block: the other thread sees a hole there.
+    pub fn skip(&mut self, samples: u64) {
+        self.number += samples;
+    }
+
     /// Takes a block whose first sample was played at `at`.
     pub fn take(&mut self, at: i64, block: &Block<'_>) {
         let number = self.number;

@@ -61,6 +61,7 @@ fn the_network_says_what_the_original_says_over_the_seam_of_two_pieces() {
         words: vec!["doba".into(), "sa".into()],
         from: 25.0,
         to: 28.0,
+        due: 25.0,
     };
     let sung = heard.find(&[line]).expect("it fits");
     let words = &sung[0].words;

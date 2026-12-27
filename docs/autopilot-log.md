@@ -48,3 +48,4 @@ One line a ticket and pull request, the newest at the end.
 | 27.12.2026 | #56 seen and heard from home | #52 | 1.2.1 | `/live` shows the wall in its cut, with the sound of the hall on request; two pages open through the public name cost no picture |
 | 27.12.2026 | #58 nstack 0.6.5 | #52 | 1.2.0 | wall-songs takes 0.47 of a core with both streams on the wall |
 | 27.12.2026 | #2 no pauses in a service | - | 1.1.4 | wall-bridge measured the service from outside: no pause of 150 ms, none over 50 ms inside a song. Up to 101 ms at the note that begins a song, only while Resolume songs runs beside it |
+| 27.12.2026 | #59 links for the Map | #60 | 1.3.0 | The status says where our pictures go and where those of Resolume songs come from |
