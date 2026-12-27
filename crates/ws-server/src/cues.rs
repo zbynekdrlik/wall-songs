@@ -1353,6 +1353,18 @@ mod tests {
         assert!(!calm(&mut run, 60_000), "after a pause in the text");
         run.push_input(60_000, hide(false));
         assert!(!calm(&mut run, 60_000), "the text was on");
+        // While AbleSet plays, or does not answer, a slide is only a slide.
+        for away in [false, true] {
+            let mut run = Run::silent();
+            run.push_input(0, place(163));
+            if away {
+                run.push_input(3_000, Input::Away);
+            }
+            run.push_input(4_000, slide(163, "a"));
+            run.push_input(5_000, Input::Place(None));
+            assert!(!calm(&mut run, 6_990), "{away}");
+            assert!(calm(&mut run, 7_000), "{away}");
+        }
         // AbleSet leads again, and then it stops.
         run.push_input(61_000, place(163));
         assert!(!calm(&mut run, 70_000));
