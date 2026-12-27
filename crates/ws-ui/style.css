@@ -205,7 +205,7 @@ html:has(.on-wall) { scroll-padding-top: calc(36vh + 20px); }
 .on-wall.hall { --tall: 15vh; margin-top: 0; }
 html:has(.hall) { scroll-padding-top: calc(15vh + 60px); }
 @media (min-width: 900px) {
-  .on-wall.hall { display: grid; grid-template-columns: 1fr 240px; gap: 16px; }
+  .on-wall.hall { --tall: 12.5vh; display: grid; grid-template-columns: 1fr 240px; gap: 16px; }
   .hall .about-film { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 6px; }
 }
 /* What the LED wall shows of a picture; the rest of the picture is dark. */
@@ -343,7 +343,7 @@ textarea {
 .on-now .facts { min-height: 20px; }
 .whole-song { margin: 12px 0 0; }
 .zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
-.zoom .remark { flex: 1 1 260px; margin: 0; }
+.zoom .remark { flex: 1 1 200px; margin: 0; }
 .zoom button { flex: 0 0 auto; width: 52px; min-height: 44px; font-size: 22px; }
 .scroller { overflow-x: auto; padding: 0 0 10px; }
 .long { position: relative; min-width: 100%; }
