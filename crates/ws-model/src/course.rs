@@ -10,7 +10,8 @@ use serde::Deserialize;
 const MOST: f64 = 10_000.0;
 
 /// `main = [[0, 1], [12.5, 3]]`: at beat 0 begins phrase 1, at beat 12.5 phrase 3. Each list goes
-/// up. The number 0 takes away what is on in that track.
+/// up. The number 0 takes away what is on in that track, and lets the background that is on get
+/// [calm](crate::Calm).
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Course {
@@ -67,9 +68,7 @@ impl Course {
                 if before.replace(*beat).is_some_and(|before| before >= *beat) {
                     return Some(format!("{place}: the beats have to go up"));
                 }
-                // A background cannot be taken away: the wall is never without one.
-                let is_end = *number == 0 && track.is_some();
-                if !is_end && !has(track, *number) {
+                if *number != 0 && !has(track, *number) {
                     return Some(format!("{place}: the song has no number {number} there"));
                 }
                 None
@@ -132,6 +131,13 @@ mod tests {
     }
 
     #[test]
+    fn a_background_gets_calm_and_comes_back() {
+        let steps = course("background = [[0, 4], [40.5, 0], [48, 4]]").unwrap();
+        let expected = [(0.0, 4), (40.5, 0), (48.0, 4)].map(Step::from);
+        assert_eq!(steps.background, expected);
+    }
+
+    #[test]
     fn a_song_without_a_course_has_an_empty_one() {
         assert!(course("").unwrap().is_empty());
         let without = SONG.replace("[course]", "");
@@ -173,8 +179,8 @@ mod tests {
                 "song 900: the course, second at beat 1.5: the song has no number 1 there",
             ),
             (
-                "background = [[0, 0]]",
-                "song 900: the course, background at beat 0: the song has no number 0 there",
+                "background = [[0, 4], [8, 1]]",
+                "song 900: the course, background at beat 8: the song has no number 1 there",
             ),
             (
                 "main = [[-1, 1]]",

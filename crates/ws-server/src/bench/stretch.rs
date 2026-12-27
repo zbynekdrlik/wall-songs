@@ -9,11 +9,12 @@ use crate::library::{Index, Library, Prepared};
 use crate::show;
 use crate::takes::Playback;
 use crate::tempo::Tempo;
+use std::borrow::Cow;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::info;
 use ws_api::prepare::STRETCH;
-use ws_model::{Course, Flow, Light, Song};
+use ws_model::{Calm, Course, Flow, Light, Song};
 
 /// No song is longer, in beats.
 const LAST: f64 = 10_000.0;
@@ -135,7 +136,7 @@ impl Bench {
         let seconds: Vec<f64> = seconds.collect();
         let index = Index::only(&led, library.theme());
         let fade = index.background_fade * 60.0 / going.bpm;
-        let hung = hung(&led, &going, fade, &seconds);
+        let hung = hung(&led, &going, (fade, index.calm), &seconds);
         let band = Band {
             bpm: going.bpm,
             ..band(&library, song)
@@ -199,24 +200,39 @@ impl Bench {
 }
 
 /// The backgrounds that can be seen at these times. On the wall a loop goes on from where it was
-/// left; here it goes by the second of the song, so a place looks the same at every look.
-fn hung<'a>(song: &'a Song, going: &Going, fade: f64, seconds: &[f64]) -> Vec<Hung<'a>> {
+/// left; here it goes by the second of the song, so a place looks the same at every look. That is
+/// why one that is calm is not slower here.
+fn hung<'a>(
+    song: &'a Song,
+    going: &Going,
+    (fade, calm): (f64, Calm),
+    seconds: &[f64],
+) -> Vec<Hung<'a>> {
     let Course { background, .. } = &song.course;
     let mut hung: Vec<Hung> = Vec::new();
+    let mut on: &[Light] = &[];
     for step in background {
-        let mut all = song.background.iter();
-        let found = all.find(|one| one.number == step.number);
-        // One that the song does not have is dark.
-        let lights: &[Light] = found.map_or(&[], |one| &one.loops);
+        let is_calm = step.number == 0;
+        if !is_calm {
+            let mut all = song.background.iter();
+            let found = all.find(|one| one.number == step.number);
+            // One that the song does not have is dark.
+            on = found.map_or(&[], |one| &one.loops);
+        }
+        let lights: Cow<[Light]> = match is_calm {
+            true => calm.lights(on).into(),
+            false => on.into(),
+        };
         // As on the wall, what is on goes on.
-        if hung.last().map_or(&[][..], |last| last.lights) == lights {
+        if hung.last().map_or(&[][..], |last| &last.lights) == &*lights {
             continue;
         }
         let comes = going.second(step.beat);
         hung.push(Hung {
-            fade,
+            lights,
+            fade: if is_calm { calm.seconds } else { fade },
             comes,
-            ..Hung::alone(lights)
+            ..Hung::alone(&[])
         });
     }
     let [Some(first), Some(last)] = [seconds.first(), seconds.last()] else {

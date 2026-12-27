@@ -9,6 +9,7 @@ use crate::films::{self, Films, Known};
 use crate::library::Index;
 use crate::output::{self, Job};
 use crate::pace::{Every, Pace};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +19,7 @@ use tracing::{info, warn};
 use ws_api::EngineState;
 use ws_engine::{Laid, Lit, Mixer, Sheet, Source};
 use ws_loops::Player;
-use ws_model::{Background, Colours, Flow, Light, Sound, What};
+use ws_model::{Background, Calm, Colours, Flow, Light, Over, Sound, What};
 use ws_ndi::Refused;
 use ws_sound::later;
 
@@ -47,12 +48,14 @@ pub struct Asked {
     colours: Colours,
     /// How long it takes the place of the one before.
     fade: Duration,
+    /// Its song is over or got quiet.
+    calm: Option<Calm>,
     black: bool,
 }
 
 impl Asked {
     /// The fade is told in beats, so it needs the tempo of the song.
-    pub fn new(on: Option<Behind>, index: &Index, bpm: f64, black: bool) -> Asked {
+    pub fn new(on: Option<Behind>, index: &Index, bpm: f64) -> Asked {
         let song = on.and_then(|on| index.songs.get(&on.song));
         let beats = index.background_fade * 60.0 / bpm;
         Asked {
@@ -62,7 +65,21 @@ impl Asked {
                 .unwrap_or_default(),
             colours: song.map(|song| song.colours).unwrap_or_default(),
             fade: Duration::try_from_secs_f64(beats).unwrap_or_default(),
-            black,
+            calm: None,
+            black: false,
+        }
+    }
+
+    pub fn black(self, black: bool) -> Asked {
+        Asked { black, ..self }
+    }
+
+    /// The same background when it is calm.
+    pub fn calm(self, calm: Calm) -> Asked {
+        Asked {
+            fade: Duration::try_from_secs_f64(calm.seconds).unwrap_or_default(),
+            calm: Some(calm),
+            ..self
         }
     }
 
@@ -70,6 +87,15 @@ impl Asked {
     fn background(&self) -> Option<&Background> {
         let on = self.on?;
         self.song.iter().find(|one| one.number == on.number)
+    }
+
+    /// Its lights as they are to be seen.
+    fn lights(&self) -> Cow<'_, [Light]> {
+        let lights = self.background().map_or(&[][..], |one| &one.loops);
+        match &self.calm {
+            Some(calm) => calm.lights(lights).into(),
+            None => lights.into(),
+        }
     }
 }
 
@@ -214,9 +240,12 @@ fn log_notes(before: &[String], notes: &[String]) {
 /// A loop that is ready or plays.
 struct One {
     player: Result<Player, String>,
-    sheet: Option<Sheet>,
-    /// A picture of it is on the graphics card.
-    seen: bool,
+    /// The picture that is on, and the one before it.
+    sheets: Option<[Sheet; 2]>,
+    /// So many of its pictures were put on the graphics card, at most two count.
+    seen: usize,
+    /// How much of the time of its picture has passed.
+    passed: f32,
     /// How much of it was played. It goes on from there when it comes again.
     seconds: f64,
     since: Instant,
@@ -228,8 +257,9 @@ impl One {
         let player = path.ok_or_else(|| "nie je v priečinkoch s pozadiami".into());
         One {
             player: player.and_then(Player::open),
-            sheet: None,
-            seen: false,
+            sheets: None,
+            seen: 0,
+            passed: 0.0,
             seconds: 0.0,
             since: Instant::now(),
         }
@@ -250,26 +280,50 @@ impl One {
     /// the graphics card yet.
     fn is_settled(&mut self) -> bool {
         let is_ready = self.player.as_mut().is_ok_and(Player::is_ready);
-        self.failure().is_some() || (is_ready && self.sheet.is_some())
+        self.failure().is_some() || (is_ready && self.sheets.is_some())
     }
 
     /// Makes room for it on the graphics card before it is needed.
     fn prepare(&mut self, mixer: &Mixer) {
-        if self.sheet.is_none()
+        if self.sheets.is_none()
             && let Ok(player) = &mut self.player
         {
-            self.sheet = player.facts().map(|facts| mixer.sheet(facts));
+            let facts = player.facts();
+            self.sheets = facts.map(|facts| [facts, facts].map(|facts| mixer.sheet(facts)));
         }
     }
 
     fn play(&mut self, mixer: &Mixer) {
-        if let (Ok(player), Some(sheet)) = (&mut self.player, &self.sheet) {
+        if let (Ok(player), Some(sheets)) = (&mut self.player, &mut self.sheets) {
             let is_new = player.go(self.seconds);
             if let Some(picture) = player.picture().filter(|_| is_new) {
-                mixer.put(sheet, picture);
-                self.seen = true;
+                sheets.swap(0, 1);
+                mixer.put(&sheets[0], picture);
+                self.seen = (self.seen + 1).min(2);
             }
+            let facts = player.facts();
+            self.passed = facts.map_or(0.0, |facts| facts.passed(self.seconds) as f32);
         }
+    }
+
+    /// Its picture as a light. While a loop goes `slowly` one picture goes over into the next, so
+    /// that it does not go on in jerks.
+    fn lit(&self, light: &Light, slowly: bool) -> Vec<Lit<'_>> {
+        let Some([on, before]) = self.sheets.as_ref().filter(|_| self.seen > 0) else {
+            return Vec::new();
+        };
+        let lit = |sheet, over, part: f32| Lit {
+            from: Source::Sheet(sheet),
+            over,
+            strength: light.strength * part,
+            pulse: light.pulse,
+        };
+        if slowly && self.seen > 1 {
+            // It lies on black, so both together are as bright as one.
+            let parts = [(before, 1.0 - self.passed), (on, self.passed)];
+            return parts.map(|(one, part)| lit(one, Over::Add, part)).into();
+        }
+        vec![lit(on, light.over, 1.0)]
     }
 }
 
@@ -282,6 +336,7 @@ struct Layer {
     /// None: it is dark there.
     lights: Vec<Light>,
     colours: Colours,
+    calm: Option<Calm>,
     /// How far its drawings have come.
     flow: Flow,
     /// 0 until its loops are ready.
@@ -295,8 +350,15 @@ impl Layer {
     }
 
     /// Whether these lights in these colours look the same. A loop has colours of its own.
-    fn is(&self, lights: &[Light], colours: &Colours) -> bool {
-        self.lights == lights && (!self.is_drawn() || self.colours == *colours)
+    fn is(&self, lights: &[Light], asked: &Asked) -> bool {
+        let same = self.lights == lights && self.calm == asked.calm;
+        same && (!self.is_drawn() || self.colours == asked.colours)
+    }
+
+    /// Whether its drawing is the lowest one of these lights as well.
+    fn goes_on(&self, lights: &[Light]) -> bool {
+        let lowest = |lights: &[Light]| lights.first().map(|light| light.what.clone());
+        lowest(&self.lights) == lowest(lights)
     }
 }
 
@@ -318,9 +380,10 @@ impl Stage {
             one.prepare(mixer);
         }
         let playing = self.playing();
+        let time_there = time.mul_f64(self.speed());
         for one in playing {
             if let Some(one) = self.loops.get_mut(&one) {
-                one.seconds += time.as_secs_f64();
+                one.seconds += time_there.as_secs_f64();
             }
         }
         self.fade(asked.fade, time);
@@ -333,9 +396,9 @@ impl Stage {
 
     /// Puts what is asked for on top. One that nobody has seen yet goes for it.
     fn follow(&mut self, asked: &Asked) {
-        let wanted = asked.background().map_or(&[][..], |one| &one.loops);
+        let wanted = asked.lights();
         let is_on = |layers: &[Layer]| match layers.last() {
-            Some(top) => top.is(wanted, &asked.colours) && top.flow.way() < FRESH,
+            Some(top) => top.is(&wanted, asked) && top.flow.way() < FRESH,
             None => wanted.is_empty(),
         };
         if is_on(&self.layers) {
@@ -343,13 +406,16 @@ impl Stage {
         }
         self.layers.pop_if(|top| !top.begun);
         if !is_on(&self.layers) {
-            // In other colours a drawing goes on from where it is.
-            let same = self.layers.last().filter(|top| top.lights == wanted);
+            // In other colours a drawing goes on from where it is, and so it does when it gets calm.
+            let same = self.layers.last().filter(|top| {
+                *top.lights == *wanted || top.calm != asked.calm && top.goes_on(&wanted)
+            });
             let flow = same.map(|top| top.flow);
             let flow = flow.filter(|flow| flow.way() < FRESH);
             self.layers.push(Layer {
-                lights: wanted.to_vec(),
+                lights: wanted.into_owned(),
                 colours: asked.colours,
+                calm: asked.calm,
                 flow: flow.unwrap_or_default(),
                 there: 0.0,
                 begun: false,
@@ -371,6 +437,15 @@ impl Stage {
                 self.loops.insert(name.into(), One::open(name, known));
             }
         }
+    }
+
+    /// How fast the loops and the drawings go on: with the calm that is there already.
+    fn speed(&self) -> f64 {
+        let begun = self.layers.iter().filter(|layer| layer.begun);
+        begun.fold(1.0, |speed, layer| {
+            let its = layer.calm.map_or(1.0, |calm| calm.speed);
+            speed + (its - speed) * layer.there
+        })
     }
 
     /// The names of the loops that can be seen.
@@ -412,32 +487,35 @@ impl Stage {
         // The engine draws at other moments than this thread.
         let after = instant.saturating_duration_since(heard.at).as_secs_f64();
         let sound = later(&heard.sound, after);
+        let time = time.mul_f64(self.speed()).as_secs_f64();
         let seen = self.layers.iter_mut().filter(|layer| layer.begun);
         for layer in seen.filter(|layer| layer.is_drawn()) {
-            layer.flow.go_on(time.as_secs_f64(), heard.bpm, &sound);
+            layer.flow.go_on(time, heard.bpm, &sound);
         }
         sound
     }
 
     fn laid(&self) -> Vec<Laid<'_>> {
-        let lit = |one: &Light| {
-            let from = match &one.what {
-                What::File(file) => {
-                    let on = self.loops.get(file).filter(|on| on.seen)?;
-                    Source::Sheet(on.sheet.as_ref()?)
-                }
-                What::Live(drawing) => Source::Live(*drawing),
-            };
-            Some(Lit {
-                from,
-                over: one.over,
-                strength: one.strength,
-                pulse: one.pulse,
-            })
+        let lit = |light: &Light, slowly| match &light.what {
+            What::File(file) => {
+                let on = self.loops.get(file);
+                on.map_or(Vec::new(), |on| on.lit(light, slowly))
+            }
+            What::Live(drawing) => vec![Lit {
+                from: Source::Live(*drawing),
+                over: light.over,
+                strength: light.strength,
+                pulse: light.pulse,
+            }],
         };
         let layers = self.layers.iter().filter(|layer| layer.begun);
         let laid = layers.map(|layer| Laid {
-            loops: layer.lights.iter().filter_map(lit).collect(),
+            loops: {
+                let lights = layer.lights.iter();
+                lights
+                    .flat_map(|one| lit(one, layer.calm.is_some()))
+                    .collect()
+            },
             there: layer.there as f32,
             colours: layer.colours,
             way: layer.flow.way(),
@@ -556,6 +634,7 @@ mod tests {
                 song: self.song.as_slice().into(),
                 colours: COLOURS,
                 fade: 5 * STEP,
+                calm: None,
                 black: false,
             }
         }
@@ -620,6 +699,88 @@ mod tests {
         assert_eq!(hall.seen(), [0, 0, 0]);
         let notes = hall.stage.notes(&none, Some(&hall.known));
         assert_eq!(notes, ["skladba 900 nemá pozadie 9"]);
+    }
+
+    #[test]
+    fn after_its_song_a_background_is_dark_and_slow() {
+        let mut hall = Hall::new("behind-calm");
+        hall.song[2].loops[0].pulse = 0.1;
+        let both = hall.asked(3);
+        let calm = both.clone().calm(Calm {
+            strength: 0.4,
+            speed: 0.25,
+            seconds: 1.0,
+        });
+        hall.settle(&both);
+        for _ in 0..6 {
+            hall.step(&both);
+        }
+        assert_eq!((hall.seen(), hall.stage.speed()), ([10, 10, 0], 1.0));
+        let played = |hall: &Hall| hall.stage.loops["red.mov"].seconds;
+        // The green one over it goes, and the red one gets darker and slower.
+        for _ in 0..5 {
+            hall.step(&calm);
+        }
+        assert_eq!(hall.seen(), [7, 5, 0]);
+        assert!((hall.stage.speed() - 0.625).abs() < 1e-9);
+        for _ in 0..6 {
+            hall.step(&calm);
+        }
+        assert_eq!((hall.seen(), hall.stage.layers.len()), ([4, 0, 0], 1));
+        let before = played(&hall);
+        for _ in 0..4 {
+            hall.step(&calm);
+        }
+        assert!((played(&hall) - before - 0.1).abs() < 1e-9);
+        assert!(
+            hall.stage.laid()[0]
+                .loops
+                .iter()
+                .all(|lit| lit.pulse == 0.0)
+        );
+        assert_eq!(hall.stage.notes(&calm, Some(&hall.known)), [""; 0]);
+        // The song goes on.
+        for _ in 0..6 {
+            hall.step(&both);
+        }
+        assert_eq!((hall.seen(), hall.stage.speed()), ([10, 10, 0], 1.0));
+    }
+
+    #[test]
+    fn a_slow_loop_goes_over_from_picture_to_picture() {
+        let mut hall = Hall::new("behind-slow");
+        // By turns red and blue.
+        let path = hall.folder.0.join("turns.mov");
+        crate::testing::film(&path, [16, 16], &[0xf800, 0x001f]);
+        hall.known = Known::read(std::slice::from_ref(&hall.folder.0));
+        hall.song[0] = background(1, &["turns.mov"]);
+        let on = Asked {
+            fade: Duration::ZERO,
+            ..hall.asked(1)
+        };
+        let calm = on.clone().calm(Calm {
+            strength: 1.0,
+            speed: 0.25,
+            seconds: 0.0,
+        });
+        hall.settle(&calm);
+        let mut go = |asked: &Asked, seconds: f64| {
+            let turns = hall.stage.loops.get_mut("turns.mov");
+            turns.unwrap().seconds = seconds;
+            // Who reads ahead may need a moment.
+            std::thread::sleep(Duration::from_millis(50));
+            let (stage, known) = (&mut hall.stage, Some(&hall.known));
+            stage.go_on(asked, Duration::ZERO, known, &hall.mixer);
+            hall.seen()
+        };
+        assert_eq!(go(&calm, 0.0), [10, 0, 0], "there is only one yet");
+        let rate = 1.0 / 25.0;
+        assert_eq!(go(&calm, rate), [10, 0, 0], "blue only begins");
+        assert_eq!(go(&calm, rate * 1.2), [8, 0, 2]);
+        assert_eq!(go(&calm, rate * 1.8), [2, 0, 8]);
+        assert_eq!(go(&calm, rate * 2.0), [0, 0, 10]);
+        // At its own pace each picture stands by itself.
+        assert_eq!(go(&on, rate * 2.5), [10, 0, 0]);
     }
 
     #[test]
@@ -928,22 +1089,18 @@ mod tests {
             ..Index::default()
         };
         let on = |number| Some(Behind { song: 900, number });
-        let asked = Asked::new(on(2), &index, 60.0, true);
+        let asked = Asked::new(on(2), &index, 60.0).black(true);
         assert_eq!((asked.fade, asked.black), (Duration::from_secs(2), true));
         assert_eq!(asked.background(), Some(&song[0]));
         assert_eq!(asked.colours, COLOURS);
-        let other = Asked::new(on(3), &index, 120.0, false);
+        let other = Asked::new(on(3), &index, 120.0);
         assert_eq!(
             (other.fade, other.background()),
             (Duration::from_secs(1), None)
         );
         assert_eq!(other.song, song, "it is ready all the same");
         let unknown = Behind { song: 5, number: 2 };
-        assert!(
-            Asked::new(Some(unknown), &index, 120.0, false)
-                .song
-                .is_empty()
-        );
-        assert_eq!(Asked::new(None, &index, 120.0, false).background(), None);
+        assert!(Asked::new(Some(unknown), &index, 120.0).song.is_empty());
+        assert_eq!(Asked::new(None, &index, 120.0).background(), None);
     }
 }

@@ -82,6 +82,24 @@ fn a_place_of_a_song_has_the_background_that_the_course_has_there() {
 }
 
 #[test]
+fn a_background_that_gets_calm_is_darker() {
+    let (_root, bench) = with_loops("stretch-calm");
+    let song = SONG.replace(
+        "[[0, 2], [4, 3], [5, 3], [8, 5], [9, 2]]",
+        "[[0, 2], [4, 0], [12, 2]]",
+    );
+    let seen = |beat| corner(&at(&bench, &song, beat));
+    // The loop is green in these seconds. It takes four seconds until it has 0.4 of its light.
+    close(seen(3.8), [0, 255, 0]);
+    close(seen(5.9), [0, 182, 0]);
+    close(seen(8.2), [0, 102, 0]);
+    close(seen(11.2), [0, 102, 0]);
+    // It comes back over two beats.
+    close(seen(13.1), [0, 186, 0]);
+    close(seen(15.1), [0, 255, 0]);
+}
+
+#[test]
 fn a_stretch_goes_on_as_the_same_places_alone_look() {
     let (_root, bench) = with_loops("stretch-row");
     let film = film(&bench, &stretch(SONG, 0.6, 100));

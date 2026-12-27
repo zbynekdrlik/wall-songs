@@ -5,6 +5,7 @@
 //! has the last word in: an event can so have one colour without a change of any song. Motion is not here on purpose: it is in
 //! the lanes, and a change of style cannot touch it.
 
+use crate::background::Calm;
 use crate::motion::{Lanes, Library, Motions, Uses};
 use crate::moves::{Frame, Moves};
 use serde::Deserialize;
@@ -230,6 +231,9 @@ pub struct Theme {
     /// How many beats a background needs to take the place of the one before.
     #[serde(default = "two")]
     pub background_fade: f64,
+    /// How a background is after its song.
+    #[serde(default)]
+    pub calm: Calm,
 }
 
 fn two() -> f64 {
@@ -277,6 +281,8 @@ pub enum ThemeError {
     Range(&'static str, f32),
     #[error("`background_fade` is not a number of beats: {0}")]
     Fade(f64),
+    #[error("`[calm]`: {0}")]
+    Calm(&'static str),
     #[error("`types` is empty: without a type no text of Presenter can be shown")]
     NoType,
 }
@@ -369,6 +375,9 @@ impl Theme {
         }
         if !(self.background_fade.is_finite() && self.background_fade >= 0.0) {
             return Err(ThemeError::Fade(self.background_fade));
+        }
+        if let Some(problem) = self.calm.problem() {
+            return Err(ThemeError::Calm(problem));
         }
         for (i, one) in self.types.iter().enumerate() {
             let frame = Frame {
@@ -815,6 +824,26 @@ mod tests {
                 told.to_string()
                     .contains("`background_fade` is not a number of beats")
             );
+        }
+    }
+
+    #[test]
+    fn the_theme_says_how_calm_a_background_gets() {
+        let calm = |text: &str| Theme::from_toml(&format!("{HEAD}[calm]\n{text}")).map(|t| t.calm);
+        assert_eq!(calm("").unwrap(), Theme::from_toml(HEAD).unwrap().calm);
+        let its = calm("strength = 0\nspeed = 1\nseconds = 60").unwrap();
+        assert_eq!((its.strength, its.speed, its.seconds), (0.0, 1.0, 60.0));
+        assert_eq!(
+            calm("speed = 0").unwrap().strength,
+            Calm::default().strength
+        );
+        for (wrong, told) in [
+            ("strength = 1.1", "`[calm]`: `strength` is from 0 to 1"),
+            ("speed = -0.1", "`[calm]`: `speed` is from 0 to 1"),
+            ("seconds = 61", "`[calm]`: `seconds` is from 0 to 60"),
+            ("seconds = nan", "`[calm]`: `seconds` is from 0 to 60"),
+        ] {
+            assert_eq!(calm(wrong).unwrap_err().to_string(), told);
         }
     }
 

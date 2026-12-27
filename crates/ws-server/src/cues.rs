@@ -29,6 +29,10 @@ const SILENCE: Duration = Duration::from_secs(20);
 /// Where AbleSet is after a jump is known so long after the note of the phrase that started with it.
 const LATE: Duration = Duration::from_millis(600);
 
+/// The background gets calm so long after AbleSet has stopped. The band stops for a moment to go on
+/// somewhere else in the song, and nobody has to see that.
+const STANDS: Duration = Duration::from_secs(2);
+
 /// What a note asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cue {
@@ -243,6 +247,10 @@ pub struct Cues {
     /// What was asked for behind the texts. It stays over a change of the song until another one
     /// is asked for.
     behind: Option<Behind>,
+    /// The course lets it be calm from here on.
+    calm: bool,
+    /// Since when AbleSet stands still. `None` while it plays, and when the song goes on by hand.
+    stands: Option<Instant>,
 }
 
 /// Arena's tempo tap in the same MIDI preset.
@@ -287,6 +295,9 @@ impl Cues {
                     if place.is_none() {
                         let steps = self.stop(at, index).into_iter();
                         due.extend(steps.map(|(at, cue)| Due::Step(at, cue)));
+                        self.stands = self.place.map(|_| at).or(self.stands);
+                    } else {
+                        self.stands = None;
                     }
                     self.move_to(place, at);
                 }
@@ -342,6 +353,7 @@ impl Cues {
                     return Effect::InCourse;
                 }
                 let behind = Some(Behind { song, number });
+                self.wake();
                 if std::mem::replace(&mut self.behind, behind) == behind {
                     return Effect::SameBackground;
                 }
@@ -353,6 +365,25 @@ impl Cues {
     /// What is asked for behind the texts.
     pub fn behind(&self) -> Option<Behind> {
         self.behind
+    }
+
+    /// Whether that is to be calm: its song got quiet or is over.
+    pub fn is_calm(&self, now: Instant) -> bool {
+        let stood = self
+            .stands
+            .map(|since| now.saturating_duration_since(since));
+        self.calm || stood.is_some_and(|stood| stood >= STANDS)
+    }
+
+    fn wake(&mut self) {
+        (self.calm, self.stands) = (false, None);
+    }
+
+    /// A text with words comes. Is it not the course that brings it, the song goes on by hand.
+    fn wake_by_hand(&mut self) {
+        if self.stands.is_some() {
+            self.wake();
+        }
     }
 
     /// Nobody plays the notes of a song that comes from Presenter alone, so it begins with its
@@ -370,6 +401,7 @@ impl Cues {
         if let Some(first) = first
             && self.behind.is_none_or(|on| on.song != first.song)
         {
+            self.wake();
             self.behind = Some(first);
         }
     }
@@ -396,6 +428,7 @@ impl Cues {
         });
         if number > 0 {
             self.phrase = Some((track, number));
+            self.wake_by_hand();
         }
         // What was before the last phrase of the other track cannot be seen any more.
         let other = self.begun.iter().rposition(|b| b.track != track);
@@ -443,6 +476,9 @@ impl Cues {
 
     /// This slide takes the place of the one that is on.
     fn put(&mut self, slide: Slide, at: Instant) {
+        if !slide.text.is_empty() {
+            self.wake_by_hand();
+        }
         let until = self.hidden.then_some(at);
         let place = self.place_at(at);
         let now = Shown {
@@ -1148,6 +1184,56 @@ mod tests {
         run.push(500, Cue::Background(1));
         assert_eq!(run.advance(500)[1], (Cue::Background(1), Effect::NoSong));
         assert_eq!(run.cues.behind(), on(901, 4));
+    }
+
+    #[test]
+    fn the_background_gets_calm_when_ableset_has_stopped() {
+        let place = |song, beat| {
+            Input::Place(Some(Place {
+                song,
+                beat,
+                bpm: 120.0,
+            }))
+        };
+        let calm = |run: &mut Run, at| {
+            run.advance(at);
+            run.cues.is_calm(run.start + MS(at))
+        };
+        let stopped = || {
+            let mut run = Run::new(&[(0, Cue::Background(4)), (0, main(1))]);
+            run.push_input(100, place(900, 0.0));
+            run.push_input(5_000, Input::Place(None));
+            run
+        };
+        let mut run = stopped();
+        assert!(!calm(&mut run, 4_000));
+        assert!(!calm(&mut run, 6_990), "it can be a jump");
+        assert!(calm(&mut run, 7_000));
+        run.push_input(7_500, Input::Place(None));
+        assert!(calm(&mut run, 7_510), "it still stands");
+        assert_eq!(run.cues.behind().map(|on| on.number), Some(4));
+        run.push_input(8_000, place(900, 12.0));
+        assert!(!calm(&mut run, 8_000));
+
+        // Whatever begins by hand after the song wakes it.
+        let mut by_hand: Vec<Run> = (0..4).map(|_| stopped()).collect();
+        by_hand[0].push(8_000, Cue::Background(4));
+        by_hand[1].push(8_000, main(3));
+        by_hand[2].push_input(8_000, Input::Slide(slide_of(900, "a")));
+        by_hand[3].push_input(8_000, Input::Slide(slide_of(163, "b")));
+        for (i, run) in by_hand.iter_mut().enumerate() {
+            assert!(calm(run, 7_990), "{i}");
+            assert!(!calm(run, 60_000), "{i}");
+        }
+        // An empty slide does not.
+        let mut run = stopped();
+        run.push_input(8_000, Input::Slide(slide_of(900, "")));
+        assert!(calm(&mut run, 60_000));
+
+        // Where AbleSet never played nobody waits for it.
+        let mut run = Run::new(&[(0, Cue::Background(4))]);
+        run.push_input(100, Input::Place(None));
+        assert!(!calm(&mut run, 60_000));
     }
 
     #[test]

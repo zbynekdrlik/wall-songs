@@ -197,12 +197,19 @@ impl Cues {
                         continue;
                     }
                 }
+                Cue::Background(_) if !is_last => continue,
                 Cue::Background(number) => {
-                    if is_last && self.behind != Some(Behind { song, number }) {
-                        self.behind = Some(Behind { song, number });
-                    } else {
+                    // What gets calm is the one before.
+                    let mut to_here = steps[..=place_in].iter().rev();
+                    let on = to_here.find_map(|(.., cue)| match *cue {
+                        Cue::Background(number) if number > 0 => Some(Behind { song, number }),
+                        _ => None,
+                    });
+                    let on = (on.or(self.behind), number == 0);
+                    if on == (self.behind, self.calm) {
                         continue;
                     }
+                    (self.behind, self.calm) = on;
                 }
                 Cue::Deck(_) => {}
             }
@@ -425,6 +432,50 @@ mod tests {
         assert_eq!(run.steps(10_100), [(10_000, main(0))]);
         assert_eq!(run.on(20_000), [None, None], "0 takes it away");
         assert_eq!(run.steps(21_000), [(21_000, main(1))]);
+    }
+
+    /// Background 1 from the beginning, calm from beat 20 on; two beats are a second.
+    const CALM: &str = "[course]\nmain = [[2, 1]]\nbackground = [[0, 1], [20, 0]]\n";
+
+    impl Run {
+        fn is_calm(&mut self, at: u64) -> bool {
+            self.steps(at);
+            self.cues.is_calm(self.start + MS(at))
+        }
+    }
+
+    #[test]
+    fn the_background_gets_calm_where_the_course_says_so() {
+        let mut run = Run::new(CALM);
+        run.place(1_000, 900, 0.0);
+        assert!(!run.is_calm(10_990));
+        assert_eq!(run.steps(11_010), [(11_000, Cue::Background(0))]);
+        assert_eq!((run.is_calm(11_010), run.behind()), (true, Some(1)));
+        assert_eq!(run.steps(12_000), [], "once");
+        // Back to the chorus, and from there to the end again.
+        run.place(13_000, 900, 4.0);
+        let back = [(11_000, Cue::Background(1)), (12_000, main(1))];
+        assert_eq!(run.steps(13_010), back);
+        assert!(!run.is_calm(13_010));
+        assert!(run.is_calm(21_010));
+        // Nobody has seen the background that is calm there, because the service began just now.
+        let mut run = Run::new(CALM);
+        run.place(1_000, 900, 30.0);
+        assert!(run.is_calm(1_010));
+        assert_eq!(run.behind(), Some(1));
+    }
+
+    #[test]
+    fn a_calm_background_wakes_with_the_next_one() {
+        let mut run = Run::new(CALM);
+        run.place(1_000, 900, 20.0);
+        assert!(run.is_calm(1_010));
+        // The next song has none in its course, so the notes lead.
+        run.note(2_000, Cue::Deck(7));
+        run.place(2_000, 901, 0.0);
+        assert!(run.is_calm(2_010), "it has not asked for one yet");
+        run.note(3_000, Cue::Background(1));
+        assert!(!run.is_calm(3_010));
     }
 
     #[test]

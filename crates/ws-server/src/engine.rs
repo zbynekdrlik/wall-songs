@@ -172,13 +172,17 @@ fn run(
             let tempo = show.tempo(cues);
             let tempo = tempo.and_then(|tempo| tempo::of_song(tempo.file, tempo.tapped));
             let bpm = tempo.unwrap_or(UNKNOWN_TEMPO);
-            let (on, black) = (cues.behind(), cues.black());
+            let asked = Asked::new(cues.behind(), show.index(), bpm).black(cues.black());
+            let asked = match cues.is_calm(due.instant) {
+                true => asked.calm(show.index().calm),
+                false => asked,
+            };
             let heard = Heard {
                 at: due.instant,
                 sound: sounds.map_or_else(|| show::pulse(seconds, bpm), |[now, _]| now),
                 bpm,
             };
-            behind.ask(Asked::new(on, show.index(), bpm, black), heard);
+            behind.ask(asked, heard);
         }
         // A phrase can be asked for before its song is open.
         for cue in show

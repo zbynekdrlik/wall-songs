@@ -52,6 +52,54 @@ struct InFile {
     pulse: f32,
 }
 
+/// What becomes of a background when its song gets quiet or is over: only its lowest light stays,
+/// darker and slower. The theme says it once for all songs.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Calm {
+    /// So much of its light stays, from 0 to 1.
+    pub strength: f32,
+    /// How fast it goes on, from 0, where it stands, to 1, as before.
+    pub speed: f64,
+    /// So many seconds it takes.
+    pub seconds: f64,
+}
+
+impl Default for Calm {
+    fn default() -> Calm {
+        Calm {
+            strength: 0.4,
+            speed: 0.25,
+            seconds: 4.0,
+        }
+    }
+}
+
+impl Calm {
+    /// What stays of these lights.
+    pub fn lights(&self, lights: &[Light]) -> Vec<Light> {
+        let lowest = lights.first().map(|lowest| Light {
+            strength: lowest.strength * self.strength,
+            pulse: 0.0,
+            ..lowest.clone()
+        });
+        lowest.into_iter().collect()
+    }
+
+    /// What is wrong with it.
+    pub(crate) fn problem(&self) -> Option<&'static str> {
+        if !(0.0..=1.0).contains(&self.strength) {
+            Some("`strength` is from 0 to 1")
+        } else if !(0.0..=1.0).contains(&self.speed) {
+            Some("`speed` is from 0 to 1")
+        } else if !(0.0..=60.0).contains(&self.seconds) {
+            Some("`seconds` is from 0 to 60")
+        } else {
+            None
+        }
+    }
+}
+
 impl TryFrom<InFile> for Light {
     type Error = &'static str;
 

@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
 use ws_model::motion::Uses;
-use ws_model::{Background, Colours, Course, LedBy, Phrase, Score, Song, Theme, Wall};
+use ws_model::{Background, Calm, Colours, Course, LedBy, Phrase, Score, Song, Theme, Wall};
 use ws_rig::presenter::Presentation;
 
 pub(crate) const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
@@ -104,6 +104,8 @@ pub struct Index {
     pub usual: (String, ChosenBy),
     /// So many beats a background takes to come over the one before.
     pub background_fade: f64,
+    /// How a background is after its song.
+    pub calm: Calm,
     /// What the wall shows of the picture.
     pub wall: Wall,
 }
@@ -149,6 +151,7 @@ impl Index {
             decks: Decks::only(song.number),
             songs: BTreeMap::from([(song.number, file)]),
             background_fade: theme.background_fade,
+            calm: theme.calm,
             ..Index::default()
         }
     }
@@ -613,6 +616,7 @@ impl Library {
                 })
                 .collect(),
             background_fade: self.theme.background_fade,
+            calm: self.theme.calm,
             wall: self.theme.wall,
             theme: self.theme_text.clone(),
             types: self.theme.types.iter().map(|t| t.name.clone()).collect(),

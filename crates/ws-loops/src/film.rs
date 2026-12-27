@@ -76,7 +76,16 @@ impl Facts {
 
     /// The picture that is on so long after the start; they go on counting when it begins again.
     pub fn number(&self, seconds: f64) -> u64 {
-        (seconds.max(0.0) * self.count as f64 / self.seconds) as u64
+        self.along(seconds) as u64
+    }
+
+    /// How much of the time of that picture has passed, from 0 to 1.
+    pub fn passed(&self, seconds: f64) -> f64 {
+        self.along(seconds).fract()
+    }
+
+    fn along(&self, seconds: f64) -> f64 {
+        seconds.max(0.0) * self.count as f64 / self.seconds
     }
 }
 
