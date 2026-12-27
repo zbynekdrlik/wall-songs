@@ -266,6 +266,23 @@ mod tests {
         assert_eq!((look(false), films.loops().unseen), (Some(3), 0));
     }
 
+    #[test]
+    fn it_ends_at_once_also_while_it_looks_at_the_files() {
+        let folder = Folder::new("films-end");
+        for name in ["a.mov", "b.mov", "c.mov"] {
+            save(&folder, name, 0xf800);
+        }
+        for _ in 0..5 {
+            let films = Films::default();
+            let running = start(vec![folder.0.clone()], films.clone()).unwrap();
+            soon(|| films.known());
+            let asked = Instant::now();
+            drop(running);
+            let took = asked.elapsed();
+            assert!(took < LOOK / 2, "it took {took:?}");
+        }
+    }
+
     fn save(folder: &Folder, name: &str, colour: u16) {
         film(&folder.0.join(name), [16, 16], &[colour]);
     }
