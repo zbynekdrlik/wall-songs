@@ -265,7 +265,10 @@ async fn follow_both(
                 info!(?songs, unknown = ?event.unknown, "the songs of the next event");
             }
             Told::Lost(why) => warn!(why, "the next event is not known now"),
-            Told::Place(now) => return place(*now),
+            Told::Place(now) => {
+                board.singing.plays(now.is_some());
+                return place(*now);
+            }
         }
         board.event(|event| event.setlist(news));
         changed.send_replace(());

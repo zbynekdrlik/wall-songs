@@ -197,6 +197,12 @@ impl Bench {
         &self.films
     }
 
+    /// The folder of the network that hears words, when it is on this computer.
+    pub fn network(&self) -> Option<PathBuf> {
+        let folder = self.root.join("words");
+        folder.join("model.safetensors").exists().then_some(folder)
+    }
+
     /// How the phrases sound in the recordings.
     pub fn takes(&self) -> &Takes {
         &self.takes

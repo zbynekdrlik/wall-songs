@@ -1,0 +1,259 @@
+//! What to listen for in the recording of a song, and its course by what was heard.
+
+use crate::takes::Sounding;
+use ws_api::prepare::Track;
+use ws_api::prepare::course::{Course, Step};
+use ws_api::prepare::sung::{Timed, Why};
+use ws_model::Song;
+use ws_words::{Line, Sung};
+
+/// Each text is looked for so many seconds around the time in which it was on. With notes that
+/// were up to three seconds wrong, sixteen public songs were timed as well as with good ones.
+const AROUND: f64 = 4.0;
+/// The end of a recording has no room for the words of a text that has only just begun.
+const ROOM: f64 = 2.0;
+/// A text that is less sure than that is for a person: see [`Sung::sure`].
+const SURE: f64 = 0.3;
+/// So many seconds before its first word a text begins, for whoever wants to sing with it.
+const BEFORE: f64 = 0.25;
+/// Two texts have at least so many beats between them.
+const APART: f64 = 0.25;
+
+/// A text of the course: its track, and its place in the list of that track.
+pub type Place = (Track, usize);
+
+fn list(course: &Course, track: Track) -> &[Step] {
+    match track {
+        Track::Main => &course.main,
+        Track::Second => &course.second,
+    }
+}
+
+/// The texts that are in the recording, in the order in which they are sung.
+pub fn lines(song: &Song, course: &Course, sounding: &Sounding) -> Vec<(Place, Line)> {
+    let of = |track| {
+        let steps = list(course, track).iter().enumerate();
+        steps.map(move |(place, (beat, number))| ((track, place), *beat, *number))
+    };
+    let mut steps: Vec<_> = of(Track::Main).chain(of(Track::Second)).collect();
+    steps.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let ends = steps.iter().skip(1).map(|(_, beat, _)| *beat);
+    let ends = ends.chain([sounding.to]);
+    let line = |(&(place, beat, number), end): (&(Place, f64, u16), f64)| {
+        let (begins, ends) = (sounding.second(beat), sounding.second(end));
+        let phrases = match place.0 {
+            Track::Main => &song.main,
+            Track::Second => &song.second,
+        };
+        let phrase = phrases.iter().find(|phrase| phrase.number == number)?;
+        let words: Vec<String> = phrase.text.split_whitespace().map(Into::into).collect();
+        let is_there = begins >= -AROUND && begins + ROOM <= sounding.second(sounding.to);
+        (is_there && !words.is_empty()).then_some((
+            place,
+            Line {
+                words,
+                from: begins - AROUND,
+                to: ends + AROUND,
+            },
+        ))
+    };
+    steps.iter().zip(ends).filter_map(line).collect()
+}
+
+/// The course with each text a little before its first word.
+pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Result<Timed, Why> {
+    if !sung.iter().any(|(_, sung)| sung.sure >= SURE) {
+        return Err(Why::Silent);
+    }
+    let begins = |place: Place| {
+        let (_, sung) = sung.iter().find(|(its, _)| *its == place)?;
+        let first = sung.words.first().filter(|_| sung.sure >= SURE)?;
+        let beat = sounding.beat(first - BEFORE).max(0.0);
+        Some((beat * 100.0).round() / 100.0)
+    };
+    let mut timed = Timed {
+        course: course.clone(),
+        unsure: Vec::new(),
+    };
+    for track in [Track::Main, Track::Second] {
+        let steps = list(course, track);
+        let sung: Vec<Option<f64>> = (0..steps.len()).map(|i| begins((track, i))).collect();
+        let (steps, unsure) = moved(steps, &sung);
+        timed
+            .unsure
+            .extend(unsure.into_iter().map(|beat| (track, beat)));
+        match track {
+            Track::Main => timed.course.main = steps,
+            Track::Second => timed.course.second = steps,
+        }
+    }
+    Ok(timed)
+}
+
+/// The steps with those moved that have a new beat, and the beats of the texts that have none.
+/// What has none stays where it is, when that is still between its neighbours.
+fn moved(steps: &[Step], sung: &[Option<f64>]) -> (Vec<Step>, Vec<f64>) {
+    let mut moved: Vec<Step> = Vec::new();
+    let mut unsure = Vec::new();
+    for (place, (beat, number)) in steps.iter().enumerate() {
+        let least = moved.last().map_or(0.0, |(before, _)| before + APART);
+        if let Some(new) = sung[place] {
+            // Two texts can be sung in one breath.
+            moved.push((new.max(least), *number));
+            continue;
+        }
+        let next = sung[place..].iter().flatten().next();
+        let most = next.map_or(f64::INFINITY, |next| next - APART);
+        if *number == 0 {
+            // The end of a text that goes on until the next one has nothing to say.
+            let beat = beat.max(least);
+            if beat <= most {
+                moved.push((beat, 0));
+            }
+            continue;
+        }
+        let beat = beat.min(most).max(least);
+        moved.push((beat, *number));
+        unsure.push(beat);
+    }
+    (moved, unsure)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SONG: &str = "number = 900\ntitle = \"x\"\nbpm = 120\n\
+        [[main]]\nnumber = 1\ntext = \"Haleluja  spievaj\\nmu\"\n[[main]]\nnumber = 3\ntext = \"b\"\n\
+        [[second]]\nnumber = 1\ntext = \"c d\"\n";
+
+    /// Two beats a second, from beat 10 to beat 110: fifty seconds.
+    fn sounding() -> Sounding {
+        Sounding {
+            cuts: Vec::new(),
+            from: 10.0,
+            to: 110.0,
+            bpm: 120.0,
+        }
+    }
+
+    fn sung(place: Place, first: f64, sure: f64) -> (Place, Sung) {
+        let words = vec![first, first + 9.0];
+        (place, Sung { words, sure })
+    }
+
+    #[test]
+    fn every_text_is_looked_for_around_its_time() {
+        let song = Song::from_toml(SONG).unwrap();
+        let course = Course {
+            main: vec![(14.0, 1), (30.0, 0), (40.0, 3), (44.0, 9), (50.0, 1)],
+            second: vec![(20.0, 1), (60.0, 7)],
+            background: vec![(0.0, 1)],
+        };
+        let line = |words: &[&str], from, to| Line {
+            words: words.iter().map(|word| word.to_string()).collect(),
+            from,
+            to,
+        };
+        let whole = ["Haleluja", "spievaj", "mu"];
+        let expected = [
+            ((Track::Main, 0), line(&whole, -2.0, 9.0)),
+            ((Track::Second, 0), line(&["c", "d"], 1.0, 14.0)),
+            ((Track::Main, 2), line(&["b"], 11.0, 21.0)),
+            ((Track::Main, 4), line(&whole, 16.0, 29.0)),
+        ];
+        assert_eq!(lines(&song, &course, &sounding()), expected);
+    }
+
+    #[test]
+    fn what_is_not_in_the_recording_is_not_looked_for() {
+        let song = Song::from_toml(SONG).unwrap();
+        let places = |beats: &[f64]| {
+            let course = Course {
+                main: beats.iter().map(|beat| (*beat, 1)).collect(),
+                ..Course::default()
+            };
+            let lines = lines(&song, &course, &sounding()).into_iter();
+            lines
+                .map(|((_, place), line)| (beats[place], line.to))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(places(&[0.0, 1.9, 2.0, 50.0]), [(2.0, 24.0), (50.0, 54.0)]);
+        assert_eq!(places(&[106.0, 106.1, 120.0]), [(106.0, 52.05)]);
+        assert_eq!(places(&[]), []);
+    }
+
+    #[test]
+    fn a_text_begins_a_little_before_its_first_word() {
+        let course = Course {
+            main: vec![(14.0, 1), (30.0, 0), (40.0, 3), (50.0, 1)],
+            second: vec![(20.0, 1)],
+            background: vec![(0.0, 1), (40.0, 2)],
+        };
+        let heard = [
+            sung((Track::Main, 0), 3.333, 0.3),
+            sung((Track::Second, 0), 4.0, 0.9),
+            sung((Track::Main, 2), 14.0, 0.29),
+            sung((Track::Main, 3), 21.25, 0.31),
+        ];
+        let timed = timed(&course, &heard, &sounding()).unwrap();
+        // Second 3.333 is beat 16.666, and the text begins half a beat before it.
+        let main = [(16.17, 1), (30.0, 0), (40.0, 3), (52.0, 1)];
+        assert_eq!(timed.course.main, main);
+        assert_eq!(timed.course.second, [(17.5, 1)]);
+        assert_eq!(timed.course.background, course.background);
+        assert_eq!(timed.unsure, [(Track::Main, 40.0)]);
+    }
+
+    #[test]
+    fn without_any_singing_nothing_is_timed() {
+        let course = Course {
+            main: vec![(14.0, 1), (20.0, 1)],
+            ..Course::default()
+        };
+        let of = |sure| {
+            [
+                sung((Track::Main, 0), 3.0, 0.29),
+                sung((Track::Main, 1), 6.0, sure),
+            ]
+        };
+        let heard = |sure| timed(&course, &of(sure), &sounding());
+        assert_eq!(heard(0.29), Err(Why::Silent));
+        assert_eq!(heard(0.3).unwrap().unsure, [(Track::Main, 14.0)]);
+    }
+
+    #[test]
+    fn a_text_never_begins_before_the_song() {
+        let course = Course {
+            main: vec![(0.5, 1)],
+            ..Course::default()
+        };
+        let sounding = Sounding {
+            from: 0.0,
+            ..sounding()
+        };
+        let timed = timed(&course, &[sung((Track::Main, 0), 0.1, 1.0)], &sounding).unwrap();
+        assert_eq!(timed.course.main, [(0.0, 1)]);
+    }
+
+    #[test]
+    fn the_order_stays_whatever_was_heard() {
+        let steps = [(10.0, 1), (12.0, 3), (14.0, 0), (16.0, 1)];
+        let moved = |sung: [Option<f64>; 4]| moved(&steps, &sung);
+        let same = (steps.to_vec(), vec![10.0, 12.0, 16.0]);
+        assert_eq!(moved([None; 4]), same);
+        // The one between them makes room.
+        let (steps, unsure) = moved([Some(12.5), None, None, Some(15.0)]);
+        assert_eq!(steps, [(12.5, 1), (12.75, 3), (14.0, 0), (15.0, 1)]);
+        assert_eq!(unsure, [12.75]);
+        let (steps, unsure) = moved([Some(9.0), None, None, Some(11.5)]);
+        assert_eq!(steps, [(9.0, 1), (11.25, 3), (11.5, 1)], "no end is needed");
+        assert_eq!(unsure, [11.25]);
+        // An end that the text before it has passed comes after it.
+        let (steps, _) = moved([None, Some(15.0), None, Some(20.0)]);
+        assert_eq!(steps, [(10.0, 1), (15.0, 3), (15.25, 0), (20.0, 1)]);
+        let (steps, unsure) = moved([None, Some(15.0), None, Some(15.1)]);
+        assert_eq!(steps, [(10.0, 1), (15.0, 3), (15.25, 1)]);
+        assert_eq!(unsure, [10.0]);
+    }
+}

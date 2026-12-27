@@ -28,6 +28,9 @@ pub struct Known {
     pub passages: Vec<Passage>,
     /// `None` when the song was not played in the last 30 days.
     pub heard: Option<Heard>,
+    /// This computer can find in a recording when the texts are sung ([`super::sung`]).
+    #[serde(default)]
+    pub listens: bool,
 }
 
 /// A part of the song. It goes up to the next one.

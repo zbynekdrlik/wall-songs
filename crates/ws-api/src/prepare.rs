@@ -6,6 +6,7 @@ pub mod course;
 pub mod ideas;
 mod look;
 mod loops;
+pub mod sung;
 pub mod takes;
 
 pub use loops::short;

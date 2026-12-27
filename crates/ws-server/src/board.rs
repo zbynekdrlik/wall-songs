@@ -8,6 +8,7 @@ use crate::glimpse::{Copies, Glimpse};
 use crate::hall::Hall;
 use crate::live::Shown;
 use crate::rate::Rate;
+use crate::sung::Singing;
 use crate::wall::Wall;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -42,6 +43,8 @@ pub struct Board {
     https: Mutex<Option<Https>>,
     /// What the wall shows. It stays when wall-songs is turned off.
     pub wall: Wall,
+    /// What listens to a recording for the words of a song.
+    pub singing: Singing,
     /// For the page of the operator, who cannot wait a second for it.
     live: watch::Sender<Shown>,
 }
@@ -65,6 +68,7 @@ impl Default for Board {
             event: Mutex::default(),
             https: Mutex::default(),
             wall: Wall::default(),
+            singing: Singing::default(),
             live: watch::Sender::default(),
         }
     }

@@ -3,6 +3,7 @@
 use super::*;
 use ws_api::Readiness;
 use ws_api::prepare::course::{Course, Known};
+use ws_api::prepare::sung::{Ask, Sung, Why};
 use ws_api::prepare::takes::{LACK, Lack, Take, Takes};
 use ws_api::prepare::{
     Change, Draft, ELSEWHERE, EventStyle, Kind, Looked, Poster, Posters, Question, Song, Songs,
@@ -442,6 +443,76 @@ fn a_song_gets_the_course_in_which_it_was_played() {
     let file = std::fs::read_to_string(root.path.join("songs/902.toml")).unwrap();
     let lines = "[course]\nmain = [\n    [1.5, 1], [10, 2],\n]\n";
     assert_eq!(file, format!("{WORKED}\n{lines}"));
+}
+
+#[test]
+fn the_texts_are_timed_by_the_singing_in_the_recording() {
+    let root = root("sung");
+    played(&root);
+    let notes = "2026-12-22T18:00:00.5Z at 902 1 120\n2026-12-22T18:00:01Z 14 0 100\n\
+                 2026-12-22T18:00:03Z 14 1 100\n2026-12-22T18:00:07.6Z at -";
+    root.write("logs/notes.2026-12-22.txt", notes);
+    let mut service = root.start();
+    service.until(|_| true);
+    let known = || get(&service, "/902/course").read::<Known>();
+    let before = known();
+    let heard = before.heard.unwrap();
+    let question = |zero: u64, course: &Course| {
+        let course = course.clone();
+        ask(
+            &service,
+            "POST",
+            "/902/sung",
+            JSON,
+            &json(&Ask { zero, course }),
+        )
+    };
+    let texts = question(heard.zero, &heard.course);
+    assert_eq!(texts.read::<Sung>(), Sung::Failed(Why::Network));
+    assert!(!before.listens);
+
+    // The small network of the tests of ws-words hears nothing in a hum.
+    std::fs::create_dir(root.path.join("words")).unwrap();
+    let network = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ws-words/tests/data");
+    for name in ["model.safetensors", "config.json", "vocab.json"] {
+        std::fs::copy(network.join(name), root.path.join("words").join(name)).unwrap();
+    }
+    assert!(known().listens);
+    assert!(
+        question(heard.zero + 1, &heard.course).is(422),
+        "another time"
+    );
+    let nothing = question(heard.zero, &Course::default());
+    assert_eq!(nothing.read::<Sung>(), Sung::Failed(Why::Texts));
+    let state = || get(&service, "/902/sung").read::<Option<Sung>>();
+    assert_eq!(state(), None);
+
+    let begun = question(heard.zero, &heard.course);
+    assert_eq!(begun.read::<Sung>(), Sung::Heard(0.0));
+    let end = Instant::now() + PATIENCE;
+    let timed = loop {
+        match state().unwrap() {
+            Sung::Heard(_) => assert!(Instant::now() < end, "it does not come to an end"),
+            Sung::Timed(timed) => break timed,
+            failed => panic!("{failed:?}"),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let numbers: Vec<u16> = timed
+        .course
+        .main
+        .iter()
+        .map(|(_, number)| *number)
+        .collect();
+    assert_eq!(numbers, [1, 2]);
+    let again = question(heard.zero, &heard.course);
+    assert_eq!(
+        again.read::<Sung>(),
+        Sung::Timed(timed),
+        "nobody listens twice"
+    );
+    assert!(ask(&service, "DELETE", "/902/sung", JSON, "").is(204));
+    assert_eq!(state(), None);
 }
 
 #[test]

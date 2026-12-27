@@ -2,6 +2,7 @@
 //! AbleSet and Presenter. The texts are public-domain carols.
 
 use super::*;
+use crate::sung::Question;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Json;
@@ -9,6 +10,7 @@ use axum::routing::get;
 use serde_json::{Value, json};
 use std::sync::Mutex;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use ws_api::prepare::sung::{Ask, Sung, Why};
 use ws_rig::ableset::Song;
 use ws_rig::presenter::Page;
 
@@ -579,5 +581,15 @@ async fn the_place_in_a_song_goes_to_the_drawing_and_not_to_the_event() {
     let place = tokio::time::timeout(Duration::from_secs(20), place).await;
     let place = place.unwrap();
     assert_eq!((place.song, place.beat.round()), (901, 40.0));
+    // Nobody listens to a recording meanwhile.
+    let nothing = Question {
+        network: "/nowhere".into(),
+        sound: Vec::new(),
+        lines: Vec::new(),
+    };
+    let asked = (Ask::default(), nothing);
+    let singing = &followed.board.singing;
+    let begun = singing.begin("/nowhere".as_ref(), 901, asked, |_| Err(Why::Silent));
+    assert_eq!(begun, Ok(Sung::Failed(Why::Playing)));
     assert_eq!(followed.board.status().event, known);
 }

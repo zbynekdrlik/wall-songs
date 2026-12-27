@@ -3,12 +3,14 @@
 //! moves where each of them begins.
 
 use super::behind::small;
+use super::sung::BySinging;
 use super::timeline::mine;
 use super::{Desk, Side, Work, words};
 use crate::browser::prepare::course::{day, failed, sounding};
+use crate::prepare::sung::State;
 use crate::prepare::timeline::{TAP, beats, percent};
 use crate::prepare::work::course::{
-    Item, Row, Step, ZOOMS, dragged, on, passage, seen, time, unheard, wave, whole,
+    Item, Row, Step, ZOOMS, dragged, is_unsure, on, passage, seen, time, unheard, wave, whole,
 };
 use leptos::ev::{Event, MouseEvent, PointerEvent};
 use leptos::html::{Audio, Canvas, Div};
@@ -50,6 +52,12 @@ pub struct Line {
     pub look: RwSignal<Option<f64>>,
     /// Counts the questions, so that an older answer is not taken for the newest.
     pub asked: StoredValue<u32>,
+    /// How far it is with the texts timed by the singing.
+    pub sung: RwSignal<State>,
+    /// The texts of it that were not heard well, by their beats.
+    pub unsure: RwSignal<Vec<(Track, f64)>>,
+    /// Counts these questions.
+    pub listens: StoredValue<u32>,
 }
 
 impl Line {
@@ -69,11 +77,14 @@ impl Line {
             late: RwSignal::new(false),
             look: RwSignal::new(None),
             asked: StoredValue::new(0),
+            sung: RwSignal::new(State::Idle),
+            unsure: RwSignal::new(Vec::new()),
+            listens: StoredValue::new(0),
         }
     }
 
     /// The moment of beat 0 of the time whose sound there is.
-    fn heard(self) -> Option<u64> {
+    pub fn heard(self) -> Option<u64> {
         self.known
             .with(|known| sounding(known.as_ref()).map(|heard| heard.zero))
     }
@@ -87,7 +98,7 @@ impl Line {
 
 impl Desk {
     /// Something of the song that depends on how it was played, too.
-    fn seen_as<T>(self, get: impl Fn(&Work, &Known) -> T + Send + Sync + 'static) -> Memo<T>
+    pub fn seen_as<T>(self, get: impl Fn(&Work, &Known) -> T + Send + Sync + 'static) -> Memo<T>
     where
         T: Default + PartialEq + Send + Sync + 'static,
     {
@@ -113,7 +124,7 @@ impl Desk {
     }
 
     /// A change of the course. Until it is known nothing of it is on the page.
-    fn conduct(self, change: impl FnOnce(&mut Work, &Known)) {
+    pub fn conduct(self, change: impl FnOnce(&mut Work, &Known)) {
         self.line.known.with_untracked(|known| {
             if let Some(known) = known {
                 self.edit(|work| change(work, known));
@@ -136,9 +147,9 @@ struct Drag {
 
 /// What the parts of this side share.
 #[derive(Clone, Copy)]
-struct Board {
-    desk: Desk,
-    line: Line,
+pub struct Board {
+    pub desk: Desk,
+    pub line: Line,
     whole: Memo<f64>,
     bpm: Memo<f64>,
     drag: RwSignal<Option<Drag>>,
@@ -240,7 +251,7 @@ impl Board {
     }
 
     /// Chooses a step. The line goes there, unless it is playing.
-    fn choose(self, row: Row, place: usize) {
+    pub fn choose(self, row: Row, place: usize) {
         self.line.step.set(Some((row, place)));
         let most = COMES * self.bpm.get_untracked() / 60.0;
         let its = |work: &Option<Work>| {
@@ -286,6 +297,7 @@ pub fn Course(desk: Desk, number: u16) -> impl IntoView {
                     <Begin board=board/>
                 </div>
                 <Song board=board rows=rows/>
+                <BySinging board=board number=number/>
                 <Chosen board=board/>
                 <New board=board rows=rows/>
                 <Leads board=board/>
@@ -702,6 +714,10 @@ fn Begins(
         let text = desk.part(move |work| said(work, item.get()));
         view! { <span>{move || text.get()}</span> }.into_any()
     };
+    let is_doubtful = Memo::new(move |_| {
+        let step = its.get().map(|(step, _)| step);
+        step.is_some_and(|step| line.unsure.with(|unsure| is_unsure(&step, unsure)))
+    });
     let name = move || {
         let from = its.get().map(|(step, _)| board.time(step.from));
         let what = match item.get() {
@@ -710,7 +726,12 @@ fn Begins(
             Item::Phrase(Track::Main, number) => format!("fráza {number}"),
             Item::Phrase(Track::Second, number) => format!("druhá fráza {number}"),
         };
-        format!("{what} od {}", from.unwrap_or_default())
+        let doubt = if is_doubtful.get() {
+            ", nebolo dobre počuť"
+        } else {
+            ""
+        };
+        format!("{what} od {}{doubt}", from.unwrap_or_default())
     };
     let grip = move || {
         view! {
@@ -731,6 +752,7 @@ fn Begins(
             class:chosen=is_chosen
             class:on=move || now.get().is_some_and(|(now, _)| now == place)
             class:none=move || item.get() == Item::End
+            class:unsure=is_doubtful
             style:left=left
             style:width=width
         >

@@ -8,6 +8,7 @@ mod rows;
 pub mod songs;
 pub mod sound;
 pub mod style;
+mod sung;
 mod timeline;
 
 use crate::prepare::film::Sheet;

@@ -3,6 +3,12 @@
 //! it works in a process of its own, `wall-songs words`: one question comes in on the standard
 //! input, and what is known goes out line by line, each one a [`News`].
 
+mod job;
+mod timed;
+
+pub use job::Singing;
+pub use timed::{Place, lines, timed};
+
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::PathBuf;
