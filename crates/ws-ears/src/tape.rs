@@ -571,6 +571,27 @@ mod tests {
     }
 
     #[test]
+    fn a_sound_from_before_the_computer_was_on_has_its_moment_too() {
+        let folder = Folder::new("early");
+        let mut writer = Writer {
+            tape: Tape::new(folder.0.clone(), parts(), 100),
+            open: None,
+            given_up: None,
+        };
+        writer.tape.want(later(60));
+        let on = SystemTime::now() - Duration::from_nanos(clock::now() as u64);
+        writer.take(&Piece {
+            number: 0,
+            at: -3_600_000_000_000,
+            samples: vec![7; 3],
+        });
+        writer.close();
+        let from = |s| format!("{}.wav", stamp((on - Duration::from_secs(s)).into()));
+        let names = folder.names();
+        assert!((from(3_601)..from(3_599)).contains(&names[0]), "{names:?}");
+    }
+
+    #[test]
     fn without_room_on_the_disk_it_gives_up_until_it_is_asked_again() {
         let folder = Folder::new("room");
         let mut writer = Writer {
