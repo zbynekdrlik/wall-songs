@@ -12,7 +12,6 @@ mod tape;
 
 use device::{Device, Heard};
 use serde::Deserialize;
-use std::io::ErrorKind;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -32,8 +31,9 @@ const PAUSE: Duration = Duration::from_millis(2);
 const IDLE: Duration = Duration::from_millis(100);
 /// Values that wait to be told, and packets.
 const ROOM: usize = 64;
-/// So many answers are looked at together.
-const LAST: usize = 16;
+/// So many answers are read in one look. On Windows one of them can be that nobody took the last
+/// message, and there is not more than one message in a look.
+const ANSWERS: usize = 2;
 
 /// What the ears need to know from `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -128,12 +128,9 @@ fn listen(root: &Path) -> Result<(), String> {
 fn is_wished(socket: &UdpSocket) -> bool {
     let mut bytes = [0; 64];
     let mut wished = false;
-    // On Windows the answer can also be that nobody took one of the last messages.
-    for _ in 0..LAST {
-        match socket.recv(&mut bytes) {
-            Ok(length) => wished |= bytes[..length] == *wire::WISH,
-            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-            Err(_) => {}
+    for _ in 0..ANSWERS {
+        if let Ok(length) = socket.recv(&mut bytes) {
+            wished |= bytes[..length] == *wire::WISH;
         }
     }
     wished

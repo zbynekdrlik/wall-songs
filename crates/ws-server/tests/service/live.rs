@@ -87,14 +87,15 @@ fn the_page_hears_the_hall_while_it_wants_to() {
     let asked = || {
         let mut bytes = [0; 100];
         let asked = std::iter::from_fn(|| ears.recv(&mut bytes).ok()).count();
-        asked > 0 && bytes.starts_with(hall::WISH)
+        assert!(asked == 0 || bytes.starts_with(hall::WISH));
+        asked
     };
     // Nobody listens yet.
     for _ in 0..20 {
         tell(false);
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(!asked());
+    assert_eq!(asked(), 0);
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -129,7 +130,14 @@ fn the_page_hears_the_hall_while_it_wants_to() {
     let why = "v Dante Controlleri mu nikto neposiela zvuk sály";
     while next(false, Some(&packet)) != Said::text(why) {}
     while next(true, Some(&packet)) != Said::binary(packet.to_vec()) {}
-    assert!(asked(), "the ears are asked for it");
+    assert!(asked() > 0, "the ears are asked for it");
+    // Once a second, or the ears would stop.
+    let start = Instant::now();
+    while start.elapsed() < hall::AGAIN * 5 / 2 {
+        next(true, Some(&packet));
+    }
+    let count = asked();
+    assert!((1..=4).contains(&count), "{count}");
     // It says why there is nothing again.
     while next(false, Some(&packet)) != Said::text(why) {}
     drop(page);
@@ -141,7 +149,7 @@ fn the_page_hears_the_hall_while_it_wants_to() {
             tell(true);
             std::thread::sleep(Duration::from_millis(50));
         }
-        if !asked() {
+        if asked() == 0 {
             break;
         }
         assert!(Instant::now() < end, "it goes on asking");
