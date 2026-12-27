@@ -199,3 +199,29 @@ pub(crate) fn problem(all: &[Background]) -> Option<String> {
         problem.map(|problem| format!("background {}: {problem}", one.number))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_calm_is_the_lowest_light_alone_and_darker() {
+        let light = |file: &str, strength| Light {
+            what: What::File(file.into()),
+            over: Over::Screen,
+            strength,
+            pulse: 0.1,
+        };
+        let calm = Calm {
+            strength: 0.5,
+            ..Calm::default()
+        };
+        let lowest = Light {
+            strength: 0.4,
+            pulse: 0.0,
+            ..light("a", 0.0)
+        };
+        assert_eq!(calm.lights(&[light("a", 0.8), light("b", 1.0)]), [lowest]);
+        assert_eq!(calm.lights(&[]), []);
+    }
+}

@@ -192,22 +192,27 @@ mod tests {
     #[test]
     fn the_power_is_what_the_ear_hears_of_all_channels() {
         // Two seconds of a tone, twice as strong in the second one, on both channels.
-        let name = format!("wall-songs-{}-power.wav", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        let spec = WavSpec {
-            channels: 2,
-            sample_rate: 48_000,
-            bits_per_sample: 32,
-            sample_format: SampleFormat::Float,
+        let wav = |channels: u16| {
+            let name = format!("wall-songs-{}-power-{channels}.wav", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            let spec = WavSpec {
+                channels,
+                sample_rate: 48_000,
+                bits_per_sample: 32,
+                sample_format: SampleFormat::Float,
+            };
+            let mut wav = WavWriter::create(&path, spec).unwrap();
+            for number in 0..96_000_u32 {
+                let strong = if number < 48_000 { 0.1 } else { 0.2 };
+                let tone = (f64::from(number) * 1_000.0 * std::f64::consts::TAU / 48_000.0).sin();
+                for _ in 0..channels {
+                    wav.write_sample((strong * tone) as f32).unwrap();
+                }
+            }
+            wav.finalize().unwrap();
+            path
         };
-        let mut wav = WavWriter::create(&path, spec).unwrap();
-        for number in 0..96_000_u32 {
-            let strong = if number < 48_000 { 0.1 } else { 0.2 };
-            let tone = (f64::from(number) * 1_000.0 * std::f64::consts::TAU / 48_000.0).sin();
-            wav.write_sample((strong * tone) as f32).unwrap();
-            wav.write_sample((strong * tone) as f32).unwrap();
-        }
-        wav.finalize().unwrap();
+        let path = wav(2);
         let cut = |from, to| Cut {
             file: path.clone(),
             from,
@@ -219,7 +224,22 @@ mod tests {
         let [first, second] = [decibels(&two[0]), decibels(&two[1])];
         assert!((first + 19.3).abs() < 0.3, "{first}");
         assert!((second - first - 6.02).abs() < 0.1, "{second}");
-        assert_eq!(power(&[cut(0.0, 1.0), cut(1.0, 2.0)], 2).unwrap().len(), 2);
+        // In two pieces it is the same sound.
+        let pieces = power(&[cut(0.0, 1.0), cut(1.0, 2.0)], 2).unwrap();
+        for (whole, piece) in two.iter().zip(&pieces) {
+            let far = decibels(piece) - decibels(whole);
+            assert!(far.abs() < 0.1, "{far}");
+        }
+        assert_eq!(pieces.len(), 2);
+        // One channel alone is half of it.
+        let file = wav(1);
+        let alone = Cut {
+            file: file.clone(),
+            ..cut(0.0, 2.0)
+        };
+        let alone = decibels(&power(&[alone], 2).unwrap()[0]);
+        assert!((first - alone - 3.01).abs() < 0.1, "{alone}");
+        std::fs::remove_file(file).unwrap();
         assert_eq!(power(&[cut(0.0, 1.0)], 0).unwrap(), []);
         assert!(power(&[], 2).is_err());
         std::fs::remove_file(path).unwrap();

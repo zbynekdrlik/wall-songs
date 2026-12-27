@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::bench::tests::{BAND, Root, close, corner, difference, light, picture_of, with_loops};
+use crate::library::SAMPLE_THEME;
 use crate::testing::{sound, tone};
 use ws_engine::Still;
 
@@ -97,6 +98,18 @@ fn a_background_that_gets_calm_is_darker() {
     // It comes back over two beats.
     close(seen(13.1), [0, 186, 0]);
     close(seen(15.1), [0, 255, 0]);
+}
+
+#[test]
+fn how_calm_it_gets_is_in_the_theme() {
+    let (root, bench) = with_loops("stretch-calm-theme");
+    let calm = "[calm]\nstrength = 0.2\nseconds = 1\n";
+    root.write("themes/event.toml", &format!("{SAMPLE_THEME}\n{calm}"));
+    let song = SONG.replace(
+        "[[0, 2], [4, 3], [5, 3], [8, 5], [9, 2]]",
+        "[[0, 2], [4, 0]]",
+    );
+    close(corner(&at(&bench, &song, 8.2)), [0, 51, 0]);
 }
 
 #[test]

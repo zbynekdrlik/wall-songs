@@ -526,6 +526,13 @@ fn the_passages_are_told_with_how_loud_they_were_and_how_often_the_drums_hit() {
     }
     let hits: Vec<f64> = heard.iter().map(|one| one.hits.unwrap().round()).collect();
     assert_eq!(hits, [0.0, 1.0, 0.0, 0.0]);
+    // Two that begin at the same beat: nothing was played in the first one.
+    let twice = takes.passages(&site.song(), &[8.0, 8.0, 16.0]).unwrap();
+    let there: Vec<bool> = twice.iter().map(Option::is_some).collect();
+    assert_eq!(there, [false, true, true]);
+    // Of this one three beats of thirteen were played.
+    let cut = takes.passages(&site.song(), &[27.0, 40.0]).unwrap();
+    assert_eq!(cut, [None, None]);
     // Nobody can say it of a song that was not played.
     let other = Song {
         number: 901,

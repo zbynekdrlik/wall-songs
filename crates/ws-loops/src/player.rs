@@ -251,6 +251,7 @@ mod tests {
         comes(50);
         assert!(player.go(5.03));
         assert_eq!((on(&player), player.missed()), (Some(50), 1));
+        assert!((player.passed(5.03) - 0.3).abs() < 1e-9);
         // The three that were on go back to be read into, beside those for the time it plays.
         assert_eq!(empties.try_iter().count(), PLAYING - PREPARED + 3);
     }

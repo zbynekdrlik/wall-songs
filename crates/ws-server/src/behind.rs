@@ -1000,6 +1000,10 @@ mod tests {
         assert_eq!(ways(&hall), [0.0, 36.0]);
         assert_eq!(hall.stage.hear(None, at, STEP), Sound::SILENCE);
         assert_eq!(ways(&hall), [0.0, 36.0], "nothing is heard yet");
+        // When it gets calm it goes on from there.
+        let calm = drawn.clone().calm(Calm::default());
+        hall.step(&calm);
+        assert_eq!(ways(&hall), [0.0, 36.0, 36.0]);
         // It begins anew when it comes again.
         for asked in [&red, &drawn] {
             for _ in 0..6 {
