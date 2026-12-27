@@ -109,6 +109,38 @@ fn a_background_that_gets_calm_keeps_its_lowest_light() {
 }
 
 #[test]
+fn a_calm_drawing_does_not_jump_with_the_drums() {
+    let root = Root::new("stretch-calm-drawing");
+    let bench = root.bench();
+    let waves = "[[background]]\nnumber = 2\nloops = [{ live = \"waves\" }]";
+    // How much more light there is with a hit than shortly before the next one.
+    let jump = |course: &str| {
+        let course = format!("[course]\nbackground = {course}");
+        let song = dark().replace("[course]", &course) + waves;
+        let [hit, later] = [20.0, 20.9].map(|beat| {
+            let still = at(&bench, &song, beat);
+            let parts = still.rgba.iter().map(|part| f64::from(*part));
+            parts.sum::<f64>()
+        });
+        hit / later
+    };
+    let (loud, calm) = (jump("[[0, 2]]"), jump("[[0, 2], [2, 0]]"));
+    assert!(loud > 1.08 && (calm - 1.0).abs() < 0.03, "{loud} {calm}");
+}
+
+#[test]
+fn a_song_begins_with_the_first_background_of_its_course() {
+    let (_root, bench) = with_loops("stretch-begins");
+    let from_the_course = "[[0, 2], [4, 3], [5, 3], [8, 5], [9, 2]]";
+    let seen = |course, beat| corner(&at(&bench, &SONG.replace(from_the_course, course), beat));
+    // The same on the wall, where the one of the song before would be seen otherwise.
+    close(seen("[[6, 3]]", 0.2), [0, 0, 153]);
+    close(seen("[[6, 3]]", 2.0), [0, 0, 255]);
+    close(seen("[[6, 0]]", 0.4), [255, 0, 0]);
+    close(seen("[[0, 0], [6, 3]]", 5.0), [0, 0, 255]);
+}
+
+#[test]
 fn how_calm_it_gets_is_in_the_theme() {
     let (root, bench) = with_loops("stretch-calm-theme");
     let calm = "[calm]\nstrength = 0.2\nseconds = 1\n";

@@ -531,15 +531,30 @@ mod tests {
         run.steps(6_000);
         assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
 
-        // These have nothing behind their first beats.
-        for course in ["[[4, 1]]", "[[0, 0], [4, 1]]"] {
+        // These say nothing about their first beats. What was behind the song before is not theirs.
+        for (course, its) in [("[[4, 2]]", 2), ("[[0, 0], [4, 2]]", 2), ("[[12, 0]]", 1)] {
             let mut run = Run::new(&format!("[course]\nbackground = {course}\n"));
             run.steps(0);
-            assert_eq!(run.behind(), None, "{course}");
-            run.place(100, 900, 8.0);
-            run.steps(100);
-            assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
+            let on = (run.behind(), run.cues.comes_at_once());
+            assert_eq!(on, (Some(its), true), "{course}");
+            run.place(100, 900, 0.0);
+            assert_eq!(run.is_calm(200), course.starts_with("[[0, 0]"), "{course}");
+            assert_eq!(run.behind(), Some(its), "{course}");
         }
+    }
+
+    #[test]
+    fn what_was_calm_within_a_song_comes_back_slowly() {
+        let mut run = Run::new("[course]\nbackground = [[0, 1], [4, 0], [8, 1]]\n");
+        run.place(0, 900, 0.0);
+        assert!(!run.is_calm(1_900) && run.cues.comes_at_once());
+        assert!(run.is_calm(2_100));
+        assert!(!run.is_calm(4_100) && !run.cues.comes_at_once());
+        // The band jumps out of it.
+        run.place(5_000, 900, 5.0);
+        assert!(run.is_calm(5_000));
+        run.place(5_100, 900, 0.0);
+        assert!(!run.is_calm(5_100) && run.cues.comes_at_once());
     }
 
     /// Ableton plays the note with the name of a song at its beginning only. Who begins in the

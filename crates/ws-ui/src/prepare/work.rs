@@ -705,6 +705,25 @@ mod tests {
         assert_eq!(work.phrases(), song().phrases);
     }
 
+    /// Where a passage has motions of its own, a phrase looks otherwise.
+    #[test]
+    fn a_film_of_a_phrase_has_the_motions_of_the_passages_as_they_are_now() {
+        let mut work = Work::new(song());
+        assert_eq!(work.question(0, None).unwrap().draft.parts, None);
+        let part = Part {
+            from: 0.0,
+            to: 8.0,
+            motion: Vec::new(),
+        };
+        let dynamics = Dynamics {
+            parts: vec![part.clone()],
+            ..work.dynamics()
+        };
+        work.go(dynamics);
+        let question = work.question(0, None).unwrap();
+        assert_eq!(question.draft.parts, Some(vec![part]));
+    }
+
     #[test]
     fn only_what_is_different_is_sent() {
         let mut work = Work::new(song());

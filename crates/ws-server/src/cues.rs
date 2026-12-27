@@ -1252,21 +1252,28 @@ mod tests {
         assert!(!calm(&mut run, 8_000));
 
         // Whatever begins by hand after the song wakes it.
-        let mut by_hand: Vec<Run> = (0..4).map(|_| stopped()).collect();
+        let mut by_hand: Vec<Run> = (0..3).map(|_| stopped()).collect();
         by_hand[0].push(8_000, Cue::Background(4));
         by_hand[1].push(8_000, main(3));
-        by_hand[2].push_input(8_000, Input::Slide(slide_of(900, "a")));
-        by_hand[3].push_input(8_000, Input::Slide(slide_of(163, "b")));
+        by_hand[2].push_input(8_000, Input::Slide(slide_of(163, "b")));
         for (i, run) in by_hand.iter_mut().enumerate() {
             assert!(calm(run, 7_990), "{i}");
             assert!(!calm(run, 60_000), "{i}");
         }
-        // An empty slide does not, and neither do the texts of a song without a background.
-        for (song, text) in [(900, ""), (12, "a")] {
+        // A slide does not where the wall has the phrases of the song, and neither do the texts of
+        // a song without a background.
+        for song in [900, 12] {
             let mut run = stopped();
-            run.push_input(8_000, Input::Slide(slide_of(song, text)));
+            run.push_input(8_000, Input::Slide(slide_of(song, "a")));
             assert!(calm(&mut run, 60_000), "{song}");
         }
+
+        // The next one has no background here, and it stops as well.
+        let mut run = stopped();
+        run.push_input(8_000, place(12, 0.0));
+        assert!(calm(&mut run, 20_000));
+        run.push_input(20_000, Input::Place(None));
+        assert!(calm(&mut run, 20_010), "nobody plays");
 
         // The next song begins with its own background, not with that of the one before.
         let mut run = stopped();
@@ -1300,6 +1307,47 @@ mod tests {
         let mut run = Run::new(&[(0, Cue::Background(4))]);
         run.push_input(100, Input::Place(None));
         assert!(!calm(&mut run, 60_000));
+    }
+
+    #[test]
+    fn who_goes_on_by_hand_after_a_song_wakes_its_background_until_the_text_goes() {
+        let calm = |run: &mut Run, at| {
+            run.advance(at);
+            run.cues.is_calm(run.start + MS(at))
+        };
+        let (beat, bpm) = (0.0, 120.0);
+        let place = |song| Input::Place(Some(Place { song, beat, bpm }));
+        let slide = |song, text| Input::Slide(slide_of(song, text));
+        let hide = |hide| Input::Tap(Tap::Hide(hide));
+        // Its texts come from Presenter.
+        let stopped = || {
+            let mut run = Run::silent();
+            run.push_input(0, place(163));
+            run.push_input(5_000, Input::Place(None));
+            run
+        };
+        // The last one says something else: nothing to read, no text on the wall, another song.
+        for ends in [slide(163, ""), hide(true), slide(12, "c"), place(12)] {
+            let mut run = stopped();
+            run.push_input(8_000, slide(163, "a"));
+            assert!(calm(&mut run, 7_990));
+            assert!(!calm(&mut run, 60_000), "it goes on by hand");
+            run.push_input(60_000, ends.clone());
+            assert!(calm(&mut run, 60_000), "{ends:?}");
+            assert_eq!(run.cues.behind().map(|on| on.song), Some(163));
+        }
+        let mut run = stopped();
+        run.push_input(8_000, slide(163, "a"));
+        run.push_input(9_000, slide(163, ""));
+        run.push_input(10_000, slide(163, "b"));
+        assert!(!calm(&mut run, 60_000), "after a pause in the text");
+        run.push_input(60_000, hide(false));
+        assert!(!calm(&mut run, 60_000), "the text was on");
+        // AbleSet leads again, and then it stops.
+        run.push_input(61_000, place(163));
+        assert!(!calm(&mut run, 70_000));
+        run.push_input(70_000, Input::Place(None));
+        assert!(calm(&mut run, 72_000));
     }
 
     #[test]
