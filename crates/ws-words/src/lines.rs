@@ -212,6 +212,26 @@ mod tests {
     }
 
     #[test]
+    fn the_words_of_a_line_stay_together() {
+        // An "s" that is heard a little better three seconds before the one at the "a".
+        let find = |late, lines: &[Line]| {
+            let far = ".".repeat(150);
+            let steps = [(" ", 0.9), ("s", 0.92), (&far, 0.9), (" ", 0.9)];
+            let steps = steps.into_iter().chain([("s", late), (" a .", 0.9)]);
+            let said: Vec<f32> = steps.flat_map(|(its, sure)| heard(its, sure)).collect();
+            let sung = alphabet().find(&said, 12, lines).expect("they fit");
+            let words = sung.into_iter().flat_map(|one| one.words);
+            words.collect::<Vec<_>>()
+        };
+        let one = [line(&["s", "a", "–"], 0.0, 9.0)];
+        assert_eq!(find(0.9, &one), [3.06, 3.1, 3.1]);
+        assert_eq!(find(0.005, &one), [0.02, 3.1, 3.1], "it is only there");
+        // Between two lines there may be any time.
+        let two = [line(&["s", "–"], 0.0, 9.0), line(&["a"], 0.0, 9.0)];
+        assert_eq!(find(0.9, &two), [0.02, 0.02, 3.1]);
+    }
+
+    #[test]
     fn what_is_not_heard_has_its_place_and_is_not_sure() {
         let said = heard("..ab....do........", 0.9);
         let lines = [line(&["ab", "do"], 0.0, 1.0), line(&["sem"], 0.0, 1.0)];
