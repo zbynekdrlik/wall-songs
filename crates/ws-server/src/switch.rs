@@ -94,7 +94,7 @@ impl Switch {
 
     /// What others than the work need from the configuration.
     fn known(&self, config: &Config) {
-        self.service.name(config.machine.clone());
+        self.service.name(config);
         self.board.wall.sources(config.names());
     }
 

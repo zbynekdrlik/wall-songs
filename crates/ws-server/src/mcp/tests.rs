@@ -34,7 +34,7 @@ impl Site {
         let bench = Arc::new(Bench::new(root.clone()));
         let router = web::router(
             board.clone(),
-            Arc::new(Service::new(None)),
+            Arc::new(Service::default()),
             Arc::new(|_| {}),
             bench.clone(),
         );

@@ -15,6 +15,7 @@ mod route;
 mod sight;
 mod stream;
 
+pub use name::in_the_network;
 pub use outbox::{Outbox, Refused};
 pub use route::Route;
 pub use sight::{Seen, Sight};

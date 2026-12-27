@@ -150,7 +150,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
     let board = Arc::new(Board::default());
-    let service = Arc::new(Service::new(config.machine.clone()));
+    let service = Arc::new(Service::default());
     let bench = Arc::new(Bench::new(root.into()));
     let switch = {
         let (board, bench, service) = (board.clone(), bench.clone(), service.clone());

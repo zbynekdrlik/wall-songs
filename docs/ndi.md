@@ -36,6 +36,20 @@ With loops and texts that move, the service needs about 85 % of a core while the
 
 After a new file: the sending times and `dropped` in `/api/status`, then some changes of the wall, and `long gap` in the log.
 
+## On the Map of the rig
+
+`GET /api/status` says in `links` where our pictures go, in the form of dcontroller's `docs/rig-service-contract.md` (version 2, point 6), and dcontroller draws its Map from it. `to` is the full name of the source, as the network has it.
+
+| `id` | Which picture | Direction |
+|---|---|---|
+| `texts`, `background` | the two streams of wall-songs | `down` |
+| `wall-texts`, `wall-background` | the two that the LED wall takes, whichever program is on it | `down` |
+| `resolume-texts`, `resolume-background` | those of Resolume, which the switch watches and shows | `up` |
+
+- One is `off` only when nobody takes it and nothing is wrong with it. A broken one stays `on` and says why in `problems`.
+- `detail` says how many programs take it. NDI does not tell a sender which computers they are.
+- While Resolume itself sends under the names of the wall, only our two are there.
+
 ## Only the video network
 
 The songs PC is in the network of the sound (Dante) too, which lets only programs of a list in. NDI uses every network that it finds, so it has to be told. In `C:\ProgramData\NDI\ndi-config.v1.json`, for every program of the PC, each from its next start:

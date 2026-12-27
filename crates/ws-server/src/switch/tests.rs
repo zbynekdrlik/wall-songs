@@ -11,7 +11,7 @@ const FROM: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr
 
 fn switch(root: &Folder) -> Arc<Switch> {
     let bench = Arc::new(Bench::new(root.0.clone()));
-    let service = Arc::new(Service::new(None));
+    let service = Arc::new(Service::default());
     Switch::new(root.0.clone(), None, Arc::default(), bench, service)
 }
 

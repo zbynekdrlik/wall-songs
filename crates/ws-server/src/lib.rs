@@ -31,6 +31,7 @@ pub mod input;
 pub mod library;
 pub mod link;
 pub mod live;
+pub mod map;
 pub mod mcp;
 pub mod notes;
 pub mod output;
