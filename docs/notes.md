@@ -79,6 +79,8 @@ What counts, from the strongest: the choice on the page `/live` for this song, t
 - `Vypnúť text` sends the text away. After `zapnúť` the next phrase or slide is on, not the one that is running; a tap on a line turns the text on too.
 - `Čierny obraz` is an opaque black picture. It covers what is under the texts.
 - The six types, for this song or for all. What was chosen last counts.
+- The picture above it is what wall-songs sends, texts over the background, in the cut of the LED wall. Up to twelve pictures a second come, fewer on a slow line. It is there also while the wall shows Resolume, and says so; the picture of Resolume itself is not seen here.
+- `Počúvať sálu` plays the sound of the hall in the browser, only on the address with HTTPS ([`sound.md`](sound.md#listening-from-anywhere)).
 
 A tap goes the same way as a note: it is recorded and can be played again. When the page is closed, the wall goes on.
 

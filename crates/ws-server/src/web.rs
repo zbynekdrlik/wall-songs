@@ -5,6 +5,8 @@
 
 use crate::bench::Bench;
 use crate::board::Board;
+use crate::glimpse;
+use crate::hall;
 use crate::input::{Arrived, Inlet, Input};
 use crate::live::{Shown, meaning};
 use crate::mcp;
@@ -50,6 +52,8 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
     let told = Router::new()
         .route("/api/ws", get(follow))
         .route("/api/live/ws", get(follow_live))
+        .route("/api/live/picture", get(picture))
+        .route("/api/live/sound", get(listen))
         .route_layer(from_fn(only_our_pages));
     Router::new()
         .route_service("/mcp", mcp::service(board.clone(), bench))
@@ -177,6 +181,23 @@ async fn follow(
 async fn follow_live(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
     let shown = shared.board.watch();
     upgrade.on_upgrade(|socket| push_live(socket, shown))
+}
+
+async fn listen(upgrade: WebSocketUpgrade, State(shared): State<Shared>) -> Response {
+    upgrade.on_upgrade(|socket| hall::play(socket, shared.board))
+}
+
+/// What goes to the wall now, small, as a JPEG. The page asks again and again: one that is hidden or
+/// on a slow line asks less, and nothing waits for it.
+async fn picture(State(shared): State<Shared>) -> Response {
+    let headers = [
+        (header::CONTENT_TYPE, "image/jpeg"),
+        (header::CACHE_CONTROL, "no-store"),
+    ];
+    match glimpse::now(shared.board).await {
+        Some(jpeg) => (headers, jpeg).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    }
 }
 
 /// `Json` takes only what says that it is JSON. No other web site can send that from the browser

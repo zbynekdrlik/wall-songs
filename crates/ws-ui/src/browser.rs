@@ -1,6 +1,7 @@
 //! The start of the page in the browser, what the service pushes over its WebSockets, and the way
 //! of a tap to it, also of the one that turns it on.
 
+mod hall;
 mod prepare;
 
 use crate::live::LivePage;
@@ -63,8 +64,9 @@ pub fn start() {
         connect::<Live>(set_live, StoredValue::new(None));
         let now = clock();
         let tap = Callback::new(|tap: Tap| send("POST", "/api/live/tap", tap));
+        let senses = hall::senses();
         mount_to_body(move || {
-            view! { <LivePage status=status live=live now=now tap=tap show=show/> }
+            view! { <LivePage status=status live=live senses=senses now=now tap=tap show=show/> }
         });
     } else {
         let asked = RwSignal::new(Asked::default());
@@ -137,17 +139,46 @@ async fn ask(method: &str, path: &str, body: &str) -> Result<Response, JsValue> 
     JsFuture::from(answer).await?.dyn_into()
 }
 
-/// Opens one connection; when it ends, the next one is opened after a pause.
-fn connect<T: Pushed>(set: WriteSignal<Option<T>>, version: StoredValue<Option<String>>) {
+async fn sleep(time: Duration) {
+    let time = i32::try_from(time.as_millis()).unwrap_or(i32::MAX);
+    let promise = js_sys::Promise::new(&mut |done, _| {
+        // Without a timer it goes on at once, which is still right.
+        if window()
+            .set_timeout_with_callback_and_timeout_and_arguments_0(&done, time)
+            .is_err()
+        {
+            let _ = done.call0(&JsValue::NULL);
+        }
+    });
+    let _ = JsFuture::from(promise).await;
+}
+
+/// Until the browser draws the page again. It does not while nobody sees it.
+async fn frame() {
+    let promise = js_sys::Promise::new(&mut |done, _| {
+        if window().request_animation_frame(&done).is_err() {
+            let _ = done.call0(&JsValue::NULL);
+        }
+    });
+    let _ = JsFuture::from(promise).await;
+}
+
+/// The address of a WebSocket of the service.
+fn at(path: &str) -> String {
     let location = window().location();
     let host = location.host().unwrap_or_default();
     let secure = location.protocol().is_ok_and(|p| p == "https:");
     let scheme = if secure { "wss" } else { "ws" };
+    format!("{scheme}://{host}{path}")
+}
+
+/// Opens one connection; when it ends, the next one is opened after a pause.
+fn connect<T: Pushed>(set: WriteSignal<Option<T>>, version: StoredValue<Option<String>>) {
     let again = move || {
         set.set(None);
         set_timeout(move || connect(set, version), TRY_AGAIN);
     };
-    let Ok(socket) = WebSocket::new(&format!("{scheme}://{host}{}", T::PATH)) else {
+    let Ok(socket) = WebSocket::new(&at(T::PATH)) else {
         return again();
     };
 

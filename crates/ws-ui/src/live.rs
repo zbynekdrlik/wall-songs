@@ -1,9 +1,12 @@
 //! The page `/live` for the operator, on a tablet beside the desk: what is on the wall, what comes
 //! next, and a tap for what the band does not start itself.
 
+pub mod hall;
+
 use crate::preview::{Preview, TEXT};
 use crate::wall::OnTheWall;
 use crate::{LOST, state_class};
+use hall::{Hall, Senses};
 use leptos::html::Ol;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -26,6 +29,8 @@ where
 pub fn LivePage(
     #[prop(into)] status: Signal<Option<Status>>,
     #[prop(into)] live: Signal<Option<Live>>,
+    /// The picture of the wall and the sound of the hall.
+    senses: Senses,
     #[prop(into)] now: Signal<f64>,
     tap: Callback<Tap>,
     /// Whose picture the wall gets.
@@ -75,6 +80,7 @@ pub fn LivePage(
     let rest = move || {
         works().then(|| {
             view! {
+                <Hall status=status live=live senses=senses/>
                 <OnTheWall status=status show=show/>
                 <div class="sides">
                     <div>

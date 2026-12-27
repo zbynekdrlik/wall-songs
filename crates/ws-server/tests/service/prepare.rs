@@ -30,13 +30,13 @@ text = "Veseľme sa!"
 beats = 4
 "#;
 
-struct Answer {
-    head: String,
-    body: Vec<u8>,
+pub struct Answer {
+    pub head: String,
+    pub body: Vec<u8>,
 }
 
 impl Answer {
-    fn is(&self, code: u16) -> bool {
+    pub fn is(&self, code: u16) -> bool {
         self.head.starts_with(&format!("http/1.1 {code} "))
     }
 
@@ -64,14 +64,19 @@ fn ask(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> A
     ask_for(service, method, &path, kind, body)
 }
 
-/// One question. The body is sent as it is, also when it is no JSON.
 fn ask_for(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
+    let path = format!("/api/prepare{path}");
+    ask_at(service, method, &path, kind, body)
+}
+
+/// One question. The body is sent as it is, also when it is no JSON.
+pub fn ask_at(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
     let mut connection = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
     connection.set_read_timeout(Some(PATIENCE)).unwrap();
     let length = body.len();
     write!(
         connection,
-        "{method} /api/prepare{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+        "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
          Content-Type: {kind}\r\nContent-Length: {length}\r\n\r\n{body}"
     )
     .unwrap();

@@ -87,6 +87,28 @@ export class Service {
     };
   }
 
+  /** The same with the sound of the hall, silence here: a packet of 20 ms at a time, and only for
+   * three seconds after the service has asked for it. */
+  hall(connected: () => boolean) {
+    const socket = createSocket("udp4");
+    let asked = -Infinity;
+    const isAsked = () => Date.now() - asked < 3_000;
+    socket.on("message", (wish) => {
+      if (wish.toString() === "hall") asked = Date.now();
+    });
+    const send = (what: string | Buffer) => socket.send(what, this.port, "127.0.0.1");
+    const timer = setInterval(() => {
+      const tape = { connected: connected() };
+      send(JSON.stringify({ version: 1, state: "hearing", device: "wall", tape }));
+      if (isAsked()) send(Buffer.from([0, 0xfc, 0xff, 0xfe]));
+    }, 20);
+    const stop = () => {
+      clearInterval(timer);
+      socket.close();
+    };
+    return { isAsked, stop };
+  }
+
   async stop() {
     const child = this.child;
     this.child = undefined;

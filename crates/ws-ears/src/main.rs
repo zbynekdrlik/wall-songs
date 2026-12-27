@@ -6,10 +6,13 @@
 
 mod device;
 mod early;
+mod feed;
+mod hall;
 mod tape;
 
 use device::{Device, Heard};
 use serde::Deserialize;
+use std::io::ErrorKind;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,7 +20,7 @@ use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant, SystemTime};
 use tracing::{error, info, warn};
 use ws_wire::power::{self, PowerState};
-use ws_wire::{EVERY, Message, Settings, State, Tape, file, program, recording};
+use ws_wire::{EVERY, Message, Settings, State, Tape, file, hall as wire, program, recording};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How often the configuration and the device are looked at.
@@ -27,8 +30,10 @@ const LOOK: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(2);
 /// Without a device there is nothing to look for.
 const IDLE: Duration = Duration::from_millis(100);
-/// Values that wait to be told.
+/// Values that wait to be told, and packets.
 const ROOM: usize = 64;
+/// So many answers are looked at together.
+const LAST: usize = 16;
 
 /// What the ears need to know from `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -68,11 +73,14 @@ fn listen(root: &Path) -> Result<(), String> {
     // A second one would be another device with the same name in the Dante network.
     let _alone = program::alone("wall-songs-ears", &folder.join("running"))?;
     let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
+    socket.set_nonblocking(true).map_err(|e| e.to_string())?;
     let (hear, heard) = sync_channel(ROOM);
+    let (tell, packets) = sync_channel(ROOM);
     let mut ears = Ears {
         root: root.into(),
         folder,
         hear,
+        tell,
         file: File::default(),
         device: None,
         state: State::Unset,
@@ -81,28 +89,54 @@ fn listen(root: &Path) -> Result<(), String> {
         switch: PowerState::On,
         unread: None,
     };
-    let (mut look, mut tell) = (Instant::now(), Instant::now());
+    let (mut look, mut say) = (Instant::now(), Instant::now());
+    // When a page wanted to hear the hall.
+    let mut wished = None;
     loop {
         let now = Instant::now();
         if due(&mut look, LOOK, now) {
             ears.look();
         }
+        if is_wished(&socket) {
+            wished = Some(now);
+        }
+        if let Some(device) = &ears.device {
+            device.listen(wished.is_some_and(|at| now - at < wire::OVER));
+        }
+        // When the service does not run, nobody hears it. That is no trouble of ours.
+        let to = (Ipv4Addr::LOCALHOST, ears.file.port);
+        for packet in packets.try_iter() {
+            let _ = socket.send_to(&wire::write(&packet), to);
+        }
         // Values and hits are all in the newest ones.
         let sound = heard.try_iter().last();
-        if sound.is_some() || due(&mut tell, EVERY, now) {
+        if sound.is_some() || due(&mut say, EVERY, now) {
             let message = Message {
                 state: ears.state.clone(),
                 tape: ears.tape.clone(),
                 device: ears.file.sound.as_ref().map(|sound| sound.device.clone()),
                 sound,
             };
-            // When the service does not run, nobody hears it. That is no trouble of ours.
-            let to = (Ipv4Addr::LOCALHOST, ears.file.port);
             let _ = socket.send_to(&message.write(), to);
         }
         let pause = if ears.device.is_some() { PAUSE } else { IDLE };
         std::thread::sleep(pause);
     }
+}
+
+/// Whether the service has asked for the sound of the hall since the last look.
+fn is_wished(socket: &UdpSocket) -> bool {
+    let mut bytes = [0; 64];
+    let mut wished = false;
+    // On Windows the answer can also be that nobody took one of the last messages.
+    for _ in 0..LAST {
+        match socket.recv(&mut bytes) {
+            Ok(length) => wished |= bytes[..length] == *wire::WISH,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+            Err(_) => {}
+        }
+    }
+    wished
 }
 
 /// Whether the moment `next` has come; then the next one is `every` later.
@@ -119,6 +153,7 @@ struct Ears {
     /// Where the device keeps what it remembers. It stays when wall-songs is updated.
     folder: PathBuf,
     hear: SyncSender<Heard>,
+    tell: SyncSender<Vec<u8>>,
     file: File,
     device: Option<Device>,
     state: State,
@@ -189,7 +224,8 @@ impl Ears {
         self.file = file;
         if let (Some(settings), None) = (&self.file.sound, &self.device) {
             let recordings = self.root.join("recordings");
-            let device = Device::start(settings, &self.folder, &recordings, self.hear.clone())?;
+            let (hear, tell) = (self.hear.clone(), self.tell.clone());
+            let device = Device::start(settings, &self.folder, &recordings, hear, tell)?;
             self.device = Some(device);
         }
         if let Some(device) = &self.device {

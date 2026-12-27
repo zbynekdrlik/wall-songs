@@ -570,6 +570,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmake"
+version = "0.1.58"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "codee"
 version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1466,7 +1475,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2934,6 +2943,25 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
+name = "opus"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33718946cc77d4032911d4efe03a66dbcbfbd2bb16c3da06aaeadcc637c32216"
+dependencies = [
+ "opusic-sys",
+]
+
+[[package]]
+name = "opusic-sys"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c7b752cb64088a92cecccb3de3a6f23db8c237faa3ed2191f3ba4479af91532"
+dependencies = [
+ "cmake",
+ "pkg-config",
+]
 
 [[package]]
 name = "or_poisoned"
@@ -5702,8 +5730,10 @@ version = "1.2.0"
 dependencies = [
  "dlink",
  "dstack",
+ "dstack-resample",
  "fs4",
  "hound",
+ "opus",
  "serde",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -5712,6 +5742,7 @@ dependencies = [
  "ws-model",
  "ws-sound",
  "ws-wire",
+ "wstack-listen",
 ]
 
 [[package]]
@@ -5836,6 +5867,7 @@ dependencies = [
  "ws-sound",
  "ws-wire",
  "wstack-https",
+ "wstack-listen",
  "zune-jpeg",
 ]
 
@@ -5883,6 +5915,8 @@ version = "1.2.0"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
+ "futures-util",
+ "gloo-net",
  "js-sys",
  "leptos",
  "serde",
@@ -5893,6 +5927,7 @@ dependencies = [
  "web-sys",
  "ws-api",
  "ws-model",
+ "wstack-listen",
 ]
 
 [[package]]
@@ -5930,6 +5965,18 @@ dependencies = [
  "tracing",
  "windows 0.62.2",
  "x509-parser",
+]
+
+[[package]]
+name = "wstack-listen"
+version = "0.12.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.12.0#398073d21e9b812408da6fef6d1430b4e91b132e"
+dependencies = [
+ "js-sys",
+ "opus",
+ "tokio",
+ "tracing",
+ "wasm-bindgen",
 ]
 
 [[package]]

@@ -170,6 +170,21 @@ impl Wall {
         self.middle(1.0 - 2.0 * Wall::EDGE)
     }
 
+    /// The same in the points of a picture with this width and height: where it begins, and how
+    /// large it is.
+    pub fn part_of(&self, picture: [u32; 2]) -> ([u32; 2], [u32; 2]) {
+        let shown = self.shown();
+        let sides = [[shown.left, shown.right], [shown.top, shown.bottom]];
+        let (mut from, mut size) = ([0; 2], [0; 2]);
+        for (side, ends) in sides.into_iter().enumerate() {
+            let points = |end| f64::from(end) / f64::from(Wall::PICTURE[side]);
+            let points = |end| (points(end) * f64::from(picture[side])).round() as u32;
+            let [begin, end] = ends.map(points);
+            (from[side], size[side]) = (begin, (end - begin).max(1));
+        }
+        (from, size)
+    }
+
     fn middle(&self, part: f32) -> Area {
         let size = [self.width as f32, self.height as f32];
         let [width, height] = Wall::PICTURE;
@@ -839,6 +854,15 @@ mod tests {
         assert_eq!(error, wanted);
         // One half of the size is a mistake, not a guess.
         assert!(wall("width = 2560").is_err());
+    }
+
+    #[test]
+    fn the_part_of_a_picture_is_counted_in_its_points() {
+        let part = |width, height, picture| Wall { width, height }.part_of(picture);
+        assert_eq!(part(1920, 1080, [640, 360]), ([0, 0], [640, 360]));
+        assert_eq!(part(2560, 380, [1920, 1080]), ([0, 398], [1920, 285]));
+        assert_eq!(part(1080, 1920, [1920, 1080]), ([656, 0], [608, 1080]));
+        assert_eq!(part(1_000_000, 1, [640, 360]).1, [640, 1], "never nothing");
     }
 
     #[test]

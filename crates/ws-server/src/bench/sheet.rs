@@ -59,17 +59,8 @@ impl Cut {
         let width = f64::from(WIDTH[1]) / (wide * high).sqrt();
         let width = (width.min(WIDEST / wide) / STEP).ceil() * STEP;
         let drawn = [width as u32, height(config, width as u32)];
-        let mut cut = Cut {
-            drawn,
-            from: [0; 2],
-            size: [0; 2],
-        };
-        for side in 0..2 {
-            let [from, to] = parts[side].map(|part| (part * f64::from(drawn[side])).round() as u32);
-            cut.from[side] = from;
-            cut.size[side] = (to - from).max(1);
-        }
-        cut
+        let (from, size) = wall.part_of(drawn);
+        Cut { drawn, from, size }
     }
 
     /// All of a picture of this size.
@@ -152,7 +143,7 @@ pub(super) fn png(picture: &Still) -> Result<Vec<u8>, String> {
     Ok(png)
 }
 
-pub(super) fn jpeg(picture: &Still) -> Result<Vec<u8>, String> {
+pub(crate) fn jpeg(picture: &Still) -> Result<Vec<u8>, String> {
     let too_large = |_| format!("{} x {} is too large", picture.width, picture.height);
     let width = u16::try_from(picture.width).map_err(too_large)?;
     let height = u16::try_from(picture.height).map_err(too_large)?;

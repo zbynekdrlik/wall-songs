@@ -7,7 +7,7 @@ mod stretch;
 pub mod style;
 mod view;
 
-use super::{TRY_AGAIN, turn_on, turned_on};
+use super::{TRY_AGAIN, sleep, turn_on, turned_on};
 use crate::Asked;
 use crate::prepare::film::Sheet;
 use crate::prepare::ideas::{self, Offer};
@@ -687,20 +687,6 @@ fn play(desk: Desk) {
             step(desk, course, now);
         });
     }
-}
-
-async fn sleep(time: Duration) {
-    let time = i32::try_from(time.as_millis()).unwrap_or(i32::MAX);
-    let promise = js_sys::Promise::new(&mut |done, _| {
-        // Without a timer it goes on at once, which is still right.
-        if window()
-            .set_timeout_with_callback_and_timeout_and_arguments_0(&done, time)
-            .is_err()
-        {
-            let _ = done.call0(&JsValue::NULL);
-        }
-    });
-    let _ = JsFuture::from(promise).await;
 }
 
 async fn ask<T: Serialize>(

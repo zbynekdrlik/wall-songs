@@ -1,18 +1,17 @@
 //! The real sound of the songs in a file, while somebody wants it, and beside it the sound that
 //! drives the motions: with both, the picture of that time can be drawn again.
 //!
-//! The thread of the Dante device must not wait, so it only copies the samples into a [`Piece`]
-//! and hands it over; another thread writes. When that one is too slow, pieces are lost, and their
-//! place in the file is silence: everything after them stays where it belongs.
+//! A thread of its own writes. When it is too slow, pieces are lost, and their place in the file is
+//! silence: everything after them stays where it belongs.
 
-use dlink::Block;
+use crate::feed::{Feed, NOBODY, Piece, Pieces, feed};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use std::fs::File;
 use std::io::BufWriter;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 use tracing::{error, info, warn};
@@ -23,8 +22,6 @@ use ws_wire::file::stamp;
 const PIECES: usize = 1_000;
 /// How soon the end of a recording is noticed when no sound comes.
 const LOOK: Duration = Duration::from_millis(200);
-/// The largest sample of 24 bits.
-const FULL: f64 = 8_388_607.0;
 /// So many bytes of the disk stay free: it belongs to others as well.
 const LEAVE: u64 = 20_000_000_000;
 /// The seconds of sound after which the disk is looked at, and the file is made readable as far as
@@ -33,58 +30,12 @@ const CHECK: u64 = 10;
 /// The seconds of one file. A file of this kind cannot have more than 4 GB, which are two hours of
 /// two channels; the next one goes on without a hole.
 const LONGEST: u64 = 3_600;
-/// The wish of nobody.
-const NOBODY: u64 = 0;
-
-/// A block of sound.
-#[derive(Default)]
-struct Piece {
-    /// The number of its first sample since the device was started.
-    number: u64,
-    /// When that sample was played, by [`clock`].
-    at: i64,
-    /// All channels in turn.
-    samples: Vec<i32>,
-}
-
-/// The end of the thread of the device.
-pub struct Feed {
-    wanted: Arc<AtomicU64>,
-    empty: Receiver<Piece>,
-    full: SyncSender<Piece>,
-    /// Those of the device.
-    channels: usize,
-    number: u64,
-}
 
 /// The channels of the device that go into one file, and how the names of such files end.
 #[derive(Clone)]
 pub struct Part {
     pub channels: Range<usize>,
     pub ending: &'static str,
-}
-
-impl Feed {
-    /// Takes a block whose first sample was played at `at`.
-    pub fn take(&mut self, at: i64, block: &Block<'_>) {
-        let number = self.number;
-        self.number += block.frames() as u64;
-        if self.wanted.load(Ordering::Relaxed) == NOBODY {
-            return;
-        }
-        // Without an empty one the writer is far behind; it sees the hole by the numbers.
-        let Ok(mut piece) = self.empty.try_recv() else {
-            return;
-        };
-        (piece.number, piece.at) = (number, at);
-        piece.samples.clear();
-        for i in 0..block.frames() {
-            let sample = |channel| (block.input(channel)[i].clamp(-1.0, 1.0) * FULL).round() as i32;
-            piece.samples.extend((0..self.channels).map(sample));
-        }
-        // There is a place for every piece.
-        let _ = self.full.try_send(piece);
-    }
 }
 
 /// Where recordings go and who wants one. It outlives the device, which may start again and again.
@@ -115,26 +66,15 @@ impl Tape {
 
     /// Starts the thread that writes what the feed takes. It ends when the feed is gone.
     pub fn feed(&self) -> std::io::Result<Feed> {
-        let (give, empty) = sync_channel(PIECES);
-        let (full, pieces) = sync_channel(PIECES);
-        for _ in 0..PIECES {
-            // There is a place for every one.
-            let _ = give.try_send(Piece::default());
-        }
+        let (feed, pieces) = feed(self.wanted.clone(), 0..self.channels(), PIECES);
         let mut writer = Writer {
             tape: self.clone(),
             open: None,
             given_up: None,
         };
-        let run = move || writer.run(&pieces, &give);
+        let run = move || writer.run(&pieces);
         std::thread::Builder::new().name("tape".into()).spawn(run)?;
-        Ok(Feed {
-            wanted: self.wanted.clone(),
-            empty,
-            full,
-            channels: self.channels(),
-            number: 0,
-        })
+        Ok(feed)
     }
 
     /// Those of the device: every one of them is in a file.
@@ -201,12 +141,12 @@ struct Writer {
 }
 
 impl Writer {
-    fn run(&mut self, pieces: &Receiver<Piece>, give: &SyncSender<Piece>) {
+    fn run(&mut self, pieces: &Pieces) {
         loop {
-            match pieces.recv_timeout(LOOK) {
+            match pieces.next(LOOK) {
                 Ok(piece) => {
                     self.take(&piece);
-                    let _ = give.try_send(piece);
+                    pieces.give_back(piece);
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     if self.tape.wanted.load(Ordering::Relaxed) == NOBODY {
@@ -330,6 +270,7 @@ impl Writer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dlink::Block;
     use std::time::Instant;
 
     const RATE: u32 = 48_000;
@@ -484,21 +425,15 @@ mod tests {
 
     #[test]
     fn a_piece_that_finds_no_empty_one_is_lost_and_the_next_says_so() {
-        let ((give, empty), (full, pieces)) = (sync_channel(1), sync_channel(1));
-        give.try_send(Piece::default()).unwrap();
-        let mut feed = Feed {
-            wanted: Arc::new(AtomicU64::new(1)),
-            empty,
-            full,
-            channels: 3,
-            number: 0,
-        };
+        // One and not more, for all channels.
+        let (mut feed, pieces) = feed(Arc::new(AtomicU64::new(1)), 0..3, 1);
         play(&mut feed, 0..3);
-        let piece = pieces.try_recv().unwrap();
+        let next = || pieces.next(Duration::ZERO).unwrap();
+        let piece = next();
         assert_eq!((piece.number, piece.samples.len()), (0, 3 * FRAMES));
-        give.try_send(piece).unwrap();
+        pieces.give_back(piece);
         play(&mut feed, 3..4);
-        let piece = pieces.try_recv().unwrap();
+        let piece = next();
         assert_eq!(piece.number, 3 * FRAMES as u64);
         let recorded = piece.samples.chunks(3).flat_map(|frame| &frame[1..]);
         assert_eq!(recorded.copied().collect::<Vec<_>>(), samples(3..4));

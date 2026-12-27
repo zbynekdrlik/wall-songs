@@ -9,13 +9,15 @@ use crate::library::Index;
 use crate::texts::key_of;
 use std::sync::Arc;
 use ws_api::{Line, Live, Place, Tap};
-use ws_model::{Song, Track};
+use ws_model::{Song, Track, Wall};
 use ws_rig::presenter::{Presentation, Slide};
 
 /// What the page shows, with what the taps need besides.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
     pub live: Live,
+    /// What the wall shows of the picture.
+    pub wall: Wall,
     /// Whose slides the lines are.
     presentation: Option<Arc<Presentation>>,
 }
@@ -28,6 +30,7 @@ impl Default for Shown {
                 version: VERSION.into(),
                 ..Live::default()
             },
+            wall: Wall::default(),
             presentation: None,
         }
     }
@@ -52,6 +55,7 @@ pub fn shown(
         chosen_by: index.usual.1,
         theme: index.theme.to_string(),
         problem: why.map(String::from),
+        wall: [index.wall.width, index.wall.height],
         ..Shown::default().live
     };
     let mut presentation = None;
@@ -90,7 +94,11 @@ pub fn shown(
         let mut texts = index.texts.values();
         index.has_phrases(number) && texts.any(|t| t.presentation.number == Some(number))
     });
-    Shown { live, presentation }
+    Shown {
+        live,
+        wall: index.wall,
+        presentation,
+    }
 }
 
 /// Both tracks in one list, by the numbers: that is how their notes stand in Ableton.
@@ -144,7 +152,9 @@ fn slides(live: &mut Live, presentation: &Presentation, asked: Option<&Slide>, o
 /// What a tap asks for. It is refused when what was tapped is not there any more: another song
 /// can come between the look and the tap.
 pub fn meaning(tap: Tap, shown: &Shown) -> Result<input::Tap, String> {
-    let Shown { live, presentation } = shown;
+    let Shown {
+        live, presentation, ..
+    } = shown;
     let same = |song: &String| match live.song.as_ref() == Some(song) {
         true => Ok(()),
         false => Err(format!("the song {song} is not on any more")),

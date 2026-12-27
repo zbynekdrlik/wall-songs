@@ -75,14 +75,14 @@ impl Sending {
         let picture = job.drawn.wait().map_err(|e| e.to_string())?;
         let handed = Instant::now();
         self.ready.add(handed.saturating_duration_since(job.due));
+        let frame = Frame {
+            width: picture.width,
+            height: picture.height,
+            stride: picture.stride(),
+            rgba: picture.rgba(),
+            solid: picture.solid,
+        };
         if let Some(stream) = &self.stream {
-            let frame = Frame {
-                width: picture.width,
-                height: picture.height,
-                stride: picture.stride(),
-                rgba: picture.rgba(),
-                solid: picture.solid,
-            };
             stream.send(frame).map_err(|e| e.to_string())?;
             self.send.add(handed.elapsed());
             self.board.sent(handed);
@@ -94,6 +94,8 @@ impl Sending {
                 );
             }
         }
+        // After it went out, so that the wall never waits for a page.
+        self.board.copies.pass(handed, &frame);
         if self.report.due(handed) {
             let receivers = self.stream.as_ref().map_or(0, Stream::receivers);
             self.board.write(|output| {

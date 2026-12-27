@@ -73,6 +73,8 @@ pub struct Live {
     pub theme: String,
     /// Why there is no text, when something is wrong.
     pub problem: Option<String>,
+    /// Width and height of the part of the picture that the wall shows.
+    pub wall: [u32; 2],
 }
 
 /// What the operator did. What belongs to a song names it: another one can come between the look

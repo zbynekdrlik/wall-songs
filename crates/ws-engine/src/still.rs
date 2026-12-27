@@ -52,6 +52,38 @@ impl Still {
         }
     }
 
+    /// The same picture with fewer points: each is the middle of those that were there. Not for one
+    /// that can be seen through.
+    pub fn smaller(&self, [width, height]: [u32; 2]) -> Still {
+        let parts = |all: u32, count: u32| {
+            let end =
+                move |part: u32| (u64::from(all) * u64::from(part) / u64::from(count)) as usize;
+            (0..count).map(move |part| end(part)..end(part + 1))
+        };
+        let (points, _) = self.rgba.as_chunks::<4>();
+        let row = self.width as usize;
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for lines in parts(self.height, height) {
+            for columns in parts(self.width, width) {
+                let mut sums = [0; 4];
+                for line in lines.clone() {
+                    for point in &points[line * row..][columns.clone()] {
+                        for (sum, channel) in sums.iter_mut().zip(point) {
+                            *sum += u32::from(*channel);
+                        }
+                    }
+                }
+                let count = (lines.len() * columns.len()) as u32;
+                rgba.extend(sums.map(|sum| ((sum + count / 2) / count) as u8));
+            }
+        }
+        Still {
+            width,
+            height,
+            rgba,
+        }
+    }
+
     pub fn write_png(&self, to: impl Write) -> Result<(), png::EncodingError> {
         let mut encoder = png::Encoder::new(to, self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
@@ -96,5 +128,20 @@ mod tests {
         assert_eq!((part.width, part.height), (3, 2));
         assert_eq!(part.rgba, points(1..4, 2..4));
         assert_eq!(still.part([0, 0], [5, 4]), still);
+    }
+
+    #[test]
+    fn a_smaller_picture_has_the_middle_of_the_points_before() {
+        let still = |width, height, reds: &[u8]| Still {
+            width,
+            height,
+            rgba: reds.iter().flat_map(|red| [*red, 7, 0, 255]).collect(),
+        };
+        let large = still(4, 2, &[10, 20, 200, 201, 30, 41, 202, 203]);
+        assert_eq!(large.smaller([2, 1]), still(2, 1, &[25, 202]));
+        assert_eq!(large.smaller([4, 2]), large);
+        // Parts that are not of one size.
+        let row = still(5, 1, &[10, 20, 30, 40, 50]);
+        assert_eq!(row.smaller([2, 1]), still(2, 1, &[15, 40]));
     }
 }

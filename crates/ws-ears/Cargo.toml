@@ -18,12 +18,15 @@ ws-sound = { workspace = true }
 ws-wire = { workspace = true }
 dlink = { git = "https://github.com/zbynekdrlik/dstack", tag = "v1.0.6" }
 dstack = { git = "https://github.com/zbynekdrlik/dstack", tag = "v1.0.6" }
+dstack-resample = { git = "https://github.com/zbynekdrlik/dstack", tag = "v1.0.6" }
 fs4 = "1.1"
 hound = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
+wstack-listen = { workspace = true, features = ["encode"] }
 
 [dev-dependencies]
+opus = "0.4"
 toml = { workspace = true }
 
 [lints]

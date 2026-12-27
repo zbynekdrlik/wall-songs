@@ -4,15 +4,17 @@
 //! own because it has to go on when the service ends.
 //!
 //! `wall-songs-ears` listens to the band. It is a program of its own because the Dante network
-//! lets in programs by their whole path, and that of the service changes with every version. Only
-//! values cross over, never the sound. Every message is one datagram to the loopback address, at the number of the service's page.
-//! Nobody waits: a message that nobody reads is gone, and the next one says everything again.
+//! lets in programs by their whole path, and that of the service changes with every version. Values
+//! cross over, and the sound of the hall only while a page listens to it ([`hall`]). Every message is
+//! one datagram to the loopback address, at the number of the service's page. Nobody waits: a
+//! message that nobody reads is gone, and the next one says everything again.
 //!
-//! The other way there are only files: `[sound]` of `config.toml`, whether wall-songs is on
+//! The other way there is only that wish, and files: `[sound]` of `config.toml`, whether wall-songs is on
 //! ([`power`]) and until when the real sound of the songs is recorded ([`recording`]).
 
 pub mod clock;
 pub mod file;
+pub mod hall;
 mod message;
 pub mod power;
 pub mod program;
