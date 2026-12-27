@@ -28,6 +28,8 @@ wall-songs finds the songs of the next event in AbleSet by itself, and shows a s
 - `GET /api/status` before and after: no late and no dropped picture.
 - The recordings stay out of the repository. The tools for them are on dev1, in `~/.claude/work-products/wall-songs-event/compare`.
 
+- Is there a recording with the singers? Then `Časovať texty podľa spevu` on the timeline of the song sets the texts to where they are sung, and nobody places notes for it by hand ([`words.md`](words.md)). Look at those that it marks as unsure.
+
 ## 4. The owner's approval
 
 A preview is one short video with the sound of the song: its loudest and its quietest part, Arena above and wall-songs below. It is sent as a link, with one question: is it good like this. What the owner says goes on the ticket; the ticket is closed with the approval.

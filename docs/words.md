@@ -22,6 +22,8 @@ The numbers in `model.safetensors` may be halves (`F16`) as well, which is half 
 
 A text begins a quarter of a second before its first word. What was not heard well stays where it was and is marked for a person.
 
+The phrase of a text that was heard well also gets the time of each of its words (`sung`), and [motions can go with them](songs.md#with-the-singing). A phrase that is sung several times has one set of times: the one in the middle of those that were heard well.
+
 Tried with 16 public songs with real singing in four languages (855 lines, 27.12.2026): the first word of a line was at most 0.2 s wrong in 96 % and 0.3 s in 97 %, and any word at most 0.1 s in 89 %. Among the nine tenths of the lines that it was sure of, the first word was within 0.3 s in 99.3 %.
 
 It cannot know that somebody sings the same line again when the timeline has it only once: half of such lines were found at the wrong one of the two, and it was sure of them. So each repetition needs its own text on the timeline.
