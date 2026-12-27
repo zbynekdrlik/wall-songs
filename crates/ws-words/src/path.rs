@@ -1,12 +1,20 @@
 //! The likeliest way of letters through what the network said.
 
+use crate::{STEP, sound::RATE};
 use std::ops::Range;
+
+/// What a second costs, as a logarithm like all that the network says. With 1 there were still
+/// texts of the band with words torn apart, with 3 none; sixteen public songs with notes that were
+/// up to three seconds wrong were timed as well as without it.
+const SECOND: f32 = 3.0;
 
 /// A letter that must be passed, and the steps in which it may be.
 #[derive(Debug, Clone)]
 pub struct Token {
     pub letter: usize,
     pub steps: Range<usize>,
+    /// From this step on it costs to wait for it.
+    pub since: usize,
 }
 
 /// The steps in which each token is heard, when all come one after another. In every step there is
@@ -23,6 +31,11 @@ pub fn through(
     let token = |station: usize| (station % 2 == 1).then(|| &tokens[station / 2]);
     let letter = |station| token(station).map_or(blank, |token| token.letter);
     let is_open = |station, step| token(station).is_none_or(|token| token.steps.contains(&step));
+    // At a blank it is the token after it that is waited for.
+    let cost = |station: usize, step| match tokens.get(station / 2) {
+        Some(token) if token.since <= step => SECOND * STEP as f32 / RATE as f32,
+        _ => 0.0,
+    };
     // Whether the blank before a token may be left out.
     let can_skip = |station: usize| {
         let before = station.checked_sub(2).filter(|_| station % 2 == 1);
@@ -50,7 +63,7 @@ pub fn through(
             let (before, back) = ways
                 .max_by(|a, b| a.0.total_cmp(&b.0))
                 .expect("there are at least two");
-            (before + said[letter(station)], back)
+            (before + said[letter(station)] - cost(station, step), back)
         };
         let next: Vec<(f32, u8)> = (0..count).map(to).collect();
         came.extend(next.iter().map(|(_, back)| *back));
@@ -91,6 +104,7 @@ mod tests {
         let token = |letter: &usize| Token {
             letter: *letter,
             steps: 0..usize::MAX,
+            since: usize::MAX,
         };
         letters.iter().map(token).collect()
     }

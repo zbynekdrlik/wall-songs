@@ -65,24 +65,40 @@ impl Alphabet {
         let gap = Token {
             letter: self.gap,
             steps: 0..usize::MAX,
+            since: 0,
         };
         let mut tokens = vec![gap.clone()];
         // For each line its words, each as the places of its letters among the tokens.
         let mut places = Vec::new();
+        // Silence costs nothing by itself. So a short word would go wherever something sounds a
+        // little like it, seconds away from the others, and a line that is sung twice to either
+        // of the two. That is why every second costs, from the one at which a line is expected or
+        // begins to its last word.
         for line in lines {
+            let due = step(line.due);
+            let begin = tokens.len();
+            tokens[begin - 1].since = due;
             let mut words = Vec::new();
             for word in &line.words {
                 let first = tokens.len();
                 tokens.extend(self.spell(word).into_iter().map(|letter| Token {
                     letter,
                     steps: step(line.from)..step(line.to),
+                    since: 0,
                 }));
                 words.push(first..tokens.len());
                 if tokens.len() > first {
                     tokens.push(gap.clone());
                 }
             }
+            if let Some(first) = tokens.get_mut(begin) {
+                first.since = due;
+            }
             places.push(words);
+        }
+        // After the last word nothing is waited for.
+        if let Some(last) = tokens.last_mut() {
+            last.since = usize::MAX;
         }
         let ways = through(said, wide, self.blank, &tokens)?;
         // The best moment of a letter says how much it was heard.
