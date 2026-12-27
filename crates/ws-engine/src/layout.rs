@@ -447,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn accents_and_tails_do_not_move_the_line_of_a_text() {
+    fn a_text_stands_in_the_middle_by_the_letters_that_it_has() {
         let fonts = Fonts::built_in();
         let shoulders = fonts.find("Big Shoulders", 700.0).unwrap();
         let near = |got: f32, expected: f32| {
@@ -459,17 +459,24 @@ mod tests {
             for text in ["HEJ", "ŽEŇ", "ÁNO,ŽE", "Q,"] {
                 near(line(text), 50.0 - 46.0);
             }
-            // Small letters: from the top of a d to the bottom of a p.
-            let both = laid_in(&face, "dp", 0.4);
-            let [_, bottom, _, top] = ink(&both);
-            assert!((bottom + top - 100.0).abs() < 0.5, "{bottom} {top}");
-            for text in ["mena", "Žena", "ďakujem", "gy"] {
-                near(line(text), lines(&both)[0]);
+            // Small letters: from the highest one to the lowest one that is there.
+            for text in ["dp", "mena", "gy", "dena", "dena\nmena", "dena\npod"] {
+                let [_, bottom, _, top] = ink(&laid_in(&face, text, 0.4));
+                assert!((bottom + top - 100.0).abs() < 0.5, "{text}: {bottom} {top}");
             }
-            // The same with two rows.
+            // An accent on a capital is higher than a d, and a comma is no letter.
+            for text in ["Žena", "Žena,", "dena,"] {
+                near(line(text), line("dena"));
+            }
+            near(line("Žpena"), line("dpena"));
+            // The same with two rows. What the inner sides of them have does not count.
             for text in ["ŽEŇ\nHEJ", "HEJ\nQ,"] {
                 let lines = lines(&laid_in(&face, text, 0.4));
                 near(lines[0] + 92.0 + lines[1], 100.0);
+            }
+            for text in ["dpena,\nŽena", "dena\ndena", "mdena\nŽena,"] {
+                let lines = lines(&laid_in(&face, text, 0.4));
+                near((lines[0] + lines[1]) / 2.0, line("dena"));
             }
         }
     }
