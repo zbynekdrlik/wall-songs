@@ -459,17 +459,18 @@ mod tests {
             for text in ["HEJ", "ŽEŇ", "ÁNO,ŽE", "Q,"] {
                 near(line(text), 50.0 - 46.0);
             }
-            // Small letters: from the highest one to the lowest one that is there. A g goes a
-            // little deeper than a p, which is the lowest that counts.
-            for text in ["dp", "mena", "gy", "dena", "dena\nmena", "dena\npod"] {
+            // Small letters: from the highest one to the lowest one that is there.
+            for text in ["dp", "mena", "dena", "dena\nmena", "dena\npod"] {
                 let [_, bottom, _, top] = ink(&laid_in(&face, text, 0.4));
-                assert!((bottom + top - 100.0).abs() < 1.0, "{text}: {bottom} {top}");
+                assert!((bottom + top - 100.0).abs() < 0.5, "{text}: {bottom} {top}");
             }
             // An accent on a capital is higher than a d, and a comma is no letter.
             for text in ["Žena", "Žena,", "dena,"] {
                 near(line(text), line("dena"));
             }
             near(line("Žpena"), line("dpena"));
+            // Nothing that goes deeper than a p counts more than a p.
+            near(line("dgyq"), line("dp"));
             // The same with two rows. What the inner sides of them have does not count.
             for text in ["ŽEŇ\nHEJ", "HEJ\nQ,"] {
                 let lines = lines(&laid_in(&face, text, 0.4));
