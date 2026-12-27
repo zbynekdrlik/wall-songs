@@ -9,6 +9,11 @@ use std::io::Cursor;
 /// would come back as tones that were never played.
 const HIGHEST: f64 = 20_000.0;
 
+/// A sample as a WAV file of 16 bits has it.
+pub(crate) fn sample(value: f32) -> i16 {
+    (value.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16
+}
+
 /// Left and right, [`Excerpt::RATE`] times a second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Excerpt(Vec<[f32; 2]>);
@@ -54,6 +59,10 @@ impl Excerpt {
         Ok(Excerpt(frames))
     }
 
+    pub(crate) fn frames(&self) -> &[[f32; 2]] {
+        &self.0
+    }
+
     pub fn seconds(&self) -> f64 {
         self.0.len() as f64 / f64::from(Excerpt::RATE)
     }
@@ -79,9 +88,8 @@ impl Excerpt {
         };
         let mut file = Cursor::new(Vec::new());
         let written = WavWriter::new(&mut file, spec).and_then(|mut wav| {
-            for sample in self.first(seconds).as_flattened() {
-                let sample = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round();
-                wav.write_sample(sample as i16)?;
+            for one in self.first(seconds).as_flattened() {
+                wav.write_sample(sample(*one))?;
             }
             wav.finalize()
         });

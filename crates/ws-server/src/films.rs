@@ -220,7 +220,10 @@ pub fn start(folders: Vec<PathBuf>, films: Films) -> std::io::Result<Running> {
                 let took_ms = start.elapsed().as_millis();
                 info!(count, took_ms, "the backgrounds were looked at");
             }
-            std::thread::park_timeout(LOOK);
+            // Whoever stops it wakes it only once, and that can have ended a pause between two files.
+            if !stop.load(Ordering::Relaxed) {
+                std::thread::park_timeout(LOOK);
+            }
         }
         Ok(())
     };
@@ -264,6 +267,23 @@ mod tests {
         }
         assert_eq!((look(true), films.loops().unseen), (None, 3));
         assert_eq!((look(false), films.loops().unseen), (Some(3), 0));
+    }
+
+    #[test]
+    fn it_ends_at_once_also_while_it_looks_at_the_files() {
+        let folder = Folder::new("films-end");
+        for name in ["a.mov", "b.mov", "c.mov"] {
+            save(&folder, name, 0xf800);
+        }
+        for _ in 0..5 {
+            let films = Films::default();
+            let running = start(vec![folder.0.clone()], films.clone()).unwrap();
+            soon(|| films.known());
+            let asked = Instant::now();
+            drop(running);
+            let took = asked.elapsed();
+            assert!(took < LOOK / 2, "it took {took:?}");
+        }
     }
 
     fn save(folder: &Folder, name: &str, colour: u16) {

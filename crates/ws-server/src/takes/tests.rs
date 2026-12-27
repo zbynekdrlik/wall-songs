@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::bench::{Bench, parse};
+use crate::recording::START;
 use crate::testing::{Folder, tone};
 
 /// Half a second a beat. The third passage of eight beats has motions of its own.
@@ -392,4 +393,197 @@ fn the_same_place_is_read_once() {
     };
     assert!(unwanted(12.0).is_none());
     assert!(Arc::ptr_eq(&other, &unwanted(4.0).unwrap().piece));
+}
+
+/// From the second second of the recording to the seventeenth: beats 0 to 30.
+const PLAYED: &str = "\
+2026-12-22T18:00:02.2Z at 900 0.4 120
+2026-12-22T18:00:04Z 14 0 100  # main 1
+2026-12-22T18:00:10Z 14 1 100  # main 2
+2026-12-22T18:00:17.6Z at -
+";
+
+fn steps_of(course: &api::Course) -> (Vec<api::Step>, Vec<api::Step>) {
+    (course.main.clone(), course.second.clone())
+}
+
+#[test]
+fn the_course_of_a_song_is_that_of_the_newest_recording_with_its_wave() {
+    let site = Site::new("course");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    site.record("22T18-00-00.000000", 20);
+    let heard = || site.bench.takes().course(&site.song());
+    let first = heard().unwrap();
+    assert_eq!(first.zero, micros(at(2.0)));
+    assert_eq!((first.bpm, first.from, first.to), (120.0, 0.4, 30.0));
+    let main = vec![(4.0, 1), (16.0, 2)];
+    assert_eq!(steps_of(&first.course), (main.clone(), vec![]));
+    // From 2.2 to 17 seconds; each second is as loud as no other, and the last one is the loudest.
+    assert_eq!(first.wave.len(), WAVE);
+    assert_eq!(first.wave[WAVE - 1], 255);
+    let least = f64::from(loud(2)) / f64::from(loud(16)) * 255.0;
+    assert_eq!(first.wave[0], least as u8);
+    assert!(first.wave.is_sorted());
+    assert_eq!(heard().unwrap(), first, "it is kept");
+
+    // It is played again without a recording: that has no sound, so the old one stays.
+    let later = PLAYED.replace("12-22T", "12-23T").replace("14 0 ", "9 0 ");
+    site.folder.write("logs/notes.2026-12-23.txt", &later);
+    assert_eq!(heard().unwrap(), first);
+    // And with one, of a hall in which nothing is heard.
+    site.sound("23T18-00-00.000000Z.wav", &[0.0; 20 * 48_000]);
+    let newest = heard().unwrap();
+    assert_eq!(steps_of(&newest.course), (vec![(16.0, 2)], vec![(4.0, 1)]));
+    assert!(newest.wave.is_empty());
+}
+
+#[test]
+fn a_whole_song_is_heard_once_for_all_its_places() {
+    let site = Site::new("playback");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    site.record("22T18-00-00.000000", 20);
+    let (song, takes) = (site.song(), site.bench.takes());
+    let zero = micros(at(2.0));
+    let playback = |part| takes.playback(&song, zero, part);
+    let first = playback((4.0, 3.0)).unwrap();
+    assert_eq!((first.bpm, first.to), (120.0, 30.0));
+    assert_eq!(steps(&first.course).main, [(4.0, 1), (16.0, 2)]);
+    // Beat 0 was two seconds after the start of the recording.
+    let file = "recordings/2026-12-22T18-00-00.000000Z.motions.wav";
+    let whole = Recorded::read(&site.folder.0.join(file)).unwrap();
+    for seconds in [0.0, 2.9, 3.1, 7.7, 14.9] {
+        let [now, before] = first.sounds(seconds).unwrap();
+        assert_eq!(now, whole.at(2.0 + seconds), "at {seconds}");
+        assert_eq!(before, whole.at(2.0 + seconds - SHUTTER));
+    }
+    let quiet = first.sounds(17.0).unwrap()[0].low;
+    assert!(quiet < 0.01, "after its end it is quiet: {quiet}");
+
+    // The same time up to the last beat, and behind it when there is nothing new.
+    for part in [(24.0, 3.0), (24.0, 3.1), (90.0, 1.0)] {
+        assert!(Arc::ptr_eq(&first, &playback(part).unwrap()), "{part:?}");
+    }
+    let other = takes.playback(&song, zero + 1, (0.0, 1.0));
+    assert_eq!(other.err(), Some(Lack::Song));
+    // The song goes on: what is behind the end so far is heard as soon as somebody wants it.
+    let longer = PLAYED.replace("18:00:17.6Z", "18:00:19.6Z");
+    site.folder.write("logs/notes.2026-12-22.txt", &longer);
+    let known = playback((4.0, 3.0)).unwrap();
+    assert_eq!(known.to, 30.0, "as long as that is enough");
+    assert_eq!(playback((28.5, 0.5)).unwrap().to, 30.0);
+    assert_eq!(playback((0.5, 15.0)).unwrap().to, 34.0, "half a beat more");
+    // Another song is not this one, even if it was played at the same time.
+    let another = Song {
+        number: 901,
+        ..song.clone()
+    };
+    let another = takes.playback(&another, zero, (4.0, 3.0));
+    assert_eq!(another.err(), Some(Lack::Song));
+}
+
+#[test]
+fn a_song_without_a_recording_has_its_course_and_no_sound() {
+    let site = Site::new("playback-notes");
+    site.note("0 at 900 0 120\n5 14 0 100\n20 at -");
+    let song = site.song();
+    let takes = site.bench.takes();
+    let zero = takes.course(&song).unwrap().zero;
+    let playback = takes.playback(&song, zero, (0.0, 1.0)).unwrap();
+    assert_eq!(steps(&playback.course).main, [(10.0, 1)]);
+    assert!(playback.sounds(5.0).is_none());
+}
+
+impl Site {
+    /// The only notes there are: lines `SECONDS WHAT`, from an hour ago on.
+    fn note(&self, lines: &str) {
+        self.note_before(time::Duration::HOUR, lines);
+    }
+
+    fn note_before(&self, before: time::Duration, lines: &str) {
+        let now = time::OffsetDateTime::now_utc() - before;
+        let line = |line: &str| {
+            let Some((seconds, what)) = line.split_once(' ').filter(|_| line != START) else {
+                return format!("{line}\n");
+            };
+            let at = now + time::Duration::seconds(seconds.parse().unwrap());
+            let at = at.format(&time::format_description::well_known::Rfc3339);
+            format!("{} {what}\n", at.unwrap())
+        };
+        let lines: String = lines.lines().map(line).collect();
+        // Those of the other tests are of a day that is not long ago, or that will be.
+        self.folder.write("logs/notes.2026-12-22.txt", "");
+        let file = format!("logs/notes.{}.txt", now.date());
+        self.folder.write(&file, &lines);
+    }
+}
+
+#[test]
+fn without_a_recording_the_notes_alone_tell_the_course() {
+    let site = Site::new("course-notes");
+    site.note("");
+    assert_eq!(site.bench.takes().course(&site.song()), None);
+    site.note("0 at 900 0 120\n5 14 0 100\n20 at -");
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(steps_of(&heard.course), (vec![(10.0, 1)], vec![]));
+    assert!(heard.wave.is_empty());
+    let sound = site.bench.takes().heard(&site.song(), heard.zero);
+    assert_eq!(sound.err(), Some(Lack::Song));
+}
+
+#[test]
+fn the_notes_of_a_month_are_looked_through() {
+    let before = |days| {
+        let site = Site::new(&format!("course-{days}"));
+        site.note_before(
+            time::Duration::days(days),
+            "0 at 900 0 120\n5 14 0 100\n20 at -",
+        );
+        site.bench.takes().course(&site.song()).is_some()
+    };
+    assert_eq!([before(28), before(32)], [true, false]);
+}
+
+#[test]
+fn a_song_that_wall_songs_did_not_see_end_is_as_long_as_what_it_heard() {
+    let site = Site::new("course-cut");
+    // It was off when the song ended, and half an hour later AbleSet does not play.
+    site.note("0 at 900 0 120\n2 14 0 100\n8 14 1 100\n# start\n1800 at -");
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(heard.to.round(), 16.0);
+    assert_eq!(steps_of(&heard.course).0, [(4.0, 1), (16.0, 2)]);
+}
+
+#[test]
+fn a_piece_of_a_song_does_not_take_the_place_of_the_whole() {
+    let site = Site::new("course-piece");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    site.record("22T18-00-00.000000", 20);
+    // The next day the band tries only beats 14 to 22, and the second track.
+    let piece = "2026-12-23T18:00:02Z at 900 14 120\n2026-12-23T18:00:03Z 9 0 100\n\
+                 2026-12-23T18:00:06.6Z at -\n";
+    site.folder.write("logs/notes.2026-12-23.txt", piece);
+    site.record("23T18-00-00.000000", 10);
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!((heard.zero, heard.to), (micros(at(2.0)), 30.0));
+    let main = vec![(4.0, 1), (16.0, 2)];
+    assert_eq!(steps_of(&heard.course), (main, vec![]));
+}
+
+#[test]
+fn a_song_is_heard_from_its_beginning_to_its_end() {
+    let site = Site::new("heard");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    site.record("22T18-00-00.000000", 20);
+    let zero = micros(at(2.0));
+    let heard = |zero| site.bench.takes().heard(&site.song(), zero);
+    let whole = heard(zero).ok().unwrap();
+    let wav = left(&whole.bytes(0..whole.size()).unwrap());
+    // From 2.2 to 17 seconds.
+    assert!(wav.len().abs_diff(710_400) <= 1, "{}", wav.len());
+    for second in 3..17 {
+        let sample = wav[((second as f64 + 0.5 - 2.2) * 48_000.0) as usize];
+        assert!((sample - loud(second)).abs() < 1e-3, "{second}: {sample}");
+    }
+    // It is played again: the page asks for a time that is not the newest any more.
+    assert_eq!(heard(zero + 1).err(), Some(Lack::Song));
 }

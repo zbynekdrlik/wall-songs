@@ -222,10 +222,19 @@ test("every song fits into the size of the wall", async ({ page, idle }) => {
   expect(idle.read("themes/event.toml")).toContain("[wall]\nwidth = 2560\nheight = 380");
   expect([idle.read("songs/900.toml"), idle.read("songs/901.toml")]).toEqual([PLAIN, OWN]);
 
-  // The film of a song has the same frame, and a change made elsewhere is on this page as well.
+  // The film of a song is only what the wall shows. The whole picture has the same frame.
   await page.goto(`${idle.url}/prepare/900`);
+  const film = page.getByTestId("film");
+  const size = () => film.evaluate((film: HTMLCanvasElement) => [film.width, film.height]);
+  await expect.poll(size).toEqual([960, 142]);
+  await expect(page.getByTestId("led")).toHaveCount(0);
+  await page.getByTestId("full").click();
+  await expect.poll(size).toEqual([480, 270]);
   await expect(page.getByTestId("led")).toHaveCount(1);
   is(await frame("film"));
+  await page.getByRole("button", { name: "Len to, čo je na stene" }).click();
+  await expect.poll(size).toEqual([960, 142]);
+  // A change made elsewhere is on this page as well.
   await page.goto(`${idle.url}/prepare/style`);
   await expect(height).toHaveValue("380");
   expect(heard).toEqual([]);

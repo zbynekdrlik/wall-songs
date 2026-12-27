@@ -1,11 +1,13 @@
 //! The pages for preparation in the browser: what they ask the service, the film on the canvas,
 //! and the warning before something that is not saved is lost.
 
+mod course;
 mod sound;
+mod stretch;
 pub mod style;
 mod view;
 
-use super::{TRY_AGAIN, turn_on, turned_on};
+use super::{TRY_AGAIN, sleep, turn_on, turned_on};
 use crate::Asked;
 use crate::prepare::film::Sheet;
 use crate::prepare::ideas::{self, Offer};
@@ -22,8 +24,8 @@ use view::songs::SongsPage;
 use view::{Act, Desk, SongPage};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, ImageBitmap,
-    RequestInit, Response,
+    AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, HtmlCanvasElement,
+    ImageBitmap, RequestInit, Response,
 };
 use ws_api::prepare::ideas::{Ideas, SILENT};
 use ws_api::prepare::takes::{LACK, Lack};
@@ -116,6 +118,7 @@ pub fn song(number: u16) {
                 Spot::Phrase(track, phrase) => work.restore(track, phrase),
                 Spot::Backgrounds => work.restore_backgrounds(),
                 Spot::Look => work.restore_look(),
+                Spot::Course => work.restore_course(),
             });
             desk.settle();
         }
@@ -133,6 +136,9 @@ pub fn song(number: u16) {
         let film = StoredValue::new_local(None::<ImageBitmap>);
         follow(desk, number, film);
         sound::play(desk, number);
+        course::follow(desk, number);
+        course::play(desk);
+        stretch::follow(desk, number);
         gallery(desk);
         Effect::new(move |_| draw(desk, film));
         view! { <SongPage number=number desk=desk act=act leave=leave/> }
@@ -164,7 +170,7 @@ fn guard(
     (sure, leave)
 }
 
-/// Asks for the loops once somebody works on the backgrounds, and again until each of them has a
+/// Asks for the loops once somebody sees the backgrounds, and again until each of them has a
 /// picture.
 fn gallery(desk: Desk) {
     let asking = StoredValue::new(false);
@@ -174,11 +180,9 @@ fn gallery(desk: Desk) {
             let all = |loops: &Loops| loops.unseen == 0 && !loops.files.is_empty();
             loops.as_ref().is_some_and(all)
         };
-        let is_there = move || desk.side.get_untracked() == Side::Backgrounds;
-        if desk.side.get() != Side::Backgrounds
-            || asking.get_value()
-            || desk.loops.with_untracked(done)
-        {
+        let shows = |side: &Side| matches!(side, Side::Backgrounds | Side::Course);
+        let is_there = move || desk.side.with_untracked(shows);
+        if !desk.side.with(shows) || asking.get_value() || desk.loops.with_untracked(done) {
             return;
         }
         asking.set_value(true);
@@ -256,6 +260,7 @@ fn show(desk: Desk, number: u16, work: Work) {
     // With other words a phrase is not the one of the recording any more.
     sound::find(desk.sound, number, work.is_before());
     desk.motion.set(None);
+    desk.line.step.set(None);
     desk.trouble.set(None);
     desk.drafts.forget();
     desk.work.set(Some(work));
@@ -353,9 +358,15 @@ fn follow(desk: Desk, number: u16, film: StoredValue<Option<ImageBitmap>, LocalS
                 Side::Texts | Side::Look => {
                     let mut question = work.question(place, desk.behind.get())?;
                     question.take = desk.sound.take(&question);
+                    question.whole = desk.full.get();
                     Subject::Phrase(question.into())
                 }
-                Side::Backgrounds => Subject::Behind(number, work.alone(number)?),
+                Side::Backgrounds => {
+                    let whole = desk.full.get();
+                    let alone = work.alone(number)?;
+                    Subject::Behind(number, Alone { whole, ..alone })
+                }
+                Side::Course => return None,
             })
         })
     });
@@ -611,34 +622,56 @@ fn draw(desk: Desk, film: StoredValue<Option<ImageBitmap>, LocalStorage>) {
     let (Some(canvas), sheet) = (desk.canvas.get(), desk.sheet.get()) else {
         return;
     };
-    let context = canvas.get_context("2d").ok().flatten();
-    let Some(context) = context.and_then(|c| c.dyn_into::<CanvasRenderingContext2d>().ok()) else {
-        return;
-    };
     let Some(sheet) = sheet else {
         let [width, height] = [canvas.width(), canvas.height()].map(f64::from);
-        return context.clear_rect(0.0, 0.0, width, height);
+        if let Some(context) = brush(&canvas) {
+            context.clear_rect(0.0, 0.0, width, height);
+        }
+        return;
     };
-    if (canvas.width(), canvas.height()) != (sheet.width, sheet.height) {
-        canvas.set_width(sheet.width);
-        canvas.set_height(sheet.height);
-    }
-    let (left, top) = sheet.picture(time);
-    let [left, top, width, height] = [left, top, sheet.width, sheet.height].map(f64::from);
     film.with_value(|film| {
-        let Some(film) = film else { return };
-        let drawn = context.draw_image_with_image_bitmap_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
-            film, left, top, width, height, 0.0, 0.0, width, height,
-        );
-        if let Err(e) = drawn {
-            leptos::logging::error!("the picture cannot be shown: {e:?}");
+        if let Some(film) = film {
+            paint(&canvas, &sheet, time, film);
         }
     });
 }
 
-/// Moves the time as long as the film plays.
+fn brush(canvas: &HtmlCanvasElement) -> Option<CanvasRenderingContext2d> {
+    let context = canvas.get_context("2d").ok().flatten()?;
+    context.dyn_into().ok()
+}
+
+/// Shows the picture of a second of a film.
+fn paint(canvas: &HtmlCanvasElement, sheet: &Sheet, second: f64, film: &ImageBitmap) {
+    let Some(context) = brush(canvas) else { return };
+    if (canvas.width(), canvas.height()) != (sheet.width, sheet.height) {
+        canvas.set_width(sheet.width);
+        canvas.set_height(sheet.height);
+    }
+    let (left, top) = sheet.picture(second);
+    let [left, top, width, height] = [left, top, sheet.width, sheet.height].map(f64::from);
+    let drawn = context.draw_image_with_image_bitmap_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+        film, left, top, width, height, 0.0, 0.0, width, height,
+    );
+    if let Err(e) = drawn {
+        leptos::logging::error!("the picture cannot be shown: {e:?}");
+    }
+}
+
+/// Moves the time as long as the film plays, and the line through the song.
 fn play(desk: Desk) {
-    fn step(desk: Desk, before: f64) {
+    let (whole, bpm) = (desk.whole(), desk.bpm());
+    let course = move |passed| {
+        course::step(
+            desk.line,
+            passed,
+            bpm.get_untracked(),
+            whole.get_untracked(),
+        );
+    };
+    step(desk, course, f64::MAX);
+
+    fn step(desk: Desk, course: impl Fn(f64) + Copy + 'static, before: f64) {
         request_animation_frame(move || {
             let now = window().performance().map_or(before, |clock| clock.now());
             // The browser stops this while nobody sees the page.
@@ -650,24 +683,10 @@ fn play(desk: Desk) {
                 desk.time
                     .update(|time| *time = sheet.again(by_sound.unwrap_or(*time + passed)));
             }
-            step(desk, now);
+            course(passed);
+            step(desk, course, now);
         });
     }
-    step(desk, f64::MAX);
-}
-
-async fn sleep(time: Duration) {
-    let time = i32::try_from(time.as_millis()).unwrap_or(i32::MAX);
-    let promise = js_sys::Promise::new(&mut |done, _| {
-        // Without a timer it goes on at once, which is still right.
-        if window()
-            .set_timeout_with_callback_and_timeout_and_arguments_0(&done, time)
-            .is_err()
-        {
-            let _ = done.call0(&JsValue::NULL);
-        }
-    });
-    let _ = JsFuture::from(promise).await;
 }
 
 async fn ask<T: Serialize>(

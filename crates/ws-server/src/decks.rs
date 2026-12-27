@@ -29,6 +29,11 @@ impl Decks {
         Ok(Decks(decks))
     }
 
+    /// One deck with this song, which has the same number.
+    pub fn only(song: u16) -> Decks {
+        Decks(BTreeMap::from([(song, song)]))
+    }
+
     /// Every deck with its song.
     pub fn iter(&self) -> impl Iterator<Item = (u16, u16)> {
         self.0.iter().map(|(deck, song)| (*deck, *song))

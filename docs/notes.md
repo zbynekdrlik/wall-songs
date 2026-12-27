@@ -31,6 +31,7 @@ When a number is left out in Arena, its decks go on without a gap and every song
 - The note of a song shows nothing yet: the picture is empty until its first phrase. The same song again changes nothing.
 - A phrase starts at the moment its note arrived. The same phrase again starts from its beginning.
 - A phrase stays until the next one of its track, or as long as its `beats` say. When both tracks stand in the same place, a phrase also sends away the one of the other track.
+- A song with a [course](songs.md#the-course-of-a-song) is led by its place in AbleSet, and the notes of what is in the course do nothing. They lead it again whenever AbleSet does not say where it is.
 - A phrase that the song does not have empties its own track, as an empty column does in Arena.
 - A released key changes nothing.
 - A song without a file, or with a file that has no phrases, has its text from Presenter (below). When Presenter does not have it either, the picture is empty and the page says why.
@@ -78,6 +79,8 @@ What counts, from the strongest: the choice on the page `/live` for this song, t
 - `Vypnúť text` sends the text away. After `zapnúť` the next phrase or slide is on, not the one that is running; a tap on a line turns the text on too.
 - `Čierny obraz` is an opaque black picture. It covers what is under the texts.
 - The six types, for this song or for all. What was chosen last counts.
+- The picture above it is what wall-songs sends, texts over the background, in the cut of the LED wall. Up to twelve pictures a second come, fewer on a slow line. It is there also while the wall shows Resolume, and says so; the picture of Resolume itself is not seen here.
+- `Počúvať sálu` plays the sound of the hall in the browser, only on the address with HTTPS ([`sound.md`](sound.md#listening-from-anywhere)).
 
 A tap goes the same way as a note: it is recorded and can be played again. When the page is closed, the wall goes on.
 
@@ -103,7 +106,7 @@ Notes and sound start together: second 0 of the WAV is second 0 of the notes, fo
 
 `tap` before a line is the same thing done on the page of the operator: `tap main 3`, `tap second 2`, `tap text 163 Radujme sa!`. The other taps are `tap source presenter`, `tap source notes`, `tap off`, `tap on`, `tap black on`, `tap black off`, `tap type all Silno` and `tap type 163 Silno`; `-` instead of the type takes the choice back.
 
-`at` is the place in the song, from which it goes on until the next such line; `at -` is when AbleSet does not play. The [passages of a song](songs.md) go by it, and nothing else. The service asks AbleSet four times a second and writes a line only when it stops, jumps or changes its tempo.
+`at` is the place in the song, from which it goes on until the next such line; `at -` is when AbleSet does not play. The passages and the course [of a song](songs.md) go by it, and nothing else. The service asks AbleSet four times a second and writes a line only when it stops, jumps or changes its tempo.
 
 `text` is a slide of Presenter: the number of its song and its text up to the end of the line. `\n` starts a new line, `\\` is a `\`, and a `#` belongs to the text. Without a text the slide is empty; `text -` means that nothing is chosen in Presenter. A word instead of the number stands for a presentation that is not a song of the band. The texts of the file are prepared before it starts.
 

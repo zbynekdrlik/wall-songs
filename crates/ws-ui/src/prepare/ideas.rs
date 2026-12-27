@@ -35,6 +35,8 @@ pub fn about(work: &Work, seen: Seen, wide: bool) -> Option<About> {
             let number = work.background(seen.number).map(|one| one.number);
             About::Background(number.filter(|_| !wide))
         }
+        // An AI does not hear when something is sung.
+        Side::Course => return None,
     })
 }
 

@@ -57,6 +57,11 @@ impl Trouble {
                  popros o to AI."
                     .into()
             }
+            Trouble::Elsewhere(Spot::Course) => {
+                "Priebeh má v súbore skladby poznámky, ktoré by sa zmenou stratili, preto sa dá \
+                 zmeniť len tam. Vráť to späť a popros o to AI."
+                    .into()
+            }
             Trouble::Unheard(why) => lack(*why).into(),
             Trouble::Silent(_) => silent(self),
             Trouble::Refused(why) => format!("Takto to nejde: {why}"),
@@ -110,6 +115,30 @@ pub fn beats(value: f64) -> String {
         _ => "dôb",
     };
     format!("{text} {name}")
+}
+
+/// Who says when the texts or the backgrounds begin, by their name.
+pub fn led(name: &str, by_the_course: bool, by_slides: bool) -> String {
+    let other = match by_slides {
+        true => "slajdov z Presentera",
+        false => "nôt z Abletonu",
+    };
+    if by_the_course {
+        format!(
+            "{name} idú podľa tejto osi, podľa miesta skladby v AbleSete. Keď AbleSet neodpovedá, \
+             idú podľa {other}."
+        )
+    } else {
+        format!("{name} idú podľa {other}. Prvou zmenou tu prejdú na túto os.")
+    }
+}
+
+/// The way back from the course.
+pub fn back(to_slides: bool) -> &'static str {
+    match to_slides {
+        true => "Vrátiť na slajdy",
+        false => "Vrátiť na noty",
+    }
 }
 
 /// A time of the film.
@@ -237,6 +266,20 @@ mod tests {
     }
 
     #[test]
+    fn it_is_said_who_leads() {
+        let own = led("Pozadia", true, false);
+        assert!(own.starts_with("Pozadia idú podľa tejto osi"));
+        assert!(own.ends_with("idú podľa nôt z Abletonu."));
+        assert!(led("Texty", true, true).ends_with("idú podľa slajdov z Presentera."));
+        assert!(led("Texty", false, false).starts_with("Texty idú podľa nôt z Abletonu."));
+        assert!(led("Texty", false, true).starts_with("Texty idú podľa slajdov z Presentera."));
+        assert_eq!(
+            [true, false].map(back),
+            ["Vrátiť na slajdy", "Vrátiť na noty"]
+        );
+    }
+
+    #[test]
     fn a_length_is_said_as_a_person_says_it() {
         let said = [1.0, 2.0, 4.0, 5.0, 16.0, 4.5, 0.25, 1.999_9, 21.0, 0.0].map(beats);
         let expected = [
@@ -348,6 +391,8 @@ mod tests {
         assert!(elsewhere.contains("na pozadiach"), "{elsewhere}");
         let elsewhere = Trouble::Elsewhere(Spot::Look).text();
         assert!(elsewhere.contains("na vzhľade"), "{elsewhere}");
+        let elsewhere = Trouble::Elsewhere(Spot::Course).text();
+        assert!(elsewhere.starts_with("Priebeh má"), "{elsewhere}");
         let unheard = Trouble::Unheard(Lack::End);
         assert_eq!(unheard.text(), lack(Lack::End));
         let refused = Trouble::Refused("the text is empty".into());

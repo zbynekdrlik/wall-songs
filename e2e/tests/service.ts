@@ -87,6 +87,28 @@ export class Service {
     };
   }
 
+  /** The same with the sound of the hall, silence here: a packet of 20 ms at a time, and only for
+   * three seconds after the service has asked for it. */
+  hall(connected: () => boolean) {
+    const socket = createSocket("udp4");
+    let asked = -Infinity;
+    const isAsked = () => Date.now() - asked < 3_000;
+    socket.on("message", (wish) => {
+      if (wish.toString() === "hall") asked = Date.now();
+    });
+    const send = (what: string | Buffer) => socket.send(what, this.port, "127.0.0.1");
+    const timer = setInterval(() => {
+      const tape = { connected: connected() };
+      send(JSON.stringify({ version: 1, state: "hearing", device: "wall", tape }));
+      if (isAsked()) send(Buffer.from([0, 0xfc, 0xff, 0xfe]));
+    }, 20);
+    const stop = () => {
+      clearInterval(timer);
+      socket.close();
+    };
+    return { isAsked, stop };
+  }
+
   async stop() {
     const child = this.child;
     this.child = undefined;
@@ -112,6 +134,8 @@ export class Service {
 export class Site {
   /** The names of the setlist; those that begin with `-` are switched off. */
   setlist: string[] = [];
+  /** The passages of a song of the setlist, by its name there: each with its first beat. */
+  passages: Record<string, [string, number][]> = {};
   /** The slides of the presentations in the library of the band, by name. */
   library: Record<string, string[]> = {};
   private readonly server = createServer((question, answer) => {
@@ -137,7 +161,11 @@ export class Site {
       const entry = (name: string) => {
         const raw = name.replace(/^-/, "");
         const meta = { raw, name: raw.split("{")[0].trim() };
-        return { meta, internalMeta: { skipped: name.startsWith("-") } };
+        // The beats of the setlist go on from song to song.
+        const time = 1_000;
+        const part = ([name, beat]: [string, number]) => ({ meta: { name }, time: time + beat });
+        const children = (this.passages[name] ?? []).map(part);
+        return { meta, internalMeta: { skipped: name.startsWith("-") }, time, children };
       };
       return { songs: this.setlist.map(entry) };
     }

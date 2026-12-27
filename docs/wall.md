@@ -60,7 +60,7 @@ Look at the bridge PC first: which program is in front there. Any window in fron
 | wall-songs | 0 to 1 | 12 to 14 |
 
 - The library makes no difference, neither does the start of a program on the songs PC.
-- `fps = 30` in `config.toml` makes it about as even as with Resolume songs, for letters that move in half as many steps. It is not worth it while the remedy is on the bridge PC.
+- `fps = 30` in `config.toml` gives nothing that anybody could see, for letters that move in half as many steps. Since version 1.0.1 of wall-bridge evens out the late pictures, the wall is alike at both rates: 1.3 pictures out of step in 10 seconds at 60 a second and 1.2 at 30, 0.5 with nothing from the songs PC (26.12.2026, twelve rows with songs, zbynekdrlik/songplayer#272).
 - The backgrounds go out without alpha (`RGBX`), as those of Resolume do; a receiver has less to unpack.
 
 ## For programs

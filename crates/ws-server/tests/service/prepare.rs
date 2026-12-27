@@ -2,6 +2,7 @@
 
 use super::*;
 use ws_api::Readiness;
+use ws_api::prepare::course::{Course, Known};
 use ws_api::prepare::takes::{LACK, Lack, Take, Takes};
 use ws_api::prepare::{
     Change, Draft, ELSEWHERE, EventStyle, Kind, Looked, Poster, Posters, Question, Song, Songs,
@@ -29,13 +30,13 @@ text = "Veseľme sa!"
 beats = 4
 "#;
 
-struct Answer {
-    head: String,
-    body: Vec<u8>,
+pub struct Answer {
+    pub head: String,
+    pub body: Vec<u8>,
 }
 
 impl Answer {
-    fn is(&self, code: u16) -> bool {
+    pub fn is(&self, code: u16) -> bool {
         self.head.starts_with(&format!("http/1.1 {code} "))
     }
 
@@ -63,14 +64,19 @@ fn ask(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> A
     ask_for(service, method, &path, kind, body)
 }
 
-/// One question. The body is sent as it is, also when it is no JSON.
 fn ask_for(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
+    let path = format!("/api/prepare{path}");
+    ask_at(service, method, &path, kind, body)
+}
+
+/// One question. The body is sent as it is, also when it is no JSON.
+pub fn ask_at(service: &Service, method: &str, path: &str, kind: &str, body: &str) -> Answer {
     let mut connection = TcpStream::connect(("127.0.0.1", service.port)).unwrap();
     connection.set_read_timeout(Some(PATIENCE)).unwrap();
     let length = body.len();
     write!(
         connection,
-        "{method} /api/prepare{path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+        "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
          Content-Type: {kind}\r\nContent-Length: {length}\r\n\r\n{body}"
     )
     .unwrap();
@@ -111,6 +117,7 @@ fn beats(version: &str, beats: f64) -> Draft {
         before: false,
         changes: vec![change],
         backgrounds: None,
+        course: None,
         look: None,
         seen: None,
     }
@@ -124,6 +131,7 @@ fn question(draft: Draft) -> Question {
         number: 1,
         behind: Vec::new(),
         take: None,
+        whole: false,
     }
 }
 
@@ -185,6 +193,7 @@ fn a_song_is_changed_by_hand_and_everything_else_stays() {
         before: true,
         changes: vec![],
         backgrounds: None,
+        course: None,
         look: None,
         seen: None,
     };
@@ -217,10 +226,10 @@ fn a_film_is_one_picture_with_the_whole_phrase() {
         film::HEIGHT,
         film::RATE,
     ];
-    assert_eq!(facts.map(|name| first.fact(name)), [13, 13, 480, 270, 25]);
+    assert_eq!(facts.map(|name| first.fact(name)), [13, 3, 480, 270, 25]);
     let longer = film(beats(&song.version, 1.5));
     let facts = [film::COUNT, film::COLUMNS];
-    assert_eq!(facts.map(|name| longer.fact(name)), [19, 16]);
+    assert_eq!(facts.map(|name| longer.fact(name)), [19, 4]);
     // The same phrase is the same film, and another text another one.
     let again = asked("/902/film?wait=true", beats(&song.version, 1.0));
     assert!(again.body == first.body);
@@ -372,6 +381,70 @@ fn a_film_has_the_sound_of_a_place_in_a_recording() {
 }
 
 #[test]
+fn a_song_gets_the_course_in_which_it_was_played() {
+    let root = root("course");
+    let mut service = root.start();
+    service.until(|_| true);
+    let song: Song = get(&service, "/902").read();
+    assert!(song.course.is_empty() && !song.by_slides);
+    let known = || get(&service, "/902/course").read::<Known>();
+    assert_eq!(known(), Known::default(), "it was never played");
+
+    played(&root);
+    // AbleSet was at beat 0 when the recording began.
+    let notes = "2026-12-22T18:00:00.5Z at 902 1 120\n2026-12-22T18:00:01Z 14 0 100\n\
+                 2026-12-22T18:00:05Z 14 1 100\n2026-12-22T18:00:07.6Z at -";
+    root.write("logs/notes.2026-12-22.txt", notes);
+    let heard = known().heard.unwrap();
+    assert_eq!((heard.bpm, heard.from, heard.to), (120.0, 1.0, 14.0));
+    assert_eq!(heard.course.main, [(2.0, 1), (10.0, 2)]);
+    assert!(heard.wave.contains(&255));
+
+    // A player gets all of it, or goes on from a place in it.
+    let sound = |zero: u64, range: &str| {
+        let more = format!("{JSON}{range}");
+        let path = format!("/902/heard?zero={zero}");
+        ask(&service, "GET", &path, &more, "")
+    };
+    let whole = sound(heard.zero, "");
+    assert!(whole.is(200), "{} {}", whole.head, whole.text());
+    assert!(whole.head.contains("content-type: audio/wav"));
+    let only_here = "cross-origin-resource-policy: same-origin";
+    assert!(whole.head.contains(only_here), "{}", whole.head);
+    let wav = hound::WavReader::new(&*whole.body).unwrap();
+    assert_eq!(wav.duration(), 312_000, "6.5 seconds");
+    let size = whole.body.len();
+    assert_eq!(whole.fact("content-length") as usize, size);
+    let later = sound(heard.zero, "\r\nRange: bytes=700001-");
+    assert!(later.is(206), "{}", later.head);
+    let range = format!("content-range: bytes 700001-{}/{size}", size - 1);
+    assert!(later.head.contains(&range), "{}", later.head);
+    assert!(later.body == whole.body[700_001..]);
+    let few = sound(heard.zero, "\r\nRange: bytes=44-47");
+    assert!(few.is(206) && few.body == whole.body[44..48]);
+    let behind = sound(heard.zero, "\r\nRange: bytes=9000000-");
+    assert!(behind.is(416), "{}", behind.head);
+    assert!(sound(heard.zero + 1, "").is(422));
+
+    // It is taken over, a text is moved, and the file has it.
+    let course = Course {
+        main: vec![(1.5, 1), (10.0, 2)],
+        ..Course::default()
+    };
+    let draft = Draft {
+        version: song.version.clone(),
+        course: Some(course.clone()),
+        ..Draft::default()
+    };
+    let saved = ask(&service, "PUT", "/902", JSON, &json(&draft));
+    assert!(saved.is(200), "{} {}", saved.head, saved.text());
+    assert_eq!(saved.read::<Song>().course, course);
+    let file = std::fs::read_to_string(root.path.join("songs/902.toml")).unwrap();
+    let lines = "[course]\nmain = [\n    [1.5, 1], [10, 2],\n]\n";
+    assert_eq!(file, format!("{WORKED}\n{lines}"));
+}
+
+#[test]
 fn the_card_is_open_before_somebody_asks_for_a_film() {
     // Opening it holds up the picture on the wall, so it is done at once after the start. The
     // wall comes first: two cards are never opened at the same time.
@@ -441,6 +514,7 @@ fn what_is_no_change_of_a_song_is_refused() {
     }
     assert!(get(&service, "/903").is(404));
     assert!(get(&service, "/903/takes").is(404));
+    assert!(get(&service, "/903/course").is(404));
     // Songs have numbers, not paths.
     for path in ["/..%2Fconfig", "/902.toml", "/-1", "/70000"] {
         assert!(get(&service, path).is(400), "{path}");

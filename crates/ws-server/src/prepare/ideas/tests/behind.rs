@@ -49,6 +49,7 @@ fn lit(what: What, over: Over, strength: f32) -> Lit {
         what,
         over,
         strength,
+        pulse: 0.0,
     }
 }
 

@@ -325,6 +325,21 @@ pub struct Sound {
     pub recording: Option<Recording>,
 }
 
+impl Sound {
+    /// Why nobody can listen to the hall in a page now, in the words of the operator.
+    pub fn no_hall(&self) -> Option<&'static str> {
+        match (self.state, &self.recording) {
+            (SoundState::Hearing | SoundState::Unconnected, Some(hall)) => {
+                (!hall.connected).then_some("v Dante Controlleri mu nikto neposiela zvuk sály")
+            }
+            (SoundState::Hearing | SoundState::Unconnected, None) => {
+                Some("zvuk sály nie je v nastavení")
+            }
+            (state, _) => Some(state.fault().unwrap_or("wall-songs teraz nepočúva kapelu")),
+        }
+    }
+}
+
 /// The real sound of the songs goes into files, for as long as somebody wants it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Recording {
@@ -454,6 +469,32 @@ pub struct Spread {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_is_said_why_nobody_can_listen_to_the_hall() {
+        let sound = |state, connected: Option<bool>| Sound {
+            state,
+            recording: connected.map(|connected| Recording {
+                connected,
+                ..Recording::default()
+            }),
+            ..Sound::default()
+        };
+        // The drums that move the texts have nothing to do with it.
+        for state in [SoundState::Hearing, SoundState::Unconnected] {
+            assert_eq!(sound(state, Some(true)).no_hall(), None);
+            let why = sound(state, Some(false)).no_hall().unwrap();
+            assert!(why.contains("nikto neposiela zvuk sály"), "{why}");
+            let why = sound(state, None).no_hall().unwrap();
+            assert!(why.contains("nie je v nastavení"), "{why}");
+        }
+        let why = |state| sound(state, Some(true)).no_hall();
+        assert_eq!(why(SoundState::Missing), SoundState::Missing.fault());
+        let nobody = "wall-songs teraz nepočúva kapelu";
+        for state in [SoundState::Starting, SoundState::Unset, SoundState::File] {
+            assert_eq!(why(state), Some(nobody));
+        }
+    }
 
     fn status(engine: EngineState, output: OutputState) -> Status {
         Status {

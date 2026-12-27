@@ -2,6 +2,7 @@
 //! changes that a person makes by hand. A change is looked at first ([`Question`]) and saved later
 //! ([`Draft`]). All times are in beats of the song.
 
+pub mod course;
 pub mod ideas;
 mod look;
 mod loops;
@@ -10,6 +11,7 @@ pub mod takes;
 pub use loops::short;
 
 use crate::{Event, Readiness};
+use course::Course;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -21,12 +23,14 @@ pub const LETTERS: usize = 500;
 /// the [`Spot`].
 pub const ELSEWHERE: &str = "x-only-in-the-file";
 
-/// What cannot be changed on the page: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`.
+/// What cannot be changed on the page: `{"phrase":["main",3]}`, `"backgrounds"`, `"course"` or
+/// `"look"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Spot {
     Phrase(Track, u16),
     Backgrounds,
+    Course,
     Look,
 }
 
@@ -85,6 +89,14 @@ pub struct Song {
     pub motions: Vec<Motion>,
     /// In the order of the file.
     pub backgrounds: Vec<Background>,
+    #[serde(default)]
+    pub course: Course,
+    /// The slides of Presenter start its phrases where its course does not, instead of notes.
+    #[serde(default)]
+    pub by_slides: bool,
+    /// The second texts stand under the main ones. Else both take turns in one place.
+    #[serde(default)]
+    pub second_below: bool,
     pub look: OwnLook,
     /// The style of the event, which the song takes the rest from.
     pub event: Style,
@@ -110,6 +122,9 @@ pub struct Lit {
     pub over: Over,
     /// From 0 to 1.
     pub strength: f32,
+    /// How much larger a loop is at a hit of the bass drum, 0 is not at all.
+    #[serde(default)]
+    pub pulse: f32,
 }
 
 /// Where a light comes from: `"file": "Neon.mov"` or `"live": "rays"`.
@@ -145,6 +160,9 @@ pub struct Alone {
     pub loops: Vec<Lit>,
     pub bpm: f64,
     pub colours: Colours,
+    /// The whole picture, not only what the wall shows of it.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// How a light comes to what is under it.
@@ -323,6 +341,9 @@ pub struct Draft {
     /// All backgrounds of the song when one of them is different.
     #[serde(default)]
     pub backgrounds: Option<Vec<Background>>,
+    /// The whole course when it is different.
+    #[serde(default)]
+    pub course: Option<Course>,
     /// The look of the whole song when it is different.
     #[serde(default)]
     pub look: Option<OwnLook>,
@@ -334,6 +355,33 @@ pub struct Draft {
 
 /// So many pictures of songs can be asked for at a time.
 pub const POSTERS: usize = 64;
+
+/// So many pictures a stretch of a song can have, four seconds of it.
+pub const STRETCH: u32 = 100;
+
+/// The pictures of a film in a second.
+pub const RATE: u32 = 25;
+
+/// `POST …/stretch`: a song as the wall would show it from a beat on, with changes that are not
+/// saved. The answer is a film. Its course leads it; a song without one goes as it was played.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Stretch {
+    #[serde(flatten)]
+    pub draft: Draft,
+    pub beat: f64,
+    pub count: u32,
+    /// So many pictures are for a second. Fewer than usual are for a slow computer or line.
+    #[serde(default = "usual")]
+    pub rate: u32,
+    /// The time that it was played, by [`course::Heard::zero`]: the pictures go in its tempo and
+    /// with its sound. Without it the tempo is that of the file, and a drum is made up.
+    #[serde(default)]
+    pub zero: Option<u64>,
+}
+
+fn usual() -> u32 {
+    RATE
+}
 
 /// How a phrase would be with changes that are not saved: `POST …/look`, `POST …/film` and
 /// `POST …/sound`, which is what the film of the same question sounds like.
@@ -350,6 +398,9 @@ pub struct Question {
     /// place. Without it a drum is made up.
     #[serde(default)]
     pub take: Option<u64>,
+    /// The film shows the whole picture, not only what the wall shows of it.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// The answer to `POST …/look`.
@@ -502,6 +553,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_stretch_has_the_usual_pictures_unless_it_says_so() {
+        let stretch = |more: &str| {
+            let text = format!(r#"{{"version":"a1","beat":4.5,"count":3{more}}}"#);
+            serde_json::from_str::<Stretch>(&text).unwrap()
+        };
+        assert_eq!(stretch("").rate, 25);
+        assert_eq!(stretch(r#","rate":6"#).rate, 6);
+    }
+
+    #[test]
     fn what_a_person_changes_is_short_on_the_wire() {
         let change = r#"{"version":"a1","changes":[{"track":"second","number":3,"beats":6}],
                          "track":"second","number":3}"#;
@@ -517,6 +578,7 @@ mod tests {
                     ..Change::default()
                 }],
                 backgrounds: None,
+                course: None,
                 look: None,
                 seen: None,
             },
@@ -524,6 +586,7 @@ mod tests {
             number: 3,
             behind: Vec::new(),
             take: None,
+            whole: false,
         };
         assert_eq!(question, expected);
         let json = serde_json::to_string(&expected).unwrap();

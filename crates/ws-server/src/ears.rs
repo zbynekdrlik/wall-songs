@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 use ws_api::{Recording, SoundState};
 use ws_model::Sound;
-use ws_wire::{EVERY, Message, State, clock};
+use ws_wire::{EVERY, Message, State, clock, hall};
 
 /// After so long without a message the other program does not run.
 const GONE: Duration = Duration::from_secs(2);
@@ -96,9 +96,26 @@ fn take(
     // The file may have changed since the start. One that cannot be read does not say that there
     // should be no sound.
     let wanted = || !Config::load(root).is_ok_and(|config| config.sound.is_none());
+    // When a page wanted to hear the hall the last time that the ears were told.
+    let mut asked: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
-        let read = match socket.recv(&mut bytes) {
-            Ok(length) => Some(Message::read(&bytes[..length])),
+        let read = match socket.recv_from(&mut bytes) {
+            Ok((length, ears)) => {
+                asked = asked.filter(|_| board.hall.is_wanted());
+                if board.hall.is_wanted() && asked.is_none_or(|at| at.elapsed() >= hall::AGAIN) {
+                    asked = Some(Instant::now());
+                    if let Err(e) = socket.send_to(hall::WISH, ears) {
+                        warn!(error = %e, "the ears cannot be asked for the sound of the hall");
+                    }
+                }
+                match hall::read(&bytes[..length]) {
+                    Some(packet) => {
+                        board.hall.came(packet);
+                        None
+                    }
+                    None => Some(Message::read(&bytes[..length])),
+                }
+            }
             Err(e) => {
                 // Windows and Linux have different words for "nothing came in time".
                 if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {

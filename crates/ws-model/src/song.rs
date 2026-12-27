@@ -1,6 +1,7 @@
 //! A song: two text tracks, each a list of phrases. This is the file a person and an AI write.
 
 use crate::background::{self, Background};
+use crate::course::Course;
 use crate::lane::Lane;
 use crate::motion::{Lanes, Library, Motions, Uses};
 use crate::moves::{Blocks, Frame, Moves};
@@ -40,7 +41,7 @@ pub enum SecondPlace {
     Below,
 }
 
-/// Who starts the phrases of a song.
+/// Who starts the phrases of a song when its course does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LedBy {
@@ -80,6 +81,10 @@ pub struct Song {
     /// What is behind its texts.
     #[serde(default)]
     pub background: Vec<Background>,
+    /// When its phrases and backgrounds begin. Without it the notes of Ableton say so, and the
+    /// slides of Presenter where they lead the song.
+    #[serde(default)]
+    pub course: Course,
     #[serde(default)]
     pub main: Vec<Phrase>,
     #[serde(default)]
@@ -236,7 +241,8 @@ impl Song {
             });
         }
         let problem = self.problem_of_parts();
-        if let Some(problem) = problem.or_else(|| background::problem(&self.background)) {
+        let problem = problem.or_else(|| background::problem(&self.background));
+        if let Some(problem) = problem.or_else(|| self.course.problem(|on, n| self.has(on, n))) {
             return Err(SongError::Song {
                 song: self.number,
                 problem,
@@ -257,6 +263,14 @@ impl Song {
             }
         }
         Ok(())
+    }
+
+    /// Whether it has this phrase of a track, or without a track this background.
+    fn has(&self, track: Option<Track>, number: u16) -> bool {
+        match track {
+            Some(track) => self.track(track).iter().any(|p| p.number == number),
+            None => self.background.iter().any(|b| b.number == number),
+        }
     }
 
     fn problem_of_parts(&self) -> Option<String> {
@@ -527,6 +541,7 @@ mod tests {
             what: What::File(file.into()),
             over,
             strength,
+            pulse: 0.0,
         };
         let expected = [
             (1, vec![of("Neon.mov", Over::Add, 1.0)]),
@@ -543,6 +558,7 @@ mod tests {
                     what: What::Live(Drawing::Rays),
                     over: Over::Add,
                     strength: 0.75,
+                    pulse: 0.0,
                 }],
             ),
         ];
@@ -586,6 +602,22 @@ mod tests {
             ),
             (one(3, "{ file = 'b\\a' }"), "is not the name of a file"),
             (one(3, "{ file = \" \" }"), "is not the name of a file"),
+            (
+                one(3, "{ file = \"a\", pulse = 0.6 }"),
+                "the pulse 0.6 of \"a\" is not from 0 to 0.5",
+            ),
+            (
+                one(3, "{ file = \"a\", pulse = -0.1 }"),
+                "is not from 0 to 0.5",
+            ),
+            (
+                one(3, "{ file = \"a\", pulse = nan }"),
+                "is not from 0 to 0.5",
+            ),
+            (
+                one(3, "{ live = \"rays\", pulse = 0.1 }"),
+                "answers the drums by itself",
+            ),
             (
                 one(3, "{ file = \"a\", strength = 1.1 }"),
                 "the strength 1.1 of \"a\"",

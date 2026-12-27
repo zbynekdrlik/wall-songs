@@ -4,6 +4,8 @@
 use crate::VERSION;
 use crate::cues::Cue;
 use crate::event::Desk;
+use crate::glimpse::{Copies, Glimpse};
+use crate::hall::Hall;
 use crate::live::Shown;
 use crate::rate::Rate;
 use crate::wall::Wall;
@@ -25,11 +27,15 @@ pub struct Board {
     pub texts: Arc<Outgoing>,
     /// The stream with what is behind them, and what draws it; `None` when nothing does.
     pub behind: Arc<Outgoing>,
+    /// Both together, for a page that somebody looks at.
+    pub glimpse: Glimpse,
     backgrounds: Mutex<Option<Backgrounds>>,
     midi: Mutex<Midi>,
     /// The last note that meant something, and what.
     cue: Mutex<Option<(Heard, Cue)>>,
     sound: Mutex<Sound>,
+    /// The real sound of the songs, for a page that listens.
+    pub hall: Hall,
     presenter: Mutex<Presenter>,
     songs: Mutex<Songs>,
     event: Mutex<Desk>,
@@ -48,10 +54,12 @@ impl Default for Board {
             engine: Mutex::default(),
             texts: Arc::default(),
             behind: Arc::default(),
+            glimpse: Glimpse::default(),
             backgrounds: Mutex::default(),
             midi: Mutex::default(),
             cue: Mutex::default(),
             sound: Mutex::default(),
+            hall: Hall::default(),
             presenter: Mutex::default(),
             songs: Mutex::default(),
             event: Mutex::default(),
@@ -75,6 +83,7 @@ const BREAK: Duration = Duration::from_millis(500);
 pub struct Outgoing {
     output: Mutex<Output>,
     rate: Mutex<Rate>,
+    pub copies: Copies,
 }
 
 impl Outgoing {

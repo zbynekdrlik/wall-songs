@@ -6,19 +6,21 @@
 //! from outside leads out of the folder `songs`. A change has to say that it is JSON, which no
 //! other web site can do from the browser of somebody here.
 
+mod heard;
 mod ideas;
 pub mod looks;
 
 use crate::backcloth::Band;
-use crate::bench::{Behind, Bench, Film, OFF, Phrase, alone, parse};
+use crate::bench::{Behind, Bench, Film, OFF, Phrase, Stretch, alone, parse};
 use crate::board::Board;
 use crate::change::{self, apply, track};
 use crate::choices::Choose;
+use crate::event::Desk;
 use crate::first::{self, First};
 use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::library::{Library, Listed};
 use crate::show;
-use crate::takes::Played;
+use crate::takes::{self, Played};
 use crate::texts::{BPM, key_of};
 use axum::Router;
 use axum::extract::{Path, Query, State};
@@ -28,8 +30,10 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use tracing::info;
+use ws_api::prepare::course::{self, Known};
 use ws_api::prepare::ideas::{SILENT, Silent};
 use ws_api::prepare::takes::{LACK, Lack, Takes};
 use ws_api::prepare::{
@@ -38,8 +42,10 @@ use ws_api::prepare::{
 };
 use ws_api::{ChosenBy, PowerState, Readiness};
 use ws_model::{
-    Background, Block, Blocks, Colour, Colours, Drawing, Light, Over, Song, Theme, Track, What,
+    Background, Block, Blocks, Colour, Colours, Drawing, LedBy, Light, Over, SecondPlace, Song,
+    Theme, Track, What,
 };
+use ws_rig::ableset::Passage;
 
 /// Why something is not done.
 #[derive(Debug, PartialEq, Eq)]
@@ -94,6 +100,7 @@ impl IntoResponse for Refused {
                 let spot = match why {
                     change::Refused::Elsewhere(track, number) => Some(Spot::Phrase(track, number)),
                     change::Refused::Backgrounds => Some(Spot::Backgrounds),
+                    change::Refused::Course => Some(Spot::Course),
                     change::Refused::Look => Some(Spot::Look),
                     change::Refused::Wrong(_) => None,
                 };
@@ -126,6 +133,9 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
         .route("/api/prepare/songs/{number}/film", post(film))
         .route("/api/prepare/songs/{number}/takes", get(takes))
         .route("/api/prepare/songs/{number}/sound", post(sound))
+        .route("/api/prepare/songs/{number}/course", get(course))
+        .route("/api/prepare/songs/{number}/heard", get(heard::heard))
+        .route("/api/prepare/songs/{number}/stretch", post(stretch))
         .route("/api/prepare/songs/{number}/ideas", post(ideas::ideas))
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
@@ -214,7 +224,8 @@ async fn film(
         };
         let lack = played.as_ref().and_then(|played| played.as_ref().err());
         let lack = lack.copied();
-        let film = bench.film(&phrase, played.and_then(Result::ok).as_ref(), turn)?;
+        let played = played.and_then(Result::ok);
+        let film = bench.film(&phrase, played.as_ref(), question.whole, turn)?;
         Ok((film, lack))
     });
     let (film, lack) = film.await?;
@@ -264,6 +275,73 @@ async fn takes(
     Ok(Json(takes.await?))
 }
 
+/// What is known of the whole song: its passages, and how it was played last.
+async fn course(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+) -> Result<Json<Known>, Refused> {
+    let passages = |desk: &mut Desk| desk.passages(number).map(<[_]>::to_vec);
+    let passages = shared.board.event(passages).unwrap_or_default().into_iter();
+    let passages = passages.map(|Passage { name, beat }| course::Passage { name, beat });
+    let passages = passages.collect();
+    let heard = work(shared.bench, move |bench| {
+        let library = bench.open()?.1;
+        let song = parse(&saved(bench, &library, number)?)?;
+        Ok(bench.takes().course(&song))
+    });
+    let heard = heard.await?;
+    Ok(Json(Known { passages, heard }))
+}
+
+/// Whoever asked is still there. Somebody who goes to another place of a song leaves a question
+/// behind, and the graphics card must not draw for nobody.
+struct Asker(Arc<AtomicBool>);
+
+impl Drop for Asker {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Nothing when somebody has asked for a film meanwhile. It never ends the film of somebody else.
+async fn stretch(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+    Json(asked): Json<api::Stretch>,
+) -> Result<Response, Refused> {
+    let turn = shared.bench.turn(true);
+    let gone = Arc::new(AtomicBool::new(false));
+    let _asker = Asker(gone.clone());
+    let film = work(shared.bench, move |bench| {
+        let wanted = || bench.is_newest(turn) && !gone.load(Ordering::Relaxed);
+        if !wanted() {
+            return Ok(None);
+        }
+        let library = bench.open()?.1;
+        let api::Stretch {
+            beat, count, rate, ..
+        } = asked;
+        let song = changed(bench, &library, number, &asked.draft)?;
+        let playback = match asked.zero {
+            Some(zero) => {
+                let part = (beat, Stretch::seconds(count, rate.max(1)));
+                let playback = bench.takes().playback(&parse(&song)?, zero, part);
+                Some(playback.map_err(Refused::Unheard)?)
+            }
+            None => None,
+        };
+        let stretch = Stretch {
+            song,
+            beat,
+            count,
+            rate,
+            playback,
+        };
+        Ok(bench.stretch(&stretch, wanted)?)
+    });
+    Ok(sheet(film.await?))
+}
+
 /// What the hall heard in the time of the film that the same question gives. It is the sound of
 /// the band, so like a change it is only for whoever can say that the question is JSON: a player
 /// on another web site cannot.
@@ -277,11 +355,15 @@ async fn sound(
         let played = played.ok_or("the question names no place of a recording".to_string())?;
         Ok(played.map_err(Refused::Unheard)?.wav()?)
     });
+    Ok(wave(wav.await?))
+}
+
+fn wave(wav: Vec<u8>) -> Response {
     let kind = [
         (header::CONTENT_TYPE, "audio/wav"),
         (header::CACHE_CONTROL, "no-store"),
     ];
-    Ok((kind, wav.await?).into_response())
+    (kind, wav).into_response()
 }
 
 /// The film of a background that need not be in any song.
@@ -298,7 +380,7 @@ async fn film_behind(
         }
         let colours = colours(&alone.colours)?;
         let band = Band { bpm, colours };
-        Ok(bench.film_behind(&lights(&alone.loops)?, band, turn)?)
+        Ok(bench.film_behind(&lights(&alone.loops)?, band, alone.whole, turn)?)
     });
     Ok(sheet(film.await?))
 }
@@ -497,7 +579,17 @@ fn changed(
     }
     let mut text = apply(&text, library.theme(), &draft.changes)?;
     if let Some(backgrounds) = &draft.backgrounds {
+        if draft.course.is_some() {
+            // The course that is still there can name one that goes now.
+            let mut before = takes::steps(&parse(&text)?.course);
+            let stays = |number| backgrounds.iter().any(|one| one.number == number);
+            before.background.retain(|(_, number)| stays(*number));
+            text = change::course(&text, &before)?;
+        }
         text = change::backgrounds(&text, backgrounds)?;
+    }
+    if let Some(course) = &draft.course {
+        text = change::course(&text, course)?;
     }
     if let Some(look) = &draft.look {
         text = change::style::song(&text, library.theme(), look, draft.seen.as_ref())?;
@@ -567,6 +659,9 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         phrases,
         motions: motions.collect(),
         backgrounds: backgrounds(&song),
+        course: takes::steps(&song.course),
+        by_slides: song.led_by == LedBy::Presenter,
+        second_below: song.second_place == SecondPlace::Below,
         look: change::style::own(theme, &song),
         event: change::style::told(theme),
         fonts,
@@ -585,6 +680,7 @@ fn backgrounds(song: &Song) -> Vec<api::Background> {
             Over::Screen => api::Over::Screen,
         },
         strength: one.strength,
+        pulse: one.pulse,
     };
     let all = song.background.iter().map(|one| api::Background {
         number: one.number,

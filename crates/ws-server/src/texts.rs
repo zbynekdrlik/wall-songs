@@ -114,6 +114,7 @@ pub fn song_of(
         motions: file.map(|file| file.motions.clone()).unwrap_or_default(),
         second_place: SecondPlace::Centre,
         background: Vec::new(),
+        course: ws_model::Course::default(),
         part: parts.to_vec(),
         // Both are the same text, of which one leaves.
         main: phrases.clone(),

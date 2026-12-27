@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant, SystemTime};
 use ws_wire::power::{self, PowerState};
-use ws_wire::{Message, State, Tape, clock, recording};
+use ws_wire::{Message, State, Tape, clock, hall, recording};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_wall-songs-ears");
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -239,6 +239,40 @@ fn the_real_sound_is_recorded_until_its_time_is_over() {
     let spec = file.spec();
     assert_eq!((spec.channels, spec.sample_rate), (2, 96_000));
     assert!(file.duration() > 96_000, "{}", file.duration());
+}
+
+#[test]
+fn the_hall_is_sent_only_while_somebody_asks_for_it() {
+    let ears = Ears::start("hall");
+    ears.configure(
+        "[sound]\ndevice = \"wall-hall\"\ninterface = \"127.0.0.1\"\nrecord = [\"PA L\", \"PA R\"]",
+    );
+    ears.until(|message| message.tape.is_some());
+    let mut bytes = [0; 2_000];
+    // Where the ears are, and whether a packet came.
+    let mut next = || {
+        let (length, from) = ears.service.recv_from(&mut bytes).unwrap();
+        (from, hall::read(&bytes[..length]).is_some())
+    };
+    let from = next().0;
+    for _ in 0..500 {
+        assert!(!next().1, "nobody asked");
+    }
+    ears.service.send_to(b"something", from).unwrap();
+    for _ in 0..500 {
+        assert!(!next().1, "it was something else");
+    }
+    let asked = Instant::now();
+    ears.service.send_to(hall::WISH, from).unwrap();
+    let (mut packets, mut last) = (0, asked);
+    while last.elapsed() < hall::OVER {
+        if next().1 {
+            (packets, last) = (packets + 1, Instant::now());
+        }
+        assert!(asked.elapsed() < PATIENCE, "it does not end");
+    }
+    // Fifty a second for three seconds. A busy computer may lose some.
+    assert!((50..=200).contains(&packets), "{packets}");
 }
 
 #[test]

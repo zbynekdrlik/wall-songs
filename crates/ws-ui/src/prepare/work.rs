@@ -1,7 +1,10 @@
 //! A song while somebody works on it: what the service told, what is different by now, and what
 //! has to be sent to look at it or to save it.
 
+pub mod course;
+
 use std::collections::BTreeSet;
+use ws_api::prepare::course::Course;
 use ws_api::prepare::{
     Alone, Background, Block, Change, Colours, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook,
     Phrase, Property, Question, Shape, Song, Track, Used, What,
@@ -16,6 +19,8 @@ pub enum Side {
     Texts,
     Look,
     Backgrounds,
+    /// When its texts and backgrounds begin.
+    Course,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -29,6 +34,7 @@ pub struct Work {
     /// The same for what is behind them, by the number.
     backgrounds: Vec<Background>,
     look: OwnLook,
+    course: Course,
 }
 
 impl Work {
@@ -41,6 +47,7 @@ impl Work {
             phrases: base.phrases.clone(),
             backgrounds: base.backgrounds.clone(),
             look: base.look.clone(),
+            course: base.course.clone(),
             base,
         }
     }
@@ -101,6 +108,7 @@ impl Work {
             || !self.changes().is_empty()
             || self.backgrounds != self.base.backgrounds
             || self.look != self.base.look
+            || self.course != self.base.course
     }
 
     /// The phrases that are different, and what of them is.
@@ -132,6 +140,7 @@ impl Work {
             changes: self.changes(),
             backgrounds: (self.backgrounds != self.base.backgrounds)
                 .then(|| self.backgrounds.clone()),
+            course: (self.course != self.base.course).then(|| self.course.clone()),
             look: (self.look != self.base.look).then(|| self.look.clone()),
             seen: (self.look != self.base.look).then(|| self.base.look.look.clone()),
         }
@@ -146,6 +155,7 @@ impl Work {
         let this = |change: &Change| (change.track, change.number) == (phrase.track, phrase.number);
         draft.changes.retain(this);
         draft.backgrounds = None;
+        draft.course = None;
         let behind = self
             .backgrounds
             .iter()
@@ -156,6 +166,7 @@ impl Work {
             number: phrase.number,
             behind: behind.map(|one| one.loops.clone()).unwrap_or_default(),
             take: None,
+            whole: false,
         })
     }
 
@@ -338,6 +349,7 @@ impl Work {
             loops: self.background(number)?.loops.clone(),
             bpm: self.song().bpm,
             colours: self.colours(),
+            whole: false,
         })
     }
 
@@ -355,6 +367,10 @@ impl Work {
         match place {
             Some(place) => {
                 if let Some(lit) = loops.get_mut(place) {
+                    // A drawing answers the drums by itself.
+                    if let What::Live(_) = what {
+                        lit.pulse = 0.0;
+                    }
                     lit.what = what;
                 }
             }
@@ -364,6 +380,7 @@ impl Work {
                     what,
                     over: if is_first { Over::Add } else { Over::Screen },
                     strength: if is_first { 1.0 } else { 0.5 },
+                    pulse: 0.0,
                 });
             }
             None => {}
@@ -377,6 +394,15 @@ impl Work {
         }
     }
 
+    /// How much larger a loop is at a hit of the bass drum. A drawing answers the drums by itself.
+    pub fn jolt(&mut self, number: u16, place: usize, pulse: f32) {
+        if let Some(lit) = self.loops(number).and_then(|loops| loops.get_mut(place))
+            && matches!(lit.what, What::File(_))
+        {
+            lit.pulse = pulse;
+        }
+    }
+
     /// Takes a light away; a background without one goes as a whole.
     pub fn take_down(&mut self, number: u16, place: usize) {
         if let Some(loops) = self.loops(number)
@@ -385,6 +411,7 @@ impl Work {
             loops.remove(place);
         }
         self.backgrounds.retain(|one| !one.loops.is_empty());
+        self.tidy();
     }
 
     /// The first number that no background has.
@@ -400,6 +427,7 @@ impl Work {
             self.backgrounds.push(Background { number, loops });
             self.backgrounds.sort_by_key(|one| one.number);
         }
+        self.tidy();
     }
 
     /// A new background of one light, with the first number that is free. Returns the number.
@@ -416,11 +444,15 @@ impl Work {
 
     pub fn drop_background(&mut self, number: u16) {
         self.backgrounds.retain(|one| one.number != number);
+        self.tidy();
     }
 
-    /// Puts all backgrounds back as they were.
+    /// Puts all backgrounds back as they were, and where they begin.
     pub fn restore_backgrounds(&mut self) {
         self.backgrounds.clone_from(&self.base.backgrounds);
+        self.course
+            .background
+            .clone_from(&self.base.course.background);
     }
 
     /// The look of the song on the wall: what the event holds in all songs is the one of the event.
@@ -598,6 +630,7 @@ mod tests {
             before: false,
             changes: vec![],
             backgrounds: None,
+            course: None,
             look: None,
             seen: None,
         };
@@ -847,6 +880,7 @@ mod tests {
             what: file(name),
             over,
             strength,
+            pulse: 0.0,
         }
     }
 
@@ -919,6 +953,25 @@ mod tests {
     }
 
     #[test]
+    fn a_drawing_in_the_place_of_a_loop_does_not_jump() {
+        let mut song = behind();
+        song.backgrounds[0].loops[0].pulse = 0.1;
+        let mut work = Work::new(song);
+        let jump = |work: &Work| work.background(3).unwrap().loops[0].pulse;
+        work.hang(3, Some(0), file("Fire.mov"));
+        assert_eq!(jump(&work), 0.1, "another loop goes on like the one before");
+        // It answers the drums by itself, and the service refuses a jump of it.
+        work.hang(3, Some(0), What::Live("rays".into()));
+        assert_eq!(jump(&work), 0.0);
+        work.jolt(3, 0, 0.2);
+        assert_eq!(jump(&work), 0.0);
+        work.hang(3, Some(0), file("Fire.mov"));
+        work.jolt(3, 0, 0.2);
+        assert_eq!(jump(&work), 0.2);
+        assert_eq!(work.draft().backgrounds.unwrap()[1].loops[0].pulse, 0.2);
+    }
+
+    #[test]
     fn motions_of_both_tracks_change_and_come_back() {
         let mut work = Work::new(song());
         let before = work.motions();
@@ -952,6 +1005,7 @@ mod tests {
             loops: vec![lit("Neon.mov", Over::Add, 0.5)],
             bpm: work.song().bpm,
             colours: work.colours(),
+            whole: false,
         };
         assert_eq!(work.alone(3), Some(expected));
         assert_eq!(work.alone(9), None);

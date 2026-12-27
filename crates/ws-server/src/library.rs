@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
 use ws_model::motion::Uses;
-use ws_model::{Background, Colours, LedBy, Phrase, Score, Song, Theme};
+use ws_model::{Background, Colours, Course, LedBy, Phrase, Score, Song, Theme, Wall};
 use ws_rig::presenter::Presentation;
 
 pub(crate) const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
@@ -104,6 +104,8 @@ pub struct Index {
     pub usual: (String, ChosenBy),
     /// So many beats a background takes to come over the one before.
     pub background_fade: f64,
+    /// What the wall shows of the picture.
+    pub wall: Wall,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,11 +123,36 @@ pub struct InFile {
     /// and moves.
     pub has_phrases: bool,
     pub backgrounds: Arc<[Background]>,
+    pub course: Arc<Course>,
     /// Those of the backgrounds that are drawn for it.
     pub colours: Colours,
 }
 
+impl InFile {
+    fn of(key: Key, song: &Song, theme: &Theme) -> InFile {
+        let has_phrases = !(song.main.is_empty() && song.second.is_empty());
+        InFile {
+            key,
+            has_phrases: song.led_by == LedBy::Notes && has_phrases,
+            backgrounds: song.background.as_slice().into(),
+            course: Arc::new(song.course.clone()),
+            colours: Colours::of(theme, &song.style),
+        }
+    }
+}
+
 impl Index {
+    /// This song and nothing else. Its deck has its number.
+    pub fn only(song: &Song, theme: &Theme) -> Index {
+        let file = InFile::of(Key::Sample, song, theme);
+        Index {
+            decks: Decks::only(song.number),
+            songs: BTreeMap::from([(song.number, file)]),
+            background_fade: theme.background_fade,
+            ..Index::default()
+        }
+    }
+
     pub fn key(&self, want: &Want) -> Option<&Key> {
         match want {
             Want::Alone => self.alone.as_ref(),
@@ -163,6 +190,12 @@ impl Index {
 
     pub fn has_phrases(&self, number: u16) -> bool {
         self.songs.get(&number).is_some_and(|song| song.has_phrases)
+    }
+
+    /// Whether the course of a song starts its phrases, whoever does when it does not.
+    pub fn has_texts_in_course(&self, number: u16) -> bool {
+        let song = self.songs.get(&number);
+        song.is_some_and(|song| song.course.has_texts())
     }
 }
 
@@ -554,13 +587,8 @@ impl Library {
         for (path, file) in self.in_folder() {
             if let Some(song) = file.item.song() {
                 // The first one counts; the state names the others.
-                songs.entry(song.number).or_insert_with(|| InFile {
-                    key: Key::File(path.clone()),
-                    has_phrases: song.led_by == LedBy::Notes
-                        && !(song.main.is_empty() && song.second.is_empty()),
-                    backgrounds: song.background.as_slice().into(),
-                    colours: Colours::of(&self.theme, &song.style),
-                });
+                let file = || InFile::of(Key::File(path.clone()), song, &self.theme);
+                songs.entry(song.number).or_insert_with(file);
             }
         }
         let keys = self.items().map(|(key, _)| key);
@@ -585,6 +613,7 @@ impl Library {
                 })
                 .collect(),
             background_fade: self.theme.background_fade,
+            wall: self.theme.wall,
             theme: self.theme_text.clone(),
             types: self.theme.types.iter().map(|t| t.name.clone()).collect(),
             usual: match self.choices.all().and_then(|name| self.theme.type_of(name)) {
@@ -1342,6 +1371,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn it_is_known_whether_the_course_of_a_song_has_its_texts() {
+        let root = Root::with_songs("course");
+        let with = |course: &str| format!("{}\n[course]\n{course}", song(900, "a"));
+        root.write("songs/900.toml", &with("main = [[2, 1]]"));
+        let mut library = root.open(&Config::default());
+        assert!(library.index().has_texts_in_course(900));
+        assert!(
+            !library.index().has_texts_in_course(901),
+            "there is no such song"
+        );
+        root.write("songs/900.toml", &with("main = []"));
+        assert!(library.look());
+        assert!(!library.index().has_texts_in_course(900));
+    }
+
+    #[test]
     fn the_slides_start_the_phrases_of_a_file_that_presenter_leads() {
         let root = Root::with_songs("slides");
         root.write(
@@ -1352,6 +1397,7 @@ pub(crate) mod tests {
         );
         let mut library = root.open(&Config::default());
         assert!(!library.index().has_phrases(163), "no note starts them");
+        assert!(!library.index().has_texts_in_course(163));
         let ours = ["Radujme sa!", "Haj"].map(String::from);
         assert_eq!(library.files()[&163], Said::Slides(ours.into()));
 

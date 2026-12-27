@@ -570,6 +570,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmake"
+version = "0.1.58"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "codee"
 version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1466,7 +1475,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2934,6 +2943,25 @@ name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
+name = "opus"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33718946cc77d4032911d4efe03a66dbcbfbd2bb16c3da06aaeadcc637c32216"
+dependencies = [
+ "opusic-sys",
+]
+
+[[package]]
+name = "opusic-sys"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c7b752cb64088a92cecccb3de3a6f23db8c237faa3ed2191f3ba4479af91532"
+dependencies = [
+ "cmake",
+ "pkg-config",
+]
 
 [[package]]
 name = "or_poisoned"
@@ -5676,7 +5704,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-ai"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "axum",
  "http-body-util",
@@ -5688,7 +5716,7 @@ dependencies = [
 
 [[package]]
 name = "ws-api"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "rig-service",
  "serde",
@@ -5698,12 +5726,14 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "dlink",
  "dstack",
+ "dstack-resample",
  "fs4",
  "hound",
+ "opus",
  "serde",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -5712,11 +5742,12 @@ dependencies = [
  "ws-model",
  "ws-sound",
  "ws-wire",
+ "wstack-listen",
 ]
 
 [[package]]
 name = "ws-engine"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "bytemuck",
  "glam",
@@ -5733,7 +5764,7 @@ dependencies = [
 
 [[package]]
 name = "ws-logs"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -5741,7 +5772,7 @@ dependencies = [
 
 [[package]]
 name = "ws-loops"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "image",
  "tracing",
@@ -5749,7 +5780,7 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "midir",
  "tracing",
@@ -5758,7 +5789,7 @@ dependencies = [
 
 [[package]]
 name = "ws-model"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -5770,7 +5801,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "grafton-ndi",
  "libloading 0.9.1",
@@ -5782,7 +5813,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -5798,7 +5829,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5836,12 +5867,13 @@ dependencies = [
  "ws-sound",
  "ws-wire",
  "wstack-https",
+ "wstack-listen",
  "zune-jpeg",
 ]
 
 [[package]]
 name = "ws-sound"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "hound",
  "ws-model",
@@ -5849,7 +5881,7 @@ dependencies = [
 
 [[package]]
 name = "ws-switch"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "futures-util",
  "serde",
@@ -5865,23 +5897,26 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "serde",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "windows 0.62.2",
  "ws-api",
  "wstack-tray",
 ]
 
 [[package]]
 name = "ws-ui"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
+ "futures-util",
+ "gloo-net",
  "js-sys",
  "leptos",
  "serde",
@@ -5892,11 +5927,12 @@ dependencies = [
  "web-sys",
  "ws-api",
  "ws-model",
+ "wstack-listen",
 ]
 
 [[package]]
 name = "ws-wire"
-version = "1.1.4"
+version = "1.2.1"
 dependencies = [
  "rig-service",
  "rustix",
@@ -5929,6 +5965,18 @@ dependencies = [
  "tracing",
  "windows 0.62.2",
  "x509-parser",
+]
+
+[[package]]
+name = "wstack-listen"
+version = "0.12.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.12.0#398073d21e9b812408da6fef6d1430b4e91b132e"
+dependencies = [
+ "js-sys",
+ "opus",
+ "tokio",
+ "tracing",
+ "wasm-bindgen",
 ]
 
 [[package]]

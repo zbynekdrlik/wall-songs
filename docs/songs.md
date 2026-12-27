@@ -42,6 +42,40 @@ motion = ["slam", "punch", "leave"]
 
 A slide of Presenter with the words of a phrase then moves and looks as that phrase does; case, punctuation and line breaks do not matter. What the phrase says of single words and letters (`only`) counts only while they stand in the same places on the slide, so that no other word does it. The text itself and its lines are those of the slide, and it stays as long as the slide; `beats` is only for pictures of the phrase alone. A slide that no phrase has gets the type of animation. Of two phrases with the same words the first one counts, and there is no `[[second]]`.
 
+### The course of a song
+
+A song can say itself when each phrase and each background begins, instead of waiting for the notes:
+
+```toml
+number = 900
+title = "Narodil sa Kristus Pán"
+bpm = 120
+
+[[main]]
+number = 1
+text = "Narodil sa Kristus Pán"
+
+[[main]]
+number = 2
+text = "Radujme sa!"
+
+[[background]]
+number = 1
+loops = [{ live = "waves" }]
+
+[course]
+main = [[0, 1], [15.5, 2], [32, 1], [48, 0]]    # at beat 0 phrase 1, at beat 15.5 phrase 2
+background = [[0, 1]]
+```
+
+- The beats are those of the line in AbleSet, as in a passage below, and go up in each of the three lists, `main`, `second` and `background`. The number 0 takes away the text of that track; a background is only followed by another one.
+- The place in AbleSet leads such a song. When the band goes back to the chorus, what stands there in the course is on again. Notes of Ableton for its phrases do nothing then. When AbleSet does not say where it is, the notes lead as without a course, so leave them in Ableton.
+- AbleSet is asked four times a second, so wall-songs knows of a start, a stop or a jump up to a third of a second late. What the course began only because of that goes back at a stop. At a jump the text that would have come next can be seen for that moment, and at the start of the song the one that a note begins.
+- When a song is saved while it plays, its new course counts at once. After 20 seconds without a text a slide of another song in Presenter takes the wall, as with notes, and the next text of the course brings the song back.
+- The texts, `main` and `second` together, and the backgrounds are led one apart from the other: a course with only `main` leaves the backgrounds to the notes.
+- A song led by the slides (`led_by = "presenter"`) can have a course too. Where it has texts and AbleSet plays the song, the course starts them and the slides of the song do nothing. When AbleSet does not say where it is, or no note of Ableton has named the song, the slides start them as without a course. A course with only `background` leaves the texts to the slides all the time.
+- A person sets it by ear on the side [`Priebeh`](prepare.md#the-course-of-the-whole-song) of the page.
+
 ### The same phrase in a loud and in a quiet part
 
 Ableton starts the same phrase in the last chorus with the whole band and again when only a guitar is left. What hits right the first time is wrong the second time. A passage says how its phrases move instead:
@@ -223,7 +257,7 @@ width = 2560
 height = 380
 ```
 
-That wall shows 1920 x 285 points of the picture. Every text that has arrived stands wholly inside of it, as large as it fits, with 9 % of the wall free on each side, so that it stays on the wall while it jumps with the band; while it comes and leaves it may go over the edge, and so may its light. For another wall only these two numbers change, no song is touched. Without them the wall shows the whole picture. A second text with `second_place = "below"` takes the lowest part of the wall.
+That wall shows 1920 x 285 points of the picture. Every text that has arrived stands wholly inside of it, as large as it fits, with 9 % of the wall free on each side, so that it stays on the wall while it jumps with the band. The rows stand in the middle by their letters alone, from the highest to the lowest one that is there: a text without a letter like `p` in its last row stands a little lower than one with it. The accents of capitals and commas do not count; they may use 6 of the 9 % for that. While it comes and leaves it may go over the edge, and so may its light. For another wall only these two numbers change, no song is touched. Without them the wall shows the whole picture. A second text with `second_place = "below"` takes the lowest part of the wall.
 
 ## Backgrounds
 
@@ -253,6 +287,8 @@ loops = [{ live = "waves" }, { live = "stars", over = "screen", strength = 0.6 }
 - `file` is the name of a loop or a photo, wherever it is in the folders. The tool `loops` finds them by words, with their pace and colour, `show_loops` shows them, `draw_background` shows the whole background, and `behind = 1` in `draw_phrase` puts it behind a text. Always look: the name says little.
 - `live` is a drawing instead of a file: `aurora`, `waves` and `stars` are calm, `rings`, `rays` and `flight` are for strong passages. It has the colours of the song (`glow`, `accent` and `colour` of its style), goes with its tempo, faster and brighter when the band sounds full, and answers the bass drum and the snare. A change of the style of the event reaches it at once. Prefer it when no loop has the right colour, and mix it with loops as they are mixed with each other. `loops` says what each of them does. They need the second stream as the loops do: without a folder in `[backgrounds]` of `config.toml` there is none.
 - The first one fills the picture. The ones after it lie over it with a `strength` from 0 to 1. `over = "screen"` fills only what is dark, so bright places stay as they are. Without it the light is added, which is harder and soon white.
+- `pulse` lets a loop jump with the bass drum: `{ file = "Dots.mov", pulse = 0.06 }` is 6 % larger at every hit and settles before the next one, at most 0.5. The words can then stay still, with only their light following the sound. A `live` drawing answers the drums by itself.
+- One song is one design. The same loop goes on through the whole song, and a strong passage only gets more light over it in the same colours. A loop of another style or colour in the middle of a song looks like a mistake.
 - One background goes over to the next one within the beats that `background_fade` in the theme says; 0 is a cut. A loop that two of them have goes on without a break.
 - A background stays until the next one, also over a new song that has none of its own. A song that Presenter leads (`led_by`) begins with its first one.
 

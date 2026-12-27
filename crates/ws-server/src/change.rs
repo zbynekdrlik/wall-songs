@@ -4,10 +4,12 @@
 //! song before with this change and nothing more, with every remark that was there.
 
 mod behind;
+mod course;
 mod list;
 pub mod style;
 
 pub use behind::{backgrounds, lights};
+pub use course::course;
 
 use crate::show;
 use std::ops::Range;
@@ -29,6 +31,8 @@ pub enum Refused {
     Elsewhere(Named, u16),
     #[error("the backgrounds are written in the file in a way that can only be changed there")]
     Backgrounds,
+    #[error("the course is written in the file in a way that can only be changed there")]
+    Course,
     #[error("the style is written in the file in a way that can only be changed there")]
     Look,
     #[error("{0}")]

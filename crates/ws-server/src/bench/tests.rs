@@ -5,20 +5,20 @@ use super::*;
 use crate::testing::film;
 use ws_model::Colour;
 
-struct Root(PathBuf);
+pub(super) struct Root(pub PathBuf);
 
 impl Root {
-    fn new(name: &str) -> Root {
+    pub fn new(name: &str) -> Root {
         let path = std::env::temp_dir().join(format!("ws-bench-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         Root(path)
     }
 
-    fn bench(&self) -> Bench {
+    pub fn bench(&self) -> Bench {
         Bench::new(self.0.clone())
     }
 
-    fn write(&self, name: &str, text: &str) {
+    pub fn write(&self, name: &str, text: &str) {
         let path = self.0.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -305,7 +305,7 @@ fn decoded(png: &[u8]) -> Still {
 }
 
 /// How much light is in a part of a picture.
-fn light(picture: &Still, [left, top, width, height]: [u32; 4]) -> u64 {
+pub(super) fn light(picture: &Still, [left, top, width, height]: [u32; 4]) -> u64 {
     let rows = (top..top + height).flat_map(|y| (left..left + width).map(move |x| (x, y)));
     rows.map(|(x, y)| {
         let [red, green, blue, alpha] = picture.pixel(x, y);
@@ -424,7 +424,9 @@ fn the_graphics_card_stays_open_for_the_next_picture() {
     assert!(open().is_empty());
     let refused = bench.picture(&first, 4.0).unwrap_err();
     assert_eq!(refused, OFF);
-    let no_film = bench.film(&first, None, bench.turn(false)).unwrap_err();
+    let no_film = bench
+        .film(&first, None, false, bench.turn(false))
+        .unwrap_err();
     assert_eq!(no_film, OFF);
     assert!(open().is_empty());
     bench.switch(PowerState::On);
@@ -522,7 +524,7 @@ pub(super) fn picture_of(film: &Film, place: u32) -> Still {
 }
 
 /// How far two pictures are from each other, for a point and a colour.
-fn difference(one: &Still, other: &Still) -> f64 {
+pub(super) fn difference(one: &Still, other: &Still) -> f64 {
     let pairs = one.rgba.iter().zip(&other.rgba);
     let all: u64 = pairs.map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
     all as f64 / one.rgba.len() as f64
@@ -535,9 +537,12 @@ fn a_film_shows_the_whole_phrase_picture_by_picture() {
     root.write("songs/900.toml", SHORT);
     let bench = root.bench();
     let last = phrase(Track::Second, 4);
-    let film = bench.film(&last, None, bench.turn(false)).unwrap().unwrap();
+    let film = bench
+        .film(&last, None, false, bench.turn(false))
+        .unwrap()
+        .unwrap();
     // 2.1 beats are 1.05 seconds, and the last picture begins before the end.
-    assert_eq!((film.count, film.columns, film.rate), (27, 16, 25));
+    assert_eq!((film.count, film.columns, film.rate), (27, 3, 25));
     assert_eq!(film.size, [480, 72]);
     let all = |picture: &Still| light(picture, [0, 0, 480, 72]);
     assert_eq!(all(&picture_of(&film, 0)), 0, "it comes out of the dark");
@@ -567,10 +572,10 @@ fn a_film_shows_the_whole_phrase_picture_by_picture() {
         ..last
     };
     let film = bench
-        .film(&draft, None, bench.turn(false))
+        .film(&draft, None, false, bench.turn(false))
         .unwrap()
         .unwrap();
-    assert_eq!((film.count, film.columns), (13, 13));
+    assert_eq!((film.count, film.columns), (13, 2));
 }
 
 #[test]
@@ -589,7 +594,7 @@ fn a_film_shows_the_phrase_as_its_passage_moves_it() {
             ..phrase(Track::Main, 1)
         };
         let film = bench
-            .film(&phrase, None, bench.turn(false))
+            .film(&phrase, None, false, bench.turn(false))
             .unwrap()
             .unwrap();
         light(&picture_of(&film, 5), [0, 0, 480, 72])
@@ -599,7 +604,7 @@ fn a_film_shows_the_phrase_as_its_passage_moves_it() {
 }
 
 /// The wall, and loops in a folder that somebody has looked through.
-fn with_loops(name: &str) -> (Root, Bench) {
+pub(super) fn with_loops(name: &str) -> (Root, Bench) {
     let root = Root::new(name);
     root.write(
         "config.toml",
@@ -637,7 +642,7 @@ loops = [{ file = "Gone.mov" }, { file = "Blue.mov" }]
 "#;
 
 /// Something red for the drawings.
-const BAND: Band = Band {
+pub(super) const BAND: Band = Band {
     bpm: 60.0,
     colours: Colours {
         light: Colour { r: 255, g: 0, b: 0 },
@@ -690,7 +695,7 @@ fn a_drawing_needs_no_folder_and_has_the_colours_of_the_song() {
     let black = drawn(&bench, &phrase(Track::Main, 1), 0.2);
     assert!(colours_in(&drawn(&bench, &over, 0.2))[0] > colours_in(&black)[0]);
     let lights = parse(&root.read("songs/900.toml")).unwrap().background;
-    let film = bench.film_behind(&lights[0].loops, BAND, bench.turn(false));
+    let film = bench.film_behind(&lights[0].loops, BAND, false, bench.turn(false));
     let film = film.unwrap().unwrap();
     assert!(picture_of(&film, 2).rgba != picture_of(&film, 100).rgba);
     // One with a file still waits for the folders.
@@ -713,12 +718,12 @@ fn a_drawing_has_a_small_picture() {
 }
 
 /// The colour of a corner, where no text is.
-fn corner(picture: &Still) -> [u8; 3] {
+pub(super) fn corner(picture: &Still) -> [u8; 3] {
     let [red, green, blue, _] = picture.pixel(3, 3);
     [red, green, blue]
 }
 
-fn close(is: [u8; 3], expected: [u8; 3]) {
+pub(super) fn close(is: [u8; 3], expected: [u8; 3]) {
     let far = is.iter().zip(expected).any(|(a, b)| a.abs_diff(b) > 4);
     assert!(!far, "{is:?} is not {expected:?}");
 }
@@ -727,21 +732,21 @@ fn close(is: [u8; 3], expected: [u8; 3]) {
 fn a_background_is_seen_as_on_the_wall() {
     let (root, bench) = with_loops("behind");
     let loops = parse(&root.read("songs/900.toml")).unwrap().background;
-    let film = bench.film_behind(&loops[0].loops, BAND, bench.turn(false));
+    let film = bench.film_behind(&loops[0].loops, BAND, false, bench.turn(false));
     let film = film.unwrap().unwrap();
     // Six seconds.
-    assert_eq!((film.count, film.columns, film.rate), (150, 16, 25));
+    assert_eq!((film.count, film.columns, film.rate), (150, 5, 25));
     close(corner(&picture_of(&film, 2)), [255, 0, 128]);
     close(corner(&picture_of(&film, 20)), [0, 255, 128]);
     // It began again after 26 pictures.
     close(corner(&picture_of(&film, 28)), [255, 0, 128]);
     // Nothing is black, and one that is not the newest is given up.
     let nothing = bench
-        .film_behind(&[], BAND, bench.turn(false))
+        .film_behind(&[], BAND, false, bench.turn(false))
         .unwrap()
         .unwrap();
     close(corner(&picture_of(&nothing, 2)), [0; 3]);
-    assert_eq!(bench.film_behind(&loops[0].loops, BAND, 1), Ok(None));
+    assert_eq!(bench.film_behind(&loops[0].loops, BAND, false, 1), Ok(None));
 
     // The same for an AI, and what is missing is told.
     let drawn = bench.background(900, None, 2).unwrap();
@@ -789,7 +794,7 @@ fn a_phrase_is_seen_over_a_background() {
     };
     let film = |phrase: &Phrase| {
         bench
-            .film(phrase, None, bench.turn(false))
+            .film(phrase, None, false, bench.turn(false))
             .unwrap()
             .unwrap()
     };
@@ -806,7 +811,9 @@ fn a_phrase_is_seen_over_a_background() {
     let refused = "song 900 has no background 9";
     assert_eq!(bench.picture(&unknown, 0.2).unwrap_err(), refused);
     assert_eq!(
-        bench.film(&unknown, None, bench.turn(false)).unwrap_err(),
+        bench
+            .film(&unknown, None, false, bench.turn(false))
+            .unwrap_err(),
         refused
     );
 }
@@ -886,7 +893,7 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
     };
     let film = |place: Option<usize>| {
         let played = place.map(hear);
-        let film = bench.film(&its, played.as_ref(), bench.turn(false));
+        let film = bench.film(&its, played.as_ref(), false, bench.turn(false));
         film.unwrap().unwrap()
     };
     let nothing = Phrase {
@@ -900,13 +907,14 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
         what: What::Live(Drawing::Rings),
         over: Over::Add,
         strength: 1.0,
+        pulse: 0.0,
     };
     let over_rings = Phrase {
         behind: Behind::Lights(vec![rings.clone()]),
         ..nothing.clone()
     };
     let nothing = bench
-        .film(&nothing, None, bench.turn(false))
+        .film(&nothing, None, false, bench.turn(false))
         .unwrap()
         .unwrap();
     // How far a picture is from the background alone.
@@ -926,7 +934,7 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
     close(corner(&picture_of(&first, 20)), [0, 255, 128]);
     // What is drawn live behind it follows the same sound, in the tempo of that time.
     let played = hear(0);
-    let live = bench.film(&over_rings, Some(&played), bench.turn(false));
+    let live = bench.film(&over_rings, Some(&played), false, bench.turn(false));
     let live = live.unwrap().unwrap();
     let (seconds, lights) = (times(live.count), [rings]);
     let [width, height] = live.size;
@@ -937,8 +945,8 @@ fn a_film_is_what_the_wall_would_have_shown_when_the_phrase_was_played() {
             bpm,
             ..band(&library, &song)
         };
-        let mut cloth = Backcloth::new(&mixer, &known, &lights, &seconds, band).unwrap();
-        let mut sheet = Sheet::new(seconds.len(), FILM_COLUMNS, live.size, 0);
+        let mut cloth = Backcloth::new(&mixer, &known, hung(&lights), &seconds, band).unwrap();
+        let mut sheet = Sheet::of_film(seconds.len(), live.size);
         for (i, at) in seconds.iter().enumerate() {
             let [now, _] = played.sounds(*at);
             sheet.put(i, &cloth.drawn(Some(now)).unwrap());
@@ -999,10 +1007,10 @@ fn a_film_ends_when_a_newer_one_is_asked_for() {
     let [older, newer] = [bench.turn(false), bench.turn(false)];
     assert_eq!((older, newer), (1, 2));
     assert_eq!(bench.turn(true), newer, "who waits ends no film");
-    assert_eq!(bench.film(&third, None, older), Ok(None));
+    assert_eq!(bench.film(&third, None, false, older), Ok(None));
     std::thread::scope(|scope| {
         // Eight seconds are 200 pictures.
-        let film = scope.spawn(|| bench.film(&third, None, newer));
+        let film = scope.spawn(|| bench.film(&third, None, false, newer));
         while bench.cards.try_lock().is_ok() {
             assert!(!film.is_finished(), "it did not wait for the newer one");
             std::thread::yield_now();
@@ -1021,7 +1029,11 @@ fn a_film_that_cannot_be_drawn_is_told() {
     root.write("config.toml", WALL);
     root.write("songs/900.toml", SHORT);
     let bench = root.bench();
-    let refused = |phrase: &Phrase| bench.film(phrase, None, bench.turn(false)).unwrap_err();
+    let refused = |phrase: &Phrase| {
+        bench
+            .film(phrase, None, false, bench.turn(false))
+            .unwrap_err()
+    };
     let missing = refused(&phrase(Track::Main, 4));
     assert_eq!(missing, "song 900 has no main phrase 4");
     let draft = Phrase {

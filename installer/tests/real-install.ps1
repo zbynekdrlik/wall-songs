@@ -101,6 +101,10 @@ try {
     Assert (@(Get-Process -Name 'wall-songs-tray').Count -eq 1) 'and one icon'
     $log = Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log' | Get-Content -Raw
     Assert ("$log" -match 'somebody is about to end this program') 'the wall was left before'
+    # This user has been logged on for long. That the page gets a window is told by the tests of ws-tray.
+    $icon = "$(Get-IconLog | Get-Content -Raw)"
+    Assert ($icon -match 'the user logged on so long ago logon=Ok') 'the icon knows when the user logged on'
+    Assert ($icon -notmatch ' opened .*/live') 'an install opens no page over the work of somebody'
 } finally {
     $logs = @(Get-ChildItem (Join-Path $root 'logs') -File -ErrorAction SilentlyContinue) + @(Get-IconLog)
     $logs | ForEach-Object {

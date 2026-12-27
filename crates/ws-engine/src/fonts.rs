@@ -230,10 +230,22 @@ impl Face {
 
     /// The height of a capital letter.
     pub fn capital(&self) -> f32 {
-        let glyph = self.shape("H").0.first().map_or(0, |g| g.glyph);
+        self.reach("H").map_or(0.7, |[_, top]| top) // a font without letters
+    }
+
+    /// How far a small letter goes below the line at most, and above it.
+    pub fn small(&self) -> [f32; 2] {
+        let bottom = self.reach("p").map_or(0.0, |[bottom, _]| -bottom);
+        let top = self.reach("d").map_or(0.7, |[_, top]| top);
+        [bottom, top]
+    }
+
+    /// The bottom and the top of a letter, from the line it stands on.
+    fn reach(&self, letter: &str) -> Option<[f32; 2]> {
+        let glyph = self.shape(letter).0.first().map_or(0, |g| g.glyph);
         let outline = self.outline(glyph);
-        let heights = crate::field::points(&outline).map(|p| p[1]);
-        heights.reduce(f32::max).unwrap_or(0.7) // a font without letters
+        let heights = crate::field::points(&outline).map(|p| [p[1]; 2]);
+        heights.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
     }
 }
 

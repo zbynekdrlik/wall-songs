@@ -70,6 +70,7 @@ pub(super) fn draft(version: &str, changes: Vec<Change>) -> Draft {
         before: false,
         changes,
         backgrounds: None,
+        course: None,
         look: None,
         seen: None,
     }
@@ -77,7 +78,7 @@ pub(super) fn draft(version: &str, changes: Vec<Change>) -> Draft {
 
 #[test]
 fn a_song_is_told_in_beats_with_all_that_can_be_changed() {
-    let (_root, bench) = root("told");
+    let (root, bench) = root("told");
     let song = told(&bench, 900, false).unwrap();
     assert_eq!(
         (song.number, &*song.title, song.bpm),
@@ -156,6 +157,12 @@ fn a_song_is_told_in_beats_with_all_that_can_be_changed() {
     };
     assert_eq!(about("mine"), Some(&mine));
     assert!(song.motions.is_sorted_by(|a, b| a.name < b.name));
+
+    // Both tracks take turns in one place, unless the file says otherwise.
+    assert!(!song.second_below && !song.by_slides);
+    let below = "bpm = 120\nsecond_place = \"below\"";
+    root.write("songs/900.toml", &SONG.replacen("bpm = 120", below, 1));
+    assert!(told(&bench, 900, false).unwrap().second_below);
 }
 
 #[test]
@@ -191,7 +198,7 @@ fn a_film_while_it_is_off_is_told_apart_from_a_mistake() {
     let refused = |number| {
         Refused::from(
             bench
-                .film(&of(number), None, bench.turn(false))
+                .film(&of(number), None, false, bench.turn(false))
                 .unwrap_err(),
         )
     };
@@ -246,6 +253,7 @@ fn a_phrase_is_looked_at_with_a_change() {
         number,
         behind: Vec::new(),
         take: None,
+        whole: false,
     };
     let looked = |question: &Question| looked(&bench, 900, question);
     let now = looked(&question(3, vec![])).unwrap();
@@ -338,6 +346,7 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
         what: api::What::File(file.into()),
         over,
         strength,
+        pulse: 0.0,
     };
     let mut now = song.backgrounds;
     let expected = api::Background {
@@ -368,6 +377,7 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     assert_eq!(written, expected.replace("beats = 8", "beats = 6"));
     let nothing = Draft {
         backgrounds: None,
+        course: None,
         ..changes
     };
     let written = changed(&bench, &library, 900, &nothing).unwrap();
@@ -384,6 +394,48 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
     assert!(written.contains("    { live = \"rays\" },\n"), "{written}");
     root.write("songs/900.toml", &written);
     assert_eq!(told(&bench, 900, false).unwrap().backgrounds, drawn);
+}
+
+#[test]
+fn a_background_of_the_course_goes_with_its_place_there() {
+    let (root, bench) = root("course");
+    let light = |number: u16| {
+        format!("[[background]]\nnumber = {number}\nloops = [{{ live = \"rays\" }}]\n")
+    };
+    let course = "[course]\nmain = [[0, 1]]  # the first\nbackground = [[0, 1], [16, 2]]\n";
+    let text = format!("{SONG}\n{}{}\n{course}", light(1), light(2));
+    root.write("songs/900.toml", &text);
+    let song = told(&bench, 900, false).unwrap();
+    assert_eq!(song.course.background, [(0.0, 1), (16.0, 2)]);
+    let mut lights = song.backgrounds;
+    lights.retain(|one| one.number == 2);
+    lights.push(api::Background {
+        number: 3,
+        ..lights[0].clone()
+    });
+    let library = bench.open().unwrap().1;
+    let mut changes = Draft {
+        backgrounds: Some(lights),
+        ..draft(&version(&text), Vec::new())
+    };
+    // Without a word about the course nobody knows what should be there instead.
+    let refused = changed(&bench, &library, 900, &changes).unwrap_err();
+    let why = "song 900: the course, background at beat 0: the song has no number 1 there";
+    let wrong = Refused::Change(change::Refused::Wrong(why.into()));
+    assert_eq!(refused, wrong);
+    changes.course = Some(api::course::Course {
+        background: vec![(0.0, 3), (16.0, 2)],
+        ..song.course
+    });
+    let written = changed(&bench, &library, 900, &changes).unwrap();
+    assert!(
+        written.contains("main = [[0, 1]]  # the first\n"),
+        "{written}"
+    );
+    root.write("songs/900.toml", &written);
+    let now = told(&bench, 900, false).unwrap();
+    assert_eq!(now.course.background, [(0.0, 3), (16.0, 2)]);
+    assert_eq!(now.backgrounds.len(), 2);
 }
 
 #[test]
@@ -601,6 +653,62 @@ async fn the_small_picture_and_the_film_of_a_loop_are_pictures() {
     let of = async |name: &str| drawing(shared.clone(), Path(name.into()), Query(named())).await;
     jpeg(of("waves").await.unwrap()).await;
     assert_eq!(of("nothing").await.unwrap().status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_song_is_shown_from_a_beat_on_with_what_is_not_saved() {
+    let (_root, bench) = root("stretch");
+    let shared = State(shared(bench).0);
+    let asked = |main: &[(f64, u16)], beat, count| api::Stretch {
+        draft: Draft {
+            course: Some(course::Course {
+                main: main.to_vec(),
+                ..Default::default()
+            }),
+            ..draft(&version(SONG), vec![])
+        },
+        beat,
+        count,
+        rate: 12,
+        zero: None,
+    };
+    let answer = async |asked| {
+        let answer = stretch(shared.clone(), Path(900), Json(asked)).await?;
+        let status = answer.status();
+        let fact = |name| {
+            answer
+                .headers()
+                .get(name)?
+                .to_str()
+                .ok()?
+                .parse::<u32>()
+                .ok()
+        };
+        let facts = [names::COUNT, names::RATE].map(fact);
+        let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+        Ok::<_, Refused>((status, facts, bytes.unwrap()))
+    };
+    let (status, facts, text) = answer(asked(&[(0.0, 1)], 4.0, 2)).await.unwrap();
+    assert_eq!((status, facts), (StatusCode::OK, [Some(2), Some(12)]));
+    let (.., nothing) = answer(asked(&[(9.0, 1)], 4.0, 2)).await.unwrap();
+    assert!(text.starts_with(&[0xff, 0xd8]) && text.len() > nothing.len());
+
+    let refused = answer(asked(&[(0.0, 1)], 4.0, 0)).await.unwrap_err();
+    assert!(matches!(refused, Refused::Change(_)), "{refused:?}");
+    let mut old = asked(&[(0.0, 1)], 4.0, 1);
+    old.draft.version = "other".into();
+    assert_eq!(answer(old).await.unwrap_err(), Refused::Stale);
+
+    // A film that somebody asks for meanwhile comes first.
+    let film = async {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        shared.bench.turn(false);
+    };
+    let (given_up, ()) = tokio::join!(answer(asked(&[(0.0, 1)], 4.0, 100)), film);
+    assert_eq!(given_up.unwrap().0, StatusCode::NO_CONTENT);
+    let gone = Arc::new(AtomicBool::new(false));
+    drop(Asker(gone.clone()));
+    assert!(gone.load(Ordering::Relaxed));
 }
 
 #[test]

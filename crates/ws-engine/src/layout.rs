@@ -18,6 +18,9 @@ pub struct Area {
 const MAX_ROWS: usize = 4;
 /// The free room between two rows, in heights of a capital letter.
 const ROW_GAP: f32 = 0.14;
+/// How far an accent or a tail may go over the room, in parts of its height. From the room to the
+/// edge of the wall it is 0.11.
+const OVER: f32 = 0.07;
 /// One more row has to be better by at least this much.
 const WORTH_A_ROW: f32 = 1.03;
 /// How much more even rows are worth when each of them ends with a thought, and at most. With
@@ -116,16 +119,23 @@ pub fn lay(
     let spot = |glyph: &Shaped| atlas.spot((face_index, glyph.glyph) as GlyphKey);
     let (capital, space) = (face.capital(), face.space());
 
-    // How far the letters reach above and below the line they stand on, in parts of the em.
-    let (mut above, mut below) = (capital, 0.0f32);
-    for glyph in words.iter().flat_map(|w| &w.glyphs) {
-        if let Some(spot) = spot(glyph) {
-            let middle = spot.centre[1] / EM + glyph.y;
-            let half = (spot.size[1] / 2.0 - MARGIN) / EM;
-            above = above.max(middle + half);
-            below = below.max(half - middle);
+    // How far words reach below the line they stand on, and above it, in parts of the em.
+    let reach = |words: &[&ShapedWord], counts: fn(char) -> bool| {
+        let mut reach = [0.0f32; 2];
+        for word in words {
+            for glyph in &word.glyphs {
+                let letter = word.text[glyph.at..].chars().next();
+                if let Some(spot) = spot(glyph).filter(|_| letter.is_some_and(counts)) {
+                    let middle = spot.centre[1] / EM + glyph.y;
+                    let half = (spot.size[1] / 2.0 - MARGIN) / EM;
+                    reach = [reach[0].max(half - middle), reach[1].max(half + middle)];
+                }
+            }
         }
-    }
+        reach
+    };
+    let [below, above] = reach(&words, |_| true);
+    let above = above.max(capital);
     let pitch = above + below + ROW_GAP * capital;
     let height = |rows: usize| pitch * rows as f32 - ROW_GAP * capital;
 
@@ -194,9 +204,30 @@ pub fn lay(
         letters: Vec::new(),
         glyphs: Vec::new(),
     };
-    let top = area.centre[1] + height(rows.len()) * scale / 2.0;
+    let first = {
+        // In the middle are the letters from the highest to the lowest one that is there, without
+        // the accents of capitals and without commas: they would move the line up and down.
+        let [top, bottom] =
+            [rows.first(), rows.last()].map(|row| row.map_or(&[][..], |row| &words[row.clone()]));
+        let is_small = |word: &&ShapedWord| word.text.contains(char::is_lowercase);
+        let [deep, tall] = if words.iter().any(is_small) {
+            let [deep, tall] = face.small();
+            let [lowest, _] = reach(bottom, char::is_alphanumeric);
+            let [_, highest] = reach(top, char::is_alphanumeric);
+            [deep.min(lowest), tall.min(highest)]
+        } else {
+            [0.0, capital]
+        };
+        // How much more the text reaches over that than below it. All of it is in the middle
+        // without that. What fills the whole room may go over it only a little.
+        let ([below, _], [_, above]) = (reach(bottom, |_| true), reach(top, |_| true));
+        let off = (above - tall) - (below - deep);
+        let rest = pitch * (rows.len() as f32 - 1.0);
+        let free = area.size[1] * (1.0 + 2.0 * OVER) / scale - (rest + above + below);
+        (rest + below - above + off.clamp(-free, free)) / 2.0
+    };
     for (number, row) in rows.iter().enumerate() {
-        let line = top - (above + pitch * number as f32) * scale;
+        let line = area.centre[1] + (first - pitch * number as f32) * scale;
         let middle = line + capital * scale / 2.0;
         let mut x = area.centre[0] - width_of(row) * scale / 2.0;
         // The row by letters; the room between two words counts as one.
@@ -321,6 +352,11 @@ mod tests {
         size: [1600.0, 670.0],
         capital: 230.0,
     };
+    /// The size of a text in it comes from its height.
+    const LOW: Area = Area {
+        size: [1600.0, 200.0],
+        ..AREA
+    };
 
     fn laid(text: &str, size: f32) -> Laid {
         laid_in(&Fonts::built_in().fallback(), text, size)
@@ -413,6 +449,70 @@ mod tests {
             let (first, second) = (ink(&word(&text, 0)), ink(&word(&text, 1)));
             let between = first[1] - second[3];
             assert!((between - gap).abs() < 2.0, "{between}, expected {gap}");
+        }
+    }
+
+    /// The line each row stands on, from the first one down.
+    fn lines(laid: &Laid) -> Vec<f32> {
+        let mut lines: Vec<f32> = laid.glyphs.iter().map(|g| g.centre[1] - g.above).collect();
+        lines.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+        lines
+    }
+
+    #[test]
+    fn a_text_stands_in_the_middle_by_the_letters_that_it_has() {
+        let fonts = Fonts::built_in();
+        let shoulders = fonts.find("Big Shoulders", 700.0).unwrap();
+        let near = |got: f32, expected: f32| {
+            assert!((got - expected).abs() < 0.01, "{got}, expected {expected}");
+        };
+        for face in [fonts.fallback(), shoulders] {
+            let line = |text| lines(&laid_in(&face, text, 0.4))[0];
+            // Capitals of 92 units: as much room above them as below.
+            for text in ["HEJ", "ŽEŇ", "ÁNO,ŽE", "Q,"] {
+                near(line(text), 50.0 - 46.0);
+            }
+            // Small letters: from the highest one to the lowest one that is there.
+            for text in ["dp", "mena", "dena", "dena\nmena", "dena\npod"] {
+                let [_, bottom, _, top] = ink(&laid_in(&face, text, 0.4));
+                assert!((bottom + top - 100.0).abs() < 0.5, "{text}: {bottom} {top}");
+            }
+            // An accent on a capital is higher than a d, and a comma is no letter.
+            for text in ["Žena", "Žena,", "dena,"] {
+                near(line(text), line("dena"));
+            }
+            near(line("Žpena"), line("dpena"));
+            // Nothing that goes deeper than a p counts more than a p.
+            near(line("dgyq"), line("dp"));
+            // The same with two rows. What the inner sides of them have does not count.
+            for text in ["ŽEŇ\nHEJ", "HEJ\nQ,"] {
+                let lines = lines(&laid_in(&face, text, 0.4));
+                near(lines[0] + 92.0 + lines[1], 100.0);
+            }
+            for text in ["dpena,\nŽena", "dena\ndena", "mdena\nŽena,"] {
+                let lines = lines(&laid_in(&face, text, 0.4));
+                near((lines[0] + lines[1]) / 2.0, line("dena"));
+            }
+        }
+    }
+
+    #[test]
+    fn two_rows_that_fill_their_room_stand_in_the_middle() {
+        for text in ["HEJ\nHEJ", "ŽEŇ\nHEJ", "HEJ\nQ,"] {
+            let laid = laid_where(&LOW, &Fonts::built_in().fallback(), text, 1.0);
+            let lines = lines(&laid);
+            let middle = (lines[0] + laid.capital + lines[1]) / 2.0;
+            assert!((middle - 50.0).abs() < 0.1, "{text}: {middle}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_fills_its_room_hardly_leaves_it() {
+        for text in ["ŽEŇ", "gy", "ŽEŇ\nHEJ", "HEJ\nQ,"] {
+            let laid = laid_where(&LOW, &Fonts::built_in().fallback(), text, 1.0);
+            let [_, bottom, _, top] = ink(&laid);
+            // 7 % of the room, for an accent or a tail.
+            assert!(bottom > -64.1 && top < 164.1, "{text}: {bottom} {top}");
         }
     }
 

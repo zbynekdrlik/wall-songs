@@ -7,7 +7,8 @@ where it wants. The change to it is one patch in Dante Controller and one line h
 ([below](#the-bands-own-track)). A program of its own, `wall-songs-ears`, is a Dante
 device on the songs PC: it receives two channels, makes values out of them (how strong the low,
 middle and high tones are, the hits of the kick and the snare, the mood) and tells the service
-about 375 times a second. The sound itself never leaves it.
+about 375 times a second. The sound of the drums itself never leaves it; the sound of the hall does
+only while somebody [records](#the-real-sound-of-the-songs) it or [listens](#listening-from-anywhere).
 
 It is a program of its own because the Dante network lets programs in by their whole path. It stays
 at `<root>\ears\wall-songs-ears.exe` in every version, while the service has a folder per version.
@@ -93,6 +94,18 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
   ([`prepare.md`](prepare.md#the-sound-of-a-phrase)); the question has to be JSON, which a browser does not
   let a page of another web site send.
 - For that page the two files of a moment and `logs/notes.<date>.txt` of its day belong together: keep their names.
+
+## Listening from anywhere
+
+Who tunes a song from home hears the hall by `Počúvať sálu` on `/live`. It is the sound of the two channels in
+`record`, so without them the page says that there is nothing to hear. Nothing of it is written on the disk.
+
+- A browser plays it only on the address with HTTPS ([`https.md`](https.md)); on the plain one the page tells the right one.
+- While a page listens, the service asks the ears again every second. They make packets of Opus, 20 ms each,
+  and stop three seconds after the last question. When nobody listens, nothing is done.
+- The sound comes a moment later than in the hall, and the picture above it goes its own way: motions are judged on
+  the timeline of the song ([`prepare.md`](prepare.md)), where one clock leads both.
+- Only our own pages get it, as with everything that they follow live.
 
 ## What the page says
 

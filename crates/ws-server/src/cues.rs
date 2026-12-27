@@ -5,6 +5,8 @@
 //! The rules, with their reasons, are in the designs on zbynekdrlik/wall-songs#4 (notes) and
 //! zbynekdrlik/wall-songs#6 (slides).
 
+mod course;
+
 use crate::behind::Behind;
 use crate::input::{Arrived, Input, Tap};
 use crate::library::Index;
@@ -101,6 +103,8 @@ pub enum Effect {
     SameBackground,
     /// A phrase or a background, but nobody said of which song.
     NoSong,
+    /// The course of the song says when it begins, and not the note.
+    InCourse,
 }
 
 /// What has to be there to be shown.
@@ -128,6 +132,8 @@ pub enum Due {
     Cue(Heard, Cue, Effect),
     Slide(Instant, Slide),
     Tap(Instant, Tap),
+    /// It stands in the course of the song at the place where AbleSet was then.
+    Step(Instant, Cue),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -139,6 +145,8 @@ struct Begun {
     until: Option<Instant>,
     /// Where AbleSet was at `at`.
     place: Option<Place>,
+    /// That place stands in the course of the song, so AbleSet cannot tell it better.
+    by_course: bool,
 }
 
 /// A slide that is or was on.
@@ -186,11 +194,6 @@ impl Named {
         }
     }
 
-    fn has_phrases(&self, index: &Index) -> bool {
-        let number = self.number(index);
-        number.is_some_and(|number| index.has_phrases(number))
-    }
-
     /// Whether the other one is the same song.
     fn is(&self, other: &Named, index: &Index) -> bool {
         let number = self.number(index);
@@ -216,6 +219,8 @@ pub struct Cues {
     chosen: Option<(String, Instant)>,
     /// The phrases of this song in the order they were asked for, as far back as they matter.
     begun: Vec<Begun>,
+    /// The last one of them that has a text; the course ends a text with the number 0.
+    phrase: Option<(Track, u16)>,
     /// What Presenter told last.
     told: Option<Slide>,
     /// That slide, or the one the operator tapped after it.
@@ -233,6 +238,8 @@ pub struct Cues {
     in_tempo: bool,
     /// Where AbleSet was, and when.
     place: Option<(Place, Instant)>,
+    /// Up to where the course of the song was played.
+    led: Option<course::Led>,
     /// What was asked for behind the texts. It stays over a change of the song until another one
     /// is asked for.
     behind: Option<Behind>,
@@ -255,6 +262,7 @@ impl Cues {
         let mut due = Vec::new();
         while let Some(Arrived { at, input }) = self.waiting.pop_front_if(|next| next.at <= now) {
             self.settle(at, index);
+            due.extend(self.steps(at, index));
             match input {
                 Input::Note(note) => {
                     if is_tap(&note) {
@@ -275,12 +283,24 @@ impl Cues {
                     self.tap(&tap, at, index);
                     due.push(Due::Tap(at, tap));
                 }
-                Input::Place(place) => self.move_to(place, at),
+                Input::Place(place) => {
+                    if place.is_none() {
+                        let steps = self.stop(at, index).into_iter();
+                        due.extend(steps.map(|(at, cue)| Due::Step(at, cue)));
+                    }
+                    self.move_to(place, at);
+                }
                 Input::Live(_) | Input::Ahead(_) => {}
             }
         }
         self.settle(now, index);
+        due.extend(self.steps(now, index));
         due
+    }
+
+    fn steps(&mut self, now: Instant, index: &Index) -> impl Iterator<Item = Due> + use<> {
+        let steps = self.lead(now, index).into_iter();
+        steps.map(|(at, cue)| Due::Step(at, cue))
     }
 
     fn take(&mut self, cue: Cue, at: Instant, index: &Index) -> Effect {
@@ -301,11 +321,14 @@ impl Cues {
             Cue::Phrase(track, number) => {
                 // Ableton is still playing its song: whatever else is on goes.
                 let deck = self.deck.map(Named::Deck);
-                if let Some(deck) = deck.filter(|deck| deck.has_phrases(index)) {
+                if let Some(deck) = deck.filter(|deck| self.is_in_phrases(deck, index)) {
                     self.name(deck, index);
                 }
-                if self.song.as_ref().is_some_and(|on| on.has_phrases(index)) {
+                if self.has_phrases(index) {
                     (self.noted, self.claim) = (Some(at), None);
+                }
+                if self.is_in_course(cue, index) {
+                    return Effect::InCourse;
                 }
                 self.begin(track, number, at);
                 Effect::Taken
@@ -315,6 +338,9 @@ impl Cues {
                 let Some(song) = song.and_then(|song| song.number(index)) else {
                     return Effect::NoSong;
                 };
+                if self.is_in_course(cue, index) {
+                    return Effect::InCourse;
+                }
                 let behind = Some(Behind { song, number });
                 if std::mem::replace(&mut self.behind, behind) == behind {
                     return Effect::SameBackground;
@@ -349,13 +375,28 @@ impl Cues {
     }
 
     fn begin(&mut self, track: Track, number: u16, at: Instant) {
+        self.begin_at(track, number, at, self.place_at(at), false);
+    }
+
+    fn begin_at(
+        &mut self,
+        track: Track,
+        number: u16,
+        at: Instant,
+        place: Option<Place>,
+        by_course: bool,
+    ) {
         self.begun.push(Begun {
             track,
             number,
             at,
             until: self.hidden.then_some(at),
-            place: self.place_at(at),
+            place,
+            by_course,
         });
+        if number > 0 {
+            self.phrase = Some((track, number));
+        }
         // What was before the last phrase of the other track cannot be seen any more.
         let other = self.begun.iter().rposition(|b| b.track != track);
         self.begun.drain(..other.unwrap_or(self.begun.len() - 1));
@@ -363,7 +404,7 @@ impl Cues {
 
     /// The operator counts as the band does: who taps a phrase plays the song.
     fn tap(&mut self, tap: &Tap, at: Instant, index: &Index) {
-        let has_phrases = self.song.as_ref().is_some_and(|on| on.has_phrases(index));
+        let has_phrases = self.has_phrases(index);
         if let Tap::Phrase(..) | Tap::Slide(_) = tap {
             // What is tapped is meant to be seen.
             self.hidden = false;
@@ -425,9 +466,13 @@ impl Cues {
             return Effect::SameSong;
         }
         self.begin_behind(&song, index);
+        // Presenter only takes the wall: the song goes on in AbleSet, and its course with it.
+        if let Named::Deck(_) = song {
+            self.led = None;
+        }
         self.song = Some(song);
         self.begun.clear();
-        (self.before, self.source) = (None, None);
+        (self.phrase, self.before, self.source) = (None, None, None);
         Effect::Taken
     }
 
@@ -440,6 +485,7 @@ impl Cues {
             return;
         }
         self.put(slide.clone(), at);
+        self.leave_to_slides(index);
         self.claim = None;
         let Some(id) = slide.presentation else {
             self.chosen = None;
@@ -459,7 +505,7 @@ impl Cues {
         let waits = self.song.as_ref().is_some_and(|on| {
             // The last slides of a song can still come after Ableton has named the next one.
             let late = self.noted.is_some_and(|noted| since <= noted);
-            on.has_phrases(index) || (late && on.number(index).is_some())
+            self.is_in_phrases(on, index) || (late && on.number(index).is_some())
         });
         let silent = self.noted.filter(|_| waits).map(|noted| noted + SILENCE);
         self.claim = Some((song, silent.map_or(at, |silent| silent.max(at))));
@@ -479,11 +525,26 @@ impl Cues {
         }
     }
 
-    /// The one place that decides whose text is on: a song file with phrases is led by notes
-    /// unless the operator says otherwise, every other song has its text from Presenter. `None`
-    /// when no song is on.
+    /// Whether the phrases of the file of the song that is on are started here: by the notes, or by
+    /// its course.
+    pub fn has_phrases(&self, index: &Index) -> bool {
+        let song = self.song.as_ref();
+        song.is_some_and(|song| self.is_in_phrases(song, index))
+    }
+
+    fn is_in_phrases(&self, song: &Named, index: &Index) -> bool {
+        song.number(index).is_some_and(|song| {
+            let by_course = || index.has_texts_in_course(song) && self.is_led(song);
+            index.has_phrases(song) || by_course()
+        })
+    }
+
+    /// The one place that decides whose text is on: a song file with phrases is led by notes or by
+    /// its course unless the operator says otherwise, every other song has its text from
+    /// Presenter. `None` when no song is on.
     pub fn source(&self, index: &Index) -> Option<Source> {
-        let phrases = self.song.as_ref()?.has_phrases(index);
+        self.song.as_ref()?;
+        let phrases = self.has_phrases(index);
         let notes = phrases && self.source != Some(Source::Presenter);
         Some(if notes {
             Source::Notes
@@ -554,7 +615,7 @@ impl Cues {
 
     /// The phrase asked for last.
     pub fn phrase(&self) -> Option<(Track, u16)> {
-        self.begun.last().map(|begun| (begun.track, begun.number))
+        self.phrase
     }
 
     /// The slide that is on, on the main track, and beside it the one that has just gone.
@@ -609,9 +670,13 @@ impl Cues {
 
     /// AbleSet says where it is. What has just begun gets its place from there.
     fn move_to(&mut self, place: Option<Place>, at: Instant) {
+        if let Some(place) = place {
+            self.look_for_jump(place, at);
+        }
         self.place = place.map(|place| (place, at));
         let Some(place) = place else { return };
-        let begun = self.begun.iter_mut().map(|b| (b.at, &mut b.place));
+        let begun = self.begun.iter_mut().filter(|begun| !begun.by_course);
+        let begun = begun.map(|b| (b.at, &mut b.place));
         let slides = [&mut self.slide, &mut self.before].into_iter().flatten();
         for (began, its) in begun.chain(slides.map(|on| (on.at, &mut on.place))) {
             if at.saturating_duration_since(began) <= LATE {
@@ -683,7 +748,7 @@ impl Cues {
         let last = |track| self.begun.iter().rfind(|b| b.track == track);
         let begun = Track::ALL.into_iter().filter_map(last);
         begun
-            .filter(|begun| position(song, begun).is_none())
+            .filter(|begun| begun.number > 0 && position(song, begun).is_none())
             .map(|begun| Cue::Phrase(begun.track, begun.number))
             .collect()
     }
@@ -734,6 +799,7 @@ mod tests {
     use super::*;
     use crate::decks::Decks;
     use crate::library::{InFile, Key};
+    use std::sync::Arc;
     use std::time::Duration;
     use ws_model::motion::Uses;
     use ws_model::{Background, Part};
@@ -779,6 +845,7 @@ mod tests {
                 key,
                 has_phrases,
                 backgrounds: [4, 2].map(background).into(),
+                course: Arc::default(),
                 colours: ws_model::Colours::default(),
             };
             (number, file)
@@ -831,7 +898,7 @@ mod tests {
             let due = self.cues.advance(self.start + MS(at), &index());
             let cue = |due| match due {
                 Due::Cue(_, cue, effect) => Some((cue, effect)),
-                Due::Slide(..) | Due::Tap(..) => None,
+                Due::Slide(..) | Due::Tap(..) | Due::Step(..) => None,
             };
             due.into_iter().filter_map(cue).collect()
         }

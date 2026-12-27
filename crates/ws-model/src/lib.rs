@@ -2,6 +2,7 @@
 //! Everything here is a plain value or a pure function; drawing is in `ws-engine`.
 
 pub mod background;
+pub mod course;
 pub mod ease;
 pub mod lane;
 pub mod live;
@@ -15,6 +16,7 @@ pub mod sound;
 pub mod style;
 
 pub use background::{Background, Light, Over, What};
+pub use course::{Course, Step, begun};
 pub use live::{Colours, Drawing, Flow};
 pub use look::{Glitch, Look, Paint, Place};
 pub use motion::Feel;

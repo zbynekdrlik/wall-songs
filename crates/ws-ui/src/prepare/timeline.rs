@@ -6,6 +6,9 @@ use ws_api::prepare::{Block, Kind, Shape, Used};
 /// What is dragged stops at every quarter of a beat.
 const STEP: f64 = 0.25;
 
+/// A finger that only taps moves a little. In pixels.
+pub const TAP: f64 = 6.0;
+
 /// More numbers than this do not fit above a timeline.
 const NUMBERS: f64 = 10.0;
 

@@ -2,7 +2,9 @@
 //! told in one of the states of the messages.
 
 use crate::early::Early;
-use crate::tape::{Feed, Part, Tape};
+use crate::feed::Feed;
+use crate::hall::Hall;
+use crate::tape::{Part, Tape};
 use dlink::{
     Block, Config, HostError, Kept, KeptState, Link, Map, Phase, Place, Process, SubState,
     SubStatus, slots,
@@ -30,8 +32,16 @@ pub type Heard = (i64, Sound);
 pub struct Device {
     kept: Kept,
     heard: Group,
-    /// The channels that are only recorded.
-    recorded: Option<(Group, Tape)>,
+    /// None when there are no channels for it.
+    recorded: Option<Recorded>,
+}
+
+/// The real sound of the songs, and who wants it: a file and a page.
+#[derive(Clone)]
+struct Recorded {
+    group: Group,
+    tape: Tape,
+    hall: Hall,
 }
 
 /// Some of the channels of the device, beside each other, with the way of their sound.
@@ -44,12 +54,13 @@ struct Group {
 impl Device {
     /// Returns at once; the device comes when its network card is there and is tried again until
     /// it runs. What it remembers from Dante Controller, its patches too, is kept in `folder`;
-    /// recordings go to `recordings`.
+    /// recordings go to `recordings`, and what a page listens to is told as packets.
     pub fn start(
         settings: &Settings,
         folder: &Path,
         recordings: &Path,
         hear: SyncSender<Heard>,
+        tell: SyncSender<Vec<u8>>,
     ) -> Result<Device, String> {
         if settings.channels.is_empty() {
             return Err("channels = [] receives nothing".into());
@@ -80,7 +91,12 @@ impl Device {
                 ending,
             });
             let tape = Tape::new(recordings.into(), parts.into(), settings.rate);
-            (recorded, tape)
+            let hall = Hall::new(recorded.channels.clone(), settings.rate, tell);
+            Recorded {
+                group: recorded,
+                tape,
+                hall,
+            }
         });
         let (listened, taped) = (heard.clone(), recorded.clone());
         let start = move |place: &Place| {
@@ -94,10 +110,10 @@ impl Device {
             info!(device = settings.device, ports = ?ports.0, "the Dante device starts");
             let config = config(&settings, &state_file, ports);
             let recorder = match &taped {
-                Some((group, tape)) => {
-                    let feed = tape.feed();
-                    let feed = feed.map_err(|e| HostError::Run(format!("the recorder: {e}")))?;
-                    Some((group.clone(), feed))
+                Some(Recorded { group, tape, hall }) => {
+                    let feeds = tape.feed().and_then(|tape| Ok([tape, hall.feed()?]));
+                    let feeds = feeds.map_err(|e| HostError::Run(format!("the recorder: {e}")))?;
+                    Some((group.clone(), feeds))
                 }
                 None => None,
             };
@@ -134,7 +150,7 @@ impl Device {
             });
             connected.unwrap_or(false)
         };
-        let told = self.recorded.as_ref().map(|(group, tape)| {
+        let told = self.recorded.as_ref().map(|Recorded { group, tape, .. }| {
             let (file, error) = tape.told();
             Told {
                 connected: connected(group),
@@ -148,8 +164,15 @@ impl Device {
 
     /// Until when somebody wants the real sound of the songs, if anybody does now.
     pub fn record(&self, until: Option<SystemTime>) {
-        if let Some((_, tape)) = &self.recorded {
-            tape.want(until);
+        if let Some(recorded) = &self.recorded {
+            recorded.tape.want(until);
+        }
+    }
+
+    /// Whether a page listens to the hall.
+    pub fn listen(&self, wanted: bool) {
+        if let Some(recorded) = &self.recorded {
+            recorded.hall.want(wanted);
         }
     }
 }
@@ -276,7 +299,8 @@ struct Listener {
     sample: f64,
     heard: Group,
     early: Option<Early>,
-    recorder: Option<(Group, Feed)>,
+    /// The channels with the real sound: for the file, and for a page.
+    recorder: Option<(Group, [Feed; 2])>,
     hear: SyncSender<Heard>,
 }
 
@@ -285,7 +309,7 @@ impl Listener {
     fn new(
         heard: Group,
         early_ms: u16,
-        recorder: Option<(Group, Feed)>,
+        recorder: Option<(Group, [Feed; 2])>,
         hear: SyncSender<Heard>,
     ) -> Listener {
         let rate = heard.way.rate;
@@ -311,8 +335,9 @@ impl Process for Listener {
             Some(early) => &Block::new(frames, early.back(block), &mut no_output),
             None => block,
         };
-        if let Some((group, feed)) = &mut self.recorder {
-            feed.take(played(group), block);
+        if let Some((group, feeds)) = &mut self.recorder {
+            let at = played(group);
+            feeds.iter_mut().for_each(|feed| feed.take(at, block));
         }
         let start = played(&self.heard);
         for i in 0..frames {
@@ -337,6 +362,12 @@ mod tests {
     fn settings(more: &str) -> Settings {
         let text = format!("device = \"wall\"\ninterface = \"Dante\"\n{more}");
         toml::from_str(&text).unwrap()
+    }
+
+    /// Nobody listens to the hall.
+    fn recorder(group: Group, tape: &Tape) -> Option<(Group, [Feed; 2])> {
+        let hall = Hall::new(group.channels.clone(), 48_000, sync_channel(1).0);
+        Some((group, [tape.feed().unwrap(), hall.feed().unwrap()]))
     }
 
     #[test]
@@ -433,11 +464,13 @@ mod tests {
     fn a_device_that_cannot_be_is_refused() {
         let folder = std::env::temp_dir();
         let (hear, _heard) = sync_channel(1);
+        let (tell, _packets) = sync_channel(1);
         let start = |more: &str| {
             let settings = settings(more);
-            let device = Device::start(&settings, &folder, &folder, hear.clone());
+            let device = Device::start(&settings, &folder, &folder, hear.clone(), tell.clone());
             device.map(|device| {
                 device.record(Some(SystemTime::UNIX_EPOCH + Duration::from_secs(9)));
+                device.listen(true);
                 device.state()
             })
         };
@@ -482,7 +515,7 @@ mod tests {
             channels: 2..3,
             way: way(5_000_000_000),
         };
-        let recorder = Some((recorded, tape.feed().unwrap()));
+        let recorder = recorder(recorded, &tape);
         let way = way(0);
         let both = Group {
             channels: 0..2,
@@ -569,7 +602,7 @@ mod tests {
         let parts = parts.map(|(channels, ending)| Part { channels, ending });
         let tape = Tape::new(folder.clone(), parts.into(), 48_000);
         tape.want(Some(SystemTime::now() + Duration::from_secs(60)));
-        let recorder = Some((group(1..2), tape.feed().unwrap()));
+        let recorder = recorder(group(1..2), &tape);
         let (hear, heard) = sync_channel(1_000);
         let mut listener = Listener::new(group(0..1), 100, recorder, hear);
         let mut out = [];
@@ -620,7 +653,7 @@ mod tests {
                 now: AtomicI64::new(now),
             }),
         };
-        let recorder = Some((group(1..2, 3_600_000_000_000), tape.feed().unwrap()));
+        let recorder = recorder(group(1..2, 3_600_000_000_000), &tape);
         let (hear, _heard) = sync_channel(1);
         let mut listener = Listener::new(group(0..1, 0), 0, recorder, hear);
         let mut out = [];

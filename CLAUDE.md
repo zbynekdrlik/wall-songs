@@ -79,4 +79,4 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 Two-branch workflow: `dev` for work, `main` for releases, PR dev → main.
 
 ## Playbook router
-- (empty: add `.claude/rules/<area>.md` files as areas appear)
+- Anything about the look of a song (a new song, texts, fonts, colours, backgrounds, motions): skill `song-design` first. It has the rules of the owner and the designer and a script that checks them.
