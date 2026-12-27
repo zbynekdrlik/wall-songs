@@ -22,7 +22,7 @@ use ws_server::report::Service;
 use ws_server::run::Run;
 use ws_server::switch::Switch;
 use ws_server::work::Files;
-use ws_server::{Board, VERSION, contract, secrets, wall, web};
+use ws_server::{Board, VERSION, contract, secrets, sung, wall, web};
 use ws_wire::default_root;
 use wstack_https::{Site, Token};
 
@@ -38,6 +38,7 @@ fn main() -> ExitCode {
     let done = match arguments.command {
         Command::Version => print(VERSION),
         Command::Ports => System.names().and_then(|names| print(&names.join("\n"))),
+        Command::Words => sung::answer(std::io::stdin().lock(), std::io::stdout().lock()),
         Command::CloudflareToken => given()
             .and_then(|token| secrets::store(&root).keep_token(&token))
             .and_then(|()| print("the token is kept")),
@@ -149,7 +150,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
     let board = Arc::new(Board::default());
-    let service = Arc::new(Service::new(config.machine.clone()));
+    let service = Arc::new(Service::default());
     let bench = Arc::new(Bench::new(root.into()));
     let switch = {
         let (board, bench, service) = (board.clone(), bench.clone(), service.clone());

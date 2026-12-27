@@ -28,7 +28,7 @@ use ws_api::prepare::course as api;
 use ws_api::prepare::takes::{Lack, Take, Taken, Takes as Told};
 use ws_engine::SHUTTER;
 use ws_model::{Course, Phrase, Song, Step, Track};
-use ws_sound::{Excerpt, Recorded, Whole, loudness};
+use ws_sound::{Cut, Excerpt, Recorded, Whole, loudness};
 
 /// So much before a phrase is heard as well: the hearing gets used to how loud the band is, and
 /// the mood of the song comes from what was before.
@@ -73,6 +73,27 @@ impl Playback {
         let (motions, zero) = self.motions.as_ref()?;
         let at = zero + seconds;
         Some([at, at - SHUTTER].map(|at| motions.at(at)))
+    }
+}
+
+/// What the hall heard of a song, from one beat to another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sounding {
+    pub cuts: Vec<Cut>,
+    pub from: f64,
+    pub to: f64,
+    /// Beats a minute.
+    pub bpm: f64,
+}
+
+impl Sounding {
+    /// The second of the sound at which a beat is.
+    pub fn second(&self, beat: f64) -> f64 {
+        (beat - self.from) * 60.0 / self.bpm
+    }
+
+    pub fn beat(&self, second: f64) -> f64 {
+        self.from + second * self.bpm / 60.0
     }
 }
 
@@ -159,11 +180,21 @@ impl Takes {
     /// What the hall heard of the song that time, from its beginning to its end. `zero` says which
     /// time the page means: the song may have been played again since.
     pub fn heard(&self, song: &Song, zero: u64) -> Result<Whole, Lack> {
+        Ok(Whole::of(self.sounding(song, zero)?.cuts))
+    }
+
+    /// The files of it.
+    pub fn sounding(&self, song: &Song, zero: u64) -> Result<Sounding, Lack> {
         let Last { run, tape, .. } = self.last(song).ok_or(Lack::Song)?;
         let tape = tape.filter(|_| micros(run.zero) == zero);
         let tape = tape.ok_or(Lack::Song)?;
         let [from, to] = [run.from, run.to].map(|beat| seconds_of(&tape, run.moment(beat)));
-        Ok(Whole::of(tape.cuts(Side::Hall, from, to)))
+        Ok(Sounding {
+            cuts: tape.cuts(Side::Hall, from, to),
+            from: run.from,
+            to: run.to,
+            bpm: run.bpm,
+        })
     }
 
     /// The song as it was played that time, for so many `seconds` from a beat on. The first time it

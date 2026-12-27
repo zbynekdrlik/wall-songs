@@ -1,5 +1,7 @@
 use super::*;
+use crate::prepare::work::is_timed;
 use ws_api::prepare::course::{Heard, Passage};
+use ws_api::prepare::sung::Words;
 use ws_api::prepare::{Background, Lit, Phrase, Song, What};
 
 const TEXTS: Row = Row::Texts;
@@ -56,6 +58,7 @@ fn known() -> Known {
             },
             ..Heard::default()
         }),
+        ..Known::default()
     }
 }
 
@@ -350,6 +353,7 @@ fn what_nobody_has_heard_is_named() {
                 parts: parts.to_vec(),
                 ..Heard::default()
             }),
+            ..Known::default()
         };
         let names = unheard(&known).into_iter().map(|one| one.name.clone());
         names.collect::<Vec<_>>().join(" ")
@@ -360,8 +364,8 @@ fn what_nobody_has_heard_is_named() {
     assert_eq!(names(&[(0.0, 16.0), (44.0, 45.0)]), "Chorus");
     assert_eq!(names(&[(3.0, 15.9), (32.0, 43.9)]), "Verse End");
     let nobody = Known {
-        heard: None,
         passages: passages.to_vec(),
+        ..Known::default()
     };
     assert_eq!(unheard(&nobody).len(), 0, "that is said in another place");
 }
@@ -440,4 +444,77 @@ fn a_step_is_on_until_the_next_one() {
 fn the_wave_goes_up_and_down_from_the_middle() {
     assert_eq!(wave(&[0, 255, 51]), "0,100 1,0 2,80 2,120 1,200 0,100");
     assert_eq!(wave(&[]), "");
+}
+
+#[test]
+fn the_texts_go_where_they_are_sung_and_the_backgrounds_stay() {
+    let known = known();
+    let mut work = Work::new(song());
+    let asked = work.course(&known);
+    let words = |track, number, count: usize| Words {
+        track,
+        number,
+        sung: vec![0.5; count],
+    };
+    let timed = Timed {
+        course: Course {
+            main: vec![(3.5, 1), (12.25, 2), (16.0, 0)],
+            second: vec![(19.75, 1)],
+            background: Vec::new(),
+        },
+        unsure: Vec::new(),
+        words: vec![
+            words(Track::Main, 1, 2),
+            // Somebody has written another text meanwhile, and one phrase is gone.
+            words(Track::Main, 2, 3),
+            words(Track::Main, 77, 2),
+        ],
+    };
+    assert!(work.take_timed(&known, &asked, &timed));
+    assert_eq!(row(&work, TEXTS), "3.5 m1, 12.25 m2, 16 end, 19.75 s1");
+    assert_eq!(row(&work, BEHIND), "0 b1");
+    assert!(work.is_led(TEXTS) && !work.is_led(BEHIND) && work.unsaved());
+    let is_timed: Vec<bool> = work.phrases().iter().map(is_timed).collect();
+    assert!(is_timed[0] && !is_timed[1..].contains(&true));
+    let changes = work.draft().changes;
+    assert_eq!((changes.len(), changes[0].number), (1, 1));
+    assert_eq!(changes[0].sung, Some(vec![0.5, 0.5]));
+    // What somebody has changed since he asked is not lost.
+    work.drag(&known, TEXTS, 0, 5.0);
+    let before = work.draft();
+    assert!(!work.take_timed(&known, &asked, &timed));
+    assert_eq!(work.draft(), before);
+}
+
+#[test]
+fn a_text_that_was_not_heard_is_marked_until_somebody_moves_it() {
+    let known = known();
+    let mut work = below();
+    let unsure = [
+        (Track::Main, 4.0),
+        (Track::Second, 20.0),
+        (Track::Main, 16.0),
+    ];
+    let marked = |work: &Work, row| {
+        let steps = work.steps(&known, row).into_iter();
+        steps
+            .map(|step| is_unsure(&step, &unsure))
+            .collect::<Vec<_>>()
+    };
+    // An end is not sung.
+    assert_eq!(marked(&work, TEXTS), [true, false, false]);
+    assert_eq!(marked(&work, BELOW), [true]);
+    let next = |work: &Work, beat| next_of(work, &known, &unsure, beat);
+    assert_eq!(next(&work, 0.0), Some((TEXTS, 0)));
+    assert_eq!(next(&work, 4.0), Some((BELOW, 0)));
+    assert_eq!(
+        next(&work, 20.0),
+        Some((TEXTS, 0)),
+        "from the beginning again"
+    );
+    work.drag(&known, TEXTS, 0, 5.0);
+    assert_eq!(marked(&work, TEXTS), [false; 3]);
+    assert_eq!(next(&work, 20.0), Some((BELOW, 0)));
+    work.drag(&known, BELOW, 0, 21.0);
+    assert_eq!(next(&work, 0.0), None);
 }

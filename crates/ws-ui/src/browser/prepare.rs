@@ -5,6 +5,7 @@ mod course;
 mod sound;
 mod stretch;
 pub mod style;
+mod sung;
 mod view;
 
 use super::{TRY_AGAIN, sleep, turn_on, turned_on};

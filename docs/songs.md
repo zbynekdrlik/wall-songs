@@ -21,6 +21,8 @@ motion = ["slam", { use = "wave", strength = 0.5 }, "blow"]
 lock = { colour = "#ffd166" }           # a style of this phrase alone
 ```
 
+`sung = [0.25, 1, 1.5, 3]` in a phrase says when each of its words is sung, in beats from its start; [motions can go by it](#with-the-singing). Nobody writes that by hand: `Časovať texty podľa spevu` [on the page](prepare.md#the-course-of-the-whole-song) does. When the text gets another number of words the list says nothing any more, and the song goes on without it.
+
 The phrases of `[[second]]` stand in the same place and size as those of `[[main]]` and take turns with them. With `second_place = "below"` in the head of the song they are small, in a strip under the main text, and both can be on at once.
 
 ### A song that Ableton does not start phrase by phrase
@@ -102,7 +104,7 @@ It counts for every phrase that starts there, before the motion of the phrase an
 
 A motion is made once and used by name. Most phrases need nothing more: one motion for how the text comes, one for while it is on, one for how it leaves. The motions that come with wall-songs, each with a sentence on what it looks like, are in [`assets/motions.toml`](../assets/motions.toml).
 
-All of a text can be read 0.4 seconds after its note, with every one of them and in every tempo, because the hall sings from the wall. A phrase that should grow as it is sung says so: `motion = { use = "wipe", speed = 0.2 }`.
+All of a text can be read 0.4 seconds after its note, with every one of them but the two that wait for [the singing](#with-the-singing), and in every tempo, because the hall sings from the wall. A phrase that should grow as it is sung says so: `motion = { use = "wipe", speed = 0.2 }`.
 
 Five of them hit with the band: `punch`, `flash` and `ripple` with the bass drum, `crack` with the snare, and `wake` grows with the mood of the song. For example `motion = ["land", "breathe", "punch", "leave"]`. Songs have long parts without drums, and there the five do nothing, so give such a phrase also a motion that lives by itself: `breathe`, `drift` or `float`.
 
@@ -129,6 +131,20 @@ motion = { use = "knock", speed = 2 }
 ```
 
 A person chooses motions on the page `/prepare`, in Slovak and by their feeling. A motion of the song's own can say the same three things there, `label = "Klopanie"`, `says = "Každé slovo zaklope na stenu."` and `feel = "strong"` (`calm`, `joyful`, `strong` or `hard`); without them it has its name and stands under `Ostatné`. `when = "lasts"` is for one that reaches its place and stays there, so that it is not offered as an arrival.
+
+### With the singing
+
+Five motions go word by word in the moment each one is sung:
+
+| | |
+|---|---|
+| `sung-light` | The text is there at once, but dim, and each word lights up. People can read ahead, so it is the one for what the hall sings |
+| `sung-word` | Each word comes only when it is sung. For a few strong words, because nobody can read ahead |
+| `sung-hit` | Each word jumps a little nearer |
+| `sung-shine` | Each word shines in the second colour, and the light dies away. In a phrase that jumps, also with `sung-hit`, it does nothing |
+| `sung-colour` | The second colour goes through the letters as they are sung, and stays |
+
+The first two bring a text, the others go together with one that does: `motion = ["rise", "sung-shine", "leave"]`. They need `sung` in the phrase. Without it a word goes every half a beat, which is only good enough to see what the motion looks like. The same phrase has the same times wherever it is sung in the song.
 
 ### Which motion fits the words
 
@@ -205,7 +221,7 @@ What gives a lane its value, one of:
 
 The way to a key: `linear`, `in` (hits at full speed), `out` (settles), `smooth`, `snap` (almost at once), `over` (a little too far and back), `windup` (a little back first), `bounce`, `spring`, `hold` (jumps).
 
-Which words or letters: `only = 3`, `only = [1, -1]`; -1 is the last one. How they follow each other: `each` is the time from one to the next, `across` the time from the first to the last, `order` is `first`, `last`, `middle`, `ends` or `random`.
+Which words or letters: `only = 3`, `only = [1, -1]`; -1 is the last one. How they follow each other: `each` is the time from one to the next, `across` the time from the first to the last, `order` is `first`, `last`, `middle`, `ends` or `random`. With `each = "sung"` every part goes in the moment it is sung; that is for `keys` alone, and a key at `second = -0.05` comes a little before the word.
 
 ## What a lane can set
 

@@ -8,13 +8,14 @@ mod rows;
 pub mod songs;
 pub mod sound;
 pub mod style;
+mod sung;
 mod timeline;
 
 use crate::prepare::film::Sheet;
 use crate::prepare::ideas::Seen;
 use crate::prepare::look::frame;
 use crate::prepare::words::{self, Trouble};
-use crate::prepare::work::{Side, Work};
+use crate::prepare::work::{Side, Work, is_timed};
 use behind::{Backgrounds, Choosing};
 use course::{Course, Line};
 use ideas::{Drafts, Wishes};
@@ -644,6 +645,7 @@ fn Chosen(desk: Desk) -> impl IntoView {
             });
         }
     };
+    let is_timed = Memo::new(move |_| phrase.with(is_timed));
     let one = move || {
         chosen.get().map(|motion| {
             view! {
@@ -651,6 +653,11 @@ fn Chosen(desk: Desk) -> impl IntoView {
                     <h2>{motion.label}</h2>
                     <p class="remark">{motion.about}</p>
                     <p class="remark" data-testid="block">{block}</p>
+                    <Show when=move || motion.sung>
+                        <p class="remark" data-testid="sung-words">
+                            {move || words::sung(is_timed.get())}
+                        </p>
+                    </Show>
                     <label class="strength">
                         "Sila"
                         <input

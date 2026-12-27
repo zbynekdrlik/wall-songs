@@ -40,6 +40,34 @@ fn what_somebody_chose_for_the_wall_lasts_over_a_restart() {
     assert_eq!(status.wall, Some(expected));
     let told = status.troubles();
     assert!(told.iter().any(|one| one.what == "Prepínač steny nebeží"));
+
+    // The Map of the rig has every way that the names of the configuration say.
+    let link = |id: &str| {
+        let status = ask(&service, "GET", "/api/status", "", "").body;
+        let links = status["links"].as_array().unwrap();
+        let named = links.iter().find(|link| link["id"] == id);
+        named
+            .unwrap_or_else(|| panic!("no {id}: {links:?}"))
+            .clone()
+    };
+    let wall = link("wall-texts");
+    assert!(wall["to"].as_str().unwrap().ends_with(" (Arena - TXT)"));
+    assert_eq!(wall["problems"], json!(["Prepínač steny nebeží"]));
+    assert_eq!(
+        (&wall["state"], &wall["health"]),
+        (&json!("on"), &json!("warn"))
+    );
+    assert_eq!(link("resolume-texts")["direction"], "up");
+    // Also while nothing is sent.
+    let ours = link("texts");
+    let off = json!({ "state": "off" }).to_string();
+    assert_eq!(ask(&service, "PUT", "/api/state", "", &off).code, 202);
+    let named = link("texts");
+    assert!(ours["to"].as_str().unwrap().ends_with(')'));
+    assert_eq!(
+        (&named["to"], &named["state"]),
+        (&ours["to"], &json!("off"))
+    );
 }
 
 /// Whoever ends the service sees no hole on the wall either.

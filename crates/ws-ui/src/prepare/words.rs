@@ -133,6 +133,17 @@ pub fn led(name: &str, by_the_course: bool, by_slides: bool) -> String {
     }
 }
 
+/// What a motion that goes with the singing does in a phrase.
+pub fn sung(is_timed: bool) -> &'static str {
+    match is_timed {
+        true => "Slová idú presne vtedy, keď sa spievajú.",
+        false => {
+            "Pri tejto fráze sa ešte nevie, kedy sa jej slová spievajú, preto ide slovo každú pol \
+             dobu. Zistí to tlačidlo „Časovať texty podľa spevu“ na strane Priebeh."
+        }
+    }
+}
+
 /// The way back from the course.
 pub fn back(to_slides: bool) -> &'static str {
     match to_slides {
@@ -263,6 +274,14 @@ mod tests {
     fn a_motion_without_a_block_says_why() {
         assert_eq!(nothing(true), "fráza skáče, preto toto svetlo mlčí");
         assert_eq!(nothing(false), "v tejto fráze nič nerobí");
+    }
+
+    #[test]
+    fn it_is_said_whether_the_singing_is_known() {
+        assert_eq!(sung(true), "Slová idú presne vtedy, keď sa spievajú.");
+        let unknown = sung(false);
+        assert!(unknown.contains("ide slovo každú pol dobu"), "{unknown}");
+        assert!(unknown.contains("„Časovať texty podľa spevu“"), "{unknown}");
     }
 
     #[test]

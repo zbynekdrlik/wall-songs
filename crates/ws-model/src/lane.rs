@@ -4,7 +4,9 @@
 
 use crate::ease::Ease;
 use crate::sound::{Band, Drum};
-use serde::{Deserialize, Serialize};
+use serde::de::value::MapAccessDeserializer;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_untagged::UntaggedEnumVisitor;
 
 /// A length of time.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -179,6 +181,29 @@ pub enum Delay {
     Each(At),
     /// The time from the start of the first part to the start of the last one.
     Across(At),
+    /// Each part starts when it is sung.
+    Sung,
+}
+
+/// `each = { beat = 1 }` or `each = "sung"`.
+enum Each {
+    Length(At),
+    Sung,
+}
+
+impl<'de> Deserialize<'de> for Each {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Each, D::Error> {
+        UntaggedEnumVisitor::new()
+            .expecting("a length of time or \"sung\"")
+            .string(|word| match word {
+                "sung" => Ok(Each::Sung),
+                _ => Err(serde::de::Error::custom(format!(
+                    "`each` is a length of time or \"sung\", not {word:?}"
+                ))),
+            })
+            .map(|map| At::deserialize(MapAccessDeserializer::new(map)).map(Each::Length))
+            .deserialize(deserializer)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -225,7 +250,7 @@ impl Lane {
                 | Split
                 | Wave
         );
-        moves && self.is_with_the_band(bpm, speed)
+        moves && (self.is_with_the_band(bpm, speed) || self.is_a_hit_of_a_word())
     }
 
     /// Its light blinks: with the band, as sparks, or once, where an arrival hits.
@@ -249,6 +274,15 @@ impl Lane {
             }
             Drive::Leave(_) => false,
         }
+    }
+
+    /// Each word goes away and comes back when it is sung.
+    fn is_a_hit_of_a_word(&self) -> bool {
+        let Drive::Keys { keys, .. } = &self.drive else {
+            return false;
+        };
+        let ends = |keys: &[Key]| Some((keys.first()?.to, keys.last()?.to));
+        self.parts.delay == Delay::Sung && ends(keys).is_some_and(|(first, last)| first == last)
     }
 
     /// The light goes up and down again. One that only goes down is what a text is born from.
@@ -277,7 +311,7 @@ enum Only {
 struct LaneFile {
     set: Property,
     only: Option<Only>,
-    each: Option<At>,
+    each: Option<Each>,
     across: Option<At>,
     order: Option<Order>,
     keys: Option<Vec<Key>>,
@@ -305,13 +339,19 @@ impl TryFrom<LaneFile> for Lane {
             return Err("`only` counts from 1, or from -1 at the end");
         }
         let delayed = file.each.is_some() || file.across.is_some();
-        if file.order.is_some() && !delayed {
-            return Err("`order` needs `each` or `across`");
+        let sung = matches!(file.each, Some(Each::Sung));
+        if file.order.is_some() && (sung || !delayed) {
+            return Err("`order` needs a length of time in `each` or `across`");
+        }
+        if sung && (file.keys.is_none() || file.on.is_some() || file.repeat.is_some()) {
+            return Err("`each = \"sung\"` is for `keys` without `on` and `repeat`");
         }
         let delay = match (file.each, file.across) {
             (Some(_), Some(_)) => return Err("a lane has either `each` or `across`, not both"),
             (None, Some(across)) => Delay::Across(across),
-            (each, None) => Delay::Each(each.unwrap_or(At::ZERO)),
+            (Some(Each::Sung), None) => Delay::Sung,
+            (Some(Each::Length(each)), None) => Delay::Each(each),
+            (None, None) => Delay::Each(At::ZERO),
         };
         let order = file.order.unwrap_or_default();
         let drive = match (file.keys, file.leave, file.sound, file.quiet, file.loud) {
@@ -407,6 +447,10 @@ mod tests {
 
     #[test]
     fn everything_that_can_be_written_is_read() {
+        let sung = lane(&format!("set = \"x\"\neach = \"sung\"\n{KEYS}"));
+        assert_eq!(sung.parts.delay, Delay::Sung);
+        let each = lane(&format!("set = \"x\"\neach = {{ beat = 1 }}\n{KEYS}"));
+        assert_eq!(each.parts.delay, Delay::Each(At::Beat(1.0)));
         let wave = lane(
             "set = \"wave\"\nsound = \"low\"\nquiet = 0\nloud = 0.5\nlength = -6\n\
              every = { second = 1 }",
@@ -438,6 +482,21 @@ mod tests {
     }
 
     #[test]
+    fn a_word_that_goes_and_comes_back_as_it_is_sung_jumps() {
+        let jumps = |set: &str, each: &str, last: u8| {
+            let keys = format!(
+                "keys = [{{ second = 0, to = 1 }}, {{ second = 0.1, to = 2 }}, \
+                 {{ second = 0.4, to = {last} }}]"
+            );
+            lane(&format!("set = \"{set}\"\neach = {each}\n{keys}")).jumps(120.0, 1.0)
+        };
+        assert!(jumps("scale", "\"sung\"", 1));
+        assert!(!jumps("scale", "\"sung\"", 0), "it stays there");
+        assert!(!jumps("scale", "{ beat = 1 }", 1), "only while it comes");
+        assert!(!jumps("accent", "\"sung\"", 1), "it is light");
+    }
+
+    #[test]
     fn a_lane_written_wrong_is_refused_with_a_reason() {
         for (text, reason) in [
             ("", "a lane needs `keys`"),
@@ -457,6 +516,21 @@ mod tests {
                 "not both",
             ),
             ("order = \"last\"\nKEYS", "`order` needs"),
+            ("each = \"sung\"\norder = \"last\"\nKEYS", "`order` needs"),
+            ("each = \"song\"\nKEYS", "\"sung\", not \"song\""),
+            ("each = 1\nKEYS", "a length of time or \"sung\""),
+            (
+                "each = \"sung\"\nleave = [{ beat = 0, to = 1 }]",
+                "is for `keys` without",
+            ),
+            (
+                "each = \"sung\"\non = \"kick\"\nKEYS",
+                "is for `keys` without",
+            ),
+            (
+                "each = \"sung\"\nrepeat = { beat = 1 }\nKEYS",
+                "is for `keys` without",
+            ),
             (
                 "each = { beat = 1 }\nsound = \"low\"\nquiet = 0\nloud = 1",
                 "no meaning",

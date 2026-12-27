@@ -22,7 +22,7 @@ wall-songs sends its two streams, and the switch its two sources, through a libr
 
 nstack tells what happens to each stream, who comes and goes and what was lost and why. It is in the logs of both programs, with `nstack` before it. The closed library tells nothing.
 
-songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.6.2 since 26.12.2026. Beside the closed library on the same PC, with nothing moving:
+songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.6.5 since 27.12.2026. Beside the closed library on the same PC, with nothing moving:
 
 | | closed, 6.3.2 | nstack 0.5.3 | nstack 0.5.7 |
 |---|---|---|---|
@@ -35,6 +35,20 @@ Not older than 0.6.2: before it, the library looked for the clock of the network
 With loops and texts that move, the service needs about 85 % of a core while the wall is on wall-songs, and 60 % while it is on Resolume.
 
 After a new file: the sending times and `dropped` in `/api/status`, then some changes of the wall, and `long gap` in the log.
+
+## On the Map of the rig
+
+`GET /api/status` says in `links` where our pictures go, in the form of dcontroller's `docs/rig-service-contract.md` (version 2, point 6), and dcontroller draws its Map from it. `to` is the full name of the source, as the network has it.
+
+| `id` | Which picture | Direction |
+|---|---|---|
+| `texts`, `background` | the two streams of wall-songs | `down` |
+| `wall-texts`, `wall-background` | the two that the LED wall takes, whichever program is on it | `down` |
+| `resolume-texts`, `resolume-background` | those of Resolume, which the switch watches and shows | `up` |
+
+- One is `off` only when nobody takes it and nothing is wrong with it. A broken one stays `on` and says why in `problems`.
+- `detail` says how many programs take it. NDI does not tell a sender which computers they are.
+- While Resolume itself sends under the names of the wall, only our two are there.
 
 ## Only the video network
 

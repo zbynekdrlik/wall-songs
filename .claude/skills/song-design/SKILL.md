@@ -34,6 +34,7 @@ The owner and the designer said all of this while they went through the songs of
 - A text never jumps and blinks at once. No light that runs over the words from left to right.
 - Slow song: the whole text brightens at once and fades slowly. No shaking, no hits, no words one after another, no `rise` or `land`.
 - Fast song: the words may grow quickly in their own place. Nothing flies in from outside of the wall.
+- Motions that go with the singing (`sung-…`) need the times of the words in the phrase. In a slow song at most `sung-light`. The owner asked for them on 26.12.2026 and has not seen one yet: show one phrase first, not a whole song.
 - A text that is on for many seconds, above all the last one, is sharp: no strong light around it.
 - Few effects. When in doubt, leave it out.
 

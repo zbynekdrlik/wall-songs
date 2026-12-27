@@ -7,6 +7,11 @@ pub fn beside(own: &str, name: &str) -> String {
     format!("{computer} ({name})")
 }
 
+/// The full name of the source `name` on this computer, as the others in the network see it.
+pub fn in_the_network(name: &str) -> String {
+    format!("{} ({name})", computer().to_uppercase())
+}
+
 /// The computer of the source with this full name, and what its program calls it.
 fn parts(full: &str) -> Option<(&str, &str)> {
     let (computer, name) = full.split_once(" (")?;
@@ -64,5 +69,8 @@ mod tests {
             !own.is_empty() && told.starts_with(&own.to_lowercase()),
             "{own:?}, {told:?}"
         );
+        let full = in_the_network("TXT");
+        assert_eq!(on(&own, &full), Some("TXT"));
+        assert_eq!(full, beside(&own.to_uppercase(), "TXT"));
     }
 }

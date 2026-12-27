@@ -148,6 +148,7 @@ mod tests {
         letters: 10,
         bpm: 120.0,
         seconds: Some(4.0),
+        sung: None,
     };
 
     /// The blocks of a motion `go` with these lanes, used in this way.

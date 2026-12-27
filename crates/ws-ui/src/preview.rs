@@ -34,6 +34,7 @@ impl Preview {
             letters: TEXT.iter().map(|word| word.chars().count()).sum(),
             bpm: BPM,
             seconds: None,
+            sung: None,
         };
         Some(Preview {
             moves: theme.moves(kind, &frame).ok()?,

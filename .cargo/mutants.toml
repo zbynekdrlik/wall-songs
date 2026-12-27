@@ -46,6 +46,8 @@ exclude_re = [
   "ws-switch/src/wall.rs.* in forget$",
   # The same for whether a page listens to the hall.
   "ws-ears/src/hall.rs.* replace != with == in Hall::want",
+  # Only Windows compiles the one with such places.
+  "sung/job.rs.* idle( |$)",
   # Only how often a trouble is written into the log.
   "log_notes",
   "player.rs.* delete ! in read",

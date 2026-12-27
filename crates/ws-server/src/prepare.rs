@@ -9,6 +9,7 @@
 mod heard;
 mod ideas;
 pub mod looks;
+mod sung;
 
 use crate::backcloth::Band;
 use crate::bench::{Behind, Bench, Film, OFF, Phrase, Stretch, alone, parse};
@@ -136,6 +137,10 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
         .route("/api/prepare/songs/{number}/course", get(course))
         .route("/api/prepare/songs/{number}/heard", get(heard::heard))
         .route("/api/prepare/songs/{number}/stretch", post(stretch))
+        .route(
+            "/api/prepare/songs/{number}/sung",
+            get(sung::state).post(sung::begin).delete(sung::end),
+        )
         .route("/api/prepare/songs/{number}/ideas", post(ideas::ideas))
         .route("/api/prepare/film", post(film_behind))
         .route("/api/prepare/loops", get(loops))
@@ -287,10 +292,14 @@ async fn course(
     let heard = work(shared.bench, move |bench| {
         let library = bench.open()?.1;
         let song = parse(&saved(bench, &library, number)?)?;
-        Ok(bench.takes().course(&song))
+        Ok((bench.takes().course(&song), bench.network().is_some()))
     });
-    let heard = heard.await?;
-    Ok(Json(Known { passages, heard }))
+    let (heard, listens) = heard.await?;
+    Ok(Json(Known {
+        passages,
+        heard,
+        listens,
+    }))
 }
 
 /// Whoever asked is still there. Somebody who goes to another place of a song leaves a question
@@ -629,6 +638,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
                 number: phrase.number,
                 text: phrase.text.clone(),
                 beats: phrase.beats,
+                sung: phrase.sung.clone(),
                 usual: phrase.motion.is_none(),
                 motion: motion(&song, theme, phrase),
                 shape: shape(&song, theme, of, place)?,
@@ -649,6 +659,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
             ws_model::Feel::Hard => Feel::Hard,
         }),
         kind: known.kind(name).map(kind),
+        sung: one.is_sung(),
     });
     Ok(api::Song {
         number: song.number,

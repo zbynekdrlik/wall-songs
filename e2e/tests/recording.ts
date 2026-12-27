@@ -24,12 +24,23 @@ function wav(seconds: number, sample: (i: number) => number): Buffer {
   return file;
 }
 
+/** A tone that climbs: the small network of ws-words hears something else in every second. */
+export const climbing = (i: number) => {
+  const time = i / RATE;
+  return 9_000 * Math.sin(2 * Math.PI * (110 * time + 40 * time * time));
+};
+
 /** The band has played on this day of December from 18:00 on, for twenty seconds. The notes are
  * those of the 22nd. */
-export function played(service: Service, notes: string, day = "22") {
+export function played(
+  service: Service,
+  notes: string,
+  day = "22",
+  hall = (i: number) => loud(Math.floor(i / RATE)),
+) {
   const name = `recordings/2026-12-${day}T18-00-00.000000Z`;
   const drum = (i: number) => 16_000 * Math.sin((i / RATE) * 60 * 2 * Math.PI);
   service.write(`${name}.motions.wav`, wav(20, drum));
   service.write(`logs/notes.2026-12-${day}.txt`, notes.replaceAll("12-22T", `12-${day}T`));
-  service.write(`${name}.wav`, wav(20, (i) => loud(Math.floor(i / RATE))));
+  service.write(`${name}.wav`, wav(20, hall));
 }

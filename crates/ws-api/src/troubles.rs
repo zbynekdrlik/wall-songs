@@ -3,7 +3,7 @@
 
 use crate::{
     EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness, Show,
-    Status,
+    Status, Wall,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -31,11 +31,43 @@ pub struct Trouble {
 }
 
 impl Trouble {
+    fn warn(what: &'static str, why: Option<String>) -> Trouble {
+        let health = Health::Warn;
+        Trouble { health, what, why }
+    }
+
     pub fn sentence(&self) -> String {
         match &self.why {
             Some(why) => format!("{}: {why}", self.what),
             None => self.what.into(),
         }
+    }
+}
+
+impl Wall {
+    /// The two sources that the wall takes are not there.
+    pub fn of_the_sources(&self) -> Option<Trouble> {
+        match (&self.error, self.shows) {
+            (Some(error), _) => {
+                let why = Some(error.clone());
+                Some(Trouble::warn("Prepínač steny nefunguje", why))
+            }
+            (None, None) if !self.direct => {
+                let still = || Trouble::warn("Prepínač steny nebeží", None);
+                Some(self.of_resolume().unwrap_or_else(still))
+            }
+            (None, _) => None,
+        }
+    }
+
+    /// No picture comes from Resolume.
+    pub fn of_resolume(&self) -> Option<Trouble> {
+        let why = match self.shows {
+            _ if self.resolume != Some(false) => return None,
+            Some(Show::WallSongs) => "Keby wall-songs vypadol, stena nemá kam prejsť",
+            _ => "Stena má len posledný obrázok",
+        };
+        Some(Trouble::warn("Resolume neposiela obraz", Some(why.into())))
     }
 }
 
@@ -82,7 +114,7 @@ impl Status {
     }
 
     /// What is behind the texts does not go out. The texts do, so the wall is not dark.
-    fn of_the_stream_behind(&self) -> Option<Trouble> {
+    pub fn of_the_stream_behind(&self) -> Option<Trouble> {
         let behind = self.backgrounds.as_ref()?;
         let output = &behind.output;
         let (what, why) = match (behind.state, output.state, output.rate) {
@@ -114,29 +146,22 @@ impl Status {
     /// Whoever wants wall-songs on the wall does not get it, or could not.
     fn of_the_wall(&self) -> Option<Trouble> {
         let wall = self.wall.as_ref()?;
-        let (what, why) = match (&wall.error, wall.shows) {
-            (Some(error), _) => ("Prepínač steny nefunguje", Some(error.clone())),
-            (None, shows) if wall.resolume == Some(false) => {
-                let why = match shows {
-                    Some(Show::WallSongs) => "Keby wall-songs vypadol, stena nemá kam prejsť",
-                    _ => "Stena má len posledný obrázok",
-                };
-                ("Resolume neposiela obraz", Some(why.into()))
-            }
-            (None, None) if wall.direct => {
-                let why =
-                    "prepínač čaká, kým sa jeho výstupy premenujú na Resolume TXT a Resolume BG";
-                ("Stena berie Resolume priamo", Some(why.into()))
-            }
-            (None, None) => ("Prepínač steny nebeží", None),
-            (None, Some(_)) if wall.waits => {
-                let why = "wall-songs sa ukáže, keď bude 10 sekúnd vysielať bez prerušenia";
-                ("Na stene je Resolume", Some(why.into()))
-            }
-            (None, Some(_)) => return None,
+        let known = wall.of_the_sources().or_else(|| wall.of_resolume());
+        if known.is_some() {
+            return known;
+        }
+        let (what, why) = match wall.shows {
+            None => (
+                "Stena berie Resolume priamo",
+                "prepínač čaká, kým sa jeho výstupy premenujú na Resolume TXT a Resolume BG",
+            ),
+            Some(_) if wall.waits => (
+                "Na stene je Resolume",
+                "wall-songs sa ukáže, keď bude 10 sekúnd vysielať bez prerušenia",
+            ),
+            Some(_) => return None,
         };
-        let health = Health::Warn;
-        Some(Trouble { health, what, why })
+        Some(Trouble::warn(what, Some(why.into())))
     }
 
     fn slow(&self, rate: f32) -> String {
@@ -145,7 +170,8 @@ impl Status {
         format!("za sekundu odíde {rate} obrázkov namiesto {fps}")
     }
 
-    fn of_the_picture(&self) -> Option<Trouble> {
+    /// The stream with the texts does not go out as it should.
+    pub fn of_the_picture(&self) -> Option<Trouble> {
         let (engine, output) = (&self.engine, &self.output);
         let (health, what, why) = match (engine.state, output.state) {
             (EngineState::Failed, _) => (Health::Bad, "Obraz sa nekreslí", engine.error.clone()),

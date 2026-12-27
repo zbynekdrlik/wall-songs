@@ -10,8 +10,9 @@ import sys
 
 # Three to five minutes of work: a change takes about 51 seconds, and two are tried at once.
 A_JOB = 6
-# With about 1240 changes, the most so far, two of forty jobs did not get done in their 20 minutes.
-MOST = 60
+# With about 1260 changes, the most so far, sixty jobs took 11 minutes on average, but one on a slow
+# machine, with 14 changes of the service, which is the slowest to build, did not get done in its 20.
+MOST = 80
 
 
 def shards(changes: list[str]) -> list[int]:

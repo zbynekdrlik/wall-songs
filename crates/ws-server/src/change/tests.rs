@@ -115,6 +115,22 @@ fn only_the_value_that_changes_is_written_anew() {
 }
 
 #[test]
+fn the_times_of_the_words_are_a_list_of_beats() {
+    let sung = |sung: &[f64]| Change {
+        sung: Some(sung.to_vec()),
+        ..main(3)
+    };
+    let text = "text = 'Radujme sa!'";
+    let timed = applied(SONG, sung(&[0.5, 2.0])).unwrap();
+    assert_eq!(timed.replacen("\nsung = [0.5, 2]", "", 1), SONG);
+    assert!(timed.find("sung = ") > timed.find(text));
+    let again = applied(&timed, sung(&[0.25, 1.75])).unwrap();
+    assert_eq!(again, timed.replace("[0.5, 2]", "[0.25, 1.75]"));
+    assert_eq!(applied(&timed, sung(&[0.5, 2.0])).unwrap(), timed);
+    assert!(applied(SONG, sung(&[2.0, 0.5])).is_err());
+}
+
+#[test]
 fn what_was_not_there_comes_after_the_text() {
     let change = Change {
         track: Named::Second,

@@ -9,6 +9,7 @@
 use super::Work;
 use ws_api::prepare::Track;
 use ws_api::prepare::course::{Course, Known, Passage, Step as Listed};
+use ws_api::prepare::sung::Timed;
 
 /// How many times wider than the page the course can be seen.
 pub const ZOOMS: [f64; 5] = [1.0, 2.0, 4.0, 8.0, 16.0];
@@ -385,6 +386,20 @@ impl Work {
         });
     }
 
+    /// Puts the texts where they are sung, and tells them when their words are. Only on the timeline that was `asked` about: what
+    /// somebody has changed since is not lost. Whether it did.
+    pub fn take_timed(&mut self, known: &Known, asked: &Course, timed: &Timed) -> bool {
+        let is_same = self.course(known) == *asked;
+        if is_same {
+            self.course.main.clone_from(&timed.course.main);
+            self.course.second.clone_from(&timed.course.second);
+            for words in &timed.words {
+                self.time(words);
+            }
+        }
+        is_same
+    }
+
     /// Without its last step a song would be led by the notes or the slides again.
     pub fn is_last_step(&self, known: &Known, row: Row) -> bool {
         let its = |other: &Row| (*other == Row::Background) == (row == Row::Background);
@@ -428,6 +443,38 @@ impl Work {
         let steps = &mut self.course.background;
         steps.retain(|(_, number)| backgrounds.iter().any(|one| one.number == *number));
     }
+}
+
+/// A text was not heard well when the song was timed by its singing, and it still begins there.
+pub fn is_unsure(step: &Step, unsure: &[(Track, f64)]) -> bool {
+    let its = |(track, from): &(Track, f64)| {
+        matches!(step.item, Item::Phrase(of, _) if of == *track) && step.from == *from
+    };
+    unsure.iter().any(its)
+}
+
+/// The next such text after a beat, from the end on the first one of the song.
+pub fn next_of(
+    work: &Work,
+    known: &Known,
+    unsure: &[(Track, f64)],
+    beat: f64,
+) -> Option<(Row, usize)> {
+    let rows = work
+        .rows()
+        .into_iter()
+        .map(|row| (row, work.steps(known, row)));
+    let all = rows.flat_map(|(row, steps)| {
+        let steps = steps.into_iter().enumerate();
+        steps.map(move |(place, step)| (row, place, step))
+    });
+    let its = all.filter(|(.., step)| is_unsure(step, unsure));
+    let next = its.min_by(|(.., a), (.., b)| {
+        let order = |step: &Step| (step.from <= beat, step.from);
+        let ((a_before, a), (b_before, b)) = (order(a), order(b));
+        a_before.cmp(&b_before).then(a.total_cmp(&b))
+    });
+    next.map(|(row, place, _)| (row, place))
 }
 
 /// What is sung after these steps: what followed the last of them another time, else the next

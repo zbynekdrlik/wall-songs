@@ -9,6 +9,7 @@ pub mod look;
 pub mod loops;
 pub mod songs;
 pub mod stretch;
+pub mod sung;
 pub mod takes;
 pub mod timeline;
 pub mod words;

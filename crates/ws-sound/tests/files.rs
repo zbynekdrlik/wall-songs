@@ -348,5 +348,7 @@ fn one_channel_is_on_both_sides_and_of_many_the_first_two() {
     assert_eq!((left[2_399], left[2_400]), (0.0, 1.0));
     assert!(right.iter().all(|s| (s + 0.5).abs() < 1e-3));
     assert_eq!((excerpt.peak(0.05), excerpt.peak(0.06)), (0.5, 1.5));
+    let mono = excerpt.mono();
+    assert_eq!((mono.len(), mono[2_399], mono[2_400]), (4_800, -0.25, 0.5));
     assert_eq!(excerpt.peak(0.0), 0.0);
 }

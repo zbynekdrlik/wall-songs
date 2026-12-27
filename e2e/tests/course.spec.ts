@@ -1,6 +1,8 @@
 import { expect, Page } from "@playwright/test";
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import { complaints, drawing, test } from "./fixtures";
-import { played } from "./recording";
+import { climbing, played } from "./recording";
 import { Service, Site } from "./service";
 
 /** A beat is half a second. */
@@ -418,4 +420,85 @@ test("a picture that made room for a film is asked for again, and one of a song 
   await expect(trouble).toHaveCount(0);
   const refusal = /^(503 .*\/stretch$|error: Failed to load resource: .* 503 )/;
   expect(heard.filter((line) => !refusal.test(line))).toEqual([]);
+});
+
+test("the texts go where they are sung in the recording", async ({ page, idle, site }) => {
+  const heard = complaints(page);
+  played(idle, NOTES, "22", climbing);
+  await start(idle, site);
+  await open(page, idle);
+  await expect(page.getByTestId("wave").locator("polygon")).toBeVisible();
+  const part = page.getByTestId("by-singing");
+  await expect(part).toHaveCount(0);
+
+  // The network of the tests is a small one with accidental weights: of a tone that climbs it
+  // hears some letters well and others not.
+  for (const name of ["model.safetensors", "config.json", "vocab.json"]) {
+    const file = resolve(__dirname, "../../crates/ws-words/tests/data", name);
+    idle.write(`words/${name}`, readFileSync(file));
+  }
+  await open(page, idle);
+  await page.getByTestId("time-by-singing").click();
+  await expect(part).toContainText("Hľadá sa, kedy sa ktorý text spieva");
+  await page.getByTestId("end-listening").click();
+  await expect(part).toContainText("Texty môžu začínať podľa spevu");
+  const answer = async () => (await page.request.get(`${idle.url}/api/prepare/songs/900/sung`)).json();
+  expect(await answer()).toBeNull();
+  const before = await told(page, "steps-texts");
+
+  await page.getByTestId("time-by-singing").click();
+  await expect(part).toContainText("Texty začínajú podľa spevu.", { timeout: 60_000 });
+  const { timed } = await answer();
+  const { course, unsure } = timed;
+  expect(unsure.length).toBeGreaterThan(0);
+  expect(unsure.length).toBeLessThan(3);
+  const steps = [
+    ...course.main.map(([beat, number]: number[]) => ({ beat, name: `fráza ${number}`, track: "main" })),
+    ...course.second.map(([beat, number]: number[]) => ({
+      beat,
+      name: `druhá fráza ${number}`,
+      track: "second",
+    })),
+  ].sort((a, b) => a.beat - b.beat);
+  const doubtful = (beat: number, track: string) =>
+    unsure.some(([of, from]: [string, number]) => of === track && from === beat);
+  const expected = steps.map(({ beat, name, track }) => {
+    const tenths = Math.round(beat * 5);
+    const time = `0:${String(Math.floor(tenths / 10)).padStart(2, "0")},${tenths % 10}`;
+    return `${name} od ${time}${doubtful(beat, track) ? ", nebolo dobre počuť" : ""}`;
+  });
+  const after = await told(page, "steps-texts");
+  expect(after).toEqual(expected);
+  expect(after).not.toEqual(before);
+  await expect(page.locator(".step.unsure")).toHaveCount(unsure.length);
+  await expect(part).toContainText(unsure.length === 1 ? "je označený" : "sú označené");
+
+  // A person looks at the text that is marked and moves it, and then it is his.
+  await page.getByTestId("next-unsure").click();
+  await expect(page.locator(".step.unsure.chosen")).toHaveCount(1);
+  await page.getByTestId("later-step").click();
+  await expect(page.locator(".step.unsure")).toHaveCount(unsure.length - 1);
+  await page.getByTestId("save").click();
+  const song = () => idle.read("songs/900.toml");
+  await expect.poll(song).toContain("[course]\nmain = [\n");
+
+  // Each phrase that was heard knows its words now, and a motion can go with them.
+  expect(timed.words.length).toBeGreaterThan(0);
+  for (const { sung } of timed.words) expect(song()).toContain(`sung = [${sung.join(", ")}]`);
+  const known = new Set(timed.words.map(({ track, number }: any) => `${track} ${number}`));
+  const phrases = {
+    "Narodil sa Kristus Pán": "main 1",
+    "Veseľme sa!": "main 3",
+    "Radujme sa!": "second 1",
+  };
+  for (const [text, name] of Object.entries(phrases)) {
+    await page.getByTestId("halves").getByRole("button", { name: "Texty" }).click();
+    await page.getByTestId("phrases").getByRole("button", { name: text }).click();
+    await page.getByTestId("add").click();
+    await page.locator('[data-motion="sung-hit"]').click();
+    await expect(page.getByTestId("sung-words")).toContainText(
+      known.has(name) ? "Slová idú presne vtedy, keď sa spievajú." : "ešte nevie",
+    );
+  }
+  expect(heard).toEqual([]);
 });

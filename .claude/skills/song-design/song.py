@@ -21,7 +21,8 @@ from PIL import Image, ImageDraw
 
 # The part of the picture of 1920 x 1080 that a wall of 2560 x 380 shows.
 WALL = 1920 * 380 / 2560
-LIVELY = {"slam", "land", "pop", "drop", "cascade", "rise", "crack", "ripple", "twitch", "glitch", "punch"}
+LIVELY = {"slam", "land", "pop", "drop", "cascade", "rise", "crack", "ripple", "twitch", "glitch", "punch",
+          "sung-word", "sung-hit", "sung-shine", "sung-colour"}
 JUMPING = {"punch", "ripple", "crack", "pulse", "twitch"}
 LIGHTS = {"light", "breathe", "flash", "settle"}
 SLOW = 80
@@ -138,6 +139,9 @@ def check(address, file):
             found.append(f"{name}: the words jump with the drums: {sorted(used & JUMPING)}")
         if slow and used & LIVELY - JUMPING:
             found.append(f"{name}: too lively for {song['bpm']} beats a minute: {sorted(used & LIVELY - JUMPING)}")
+        sung = {motion for motion in used if motion.startswith("sung-")}
+        if sung and len(one.get("sung", [])) != len(one["text"].split()):
+            found.append(f"{name}: nobody knows when its words are sung: {sorted(sung)}")
         if one.get("beats", 0) * 60 / song["bpm"] > LONG and used & LIGHTS:
             found.append(f"{name}: is on for more than {LONG:.0f} s and has a light around it: {sorted(used & LIGHTS)}")
     with ThreadPoolExecutor(4) as pool:

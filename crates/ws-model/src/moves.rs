@@ -3,7 +3,7 @@
 //! look at the keys.
 
 use crate::ease::Ease;
-use crate::lane::{Delay, Drive, Key, Lane, Order, Property};
+use crate::lane::{At, Delay, Drive, Key, Lane, Order, Property};
 use crate::look::{Look, Shape, Spot};
 use crate::motion::{Lanes, Library, Use, Uses};
 use crate::random::noise;
@@ -43,13 +43,59 @@ impl Moment {
 }
 
 /// What a phrase is, as far as its lanes care.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
     pub words: usize,
     pub letters: usize,
     pub bpm: f64,
     /// How long the phrase is, if anyone knows.
     pub seconds: Option<f64>,
+    /// When it is sung, if anyone knows.
+    pub sung: Option<Sung>,
+}
+
+/// When each part of a phrase is sung, in beats from its start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sung {
+    pub words: Vec<f64>,
+    /// Counted through the whole phrase.
+    pub letters: Vec<f64>,
+}
+
+impl Frame {
+    fn count(&self, group: Group) -> usize {
+        match group {
+            Group::Whole => 1,
+            Group::Words => self.words,
+            Group::Letters => self.letters,
+        }
+    }
+
+    /// The beat in which one of the parts is sung. As long as nobody has listened, a word is
+    /// sung every half a beat.
+    fn sung(&self, group: Group, part: usize) -> f64 {
+        /// Beats from one word to the next.
+        const USUAL: f64 = 0.5;
+        let known = self.sung.as_ref().and_then(|sung| {
+            let beats = match group {
+                Group::Whole | Group::Words => &sung.words,
+                Group::Letters => &sung.letters,
+            };
+            beats.get(part).copied()
+        });
+        known.unwrap_or_else(|| {
+            let word = (part * self.words) as f64 / self.count(group) as f64;
+            USUAL * word
+        })
+    }
+}
+
+/// What the lanes of a list move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Group {
+    Whole,
+    Words,
+    Letters,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -176,17 +222,17 @@ impl Moves {
         frame: &Frame,
     ) -> Result<(), String> {
         let into = [
-            ("whole", &mut self.whole, 1),
-            ("words", &mut self.words, frame.words),
-            ("letters", &mut self.letters, frame.letters),
+            ("whole", &mut self.whole, Group::Whole),
+            ("words", &mut self.words, Group::Words),
+            ("letters", &mut self.letters, Group::Letters),
         ];
-        for ((name, moves, parts), lanes) in into.into_iter().zip(groups) {
+        for ((name, moves, group), lanes) in into.into_iter().zip(groups) {
             for (i, lane) in lanes.iter().enumerate() {
                 let told = |problem: String| format!("`{name}` lane {}: {problem}", i + 1);
-                if name == "letters" && lane.set == Property::Spacing {
+                if group == Group::Letters && lane.set == Property::Spacing {
                     return Err(told("`spacing` is for `whole` and `words`".into()));
                 }
-                moves.extend(Move::new(lane, parts, origin, frame).map_err(told)?);
+                moves.extend(Move::new(lane, group, origin, frame).map_err(told)?);
             }
         }
         Ok(())
@@ -246,7 +292,7 @@ impl Move {
     /// `None` when there is nothing to do: a motion without this property.
     fn new(
         lane: &Lane,
-        parts: usize,
+        group: Group,
         origin: &Origin,
         frame: &Frame,
     ) -> Result<Option<Move>, String> {
@@ -258,7 +304,7 @@ impl Move {
         if used.without.contains(&lane.set) {
             return Ok(None);
         }
-        let seconds = |at: crate::lane::At| at.seconds(frame.bpm) / used.speed;
+        let seconds = |at: At| at.seconds(frame.bpm) / used.speed;
         let shape = Shape {
             from: lane.detail.from,
             seed: lane.detail.seed.wrapping_add(used.seed),
@@ -272,17 +318,22 @@ impl Move {
             return Err("`length` must not be zero".into());
         }
 
+        let parts = frame.count(group);
         let chosen = chosen(lane.parts.only.as_deref(), parts, strict)?;
-        let (Delay::Each(delay) | Delay::Across(delay)) = lane.parts.delay;
-        let delay = seconds(delay);
-        if !(delay.is_finite() && delay >= 0.0) {
-            return Err("`each` and `across` must be zero or more".into());
-        }
         let ranks = ranks(chosen.len(), lane.parts.order, shape.seed);
         let last = ranks.iter().copied().max().unwrap_or(0);
         let step = match lane.parts.delay {
-            Delay::Each(_) => delay,
-            Delay::Across(_) => delay / last.max(1) as f64,
+            Delay::Each(delay) => seconds(delay),
+            Delay::Across(delay) => seconds(delay) / last.max(1) as f64,
+            Delay::Sung => 0.0,
+        };
+        if !(step.is_finite() && step >= 0.0) {
+            return Err("`each` and `across` must be zero or more".into());
+        }
+        // The singing goes on as it does, however fast a motion is.
+        let sung = |part: usize| match lane.parts.delay {
+            Delay::Sung => At::Beat(frame.sung(group, part)).seconds(frame.bpm),
+            Delay::Each(_) | Delay::Across(_) => 0.0,
         };
 
         let changed = |value: f32| match lane.set.neutral() {
@@ -349,7 +400,7 @@ impl Move {
         };
         let mut starts = vec![None; parts];
         for (part, rank) in chosen.into_iter().zip(ranks) {
-            starts[part] = Some(start + rank as f64 * step);
+            starts[part] = Some(start + rank as f64 * step + sung(part));
         }
         Ok(Some(Move {
             set: lane.set,
@@ -499,6 +550,7 @@ mod tests {
         letters: 10,
         bpm: 120.0,
         seconds: Some(4.0),
+        sung: None,
     };
 
     fn lanes(text: &str) -> Lanes {
@@ -994,6 +1046,56 @@ mod tests {
             ..at(2.0)
         };
         assert_eq!(still.whole(&moment).place.shift[1], 1.0, "nothing leaves");
+    }
+
+    #[test]
+    fn a_part_starts_when_it_is_sung() {
+        let sung = Sung {
+            words: vec![0.5, 1.0, 3.0, 3.25],
+            letters: (0..10).map(|letter| f64::from(letter) * 0.4).collect(),
+        };
+        let frame = Frame {
+            sung: Some(sung),
+            ..FRAME
+        };
+        // How long before second 4 each part has started.
+        let started = |text: &str, frame: &Frame| {
+            let library = Library::shipped();
+            let moves = Moves::new(&Uses::default(), &library, &lanes(text), frame).unwrap();
+            let now = at(4.0);
+            let words = [0, 1, 2, 3].map(|word| 4.0 - moves.word(word, &now).place.shift[0]);
+            let letters = [0, 1, 9].map(|it| 4.0 - moves.letter(it, &now).place.shift[0]);
+            let whole = 4.0 - moves.whole(&now).place.shift[0];
+            (whole, words, letters)
+        };
+        let of = |group: &str| format!("[[{group}]]\neach = \"sung\"\n{CLOCK}");
+        // Two beats are a second.
+        assert_eq!(started(&of("whole"), &frame).0, 0.25);
+        assert_eq!(started(&of("words"), &frame).1, [0.25, 0.5, 1.5, 1.625]);
+        let letters = started(&of("letters"), &frame).2;
+        let expected = [0.0, 0.2, 1.8];
+        assert!((0..3).all(|i| (letters[i] - expected[i]).abs() < 1e-6));
+        // Nobody knows when it is sung: a word every half a beat, and the letters with them.
+        assert_eq!(started(&of("whole"), &FRAME).0, 0.0);
+        assert_eq!(started(&of("words"), &FRAME).1, [0.0, 0.25, 0.5, 0.75]);
+        let letters = started(&of("letters"), &FRAME).2;
+        let expected = [0.0, 0.1, 0.9];
+        assert!((0..3).all(|i| (letters[i] - expected[i]).abs() < 1e-6));
+        // A part that is chosen has its own time, not that of the first one.
+        let last = format!("[[words]]\nonly = -1\neach = \"sung\"\n{CLOCK}");
+        assert_eq!(started(&last, &frame).1, [4.0, 4.0, 4.0, 1.625]);
+    }
+
+    #[test]
+    fn a_faster_motion_does_not_run_ahead_of_the_singing() {
+        let motion = format!("[[fast.words]]\neach = \"sung\"\n{CLOCK}");
+        let motions: Motions = toml::from_str(&motion).unwrap();
+        let mut used = Use::of("fast");
+        (used.speed, used.delay) = (2.0, At::Beat(1.0));
+        let library = Library::shipped().with(&motions);
+        let moves = Moves::new(&Uses(vec![used]), &library, &Lanes::default(), &FRAME).unwrap();
+        // It begins half a second late, and goes twice as fast.
+        assert_eq!(xs(&moves, 1.5), [2.0, 1.5, 1.0, 0.5]);
     }
 
     #[test]

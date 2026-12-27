@@ -98,6 +98,11 @@ fn one(text: &str, theme: &Theme, change: &Change) -> Result<String, Refused> {
         wanted.beats = Some(new);
         edits.set("beats", number(new).to_string());
     }
+    if let Some(new) = change.sung.as_ref().filter(|new| **new != phrase.sung) {
+        wanted.sung.clone_from(new);
+        let beats: Vec<String> = new.iter().map(|beat| number(*beat).to_string()).collect();
+        edits.set("sung", format!("[{}]", beats.join(", ")));
+    }
     if let Some(new) = &change.motion {
         let old = before.uses(theme, phrase, None);
         let new = uses(&old.0, new, before.bpm)?;
