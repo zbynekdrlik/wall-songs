@@ -220,7 +220,10 @@ pub fn start(folders: Vec<PathBuf>, films: Films) -> std::io::Result<Running> {
                 let took_ms = start.elapsed().as_millis();
                 info!(count, took_ms, "the backgrounds were looked at");
             }
-            std::thread::park_timeout(LOOK);
+            // Whoever stops it wakes it only once, and that can have ended a pause between two files.
+            if !stop.load(Ordering::Relaxed) {
+                std::thread::park_timeout(LOOK);
+            }
         }
         Ok(())
     };
