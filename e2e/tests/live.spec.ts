@@ -53,8 +53,15 @@ test("the operator sees what goes to the wall, as the wall cuts it", async ({ pa
   await expect(canvas(page)).not.toHaveClass(/old/);
   expect(await picture(page)).toEqual({ size: [640, 95], light: 0 });
   // The room for it was there before, so nothing moves under a finger.
-  const box = (await canvas(page).boundingBox())!;
-  expect(box.width / box.height).toBeCloseTo(2560 / 380, 0);
+  const shape = async () => {
+    const box = (await canvas(page).boundingBox())!;
+    return box.width / box.height;
+  };
+  expect(await shape()).toBeCloseTo(2560 / 380, 0);
+  // On a wide screen as well: a dark strip beside the picture would look like one of the wall.
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await expect.poll(shape).toBeCloseTo(2560 / 380, 0);
+  await page.setViewportSize({ width: 390, height: 800 });
 
   const light = async () => (await picture(page)).light;
   await page.getByTestId("lines").getByRole("button").first().click();
