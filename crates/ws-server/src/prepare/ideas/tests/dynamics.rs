@@ -3,6 +3,7 @@
 use super::super::Passages;
 use super::*;
 use crate::testing::film;
+use ws_api::prepare::course::Course;
 use ws_api::prepare::ideas::Dynamics;
 use ws_api::prepare::{Background, Lit, Over, What};
 
@@ -20,6 +21,7 @@ const LOUD: [[f32; 2]; 4] = [[0.05, 0.05], [0.2, 0.2], [0.1, 0.2], [0.2, 0.02]];
 fn site(name: &str, song: &str) -> (Folder, Bench, String) {
     let (root, bench) = root(&format!("ideas-dynamics-{name}"));
     let behind = "[[background]]\nnumber = 1\nloops = [{ file = \"Red Sea - Slow.mov\", strength = 0.9 }]\n\
+                  [[background]]\nnumber = 3\nloops = [{ live = \"waves\" }]\n\
                   [[background]]\nnumber = 6\nloops = [{ live = \"rays\" }]\n";
     let text = format!("{song}\n{behind}{COURSE}");
     root.write("songs/900.toml", &text);
@@ -216,4 +218,26 @@ fn a_slow_song_does_not_jump_and_the_calm_comes_before_a_loud_end() {
     }
     let unheard = made(&bench, &text, &three, answered).unwrap();
     assert_eq!(unheard.steps, [(0.0, 1), (108.0, 2), (116.0, 1)]);
+}
+
+#[test]
+fn what_is_there_already_is_no_draft() {
+    let (_root, bench, text) = site("again", SONG);
+    let answered = answer(["quiet", "strong", "strong", "middle"], looks());
+    let first = made(&bench, &text, &passages(), answered.clone()).unwrap();
+    let again = |backgrounds: &[Background], steps: &[(f64, u16)]| {
+        let mut wish = wish(&text);
+        wish.draft.backgrounds = Some(backgrounds.to_vec());
+        wish.draft.course = Some(Course {
+            background: steps.to_vec(),
+            ..Course::default()
+        });
+        drafts(&bench, 900, &wish, &passages(), answered.clone()).is_ok()
+    };
+    assert!(!again(&first.backgrounds, &first.steps));
+    // A draft can also change only when they begin, or only how they look.
+    assert!(again(&first.backgrounds, &[(0.0, 1)]));
+    let mut darker = first.backgrounds.clone();
+    darker[2].loops[0].strength = 0.5;
+    assert!(again(&darker, &first.steps));
 }

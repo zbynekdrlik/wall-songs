@@ -27,7 +27,7 @@ const SLOW: f64 = 80.0;
 const EARLY: f64 = 2.0;
 /// The last passage is the end of the song when it falls silent by so many decibels. Else the
 /// calm comes so many beats before the end.
-const FALLS: f64 = 6.0;
+const FALLS: f64 = 4.0;
 const LAST: f64 = 4.0;
 
 /// What the AI calls a passage.
@@ -35,10 +35,16 @@ fn key(place: usize) -> String {
     format!("p{:02}", place + 1)
 }
 
+/// The backgrounds of the song in the order of their numbers; the file has a new one at its end.
+fn numbered(page: &Page) -> Vec<Background> {
+    let mut all = backgrounds(&page.now);
+    all.sort_by_key(|one| one.number);
+    all
+}
+
 /// The light that the whole song has under all others.
 fn lowest(all: &[Background]) -> Option<&Lit> {
-    let first = all.iter().min_by_key(|one| one.number)?;
-    first.loops.first()
+    all.first()?.loops.first()
 }
 
 /// How the band played its passages; without a recording nobody knows.
@@ -49,7 +55,7 @@ fn played(page: &Page) -> Vec<Option<Passage>> {
 }
 
 pub fn told(page: &Page) -> Result<Told, Refused> {
-    let has = backgrounds(&page.now);
+    let has = numbered(page);
     let Some(lowest) = lowest(&has) else {
         return Err("the song has no background to begin with"
             .to_string()
@@ -151,7 +157,7 @@ struct Look {
 
 pub fn made(page: &Page, parts: Value) -> Result<Option<Made>, Refused> {
     let Written { passages, looks } = read(parts)?;
-    let has = backgrounds(&page.now);
+    let has = numbered(page);
     let Some(lowest) = lowest(&has) else {
         return Ok(None);
     };

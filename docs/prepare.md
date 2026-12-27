@@ -126,7 +126,7 @@ The AI hears nothing. The service measures in the newest recording how loud each
 - the light under all others stays the one that the song has, in the whole song, and a stronger passage is never darker;
 - over it come at most two lights, drawings or loops in the colours of the song;
 - nothing jumps with the drums in a song under 80 beats a minute;
-- the first background begins at beat 0, and the background gets [calm](songs.md#after-the-song) with the last passage when the band falls silent there by 6 dB, else a bar before the end of the recording. Without a recording the calm comes only when AbleSet stops.
+- the first background begins at beat 0, and the background gets [calm](songs.md#after-the-song) with the last passage when the band gets quieter there by 4 dB, else a bar before the end of the recording. Without a recording the calm comes only when AbleSet stops.
 
 Without a recording the AI has only the names of the passages, their lengths and the words.
 
