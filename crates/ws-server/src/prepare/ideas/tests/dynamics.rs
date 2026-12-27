@@ -251,6 +251,13 @@ fn the_texts_of_a_passage_move_by_its_strength() {
     let answered = answer(["middle", "strong", "quiet", "quiet"], quiet);
     let both = made(&bench, &text, &known, answered).unwrap();
     assert_eq!(long(both), [(14.0, 198.0)]);
+    // One that is over before its first text can begin has nothing to move.
+    let mut close = passages();
+    (close[0].to, close[1].beat) = (Some(1.0), 1.0);
+    let both = with_motion(0, &[("settle", 1.0)]);
+    let answered = answer(["quiet", "strong", "strong", "quiet"], both);
+    let both = made(&bench, &text, &close, answered).unwrap();
+    assert_eq!(long(both), [(22.0, 86.0)]);
 }
 
 #[test]
@@ -297,14 +304,22 @@ fn a_file_that_cannot_be_changed_is_told() {
     let (root, bench, text) = site("way", SONG);
     let inline = "part = [{ from = 0, to = 4, motion = \"settle\" }]\n";
     let text = format!("{inline}{text}");
-    root.write("songs/900.toml", &text);
     let answered = answer(
         ["quiet", "strong", "strong", "middle"],
         with_motion(0, &[("slam", 1.0)]),
     );
-    let refused = drafts(&bench, 900, &wish(&text), &passages(), answered);
+    let refused = |text: &str| {
+        root.write("songs/900.toml", text);
+        let drafts = drafts(&bench, 900, &wish(text), &passages(), answered.clone());
+        drafts.unwrap_err()
+    };
     let expected = Refused::Change(crate::change::Refused::Parts);
-    assert_eq!(refused.unwrap_err(), expected);
+    assert_eq!(refused(&text), expected);
+    // A remark would go with the list.
+    let behind = "[course]\nbackground = [\n  [0, 1], # why\n]\n";
+    let text = text.replace(inline, "").replace("[course]\n", behind);
+    let expected = Refused::Change(crate::change::Refused::Course);
+    assert_eq!(refused(&text), expected);
 }
 
 #[test]

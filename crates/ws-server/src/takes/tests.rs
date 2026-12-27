@@ -496,11 +496,11 @@ fn the_passages_are_told_with_how_loud_they_were_and_how_often_the_drums_hit() {
     };
     let hall: Vec<f32> = (0..20).flat_map(hiss).collect();
     site.sound("22T18-00-00.000000Z.wav", &hall);
-    // The bass drum on each beat of the second passage, and nothing else: a deep tone, a knock and
-    // a click.
+    // The bass drum on each beat of the second passage and of the half of the third one, nearly in
+    // time, and nothing else: a deep tone, a knock and a click.
     let mut drums = vec![0.0_f32; 20 * 48_000];
-    for beat in 8..16 {
-        let from = 96_000 + beat * 24_000;
+    for beat in 8..20 {
+        let from = 96_000 + beat * 24_000 + beat * 523 % 1_920;
         for (i, sample) in drums[from..from + 9_600].iter_mut().enumerate() {
             let i = i as f32;
             let tone = |hertz: f32, long: f32| {
@@ -524,8 +524,8 @@ fn the_passages_are_told_with_how_loud_they_were_and_how_often_the_drums_hit() {
         let far = [0, 1].map(|half| (one.loud[half] - loud[half]).abs());
         assert!(far.iter().all(|far| *far < 1.5), "{one:?}");
     }
-    let hits: Vec<f64> = heard.iter().map(|one| one.hits.unwrap().round()).collect();
-    assert_eq!(hits, [0.0, 1.0, 0.0, 0.0]);
+    let hits: Vec<f64> = heard.iter().map(|one| one.hits.unwrap()).collect();
+    assert_eq!(hits, [0.0, 1.0, 0.5, 0.0]);
     // Two that begin at the same beat: nothing was played in the first one.
     let twice = takes.passages(&site.song(), &[8.0, 8.0, 16.0]).unwrap();
     let there: Vec<bool> = twice.iter().map(Option::is_some).collect();

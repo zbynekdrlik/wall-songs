@@ -10,7 +10,7 @@ const FINE: f64 = 4.0;
 /// How often somebody looks whether a drum was hit, in a second.
 const LOOKS: f64 = 50.0;
 /// Two hits of a drum are further apart than that, in seconds.
-const APART: f64 = 0.03;
+const APART: f64 = 1.0 / 32.0;
 /// What is quieter than this under the loudest place, in decibels, is as good as silence.
 const SILENCE: f64 = -40.0;
 
@@ -65,19 +65,43 @@ pub fn passages(
 fn hits(playback: &Playback, from: f64, to: f64) -> Option<f64> {
     let [begin, end] = [from, to].map(|beat| beat * 60.0 / playback.bpm);
     let looks = ((end - begin) * LOOKS) as u32;
-    let mut count = 0;
+    let looks = (0..looks).map(|look| begin + f64::from(look) / LOOKS);
     // A hit is noticed a moment after it was, so it is known by its own second.
-    let mut last = [begin - APART; 2];
-    for look in 0..looks {
-        let at = begin + f64::from(look) / LOOKS;
+    let noticed = looks.map(|at| {
         let [now, _] = playback.sounds(at)?;
-        for (Hits([hit, ..]), last) in [now.kick, now.snare].into_iter().zip(&mut last) {
-            let hit = hit.map(|hit| at - hit.seconds);
-            if let Some(hit) = hit.filter(|hit| *hit - *last > APART) {
-                *last = hit;
-                count += 1;
-            }
+        let drums = [now.kick, now.snare];
+        Some(drums.map(|Hits([hit, ..])| hit.map(|hit| at - hit.seconds)))
+    });
+    let noticed: Vec<[Option<f64>; 2]> = noticed.collect::<Option<_>>()?;
+    let of = |drum: usize| after(begin, noticed.iter().filter_map(|now| now[drum]));
+    let count: u32 = [0, 1].into_iter().map(of).sum();
+    Some(f64::from(count) / (to - from))
+}
+
+/// How many hits there are after a moment. Each is told again until the next one.
+fn after(moment: f64, told: impl Iterator<Item = f64>) -> u32 {
+    let mut last = moment - APART;
+    let mut count = 0;
+    for hit in told {
+        if hit - last > APART {
+            last = hit;
+            count += 1;
         }
     }
-    Some(f64::from(count) / (to - from))
+    count
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_hit_after_the_moment_counts_once() {
+        let count = |told: &[f64]| after(1.0, told.iter().copied());
+        assert_eq!(count(&[]), 0);
+        assert_eq!(count(&[0.5, 1.0]), 0, "it was before");
+        assert_eq!(count(&[0.5, 1.01, 1.01, 1.012, 1.5, 1.5]), 2);
+        // Closer than that it is the same one, measured again.
+        assert_eq!(count(&[2.0, 2.0 + APART, 2.0 + 2.0 * APART]), 2);
+    }
 }
