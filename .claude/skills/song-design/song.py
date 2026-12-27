@@ -13,6 +13,7 @@ import io
 import json
 import sys
 import tomllib
+import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -78,6 +79,12 @@ def names(motion):
     return {one["use"] if isinstance(one, dict) else one for one in motion}
 
 
+def is_plain(text):
+    """Small letters without a capital that has an accent, and without a comma."""
+    accents = any(one.isupper() and len(unicodedata.normalize("NFD", one)) > 1 for one in text)
+    return not (accents or text.isupper() or set(text) & set(",;"))
+
+
 def measure(address, draft, song, track, one):
     """How far the text is from the middle, how high its letters are and how much room is free."""
     lasts = one.get("beats", 8) * 60 / song["bpm"]
@@ -104,6 +111,7 @@ def measure(address, draft, song, track, one):
     middle = (bodies[0][0] + bodies[-1][1] + 1) / 2 * points - 540
     return {
         "down": middle,
+        "ink": (box[1] + box[3]) / 2 * points - 540,
         "side": (box[0] + box[2]) / 2 * points - 960,
         "high": max(end - start + 1 for start, end in bodies) * points,
         "free": min(box[1] * points - (540 - WALL / 2), 540 + WALL / 2 - box[3] * points),
@@ -141,11 +149,16 @@ def check(address, file):
     seen = [(f"{track} {one['number']}", got) for (track, one), got in zip(phrases(song), measured) if got]
     if len(seen) < len(measured):
         found.append(f"{len(measured) - len(seen)} phrases could not be measured, look at the sheet")
-    small = not song.get("style", {}).get("capitals", False)
+    theme = tomllib.loads(call(address, "style", {})[0]["text"].split("\n# Songs")[0])
+    small = not (theme.get("style", {}) | song.get("style", {})).get("capitals", False)
+    # Nothing in these is higher or lower than the letters that have to be in the middle.
+    plain = {f"{track} {one['number']}" for track, one in phrases(song) if small and is_plain(one["text"])}
     for name, got in seen:
         # The bodies of small letters are lower than the whole text with its tall ones.
         if not (-6 <= got["down"] <= (22 if small else 6)):
             found.append(f"{name}: {got['down']:+.0f} points from the middle, up or down")
+        elif name in plain and abs(got["ink"]) > 6:
+            found.append(f"{name}: {got['ink']:+.0f} points from the middle: not the same room above and below")
         if abs(got["side"]) > 8:
             found.append(f"{name}: {got['side']:+.0f} points from the middle, sideways")
         if got["free"] < 5:

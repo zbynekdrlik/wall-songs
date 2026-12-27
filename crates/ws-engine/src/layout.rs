@@ -119,16 +119,23 @@ pub fn lay(
     let spot = |glyph: &Shaped| atlas.spot((face_index, glyph.glyph) as GlyphKey);
     let (capital, space) = (face.capital(), face.space());
 
-    // How far the letters reach above and below the line they stand on, in parts of the em.
-    let (mut above, mut below) = (capital, 0.0f32);
-    for glyph in words.iter().flat_map(|w| &w.glyphs) {
-        if let Some(spot) = spot(glyph) {
-            let middle = spot.centre[1] / EM + glyph.y;
-            let half = (spot.size[1] / 2.0 - MARGIN) / EM;
-            above = above.max(middle + half);
-            below = below.max(half - middle);
+    // How far words reach below the line they stand on, and above it, in parts of the em.
+    let reach = |words: &[&ShapedWord], counts: fn(char) -> bool| {
+        let mut reach = [0.0f32; 2];
+        for word in words {
+            for glyph in &word.glyphs {
+                let letter = word.text[glyph.at..].chars().next();
+                if let Some(spot) = spot(glyph).filter(|_| letter.is_some_and(counts)) {
+                    let middle = spot.centre[1] / EM + glyph.y;
+                    let half = (spot.size[1] / 2.0 - MARGIN) / EM;
+                    reach = [reach[0].max(half - middle), reach[1].max(half + middle)];
+                }
+            }
         }
-    }
+        reach
+    };
+    let [below, above] = reach(&words, |_| true);
+    let above = above.max(capital);
     let pitch = above + below + ROW_GAP * capital;
     let height = |rows: usize| pitch * rows as f32 - ROW_GAP * capital;
 
@@ -198,19 +205,25 @@ pub fn lay(
         glyphs: Vec::new(),
     };
     let first = {
-        // Not the accents and tails of this phrase are in the middle, but what is the same in every
-        // one: otherwise the line would go up and down from one phrase to the next.
+        // In the middle are the letters from the highest to the lowest one that is there, without
+        // the accents of capitals and without commas: they would move the line up and down.
+        let [top, bottom] =
+            [rows.first(), rows.last()].map(|row| row.map_or(&[][..], |row| &words[row.clone()]));
         let is_small = |word: &&ShapedWord| word.text.contains(char::is_lowercase);
         let [deep, tall] = if words.iter().any(is_small) {
-            face.small()
+            let [deep, tall] = face.small();
+            let [lowest, _] = reach(bottom, char::is_alphanumeric);
+            let [_, highest] = reach(top, char::is_alphanumeric);
+            [deep.min(lowest), tall.min(highest)]
         } else {
             [0.0, capital]
         };
-        // How much more the accents reach over that than the tails below it. All of the text is in
-        // the middle without it. What fills the whole room may go over it only a little.
+        // How much more the text reaches over that than below it. All of it is in the middle
+        // without that. What fills the whole room may go over it only a little.
+        let ([below, _], [_, above]) = (reach(bottom, |_| true), reach(top, |_| true));
         let off = (above - tall) - (below - deep);
-        let free = area.size[1] * (1.0 + 2.0 * OVER) / scale - height(rows.len());
         let rest = pitch * (rows.len() as f32 - 1.0);
+        let free = area.size[1] * (1.0 + 2.0 * OVER) / scale - (rest + above + below);
         (rest + below - above + off.clamp(-free, free)) / 2.0
     };
     for (number, row) in rows.iter().enumerate() {
@@ -447,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn accents_and_tails_do_not_move_the_line_of_a_text() {
+    fn a_text_stands_in_the_middle_by_the_letters_that_it_has() {
         let fonts = Fonts::built_in();
         let shoulders = fonts.find("Big Shoulders", 700.0).unwrap();
         let near = |got: f32, expected: f32| {
@@ -459,17 +472,26 @@ mod tests {
             for text in ["HEJ", "ŽEŇ", "ÁNO,ŽE", "Q,"] {
                 near(line(text), 50.0 - 46.0);
             }
-            // Small letters: from the top of a d to the bottom of a p.
-            let both = laid_in(&face, "dp", 0.4);
-            let [_, bottom, _, top] = ink(&both);
-            assert!((bottom + top - 100.0).abs() < 0.5, "{bottom} {top}");
-            for text in ["mena", "Žena", "ďakujem", "gy"] {
-                near(line(text), lines(&both)[0]);
+            // Small letters: from the highest one to the lowest one that is there.
+            for text in ["dp", "mena", "dena", "dena\nmena", "dena\npod"] {
+                let [_, bottom, _, top] = ink(&laid_in(&face, text, 0.4));
+                assert!((bottom + top - 100.0).abs() < 0.5, "{text}: {bottom} {top}");
             }
-            // The same with two rows.
+            // An accent on a capital is higher than a d, and a comma is no letter.
+            for text in ["Žena", "Žena,", "dena,"] {
+                near(line(text), line("dena"));
+            }
+            near(line("Žpena"), line("dpena"));
+            // Nothing that goes deeper than a p counts more than a p.
+            near(line("dgyq"), line("dp"));
+            // The same with two rows. What the inner sides of them have does not count.
             for text in ["ŽEŇ\nHEJ", "HEJ\nQ,"] {
                 let lines = lines(&laid_in(&face, text, 0.4));
                 near(lines[0] + 92.0 + lines[1], 100.0);
+            }
+            for text in ["dpena,\nŽena", "dena\ndena", "mdena\nŽena,"] {
+                let lines = lines(&laid_in(&face, text, 0.4));
+                near((lines[0] + lines[1]) / 2.0, line("dena"));
             }
         }
     }

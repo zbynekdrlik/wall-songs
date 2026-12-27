@@ -146,7 +146,6 @@ impl Index {
     pub fn only(song: &Song, theme: &Theme) -> Index {
         let file = InFile::of(Key::Sample, song, theme);
         Index {
-            keys: BTreeSet::from([Key::Sample]),
             decks: Decks::only(song.number),
             songs: BTreeMap::from([(song.number, file)]),
             background_fade: theme.background_fade,
