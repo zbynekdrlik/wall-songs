@@ -217,7 +217,7 @@ mod tests {
         // clear: to pass over a clear one is worth more than three seconds.
         let find = |late, lines: &[Line]| {
             let far = ".".repeat(150);
-            let steps = [(" ", 0.9), ("s", 0.6), (&far, 0.9), (" ", 0.9)];
+            let steps = [(" ", 0.9), ("s", 0.6), (&far, 0.9)];
             let steps = steps.into_iter().chain([("s", late), (" a .", 0.9)]);
             let said: Vec<f32> = steps.flat_map(|(its, sure)| heard(its, sure)).collect();
             let sung = alphabet().find(&said, 12, lines).expect("they fit");
@@ -225,11 +225,11 @@ mod tests {
             words.collect::<Vec<_>>()
         };
         let one = [line(&["s", "a", "–"], 0.0, 9.0)];
-        assert_eq!(find(0.5, &one), [3.06, 3.1, 3.1]);
-        assert_eq!(find(0.005, &one), [0.02, 3.1, 3.1], "it is only there");
+        assert_eq!(find(0.5, &one), [3.04, 3.08, 3.08]);
+        assert_eq!(find(0.005, &one), [0.02, 3.08, 3.08], "it is only there");
         // Between two lines there may be any time.
         let two = [line(&["s", "–"], 0.0, 9.0), line(&["a"], 0.0, 9.0)];
-        assert_eq!(find(0.5, &two), [0.02, 0.02, 3.1]);
+        assert_eq!(find(0.5, &two), [0.02, 0.02, 3.08]);
     }
 
     #[test]
