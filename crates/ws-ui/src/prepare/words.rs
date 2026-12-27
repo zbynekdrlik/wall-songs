@@ -277,6 +277,14 @@ mod tests {
     }
 
     #[test]
+    fn it_is_said_whether_the_singing_is_known() {
+        assert_eq!(sung(true), "Slová idú presne vtedy, keď sa spievajú.");
+        let unknown = sung(false);
+        assert!(unknown.contains("ide slovo každú pol dobu"), "{unknown}");
+        assert!(unknown.contains("„Časovať texty podľa spevu“"), "{unknown}");
+    }
+
+    #[test]
     fn it_is_said_who_leads() {
         let own = led("Pozadia", true, false);
         assert!(own.starts_with("Pozadia idú podľa tejto osi"));
