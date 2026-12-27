@@ -172,6 +172,21 @@ mod tests {
     }
 
     #[test]
+    fn a_word_begins_only_behind_the_gap_after_the_one_before() {
+        let steps = [(" s", 0.9), ("a", 0.6), (" ", 0.9), ("a", 0.5), (" ", 0.9)];
+        let said: Vec<f32> = steps
+            .iter()
+            .flat_map(|(its, sure)| heard(its, *sure))
+            .collect();
+        let found = |words: &[&str]| {
+            let sung = alphabet().find(&said, 12, &[line(words, 0.0, 1.0)]);
+            sung.expect("it fits").remove(0).words
+        };
+        assert_eq!(found(&["s", "a"]), [0.02, 0.08]);
+        assert_eq!(found(&["sa"]), [0.02]);
+    }
+
+    #[test]
     fn the_words_begin_where_their_letters_are_heard() {
         let said = heard("...  aa.b. .do.  sa.. ", 0.9);
         let lines = [line(&["áb", "do"], 0.0, 0.3), line(&["sa"], 0.2, 1.0)];

@@ -14,7 +14,6 @@ const BANDS: usize = 80;
 const LONG: usize = 400;
 const HOP: usize = 160;
 const FFT: usize = 512;
-const BINS: usize = FFT / 2 + 1;
 /// Below it there is nothing but noise of the numbers.
 const FLOOR: f64 = f32::EPSILON as f64;
 
@@ -22,8 +21,8 @@ const FLOOR: f64 = f32::EPSILON as f64;
 /// first, else it would come back as another tone.
 pub fn to_rate(sound: &[f32]) -> Vec<f32> {
     const DOWN: usize = 3;
-    /// On each side of the middle.
-    const REACH: isize = 48;
+    /// So far on each side of the middle nothing is left of the weights.
+    const REACH: isize = 49;
     let weigh = |i: isize| {
         let x = i as f64;
         let cut = 0.94 / DOWN as f64;
@@ -31,12 +30,10 @@ pub fn to_rate(sound: &[f32]) -> Vec<f32> {
             0 => cut,
             _ => (std::f64::consts::PI * cut * x).sin() / (std::f64::consts::PI * x),
         };
-        let window = (std::f64::consts::FRAC_PI_2 * x / (REACH + 1) as f64).cos();
-        wave * window * window
+        let window = (std::f64::consts::FRAC_PI_2 * x / REACH as f64).cos();
+        (wave * window * window) as f32
     };
-    let weights: Vec<f64> = (-REACH..=REACH).map(weigh).collect();
-    let whole: f64 = weights.iter().sum();
-    let weights: Vec<f32> = weights.iter().map(|one| (one / whole) as f32).collect();
+    let weights: Vec<f32> = (-REACH..=REACH).map(weigh).collect();
     let at = |middle: usize| {
         let near = weights.iter().zip(-REACH..=REACH);
         let near = near.filter_map(|(weight, i)| {
@@ -51,18 +48,19 @@ pub fn to_rate(sound: &[f32]) -> Vec<f32> {
 pub(crate) struct Ear {
     fft: Arc<dyn RealToComplex<f64>>,
     window: Vec<f64>,
-    /// For each band its first bin and how much it takes of that one and those after it.
-    bands: Vec<(usize, Vec<f64>)>,
+    /// The bins of each band, and how much it takes of them.
+    bands: Vec<Vec<(usize, f64)>>,
 }
 
 impl Ear {
     pub fn new() -> Ear {
         let turn = 2.0 * std::f64::consts::PI / (LONG - 1) as f64;
         let hann = |i: usize| 0.5 - 0.5 * (turn * i as f64).cos();
+        let fft = RealFftPlanner::new().plan_fft_forward(FFT);
         Ear {
-            fft: RealFftPlanner::new().plan_fft_forward(FFT),
             window: (0..LONG).map(|i| hann(i).powf(0.85)).collect(),
-            bands: bands(),
+            bands: bands(fft.complex_len()),
+            fft,
         }
     }
 
@@ -81,7 +79,8 @@ impl Ear {
             let piece: Vec<f64> = piece.iter().map(|one| f64::from(*one) * 32_768.0).collect();
             let middle = piece.iter().sum::<f64>() / LONG as f64;
             wave.fill(0.0);
-            let mut before = piece[0] - middle;
+            // The window takes nothing of the first one, so what was before it does not matter.
+            let mut before = 0.0;
             for ((to, one), window) in wave.iter_mut().zip(&piece).zip(&self.window) {
                 let one = one - middle;
                 *to = (one - 0.97 * before) * window;
@@ -89,9 +88,9 @@ impl Ear {
             }
             let done = self.fft.process(&mut wave, &mut waves);
             done.expect("the buffers are those of the plan");
-            for (from, weights) in &self.bands {
-                let power = waves[*from..].iter().map(|one| one.norm_sqr());
-                let loud: f64 = weights.iter().zip(power).map(|(a, b)| a * b).sum();
+            for band in &self.bands {
+                let its = band.iter().map(|(bin, much)| waves[*bin].norm_sqr() * much);
+                let loud: f64 = its.sum();
                 features.push(loud.max(FLOOR).ln());
             }
         }
@@ -109,21 +108,20 @@ impl Ear {
 }
 
 /// Triangles that stand one beside another on the scale by which people hear how high a tone is.
-fn bands() -> Vec<(usize, Vec<f64>)> {
-    let mel = |hertz: f64| 1127.0 * (1.0 + hertz / 700.0).ln();
+fn bands(bins: usize) -> Vec<Vec<(usize, f64)>> {
+    let mel = |hertz: f64| (1.0 + hertz / 700.0).ln();
     let (low, high) = (mel(20.0), mel(f64::from(RATE) / 2.0));
     let wide = (high - low) / (BANDS + 1) as f64;
-    let bin = |i: usize| mel(i as f64 * f64::from(RATE) / FFT as f64);
     let band = |i: usize| {
         let left = low + wide * i as f64;
-        let weigh = |bin: f64| {
-            let (up, down) = ((bin - left) / wide, (left + 2.0 * wide - bin) / wide);
-            up.min(down).max(0.0)
+        let weigh = |bin: usize| {
+            let its = mel(bin as f64 * f64::from(RATE) / FFT as f64);
+            let (up, down) = ((its - left) / wide, (left + 2.0 * wide - its) / wide);
+            let much = up.min(down);
+            // Beside the triangle it would be less than nothing.
+            much.is_sign_positive().then_some((bin, much))
         };
-        let weights: Vec<f64> = (0..BINS).map(|i| weigh(bin(i))).collect();
-        let first = weights.iter().position(|one| *one > 0.0).unwrap_or(0);
-        let last = weights.iter().rposition(|one| *one > 0.0).unwrap_or(0);
-        (first, weights[first..=last].to_vec())
+        (0..bins).filter_map(weigh).collect()
     };
     (0..BANDS).map(band).collect()
 }
@@ -167,5 +165,26 @@ mod tests {
         assert!((less.iter().sum::<f32>() - 1.0 / 3.0).abs() < 0.01);
         assert!((most * 3.0 - 0.94).abs() < 0.01, "{most}");
         assert!(to_rate(&[]).is_empty());
+    }
+    #[test]
+    fn two_looks_are_one_step_and_one_alone_is_none() {
+        // It gets louder, so in no band are both the same.
+        let sample = |i: u32| f64::from(i * i % 101) * f64::from(i * i) / 1e8;
+        let sound: Vec<f32> = (0..720).map(|i| sample(i) as f32).collect();
+        let mut ear = Ear::new();
+        let step = ear.features(&sound[..560]);
+        assert_eq!(step.len(), WIDE);
+        assert_eq!(ear.features(&sound)[..], step[..]);
+        assert!(ear.features(&sound[..559]).is_empty());
+        // Of two numbers each is as far from the middle, which is the root of a half of what they
+        // spread as a sample.
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        assert!(step.iter().all(|one| (one.abs() - half).abs() < 1e-4));
+    }
+
+    #[test]
+    fn silence_is_as_loud_as_itself() {
+        let features = Ear::new().features(&[0.0; 1_600]);
+        assert_eq!(features, [0.0; 4 * WIDE]);
     }
 }

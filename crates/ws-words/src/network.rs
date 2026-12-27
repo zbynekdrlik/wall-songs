@@ -310,3 +310,29 @@ fn tensors(path: &Path) -> std::result::Result<HashMap<String, Tensor>, Error> {
     }
     Ok(tensors)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_network_of_another_form_is_not_taken_for_this_one() {
+        let known: Value = serde_json::from_str(include_str!("../tests/data/config.json")).unwrap();
+        let is_known = |form: &Value| {
+            let form: Form = serde_json::from_value(form.clone()).unwrap();
+            form.is_known()
+        };
+        assert!(is_known(&known));
+        for (name, other) in [
+            ("feature_projection_input_dim", json!(80)),
+            ("position_embeddings_type", json!("rotary")),
+            ("hidden_act", json!("gelu")),
+            ("add_adapter", json!(true)),
+        ] {
+            let mut form = known.clone();
+            form[name] = other;
+            assert!(!is_known(&form), "{name}");
+        }
+    }
+}
