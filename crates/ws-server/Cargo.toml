@@ -22,6 +22,7 @@ ws-ndi = { workspace = true }
 ws-rig = { workspace = true }
 ws-sound = { workspace = true }
 ws-wire = { workspace = true }
+ws-words = { workspace = true }
 wstack-https = { workspace = true, features = ["serve"] }
 wstack-listen = { workspace = true, features = ["send"] }
 axum = { workspace = true, features = ["ws"] }

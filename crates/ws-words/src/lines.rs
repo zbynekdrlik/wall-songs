@@ -2,21 +2,22 @@
 
 use crate::path::{Token, through};
 use crate::{Error, STEP, problem, sound::RATE};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
 /// A line of the text and the seconds between which it is sung.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Line<'a> {
-    pub words: Vec<&'a str>,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Line {
+    pub words: Vec<String>,
     pub from: f64,
     pub to: f64,
 }
 
 /// Where a line is sung.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sung {
     /// The second at which each word begins.
     pub words: Vec<f64>,
@@ -146,9 +147,9 @@ mod tests {
         letters.chars().flat_map(step).collect()
     }
 
-    fn line<'a>(words: &[&'a str], from: f64, to: f64) -> Line<'a> {
+    fn line(words: &[&str], from: f64, to: f64) -> Line {
         Line {
-            words: words.to_vec(),
+            words: words.iter().map(|word| word.to_string()).collect(),
             from,
             to,
         }

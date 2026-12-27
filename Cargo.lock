@@ -6566,6 +6566,7 @@ dependencies = [
  "ws-rig",
  "ws-sound",
  "ws-wire",
+ "ws-words",
  "wstack-https",
  "wstack-listen",
  "zune-jpeg",

@@ -127,3 +127,45 @@ fn bands() -> Vec<(usize, Vec<f64>)> {
     };
     (0..BANDS).map(band).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::TAU;
+
+    /// How loud a tone is after it was brought to [`RATE`], away from the ends.
+    fn loud(hertz: f64) -> f64 {
+        let sample = |i: u32| (TAU * hertz * f64::from(i) / 48_000.0).sin() as f32;
+        let sound = to_rate(&(0..48_000).map(sample).collect::<Vec<_>>());
+        assert_eq!(sound.len(), RATE as usize);
+        let middle = &sound[100..15_900];
+        let power = middle
+            .iter()
+            .map(|one| f64::from(*one).powi(2))
+            .sum::<f64>();
+        (2.0 * power / middle.len() as f64).sqrt()
+    }
+
+    #[test]
+    fn a_tone_keeps_its_strength_and_one_that_is_too_high_is_gone() {
+        for hertz in [50.0, 1_000.0, 4_000.0, 6_500.0] {
+            assert!((loud(hertz) - 1.0).abs() < 0.01, "{hertz}: {}", loud(hertz));
+        }
+        for hertz in [8_500.0, 9_000.0, 15_000.0, 17_000.0, 23_000.0] {
+            assert!(loud(hertz) < 0.01, "{hertz}: {}", loud(hertz));
+        }
+    }
+
+    #[test]
+    fn every_third_sample_stays_in_its_place() {
+        let mut sound = vec![0.0; 301];
+        sound[150] = 1.0;
+        let less = to_rate(&sound);
+        assert_eq!(less.len(), 101);
+        let most = less.iter().copied().fold(0.0, f32::max);
+        assert_eq!(less[50], most);
+        assert!((less.iter().sum::<f32>() - 1.0 / 3.0).abs() < 0.01);
+        assert!((most * 3.0 - 0.94).abs() < 0.01, "{most}");
+        assert!(to_rate(&[]).is_empty());
+    }
+}

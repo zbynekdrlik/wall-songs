@@ -58,7 +58,7 @@ fn the_network_says_what_the_original_says_over_the_seam_of_two_pieces() {
     let apart = furthest(&rows(&heard.said, 12, 25), &answer("letters"));
     assert!(apart < 0.01, "{apart}");
     let line = Line {
-        words: vec!["doba", "sa"],
+        words: vec!["doba".into(), "sa".into()],
         from: 25.0,
         to: 28.0,
     };

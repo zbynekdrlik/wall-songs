@@ -63,6 +63,12 @@ impl Excerpt {
         &self.0
     }
 
+    /// Both sides together, [`Excerpt::RATE`] times a second.
+    pub fn mono(&self) -> Vec<f32> {
+        let frames = self.0.iter();
+        frames.map(|[left, right]| (left + right) / 2.0).collect()
+    }
+
     pub fn seconds(&self) -> f64 {
         self.0.len() as f64 / f64::from(Excerpt::RATE)
     }

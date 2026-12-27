@@ -14,6 +14,8 @@ pub enum Command {
         notes: PathBuf,
         sound: Option<PathBuf>,
     },
+    /// Finds the lines of the question on the standard input in a recording ([`crate::sung`]).
+    Words,
     /// The names of the MIDI inputs of this computer.
     Ports,
     /// Keeps the token of Cloudflare that stands on the standard input.
@@ -43,6 +45,7 @@ wall-songs still --at SECONDS --out FILE.png [--notes NOTES.txt] [--sound SOUND.
 wall-songs clip (--phrase NUMBER | --second NUMBER | --from SECONDS --to SECONDS)
                 --out (FOLDER | -) [--song FILE] [--notes NOTES.txt] [--sound SOUND.wav]
                 [--fps NUMBER] [--width PIXELS] [--root DIR]
+wall-songs words < QUESTION.json
 wall-songs ports
 wall-songs cloudflare-token [--root DIR] < TOKEN.txt
 wall-songs ai-key [--root DIR] < KEY.txt
@@ -53,7 +56,14 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
     if arguments.next_if(|a| a == "clip").is_some() {
         return Clip::parse(arguments);
     }
-    let words = ["still", "replay", "ports", "cloudflare-token", "ai-key"];
+    let words = [
+        "still",
+        "replay",
+        "words",
+        "ports",
+        "cloudflare-token",
+        "ai-key",
+    ];
     let word = arguments.next_if(|a| words.contains(&a.as_str()));
     let word = word.as_deref();
     let still = word == Some("still");
@@ -92,6 +102,7 @@ pub fn parse(arguments: impl Iterator<Item = String>) -> Result<Arguments, Strin
             notes: notes.ok_or("replay needs a file with notes")?,
             sound,
         },
+        Some("words") => Command::Words,
         Some("cloudflare-token") => Command::CloudflareToken,
         Some("ai-key") => Command::AiKey,
         Some(_) => Command::Ports,
@@ -200,8 +211,10 @@ mod tests {
     }
 
     #[test]
-    fn the_ports_are_asked_for_alone() {
+    fn what_needs_no_arguments_takes_none() {
         assert_eq!(read("ports").unwrap().command, Command::Ports);
         assert!(read("ports x").unwrap_err().contains("argument x"));
+        assert_eq!(read("words").unwrap().command, Command::Words);
+        assert!(read("words x").unwrap_err().contains("argument x"));
     }
 }
