@@ -301,7 +301,7 @@ fn Wall(board: Board) -> impl IntoView {
     let wall = desk.part(|work| work.song().event.wall);
     let shape = move || {
         let wall = wall.get();
-        format!("{} / {}", wall.width, wall.height)
+        format!("--wall: {} / {}", wall.width, wall.height)
     };
     view! {
         <Show when=move || line.drawn.get()>
@@ -310,7 +310,7 @@ fn Wall(board: Board) -> impl IntoView {
                     node_ref=line.canvas
                     data-testid="wall-picture"
                     aria-label="Obraz na LED stene"
-                    style:aspect-ratio=shape
+                    style=shape
                     class:old=move || line.late.get()
                 ></canvas>
             </div>

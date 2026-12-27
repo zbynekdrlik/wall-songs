@@ -68,7 +68,7 @@ pub fn Hall(
     let shape = Memo::new(move |_| live.with(|live| live.as_ref().map(|live| live.wall)));
     let shape = move || {
         let [width, height] = shape.get()?;
-        Some(format!("aspect-ratio: {width} / {height}"))
+        Some(format!("--wall: {width} / {height}"))
     };
     let caption = move || status.with(|status| Some(caption(status.as_ref()?, seen.get())));
     let told = move || {
