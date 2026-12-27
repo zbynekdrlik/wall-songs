@@ -418,13 +418,13 @@ impl Stage {
         }
         self.layers.pop_if(|top| !top.begun);
         if !is_on(&self.layers) {
+            let last = self.layers.last();
+            let turns = last.is_some_and(|top| top.calm != asked.calm);
             // In other colours a drawing goes on from where it is, and so it does when it gets calm.
-            let same = self.layers.last().filter(|top| {
-                *top.lights == *wanted || top.calm != asked.calm && top.goes_on(&wanted)
-            });
+            let same = last.filter(|top| *top.lights == *wanted || turns && top.goes_on(&wanted));
             let flow = same.map(|top| top.flow);
             let flow = flow.filter(|flow| flow.way() < FRESH);
-            if self.layers.last().is_some_and(|top| top.calm != asked.calm) {
+            if turns {
                 info!(calm = asked.calm.is_some(), "the background");
             }
             self.layers.push(Layer {

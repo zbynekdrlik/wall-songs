@@ -271,15 +271,21 @@ fn what_the_operator_has_said_already_stays_in_a_draft() {
     let told = "\nWhere the texts move otherwise now, in beats of the song:\n- 0 to 5: [{";
     assert!(question.text.contains(told), "{}", question.text);
 
-    let looks = with_motion(2, &[("slam", 0.8)]);
+    let moving = with_motion(2, &[("slam", 0.8)]);
     let strengths = ["quiet", "strong", "quiet", "quiet"];
-    let made = made(&bench, &text, &passages(), answer(strengths, looks)).unwrap();
-    let parts = made.parts.iter();
+    let first = made(&bench, &text, &passages(), answer(strengths, moving)).unwrap();
+    let parts = first.parts.iter();
     let parts: Vec<_> = parts
         .map(|part| (part.from, part.to, part.motion[0].name.as_str()))
         .collect();
     assert_eq!(parts, [(0.0, 5.0, "settle"), (6.0, 14.0, "slam")]);
-    assert_eq!(made.steps, [(0.0, 1), (8.0, 2), (16.0, 1), (26.0, 0)]);
+    assert_eq!(first.steps, [(0.0, 1), (8.0, 2), (16.0, 1), (26.0, 0)]);
+    // No background begins where it gets calm.
+    let text = text.replace("[26, 0]", "[24, 0]");
+    root.write("songs/900.toml", &text);
+    let answered = answer(["quiet", "strong", "quiet", "strong"], looks());
+    let other = made(&bench, &text, &passages(), answered).unwrap();
+    assert_eq!(other.steps, [(0.0, 1), (8.0, 2), (16.0, 1), (24.0, 0)]);
 }
 
 #[test]
@@ -343,8 +349,10 @@ fn a_slow_song_does_not_jump_and_the_calm_comes_before_a_loud_end() {
     // It fell silent there, but the band was stopped long before the end.
     three[2].to = Some(120.0);
     assert_eq!(end(&three), (116.0, 0));
-    three[2].to = None;
-    assert_eq!(end(&three), (28.0, 0), "it falls silent there");
+    for to in [Some(31.0), None] {
+        three[2].to = to;
+        assert_eq!(end(&three), (28.0, 0), "it falls silent there");
+    }
     let sooner = NOTES.replace("18:00:18Z", "18:00:16Z");
     root.write("logs/notes.2026-12-22.txt", &sooner);
     assert_eq!(end(&three), (23.0, 0), "a bar before what was heard last");

@@ -716,6 +716,9 @@ mod tests {
         assert_eq!(next(&mut told).await, Told::Away);
         let answered = ableset.0.lock().unwrap().answered.unwrap();
         assert!(answered.elapsed() >= Duration::from_millis(150));
+        let asked = ableset.0.lock().unwrap().asked;
+        ableset.until(|desk| desk.asked >= asked + 3).await;
+        assert!(told.try_recv().is_err(), "it is told once");
         ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
         assert!(place(&mut told).await.is_some());
         ableset.set(|desk| desk.transport = Some((1300.0, slow, true)));
