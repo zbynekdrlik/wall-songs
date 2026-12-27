@@ -206,6 +206,7 @@ impl Cues {
                         _ => None,
                     });
                     let on = (on.or(self.behind), number == 0);
+                    self.stands = None;
                     if on == (self.behind, self.calm) {
                         continue;
                     }
@@ -476,6 +477,13 @@ mod tests {
         assert!(run.is_calm(2_010), "it has not asked for one yet");
         run.note(3_000, Cue::Background(1));
         assert!(!run.is_calm(3_010));
+        // This one has, so it is there from the first beat on.
+        run.push(9_000, Input::Place(None));
+        assert!(run.is_calm(20_000));
+        run.note(20_000, Cue::Deck(6));
+        run.place(20_000, 900, 0.0);
+        assert!(!run.is_calm(20_010));
+        assert_eq!(run.behind(), Some(1));
     }
 
     #[test]

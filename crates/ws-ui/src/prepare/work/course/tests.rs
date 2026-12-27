@@ -71,6 +71,7 @@ fn told(steps: &[Step]) -> String {
             Item::Phrase(Track::Second, number) => format!("s{number}"),
             Item::Background(number) => format!("b{number}"),
             Item::End => "end".into(),
+            Item::Calm => "calm".into(),
         };
         format!("{} {item}", step.from)
     };
@@ -128,6 +129,31 @@ fn texts_that_take_turns_are_one_row_whatever_their_track() {
     work.turn_into(&known(), TEXTS, 0, Item::End);
     assert_eq!(work.draft().course.unwrap().main[0], (4.0, 0));
     assert!(row(&work, TEXTS).starts_with("4 end, 8 m5"));
+}
+
+#[test]
+fn a_background_can_get_calm() {
+    let known = known();
+    let mut work = led(Course {
+        background: vec![(0.0, 1), (40.0, 0)],
+        ..Course::default()
+    });
+    assert_eq!(row(&work, BEHIND), "0 b1, 40 calm");
+    assert!(
+        !work.items(BEHIND).contains(&Item::Calm),
+        "it is no background"
+    );
+    // What comes after the calm is the background after the one before it.
+    assert_eq!(work.put(&known, BEHIND, 50.0), Some(2));
+    assert_eq!(row(&work, BEHIND), "0 b1, 40 calm, 50 b2");
+    work.turn_into(&known, BEHIND, 2, Item::Calm);
+    work.drag(&known, BEHIND, 1, 36.1);
+    let course = work.draft().course.unwrap();
+    assert_eq!(course.background, [(0.0, 1), (36.0, 0), (50.0, 0)]);
+    // It is not kept when there is nothing left to get calm.
+    work.drop_background(1);
+    assert!(!work.is_led(BEHIND));
+    assert_eq!(work.draft().course.unwrap().background, []);
 }
 
 #[test]

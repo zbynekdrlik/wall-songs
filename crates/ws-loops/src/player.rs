@@ -101,6 +101,13 @@ impl Player {
         self.shown.as_ref().map(|(_, picture)| picture)
     }
 
+    /// How much of the time of the picture that is on has passed, from 0 to 1. It stays 1 while the
+    /// next one is late.
+    pub fn passed(&self, seconds: f64) -> f64 {
+        let on = self.facts.zip(self.shown.as_ref());
+        on.map_or(0.0, |(facts, (number, _))| facts.passed(*number, seconds))
+    }
+
     /// Whether it can start without waiting.
     pub fn is_ready(&mut self) -> bool {
         self.look();
@@ -229,14 +236,18 @@ mod tests {
         };
         let on = |player: &Player| player.picture().map(|picture| picture.words[0]);
         (0..3).for_each(comes);
+        assert_eq!(player.passed(0.05), 0.0, "nothing is on yet");
         assert!(player.go(0.0));
         assert_eq!((on(&player), player.missed()), (Some(0), 0));
+        let passed = [-1.0, 0.0, 0.025, 0.1].map(|at| player.passed(at));
+        assert_eq!(passed, [0.0, 0.0, 0.25, 1.0]);
         // A jump over far more than what is read ahead.
         assert!(player.go(5.01));
         assert_eq!((on(&player), player.missed()), (Some(2), 1));
         assert_eq!(wanted.load(Ordering::Relaxed), 50, "the next one to read");
         assert!(!player.go(5.02), "it stays");
         assert_eq!((on(&player), player.missed()), (Some(2), 1), "counted once");
+        assert_eq!(player.passed(5.02), 1.0, "until the next one is there");
         comes(50);
         assert!(player.go(5.03));
         assert_eq!((on(&player), player.missed()), (Some(50), 1));

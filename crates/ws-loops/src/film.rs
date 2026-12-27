@@ -79,9 +79,9 @@ impl Facts {
         self.along(seconds) as u64
     }
 
-    /// How much of the time of that picture has passed, from 0 to 1.
-    pub fn passed(&self, seconds: f64) -> f64 {
-        self.along(seconds).fract()
+    /// How much of the time of a picture has passed, from 0 to 1.
+    pub(crate) fn passed(&self, number: u64, seconds: f64) -> f64 {
+        (self.along(seconds) - number as f64).clamp(0.0, 1.0)
     }
 
     fn along(&self, seconds: f64) -> f64 {

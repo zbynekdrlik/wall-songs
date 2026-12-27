@@ -301,8 +301,7 @@ impl One {
                 mixer.put(&sheets[0], picture);
                 self.seen = (self.seen + 1).min(2);
             }
-            let facts = player.facts();
-            self.passed = facts.map_or(0.0, |facts| facts.passed(self.seconds) as f32);
+            self.passed = player.passed(self.seconds) as f32;
         }
     }
 
@@ -412,6 +411,9 @@ impl Stage {
             });
             let flow = same.map(|top| top.flow);
             let flow = flow.filter(|flow| flow.way() < FRESH);
+            if self.layers.last().is_some_and(|top| top.calm != asked.calm) {
+                info!(calm = asked.calm.is_some(), "the background");
+            }
             self.layers.push(Layer {
                 lights: wanted.into_owned(),
                 colours: asked.colours,

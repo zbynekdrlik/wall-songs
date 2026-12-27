@@ -110,6 +110,7 @@ The band stops and jumps while it tries a song. So the sound is that of the newe
 | `Skôr`, `Neskôr` | The same by one such part |
 | `Začať teraz` | The chosen step begins where the line is. While the song plays the next one is chosen after it, so whoever sings along taps once for each text. What it comes to makes room; a step that goes more than 16 beats away takes its place among the others instead |
 | `+ Text na čiaru`, `+ Pozadie na čiaru` | Something new begins where the line is |
+| `pokoj` among the backgrounds of a step | The background that is on gets [darker and slower](songs.md#after-the-song) from there on: for the end of the song or a quiet place in it |
 | `Odobrať` | The step is gone, and what was before it goes on |
 
 `Časovať texty podľa spevu` lets the texts begin where they are sung in the recording. It takes a few minutes, needs a recording with singing and the network of [words](words.md) on the computer, and does not run while the band plays. The backgrounds stay. Each phrase learns when its words are sung as well, so that [motions](songs.md#with-the-singing) can go with them. The new times are a change like any other, so listen to the song and save it. The texts that were not heard well, or only more than four seconds away, are yellow and stay where they were; `Ďalší označený` goes from one to the next.

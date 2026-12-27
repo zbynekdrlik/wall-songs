@@ -13,6 +13,8 @@ The owner and the designer said all of this while they went through the songs of
 - The same loop goes on through the whole song. Strong passages only get more light over it, in its colours (`live`, `over = "screen"`). Never another style or colour in the middle of a song.
 - The pace of the loop is the pace of the song: a fast song needs a fast loop, a slow one a calm loop.
 - All backgrounds of a song are looked at side by side before it is saved.
+- The backgrounds stand in the course of the song (`background` in `[course]`), not on the notes of Ableton: the first one at beat 0, so that it is there when the song begins, the others at the first beat of their passage.
+- At the end of the song the background gets calm: number 0 where the band gets quiet or holds its last chord. No wild background between two songs.
 
 **Colours come from the background**
 - Look at the drawn background first and take the palette from it. The words get the lightest tint of its main colour, or a warm light tint (cream, light gold) on violet and blue. The shadow gets its darkest tint.

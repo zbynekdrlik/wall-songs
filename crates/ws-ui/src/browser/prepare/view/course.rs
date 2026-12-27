@@ -499,6 +499,7 @@ fn Begin(board: Board) -> impl IntoView {
 fn called(work: &Work, item: Item) -> String {
     match item {
         Item::End => "koniec textu".into(),
+        Item::Calm => "pokoj".into(),
         Item::Background(number) => format!("pozadie {number}"),
         Item::Phrase(..) => {
             let text = said(work, item);
@@ -511,7 +512,7 @@ fn called(work: &Work, item: Item) -> String {
 fn lights(work: &Work, item: Item) -> Vec<What> {
     let one = match item {
         Item::Background(number) => work.background(number),
-        Item::Phrase(..) | Item::End => None,
+        Item::Phrase(..) | Item::End | Item::Calm => None,
     };
     let loops = one.map(|one| one.loops.iter().map(|lit| lit.what.clone()));
     loops.into_iter().flatten().collect()
@@ -526,7 +527,7 @@ fn pictures(desk: Desk, lights: Vec<What>) -> impl IntoView {
 fn said(work: &Work, item: Item) -> String {
     let place = match item {
         Item::Phrase(track, number) => work.place_of(track, number),
-        Item::Background(_) | Item::End => None,
+        Item::Background(_) | Item::End | Item::Calm => None,
     };
     let phrase = place.and_then(|place| work.phrases().get(place));
     phrase.map(|phrase| phrase.text.clone()).unwrap_or_default()
@@ -702,8 +703,9 @@ fn Begins(
     let inside = if row == Row::Background {
         let lights = desk.part(move |work| lights(work, item.get()));
         let number = move || match item.get() {
-            Item::Background(number) => Some(number),
-            Item::Phrase(..) | Item::End => None,
+            Item::Background(number) => number.to_string(),
+            Item::Calm => "pokoj".into(),
+            Item::Phrase(..) | Item::End => String::new(),
         };
         view! {
             <span class="strip">{move || pictures(desk, lights.get())}</span>
@@ -722,6 +724,7 @@ fn Begins(
         let from = its.get().map(|(step, _)| board.time(step.from));
         let what = match item.get() {
             Item::End => "bez textu".to_string(),
+            Item::Calm => "pokoj".to_string(),
             Item::Background(number) => format!("pozadie {number}"),
             Item::Phrase(Track::Main, number) => format!("fráza {number}"),
             Item::Phrase(Track::Second, number) => format!("druhá fráza {number}"),
@@ -751,7 +754,7 @@ fn Begins(
             class="step"
             class:chosen=is_chosen
             class:on=move || now.get().is_some_and(|(now, _)| now == place)
-            class:none=move || item.get() == Item::End
+            class:none=move || item.get().is_rest()
             class:unsure=is_doubtful
             style:left=left
             style:width=width
@@ -850,7 +853,7 @@ fn One(board: Board, row: Row) -> impl IntoView {
                 desk.side.set(Side::Texts);
             }
         }
-        Item::End => {}
+        Item::End | Item::Calm => {}
     };
     let choice = move || match row {
         Row::Background => view! { <Behind desk=desk item=item turn=turn/> }.into_any(),
@@ -876,7 +879,7 @@ fn One(board: Board, row: Row) -> impl IntoView {
                     </button>
                     <button
                         data-testid="work-on"
-                        disabled=move || item.get() == Item::End
+                        disabled=move || item.get().is_rest()
                         on:click=work_on
                     >
                         {match row {
@@ -893,11 +896,11 @@ fn One(board: Board, row: Row) -> impl IntoView {
     }
 }
 
-/// The backgrounds of the song to choose from.
+/// The backgrounds of the song to choose from, and the calm of the one before.
 #[component]
 fn Behind(desk: Desk, item: Memo<Item>, turn: Callback<Item>) -> impl IntoView {
     let all = desk.part(|work| {
-        let all = work.items(Row::Background).into_iter();
+        let all = work.items(Row::Background).into_iter().chain([Item::Calm]);
         let all = all.map(|item| (item, called(work, item), lights(work, item)));
         all.collect::<Vec<_>>()
     });
@@ -929,7 +932,7 @@ fn Text(desk: Desk, row: Row, item: Memo<Item>, turn: Callback<Item>) -> impl In
         let number = match its {
             Item::Phrase(Track::Main, number) => number.to_string(),
             Item::Phrase(Track::Second, number) => format!("druhá {number}"),
-            Item::Background(_) | Item::End => String::new(),
+            Item::Background(_) | Item::End | Item::Calm => String::new(),
         };
         view! {
             <option value=place.to_string() prop:selected=move || item.get() == its>
