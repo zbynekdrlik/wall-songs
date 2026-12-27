@@ -168,6 +168,7 @@ mod tests {
         assert_eq!(cut(1920, 1080), ([480, 270], [0, 0], [480, 270]));
         assert_eq!(cut(2560, 380), ([960, 540], [0, 199], [960, 142]));
         assert_eq!(cut(1080, 1920), ([864, 486], [295, 0], [274, 486]));
+        assert_eq!(cut(1920, 720), ([608, 342], [0, 57], [608, 228]));
         // A very low one is not drawn wider than that.
         assert_eq!(cut(4000, 200), ([960, 540], [0, 246], [960, 48]));
         // And a wall whose own picture has another shape.
