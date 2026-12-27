@@ -412,13 +412,24 @@ mod tests {
         let child = |name: &str, time: f64| json!({ "type": "cue", "meta": { "name": name, "isChild": true }, "time": time });
         list["songs"][1]["time"] = json!(80864.5);
         list["songs"][1]["children"] = json!([child("Verse 1", 80866.5), child("Chorus", 80882.5)]);
-        let list: Setlist = serde_json::from_value(list).unwrap();
-        let passage = |name: &str, beat| Passage {
+        let passage = |name: &str, beat, to| Passage {
             name: name.into(),
             beat,
+            to,
         };
-        let expected = [passage("Verse 1", 2.0), passage("Chorus", 18.0)];
-        assert_eq!(list.event().unwrap().songs[0].passages, expected);
+        let expected = |end| {
+            [
+                passage("Verse 1", 2.0, Some(18.0)),
+                passage("Chorus", 18.0, end),
+            ]
+        };
+        for end in [None, Some(34.0)] {
+            if let Some(end) = end {
+                list["songs"][1]["endTime"] = json!(80864.5 + end);
+            }
+            let list: Setlist = serde_json::from_value(list.clone()).unwrap();
+            assert_eq!(list.event().unwrap().songs[0].passages, expected(end));
+        }
     }
 
     #[test]
@@ -611,11 +622,11 @@ mod tests {
         news.expect("nothing is told").unwrap()
     }
 
-    /// News of the setlist. Where these small ones have no answer about the place, nothing plays.
+    /// News of the setlist. Where these small ones have no answer about the place, nobody knows it.
     async fn of_setlist(told: &mut UnboundedReceiver<Told>) -> Told {
         loop {
             match next(told).await {
-                Told::Place(None) => {}
+                Told::Away => {}
                 news => return news,
             }
         }
@@ -624,7 +635,7 @@ mod tests {
     /// Nothing is told about the setlist.
     fn is_quiet(told: &mut UnboundedReceiver<Told>) -> bool {
         let mut news = std::iter::from_fn(|| told.try_recv().ok());
-        news.all(|news| news == Told::Place(None))
+        news.all(|news| news == Told::Away)
     }
 
     async fn numbers(told: &mut UnboundedReceiver<Told>) -> Vec<u16> {
@@ -689,13 +700,18 @@ mod tests {
         assert!(told.try_recv().is_err(), "it goes on over a gap");
         // No answer for longer: nobody knows. The last one counts, not when this test gets its turn.
         ableset.set(|desk| desk.transport = None);
-        assert_eq!(place(&mut told).await, None);
+        assert_eq!(next(&mut told).await, Told::Away);
         let answered = ableset.0.lock().unwrap().answered.unwrap();
         assert!(answered.elapsed() >= Duration::from_millis(150));
         ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
         assert!(place(&mut told).await.is_some());
         ableset.set(|desk| desk.transport = Some((1300.0, slow, true)));
         assert_eq!(place(&mut told).await, None, "no song");
+        // It does not answer and has stopped meanwhile: that is told as well.
+        ableset.set(|desk| desk.transport = None);
+        assert_eq!(next(&mut told).await, Told::Away);
+        ableset.set(|desk| desk.transport = Some((1300.0, slow, false)));
+        assert_eq!(place(&mut told).await, None);
     }
 
     /// The answer is as old as its way back.

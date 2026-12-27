@@ -711,6 +711,10 @@ mod tests {
         assert_eq!(read, expected.map(Input::Place));
         assert_eq!(line("7", &read[0]).unwrap(), "7 at 143 452.50 127\n");
         assert_eq!(line("7", &read[1]).unwrap(), "7 at -\n");
+        // Nobody knows it.
+        let away = Recording::parse("7 at ?").unwrap().list;
+        assert_eq!(away[0].1, Input::Away);
+        assert_eq!(line("7", &away[0].1).unwrap(), "7 at ?\n");
         for wrong in [
             "",
             "143",

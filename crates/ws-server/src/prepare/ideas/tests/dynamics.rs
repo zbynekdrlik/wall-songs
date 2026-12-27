@@ -1,6 +1,5 @@
 //! The draft of the dynamics of a whole song.
 
-use super::super::Passages;
 use super::*;
 use crate::testing::film;
 use ws_api::prepare::course::Course;
@@ -50,14 +49,18 @@ fn site(name: &str, song: &str) -> (Folder, Bench, String) {
     (root, bench, text)
 }
 
-fn passages() -> [(String, f64); 4] {
+fn passages() -> [Passage; 4] {
     [
-        ("Sloha", 0.0),
-        ("Refrén", 8.0),
-        ("Most", 16.0),
-        ("Záver", 24.0),
+        ("Sloha", 0.0, Some(8.0)),
+        ("Refrén", 8.0, Some(16.0)),
+        ("Most", 16.0, Some(24.0)),
+        ("Záver", 24.0, None),
     ]
-    .map(|(name, beat)| (name.to_string(), beat))
+    .map(|(name, beat, to)| Passage {
+        name: name.into(),
+        beat,
+        to,
+    })
 }
 
 fn wish(text: &str) -> Wish {
@@ -116,7 +119,7 @@ fn looks() -> [Value; 4] {
     ]
 }
 
-fn made(bench: &Bench, text: &str, passages: &Passages, answer: Value) -> Option<Dynamics> {
+fn made(bench: &Bench, text: &str, passages: &[Passage], answer: Value) -> Option<Dynamics> {
     match &drafts(bench, 900, &wish(text), passages, answer)
         .ok()?
         .ideas[..]
@@ -206,8 +209,8 @@ fn one_draft_goes_with_the_song_and_keeps_one_design() {
     ];
     let expected = expected.map(|(number, loops)| Background { number, loops });
     assert_eq!(made.backgrounds, expected);
-    // The band falls silent in the last passage, so it is calm there.
-    assert_eq!(made.steps, [(0.0, 1), (8.0, 3), (24.0, 0)]);
+    // The band falls silent in the last passage, but not at once.
+    assert_eq!(made.steps, [(0.0, 1), (8.0, 3), (24.0, 2), (28.0, 0)]);
     assert_eq!(made.parts, [], "the texts move as they say themselves");
 }
 
@@ -233,36 +236,111 @@ fn the_texts_of_a_passage_move_by_its_strength() {
     let first = of(["quiet", "strong", "strong", "middle"], strong);
     assert_eq!(first.parts, [part]);
     let quiet = with_motion(0, &[("settle", 1.0)]);
-    let both = of(["quiet", "strong", "middle", "quiet"], quiet);
-    let both: Vec<_> = both.parts.iter().map(|part| (part.from, part.to)).collect();
-    assert_eq!(
-        both,
-        [(0.0, 6.0), (22.0, 86.0)],
-        "nobody knows how long the last one is"
+    let long = |made: Dynamics| {
+        let parts = made.parts.iter().map(|part| (part.from, part.to));
+        parts.collect::<Vec<_>>()
+    };
+    let both = of(["quiet", "strong", "middle", "quiet"], quiet.clone());
+    let nobody = "nobody knows how long the last one is";
+    assert_eq!(long(both), [(0.0, 6.0), (22.0, 86.0)], "{nobody}");
+    let both = of(["middle", "strong", "quiet", "quiet"], quiet.clone());
+    assert_eq!(long(both), [(14.0, 86.0)], "{nobody}");
+    // AbleSet does.
+    let mut known = passages();
+    known[3].to = Some(200.0);
+    let answered = answer(["middle", "strong", "quiet", "quiet"], quiet);
+    let both = made(&bench, &text, &known, answered).unwrap();
+    assert_eq!(long(both), [(14.0, 198.0)]);
+}
+
+#[test]
+fn what_the_operator_has_said_already_stays_in_a_draft() {
+    let its = "\n[[part]]\nfrom = 0\nto = 5\nmotion = \"settle\"\n\
+               [[part]]\nfrom = 10\nto = 12\nmotion = \"settle\"\n";
+    let (root, bench, text) = site("stays", &format!("{SONG}{its}"));
+    let text = text.replace("[course]\n", "[course]\nbackground = [[0, 1], [26, 0]]\n");
+    root.write("songs/900.toml", &text);
+    let question = asked(&bench, 900, &wish(&text), &passages()).unwrap();
+    let told = "\nWhere the texts move otherwise now, in beats of the song:\n- 0 to 5: [{";
+    assert!(question.text.contains(told), "{}", question.text);
+
+    let looks = with_motion(2, &[("slam", 0.8)]);
+    let strengths = ["quiet", "strong", "quiet", "quiet"];
+    let made = made(&bench, &text, &passages(), answer(strengths, looks)).unwrap();
+    let parts = made.parts.iter();
+    let parts: Vec<_> = parts
+        .map(|part| (part.from, part.to, part.motion[0].name.as_str()))
+        .collect();
+    assert_eq!(parts, [(0.0, 5.0, "settle"), (6.0, 14.0, "slam")]);
+    assert_eq!(made.steps, [(0.0, 1), (8.0, 2), (16.0, 1), (26.0, 0)]);
+}
+
+#[test]
+fn a_song_that_the_notes_lead_is_sung_as_it_was_played() {
+    let (root, bench, text) = site("sung", SONG);
+    let text = text.replace(COURSE, "");
+    root.write("songs/900.toml", &text);
+    let notes = "2026-12-22T18:00:06Z 14 2 90  # main 3\n";
+    let (before, after) = NOTES.split_at(NOTES.rfind("2026").unwrap());
+    root.write(
+        "logs/notes.2026-12-22.txt",
+        &format!("{before}{notes}{after}"),
     );
+    let question = asked(&bench, 900, &wish(&text), &passages()).unwrap();
+    let line = "hits; sung: Radujme sa!\n- p03";
+    assert!(question.text.contains(line), "{}", question.text);
+}
+
+/// What the page can say is why the file is in the way, not that the AI had no idea.
+#[test]
+fn a_file_that_cannot_be_changed_is_told() {
+    let (root, bench, text) = site("way", SONG);
+    let inline = "part = [{ from = 0, to = 4, motion = \"settle\" }]\n";
+    let text = format!("{inline}{text}");
+    root.write("songs/900.toml", &text);
+    let answered = answer(
+        ["quiet", "strong", "strong", "middle"],
+        with_motion(0, &[("slam", 1.0)]),
+    );
+    let refused = drafts(&bench, 900, &wish(&text), &passages(), answered);
+    let expected = Refused::Change(crate::change::Refused::Parts);
+    assert_eq!(refused.unwrap_err(), expected);
 }
 
 #[test]
 fn a_slow_song_does_not_jump_and_the_calm_comes_before_a_loud_end() {
     let slow = SONG.replace("bpm = 120", "bpm = 79");
-    let (_root, bench, text) = site("slow", &slow);
+    let (root, bench, text) = site("slow", &slow);
     let mut three = passages()[..3].to_vec();
     let answered = answer(["middle", "strongest", "odd", "quiet"], looks());
+    // AbleSet says where it ends, and it ends as loud as it was before.
+    three[2].to = Some(28.0);
     let first = made(&bench, &text, &three, answered.clone()).unwrap();
     let jumps = first.backgrounds.iter().flat_map(|one| &one.loops);
     assert!(jumps.clone().count() > 2 && jumps.clone().all(|lit| lit.pulse == 0.0));
-    // It ends as loud as it was before; a strength that nobody knows is the middle.
-    assert_eq!(first.steps[..3], [(0.0, 1), (8.0, 2), (16.0, 1)]);
-    let [.., (calm, 0)] = first.steps[..] else {
-        panic!("{:?}", first.steps);
+    // A strength that nobody knows is the middle.
+    let expected = [(0.0, 1), (8.0, 2), (16.0, 1), (24.0, 0)];
+    assert_eq!(first.steps, expected);
+    let end = |three: &[Passage]| {
+        let made = made(&bench, &text, three, answered.clone()).unwrap();
+        *made.steps.last().unwrap()
     };
-    assert_eq!(calm, 27.0, "a bar before the end of what was heard");
+    // It fell silent there, but the band was stopped long before the end.
+    three[2].to = Some(120.0);
+    assert_eq!(end(&three), (116.0, 0));
+    three[2].to = None;
+    assert_eq!(end(&three), (28.0, 0), "it falls silent there");
+    let sooner = NOTES.replace("18:00:18Z", "18:00:16Z");
+    root.write("logs/notes.2026-12-22.txt", &sooner);
+    assert_eq!(end(&three), (23.0, 0), "a bar before what was heard last");
     // Nobody has recorded these passages, so nobody knows how the song ends.
-    for (_, beat) in &mut three {
-        *beat += 100.0;
+    for one in &mut three {
+        one.beat += 100.0;
     }
-    let unheard = made(&bench, &text, &three, answered).unwrap();
-    assert_eq!(unheard.steps, [(0.0, 1), (108.0, 2), (116.0, 1)]);
+    assert_eq!(end(&three), (116.0, 1));
+    // Unless AbleSet does.
+    three[2].to = Some(148.0);
+    assert_eq!(end(&three), (144.0, 0));
 }
 
 #[test]

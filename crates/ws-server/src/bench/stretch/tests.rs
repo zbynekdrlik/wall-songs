@@ -64,9 +64,10 @@ fn at(bench: &Bench, song: &str, beat: f64) -> Still {
 fn a_place_of_a_song_has_the_background_that_the_course_has_there() {
     let (_root, bench) = with_loops("stretch-behind");
     let seen = |beat| corner(&at(&bench, SONG, beat));
-    // It comes out of the dark for two beats, and the loop goes by the second of the song.
+    // It is there after a third of a second, and the loop goes by the second of the song.
     close(seen(0.0), [0, 0, 0]);
-    close(seen(1.2), [153, 0, 0]);
+    close(seen(0.2), [153, 0, 0]);
+    close(seen(0.4), [255, 0, 0]);
     close(seen(2.2), [255, 0, 0]);
     close(seen(2.7), [0, 255, 0]);
     // The next one comes over it.
@@ -79,25 +80,32 @@ fn a_place_of_a_song_has_the_background_that_the_course_has_there() {
     close(seen(11.2), [0, 255, 0]);
     // In another tempo the beat is another second of the song.
     let twice = SONG.replace("bpm = 60", "bpm = 120");
-    close(corner(&at(&bench, &twice, 1.2)), [0, 153, 0]);
+    close(corner(&at(&bench, &twice, 1.2)), [0, 255, 0]);
+    // A song that cuts from one to the next begins with a cut.
+    let cut = SONG.replace("bpm = 60", "bpm = 6000");
+    close(corner(&at(&bench, &cut, 2.0)), [255, 0, 0]);
 }
 
 #[test]
-fn a_background_that_gets_calm_is_darker() {
+fn a_background_that_gets_calm_keeps_its_lowest_light() {
     let (_root, bench) = with_loops("stretch-calm");
     let song = SONG.replace(
         "[[0, 2], [4, 3], [5, 3], [8, 5], [9, 2]]",
         "[[0, 2], [4, 0], [12, 2]]",
     );
+    let song = song.replace(
+        "[{ file = \"red.mov\" }]",
+        "[{ file = \"red.mov\" }, { file = \"Blue.mov\" }]",
+    );
     let seen = |beat| corner(&at(&bench, &song, beat));
-    // The loop is green in these seconds. It takes four seconds until it has 0.4 of its light.
-    close(seen(3.8), [0, 255, 0]);
-    close(seen(5.9), [0, 182, 0]);
-    close(seen(8.2), [0, 102, 0]);
-    close(seen(11.2), [0, 102, 0]);
+    // The loop is green in these seconds. The blue one over it goes away in four seconds.
+    close(seen(3.8), [0, 255, 255]);
+    close(seen(5.9), [0, 255, 134]);
+    close(seen(8.2), [0, 255, 0]);
+    close(seen(11.2), [0, 255, 0]);
     // It comes back over two beats.
-    close(seen(13.1), [0, 186, 0]);
-    close(seen(15.1), [0, 255, 0]);
+    close(seen(13.1), [0, 255, 140]);
+    close(seen(15.1), [0, 255, 255]);
 }
 
 #[test]

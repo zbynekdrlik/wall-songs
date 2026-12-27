@@ -435,8 +435,8 @@ mod tests {
         let mut run = Run::new(COURSE);
         assert_eq!(run.steps(10), [], "nobody knows where AbleSet is");
         run.place(1_000, 900, 0.0);
-        assert_eq!(run.steps(1_990), [(1_000, Cue::Background(1))]);
-        assert_eq!(run.on(1_990), [None, None]);
+        assert_eq!(run.steps(1_990), [], "its first background is on already");
+        assert_eq!((run.behind(), run.on(1_990)), (Some(1), [None, None]));
         assert_eq!(run.steps(2_100), [(2_000, main(1))]);
         assert_eq!(run.on(2_500), [Some(("a", 500)), None]);
         assert_eq!(run.steps(3_999), []);
@@ -503,6 +503,29 @@ mod tests {
         run.place(20_000, 900, 0.0);
         assert!(!run.is_calm(20_010));
         assert_eq!(run.behind(), Some(1));
+    }
+
+    /// The owner on 27.12.2026: up to two seconds after the start of a song is late.
+    #[test]
+    fn a_song_begins_with_the_first_background_of_its_course_at_once() {
+        let mut run = Run::new(COURSE);
+        run.steps(0);
+        assert_eq!(run.behind(), Some(1), "with the note of its name");
+        assert!(run.cues.comes_at_once());
+        run.place(200, 900, 0.4);
+        run.steps(4_900);
+        assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
+        run.steps(5_100);
+        assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(2), false));
+        // The band begins the song anew.
+        run.place(6_000, 900, 0.0);
+        run.steps(6_000);
+        assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
+
+        // This one has nothing behind its first beats.
+        let mut run = Run::new("[course]\nbackground = [[4, 1]]\n");
+        run.steps(0);
+        assert_eq!(run.behind(), None);
     }
 
     /// Ableton plays the note with the name of a song at its beginning only. Who begins in the

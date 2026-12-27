@@ -704,6 +704,41 @@ mod tests {
     }
 
     #[test]
+    fn the_first_background_of_a_song_is_there_after_a_moment() {
+        let mut hall = Hall::new("behind-first");
+        let (red, blue) = (hall.asked(1), hall.asked(2).at_once());
+        hall.settle(&red);
+        for _ in 0..6 {
+            hall.step(&red);
+        }
+        for _ in 0..4 {
+            hall.step(&blue);
+        }
+        assert_eq!(hall.seen(), [0, 0, 10], "not after half a second");
+        // Where the theme cuts from one to the next it is a cut as well.
+        let cut = Asked {
+            fade: Duration::ZERO,
+            ..red
+        };
+        hall.step(&cut.at_once());
+        assert_eq!(hall.seen(), [10, 0, 0]);
+    }
+
+    /// The owner on 27.12.2026: between two songs there is no dark background, only a slow and calm
+    /// one.
+    #[test]
+    fn a_calm_background_keeps_its_light() {
+        let mut hall = Hall::new("behind-light");
+        let on = hall.asked(1);
+        let calm = on.clone().calm(Calm::default());
+        hall.settle(&on);
+        for _ in 0..50 {
+            hall.step(&calm);
+        }
+        assert_eq!((hall.seen(), hall.stage.speed()), ([10, 0, 0], 0.25));
+    }
+
+    #[test]
     fn after_its_song_a_background_is_dark_and_slow() {
         let mut hall = Hall::new("behind-calm");
         hall.song[2].loops[0].pulse = 0.1;
@@ -719,7 +754,7 @@ mod tests {
         }
         assert_eq!((hall.seen(), hall.stage.speed()), ([10, 10, 0], 1.0));
         let played = |hall: &Hall| hall.stage.loops["red.mov"].seconds;
-        // The green one over it goes, and the red one gets darker and slower.
+        // The green one over it goes, and the red one gets as dark and slow as the theme says.
         for _ in 0..5 {
             hall.step(&calm);
         }

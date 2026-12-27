@@ -1257,10 +1257,62 @@ mod tests {
         assert!(!calm(&mut run, 10_100));
         assert_eq!(run.cues.behind().map(|on| on.song), Some(901));
 
+        // AbleSet does not answer: the band can be playing on. It is over when AbleSet says so.
+        let mut run = Run::new(&[(0, Cue::Background(4))]);
+        run.push_input(100, place(900, 0.0));
+        run.push_input(5_000, Input::Away);
+        assert!(!calm(&mut run, 60_000));
+        run.push_input(60_000, Input::Place(None));
+        assert!(!calm(&mut run, 61_990));
+        assert!(calm(&mut run, 62_000));
+
+        // It goes on after a stop, and with it the background at once.
+        let mut run = stopped();
+        run.advance(8_000);
+        assert!(run.cues.is_calm(run.start + MS(8_000)));
+        run.push_input(8_100, place(900, 12.0));
+        run.advance(8_100);
+        assert!(run.cues.comes_at_once());
+
         // Where AbleSet never played nobody waits for it.
         let mut run = Run::new(&[(0, Cue::Background(4))]);
         run.push_input(100, Input::Place(None));
         assert!(!calm(&mut run, 60_000));
+    }
+
+    #[test]
+    fn a_song_without_notes_of_its_own_begins_with_its_first_background_at_once() {
+        let on = |song, number| Some(Behind { song, number });
+        let place = |song| {
+            let (beat, bpm) = (0.0, 120.0);
+            Input::Place(Some(Place { song, beat, bpm }))
+        };
+        // Its texts come from Presenter, and Ableton or AbleSet names it.
+        for named in [Input::Note(Cue::Deck(5).note().unwrap()), place(163)] {
+            let mut run = Run::silent();
+            run.cues.behind = on(900, 4);
+            run.push_input(0, named);
+            run.advance(0);
+            assert_eq!(run.cues.behind(), on(163, 2));
+            assert!(run.cues.comes_at_once());
+            run.push(100, Cue::Background(4));
+            run.advance(100);
+            assert_eq!(run.cues.behind(), on(163, 4));
+            assert!(!run.cues.comes_at_once());
+        }
+        // The notes of this one come from Ableton, but nobody heard them where it began.
+        let mut run = Run::silent();
+        run.push_input(0, place(901));
+        run.advance(0);
+        assert_eq!(run.cues.behind(), on(901, 2));
+        // With the note of its name those of its backgrounds come as well.
+        let mut run = Run::new(&[(0, Cue::Background(4)), (100, Cue::Deck(7))]);
+        run.advance(100);
+        assert_eq!(run.cues.behind(), on(900, 4));
+        run.push(200, Cue::Background(4));
+        run.advance(200);
+        assert_eq!(run.cues.behind(), on(901, 4));
+        assert!(run.cues.comes_at_once());
     }
 
     #[test]

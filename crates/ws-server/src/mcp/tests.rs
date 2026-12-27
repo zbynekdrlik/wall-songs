@@ -158,6 +158,7 @@ async fn the_event_and_the_songs_are_told() {
             .map(|(name, beat)| ableset::Passage {
                 name: name.into(),
                 beat,
+                to: (beat < 34.0).then_some(34.0),
             })
             .into(),
     };
