@@ -24,7 +24,7 @@ class Shards(unittest.TestCase):
         self.assertEqual(len(shards(changes(118))), 20)
 
     def test_a_big_change_does_not_take_more_than_the_most(self):
-        self.assertEqual(shards(changes(10_000)), list(range(30)))
+        self.assertEqual(shards(changes(10_000)), list(range(40)))
 
     def test_the_workflow_gets_the_list_as_json_and_an_empty_one_to_the_letter(self):
         script = Path(__file__).with_name("shards.py")

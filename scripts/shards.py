@@ -10,8 +10,8 @@ import sys
 
 # Three to five minutes of work: a change takes about 51 seconds, and two are tried at once.
 A_JOB = 6
-# With 1187 changes, the most so far, the slowest of thirty jobs took 17 of its 20 minutes.
-MOST = 30
+# With 1243 changes, the most so far, five of thirty jobs did not get done in their 20 minutes.
+MOST = 40
 
 
 def shards(changes: list[str]) -> list[int]:
