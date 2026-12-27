@@ -76,18 +76,30 @@ impl Default for Calm {
 }
 
 impl Calm {
-    /// What stays of these lights: the lowest one, and over a photo those up to the first one that
-    /// moves. `is_photo` says it of a file.
+    /// What stays of these lights: the lowest one, and with a photo the first one that moves.
+    /// `is_photo` says it of a file.
     pub fn lights(&self, lights: &[Light], is_photo: impl Fn(&str) -> bool) -> Vec<Light> {
-        let moves = |light: &Light| light.file().is_none_or(|file| !is_photo(file));
-        let last = lights.iter().position(moves).unwrap_or(0);
-        let stays = lights.iter().take(last + 1);
-        let stays = stays.map(|light| Light {
+        let stays = |light: &Light| Light {
             strength: light.strength * self.strength,
             pulse: 0.0,
             ..light.clone()
-        });
-        stays.collect()
+        };
+        let moves = |light: &&Light| light.file().is_none_or(|file| !is_photo(file));
+        let Some(lowest) = lights.first() else {
+            return Vec::new();
+        };
+        match lights.iter().find(moves) {
+            // It looks the same the other way round, and only what lies on black can go over from
+            // picture to picture as evenly as a slow loop has to.
+            Some(moving) if moving != lowest => {
+                let photo = Light {
+                    over: moving.over,
+                    ..stays(lowest)
+                };
+                vec![stays(moving), photo]
+            }
+            _ => vec![stays(lowest)],
+        }
     }
 
     /// What is wrong with it.
@@ -233,20 +245,26 @@ mod tests {
 
     /// Calm is slow, it does not stand (owner, 27.12.2026).
     #[test]
-    fn over_a_photo_something_still_moves_when_it_is_calm() {
-        let light = |what| Light {
+    fn with_a_photo_something_still_moves_when_it_is_calm() {
+        let light = |what, over, strength| Light {
             what,
-            over: Over::Add,
-            strength: 0.5,
+            over,
+            strength,
             pulse: 0.0,
         };
-        let file = |name: &str| light(What::File(name.into()));
-        let live = light(What::Live(Drawing::Waves));
-        let stands = |name: &str| name.starts_with("photo");
-        let stays = |all: &[Light]| Calm::default().lights(all, stands).len();
-        let photos = [file("photo 1"), file("photo 2")];
-        assert_eq!(stays(&[&photos[..], &[file("a"), file("b")]].concat()), 3);
-        assert_eq!(stays(&[&photos[..1], &[live.clone(), live]].concat()), 2);
-        assert_eq!(stays(&photos), 1, "nothing of it moves");
+        let file = |name: &str, over, strength| light(What::File(name.into()), over, strength);
+        let photo = |over| file("photo 1", over, 0.8);
+        let other = file("photo 2", Over::Add, 0.3);
+        let stays = |all: &[Light]| Calm::default().lights(all, |name| name.starts_with("photo"));
+        for over in [Over::Add, Over::Screen] {
+            let rain = file("rain", over, 0.5);
+            let all = [photo(Over::Add), other.clone(), rain.clone(), rain.clone()];
+            assert_eq!(stays(&all), [rain, photo(over)]);
+            let waves = light(What::Live(Drawing::Waves), over, 0.4);
+            let all = [photo(Over::Screen), waves.clone()];
+            assert_eq!(stays(&all), [waves, photo(over)]);
+        }
+        let photos = [photo(Over::Add), other];
+        assert_eq!(stays(&photos), photos[..1], "nothing of it moves");
     }
 }

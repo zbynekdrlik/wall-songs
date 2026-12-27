@@ -320,7 +320,8 @@ impl One {
     /// Its picture as a light. While a loop goes `slowly` one picture goes over into the next, so
     /// that it does not go on in jerks.
     fn lit(&self, light: &Light, slowly: bool) -> Vec<Lit<'_>> {
-        let Some([on, before]) = self.sheets.as_ref().filter(|_| self.seen > 0) else {
+        // A sheet is black until a picture is put on it.
+        let Some([on, before]) = &self.sheets else {
             return Vec::new();
         };
         let lit = |sheet, over, part: f32| Lit {
@@ -366,10 +367,10 @@ impl Layer {
         same && (!self.is_drawn() || self.colours == asked.colours)
     }
 
-    /// Whether its drawing is the lowest one of these lights as well.
+    /// Whether one of these lights is in it as well.
     fn goes_on(&self, lights: &[Light]) -> bool {
-        let lowest = |lights: &[Light]| lights.first().map(|light| light.what.clone());
-        lowest(&self.lights) == lowest(lights)
+        let its = |light: &Light| self.lights.iter().any(|one| one.what == light.what);
+        lights.iter().any(its)
     }
 }
 
@@ -1124,6 +1125,36 @@ mod tests {
             hall.step(&blue(&drawn));
         }
         assert_eq!(hall.stage.layers.len(), 1);
+    }
+
+    #[test]
+    fn a_drawing_goes_on_when_it_gets_calm_and_another_one_begins() {
+        // Over a photo as well as alone; whether the photo is there does not matter.
+        for lights in [&["waves"][..], &["photo.jpg", "waves"]] {
+            let mut hall = Hall::new("behind-drawing-calm");
+            hall.song.push(background(4, lights));
+            hall.song.push(background(5, &["stars"]));
+            let (waves, stars) = (hall.asked(4), hall.asked(5));
+            hall.settle(&waves);
+            for _ in 0..6 {
+                hall.step(&waves);
+            }
+            let ways = |hall: &Hall| {
+                let layers = hall.stage.layers.iter();
+                layers.map(|layer| layer.flow.way()).collect::<Vec<_>>()
+            };
+            let mut far = Flow::default();
+            far.go_on(100.0, 60.0, &Sound::SILENCE);
+            hall.stage.layers[0].flow = far;
+            let calm = waves.calm(Calm::default());
+            hall.step(&calm);
+            assert_eq!(ways(&hall), [far.way(); 2], "{lights:?}");
+            for _ in 0..41 {
+                hall.step(&calm);
+            }
+            hall.step(&stars);
+            assert_eq!(ways(&hall), [far.way(), 0.0], "{lights:?}");
+        }
     }
 
     #[test]
