@@ -13,7 +13,8 @@ use ws_words::{Line, Sung};
 const AROUND: f64 = 4.0;
 /// The end of a recording has no room for the words of a text that has only just begun.
 const ROOM: f64 = 2.0;
-/// A text that is less sure than that is for a person: see [`Sung::sure`].
+/// A text that is less sure than that is for a person: see [`Sung::sure`]. So is one that was heard
+/// further than [`AROUND`] from its note: somebody may sing at the note, only with other words.
 const SURE: f64 = 0.3;
 /// So many seconds before its first word a text begins, for whoever wants to sing with it.
 const BEFORE: f64 = 0.25;
@@ -69,7 +70,9 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
     }
     let begins = |place: Place| {
         let (_, sung) = sung.iter().find(|(its, _)| *its == place)?;
-        let first = sung.words.first().filter(|_| sung.sure >= SURE)?;
+        let note = sounding.second(list(course, place.0)[place.1].0);
+        let is_there = |first: &&f64| sung.sure >= SURE && (*first - note).abs() <= AROUND;
+        let first = sung.words.first().filter(is_there)?;
         Some(rounded(sounding.beat(first - BEFORE)))
     };
     // Each time that a phrase is sung, its words in beats from where it begins then.

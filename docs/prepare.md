@@ -112,7 +112,7 @@ The band stops and jumps while it tries a song. So the sound is that of the newe
 | `+ Text na čiaru`, `+ Pozadie na čiaru` | Something new begins where the line is |
 | `Odobrať` | The step is gone, and what was before it goes on |
 
-`Časovať texty podľa spevu` lets the texts begin where they are sung in the recording. It takes a few minutes, needs a recording with singing and the network of [words](words.md) on the computer, and does not run while the band plays. The backgrounds stay. Each phrase learns when its words are sung as well, so that [motions](songs.md#with-the-singing) can go with them. The new times are a change like any other, so listen to the song and save it. The texts that were not heard well are yellow and stay where they were; `Ďalší označený` goes from one to the next.
+`Časovať texty podľa spevu` lets the texts begin where they are sung in the recording. It takes a few minutes, needs a recording with singing and the network of [words](words.md) on the computer, and does not run while the band plays. The backgrounds stay. Each phrase learns when its words are sung as well, so that [motions](songs.md#with-the-singing) can go with them. The new times are a change like any other, so listen to the song and save it. The texts that were not heard well, or only more than four seconds away, are yellow and stay where they were; `Ďalší označený` goes from one to the next.
 
 A phrase or background that is taken out of the song goes out of its course as well. Without a recording of the song the line goes in its tempo, silently. When the song was not played in the last 30 days and has no course, the rows are empty and are filled by hand.
 
