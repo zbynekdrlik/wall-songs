@@ -309,6 +309,24 @@ loud = 1
     let waves = "\n[[background]]\nnumber = 1\nloops = [{ live = \"waves\" }]";
     let later = led("background = [[90, 1]]") + waves;
     assert!(seen(&later, &that_time, 5.5) > 0);
+    // And its drawings go on from picture to picture in the tempo of that time: the ninth row of
+    // the sheet looks as the same place does alone. In the quiet part only the tempo moves them.
+    let moving = led("background = [[0.2, 1]]") + waves;
+    let row = |beat, count| {
+        let wanted = Stretch {
+            playback: that_time.clone(),
+            ..stretch(&moving, beat, count)
+        };
+        film(&bench, &wanted)
+    };
+    let whole = row(0.5, 100);
+    let alone = picture_of(&row(0.5 + 64.0 / 25.0 * 75.0 / 60.0, 4), 0);
+    let far = difference(&picture_of(&whole, 64), &alone);
+    let moved = difference(&picture_of(&whole, 0), &alone);
+    assert!(
+        far < 0.1 && moved > 1.0,
+        "{far} off, {moved} from the start"
+    );
 }
 
 #[test]
