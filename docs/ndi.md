@@ -22,7 +22,7 @@ wall-songs sends its two streams, and the switch its two sources, through a libr
 
 nstack tells what happens to each stream, who comes and goes and what was lost and why. It is in the logs of both programs, with `nstack` before it. The closed library tells nothing.
 
-songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.6.2 since 26.12.2026. Beside the closed library on the same PC, with nothing moving:
+songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.6.5 since 27.12.2026. Beside the closed library on the same PC, with nothing moving:
 
 | | closed, 6.3.2 | nstack 0.5.3 | nstack 0.5.7 |
 |---|---|---|---|
