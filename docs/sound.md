@@ -89,7 +89,7 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
 - Before `record` is taken away again, or an older version is installed, its channels have to be unpatched in Dante
   Controller: a device with a patch on a channel that it no longer has does not start, and then the motions stop as well.
 - When the disk or the Dante device cannot follow, the lost part is silence, so that everything after it stays in its place, and the log says so.
-- When somebody sets the clock of the PC, another file begins within ten seconds, because the notes have the new time from then on. Files of a version before 1.3.0 know neither: in the one of 24.12.2026 the sound is 0.2 s early after 01:48:31 UTC, and 1.2 s after 02:00:11.
+- When somebody sets the clock of the PC, another file begins within ten seconds, because the notes have the new time from then on. Files of a version before 1.3.1 know neither: in the one of 24.12.2026 the sound is 0.2 s early after 01:48:31 UTC, and 1.2 s after 02:00:11.
 - A page in a browser cannot ask for a recording, nor get the files: they are for the band only and never go into the
   repository. `/prepare` plays the few seconds of one phrase from them, so that a person hears whether its motions fit
   ([`prepare.md`](prepare.md#the-sound-of-a-phrase)); the question has to be JSON, which a browser does not
