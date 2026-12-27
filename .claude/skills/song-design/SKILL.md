@@ -27,7 +27,7 @@ The owner and the designer said all of this while they went through the songs of
 
 **Size and place**
 - All texts of a song have about the same size, of one row or two (`size` in `[style]`, 0.40 to 0.45 was right). Only a really important phrase may be larger.
-- Every text stands in the middle, up and down and sideways, whatever accents and tails it has. Not too high, never cut by the edge of the wall, also while it comes.
+- Every text stands in the middle, up and down and sideways: as much room above its letters as below them. The accents of capitals and commas do not count. Small letters without a p, j or y in the last row stand lower than those with one; one line for all of them looked too high on the wall. Never cut by the edge of the wall, also while it comes.
 
 **Motions**
 - The words do not jump with the drums. The background does (`pulse` of a loop, or a drawing), and the light around the words may follow the sound.

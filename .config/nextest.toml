@@ -25,7 +25,7 @@ threads-required = 2
 fail-fast = { max-fail = 1, terminate = "immediate" }
 slow-timeout = { period = "30s", terminate-after = 1 }
 
-# These draw whole films on a software card, or wait for a whole program: up to 22 seconds on a
+# These draw whole films on a software card, or wait for a whole program: up to 21 seconds on a
 # runner of their own, and the gate runs two changes at once. Ended at 30 seconds, such a test
 # would pass for one that noticed the change, and hide that none does.
 [[profile.mutants.overrides]]
