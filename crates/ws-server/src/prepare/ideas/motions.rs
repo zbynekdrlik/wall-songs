@@ -40,15 +40,30 @@ fn about(song: &Song, wanted: &[Id]) -> Vec<Id> {
 }
 
 pub fn told(page: &Page, wanted: &[Id]) -> Result<Told, Refused> {
-    let (song, theme) = (&page.now, page.theme());
-    let phrases: Vec<String> = about(song, wanted).into_iter().map(name).collect();
+    let phrases: Vec<String> = about(&page.now, wanted).into_iter().map(name).collect();
     if phrases.is_empty() {
         let why = "the song has none of the phrases that the wish is about";
         return Err(why.to_string().into());
     }
-    let known = song.library(theme);
-    let names: Vec<&str> = known.all().map(|(name, _)| name).collect();
+    let text = format!(
+        "{}\nPhrases with what they have now:\n{}",
+        library(page),
+        with_motions(page)
+    );
+    Ok(Told {
+        rules: format!("{RULES}{}", fits()),
+        text,
+        about: match wanted.is_empty() {
+            true => "the whole song".into(),
+            false => phrases.join(", "),
+        },
+        parts: vec![("groups", groups(&phrases, motion_of(page)))],
+    })
+}
 
+/// All motions there are, a line for each.
+pub fn library(page: &Page) -> String {
+    let known = page.now.library(page.theme());
     let mut text = String::from("Motions:\n");
     for (name, one) in known.all() {
         let kind = match known.kind(name) {
@@ -66,7 +81,13 @@ pub fn told(page: &Page, wanted: &[Id]) -> Result<Told, Refused> {
         };
         let _ = writeln!(text, "- `{name}` ({kind}{feel}): {}", one.about);
     }
-    text += "\nPhrases with what they have now:\n";
+    text
+}
+
+/// The phrases of the song with their motions, a line for each.
+pub fn with_motions(page: &Page) -> String {
+    let (song, theme) = (&page.now, page.theme());
+    let mut text = String::new();
     for (id, phrase) in ids(song) {
         let long = phrase.beats.map(|beats| format!(", {beats} beats"));
         let sung = if phrase.is_timed() {
@@ -84,19 +105,11 @@ pub fn told(page: &Page, wanted: &[Id]) -> Result<Told, Refused> {
             Value::from(has)
         );
     }
-    Ok(Told {
-        rules: format!("{RULES}{}", fits()),
-        text,
-        about: match wanted.is_empty() {
-            true => "the whole song".into(),
-            false => phrases.join(", "),
-        },
-        parts: vec![("groups", groups(&phrases, &names))],
-    })
+    text
 }
 
 /// The table of words and motions out of the guide.
-fn fits() -> &'static str {
+pub fn fits() -> &'static str {
     let table = GUIDE.find(FITS).map_or("", |begin| &GUIDE[begin..]);
     table.split_once("\n\n").map_or(table, |(table, _)| table)
 }
@@ -107,13 +120,19 @@ fn written(used: &Used) -> Value {
     json!({ "use": used.name, "strength": strength, "speed": speed, "delay": delay })
 }
 
-fn groups(phrases: &[String], motions: &[&str]) -> Value {
-    let motion = object([
-        ("use", one_of(motions)),
+/// One motion of an answer.
+pub fn motion_of(page: &Page) -> Value {
+    let known = page.now.library(page.theme());
+    let names: Vec<&str> = known.all().map(|(name, _)| name).collect();
+    object([
+        ("use", one_of(&names)),
         ("strength", a("number")),
         ("speed", a("number")),
         ("delay", a("number")),
-    ]);
+    ])
+}
+
+fn groups(phrases: &[String], motion: Value) -> Value {
     list(object([
         ("phrases", list(one_of(phrases))),
         ("motion", list(motion)),
@@ -140,15 +159,20 @@ pub struct Wanted {
     pub delay: f64,
 }
 
+/// Those of them that there are.
+pub fn known<'a>(page: &Page, wanted: &'a [Wanted]) -> Vec<&'a Wanted> {
+    let known = page.now.library(page.theme());
+    let is_known = |motion: &&Wanted| known.all().any(|(name, _)| name == motion.name);
+    wanted.iter().filter(is_known).collect()
+}
+
 pub fn made(page: &Page, wanted: &[Id], parts: Value) -> Result<Option<Made>, Refused> {
     let Written { groups } = read(parts)?;
     let theme = page.theme();
-    let known = page.now.library(theme);
     let about = about(&page.now, wanted);
     let mut changes: Vec<Change> = Vec::new();
     for group in &groups {
-        let is_known = |motion: &&Wanted| known.all().any(|(name, _)| name == motion.name);
-        let wanted: Vec<&Wanted> = group.motion.iter().filter(is_known).collect();
+        let wanted = known(page, &group.motion);
         let named = about.iter();
         for id in named.filter(|id| group.phrases.contains(&name(**id))) {
             let theirs = |song: &Song| {

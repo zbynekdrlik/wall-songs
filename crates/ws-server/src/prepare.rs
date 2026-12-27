@@ -102,6 +102,7 @@ impl IntoResponse for Refused {
                     change::Refused::Elsewhere(track, number) => Some(Spot::Phrase(track, number)),
                     change::Refused::Backgrounds => Some(Spot::Backgrounds),
                     change::Refused::Course => Some(Spot::Course),
+                    change::Refused::Parts => Some(Spot::Parts),
                     change::Refused::Look => Some(Spot::Look),
                     change::Refused::Wrong(_) => None,
                 };
@@ -597,6 +598,9 @@ fn changed(
         }
         text = change::backgrounds(&text, backgrounds)?;
     }
+    if let Some(parts) = &draft.parts {
+        text = change::parts(&text, parts)?;
+    }
     if let Some(course) = &draft.course {
         text = change::course(&text, course)?;
     }
@@ -671,6 +675,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         motions: motions.collect(),
         backgrounds: backgrounds(&song),
         course: takes::steps(&song.course),
+        parts: change::parts_of(&song),
         by_slides: song.led_by == LedBy::Presenter,
         second_below: song.second_place == SecondPlace::Below,
         look: change::style::own(theme, &song),
@@ -714,15 +719,7 @@ fn kind(kind: ws_model::Kind) -> Kind {
 }
 
 fn motion(song: &Song, theme: &Theme, phrase: &ws_model::Phrase) -> Vec<Used> {
-    let uses = song.uses(theme, phrase, None).0.iter().enumerate();
-    let used = uses.map(|(was, used)| Used {
-        was: Some(was),
-        name: used.name.clone(),
-        strength: used.strength,
-        speed: used.speed,
-        delay: used.delay.beats(song.bpm),
-    });
-    used.collect()
+    change::used(song.uses(theme, phrase, None), song.bpm)
 }
 
 fn shape(song: &Song, theme: &Theme, track: Track, place: usize) -> Result<Shape, String> {

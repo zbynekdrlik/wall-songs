@@ -3,7 +3,7 @@
 //! hand.
 
 use super::course::Step;
-use super::{Background, Change, Draft, Lit, OwnLook, Track};
+use super::{Background, Change, Draft, Lit, OwnLook, Part, Track};
 use serde::{Deserialize, Serialize};
 
 /// The most letters of a wish.
@@ -70,11 +70,13 @@ pub enum Made {
     Dynamics(Dynamics),
 }
 
-/// All backgrounds of a song, and when each of them begins.
+/// All backgrounds of a song and when each of them begins, and the passages in which its texts
+/// move otherwise.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Dynamics {
     pub backgrounds: Vec<Background>,
     pub steps: Vec<Step>,
+    pub parts: Vec<Part>,
 }
 
 impl Default for Made {

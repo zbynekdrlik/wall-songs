@@ -5,7 +5,9 @@
 
 use super::super::backgrounds;
 use super::behind::{Wanted, called, drawings, files, known, loops, written};
+use super::motions::{self, fits, library, motion_of, placed, with_motions};
 use super::{Page, Told, a, list, object, one_of, read, step};
+use crate::change;
 use crate::prepare::Refused;
 use crate::takes::{Passage, steps};
 use serde::Deserialize;
@@ -14,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use ws_api::prepare::course::Course;
 use ws_api::prepare::ideas::{Dynamics, Made};
-use ws_api::prepare::{Background, Draft, Lit, Shade, What};
+use ws_api::prepare::{Background, Draft, Lit, Part, Shade, What};
 
 const RULES: &str = include_str!("dynamics.md");
 /// From the weakest one on.
@@ -29,6 +31,8 @@ const EARLY: f64 = 2.0;
 /// calm comes so many beats before the end.
 const FALLS: f64 = 4.0;
 const LAST: f64 = 4.0;
+/// Nobody knows how long the last passage is; its texts have begun after so many beats.
+const LONG: f64 = 64.0;
 
 /// What the AI calls a passage.
 fn key(place: usize) -> String {
@@ -104,6 +108,12 @@ pub fn told(page: &Page) -> Result<Told, Refused> {
         let loops: Vec<Value> = loops.iter().map(written).collect();
         let _ = writeln!(text, "- {number}: {}", Value::from(loops));
     }
+    let _ = write!(
+        text,
+        "\n{}\nPhrases with the motions that they have now:\n{}",
+        library(page),
+        with_motions(page)
+    );
     let light = object([
         ("light", a("string")),
         ("over", one_of(&["add", "screen"])),
@@ -113,10 +123,11 @@ pub fn told(page: &Page) -> Result<Told, Refused> {
         ("bright", a("number")),
         ("jump", a("number")),
         ("over", list(light)),
+        ("motion", list(motion_of(page))),
     ]);
     let passages = (0..page.passages.len()).map(|place| (key(place), one_of(&STRENGTHS)));
     Ok(Told {
-        rules: RULES.into(),
+        rules: format!("{RULES}\n{}", fits()),
         text,
         about: "the dynamics of the whole song".into(),
         parts: vec![
@@ -153,6 +164,7 @@ struct Look {
     bright: f64,
     jump: f64,
     over: Vec<Wanted>,
+    motion: Vec<motions::Wanted>,
 }
 
 pub fn made(page: &Page, parts: Value) -> Result<Option<Made>, Refused> {
@@ -205,7 +217,8 @@ pub fn made(page: &Page, parts: Value) -> Result<Option<Made>, Refused> {
         .filter(|one| usize::from(one.number) > used.len());
     all.extend(rest.cloned());
     let now = steps(&page.now.course);
-    if all == has && background == now.background {
+    let parts = moving(page, &strengths, &looks);
+    if all == has && background == now.background && parts == change::parts_of(&page.now) {
         return Ok(None);
     }
     page.check(&Draft {
@@ -214,12 +227,43 @@ pub fn made(page: &Page, parts: Value) -> Result<Option<Made>, Refused> {
             background: background.clone(),
             ..now
         }),
+        parts: Some(parts.clone()),
         ..page.draft.clone()
     })?;
     Ok(Some(Made::Dynamics(Dynamics {
         backgrounds: all,
         steps: background,
+        parts,
     })))
+}
+
+/// The passages in which the texts move otherwise than they say themselves.
+fn moving(page: &Page, strengths: &[usize], looks: &BTreeMap<String, Look>) -> Vec<Part> {
+    let begins = page.passages.iter().map(|(_, beat)| beat - EARLY);
+    let mut parts: Vec<(usize, Part)> = Vec::new();
+    for (from, strength) in begins.zip(strengths) {
+        let from = from.max(0.0);
+        if let Some((_, part)) = parts.last_mut() {
+            part.to = from;
+        }
+        if parts.last().is_none_or(|(last, _)| last != strength) {
+            let look = looks.get(STRENGTHS[*strength]);
+            let wanted = look.map_or(&[][..], |look| &look.motion);
+            let motion = placed(&[], &[], &motions::known(page, wanted));
+            let to = from + LONG;
+            parts.push((*strength, Part { from, to, motion }));
+        }
+    }
+    let parts = parts.into_iter().map(|(_, part)| part);
+    // What begins before the first text has no time of its own.
+    let moving = parts.filter(|part| part.from < part.to && !part.motion.is_empty());
+    let mut moving: Vec<Part> = moving.collect();
+    for part in &mut moving {
+        for (place, used) in part.motion.iter_mut().enumerate() {
+            used.was = Some(place);
+        }
+    }
+    moving
 }
 
 /// When each background begins, by the strengths of the passages.

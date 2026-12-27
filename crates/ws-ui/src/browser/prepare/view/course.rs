@@ -301,6 +301,7 @@ pub fn Course(desk: Desk, number: u16, act: Callback<Act>) -> impl IntoView {
                 <BySinging board=board number=number/>
                 <Chosen board=board/>
                 <New board=board rows=rows/>
+                <Moving board=board/>
                 <Leads board=board/>
                 <Wishes desk=desk act=act/>
             </Show>
@@ -983,6 +984,49 @@ fn New(board: Board, rows: Memo<Vec<Row>>) -> impl IntoView {
         <div class="switches">
             {move || rows.get().into_iter().map(one).collect_view()}
         </div>
+    }
+}
+
+/// The passages in which the texts move otherwise than they say themselves.
+#[component]
+fn Moving(board: Board) -> impl IntoView {
+    let Board { desk, line, .. } = board;
+    let parts = desk.seen_as(|work, known| {
+        let parts = work.parts().iter();
+        let told = parts.map(|part| {
+            // A text can begin a little before its passage.
+            let middle = f64::midpoint(part.from, part.to);
+            let begin = passage(known, (part.from + 4.0).min(middle));
+            let motions = part.motion.iter().map(|used| work.label(&used.name));
+            let motions: Vec<String> = motions.collect();
+            let name = begin.unwrap_or("Časť skladby").to_string();
+            (name, part.from, part.to, motions.join(" + "))
+        });
+        told.collect::<Vec<_>>()
+    });
+    let list = move || {
+        let parts = parts.get().into_iter().enumerate();
+        let one = |(place, (name, from, to, motions)): (usize, (String, f64, f64, String))| {
+            let time = format!("{name}, {} až {}", board.time(from), board.time(to));
+            view! {
+                <li class="reach">
+                    <p class="remark">{time} ": " <strong>{motions}</strong></p>
+                    <button on:click=move |_| line.jump(from)>"Ísť tam"</button>
+                    <button on:click=move |_| desk.edit(|work| work.drop_part(place))>
+                        "Nechať podľa fráz"
+                    </button>
+                </li>
+            }
+        };
+        parts.map(one).collect_view()
+    };
+    view! {
+        <Show when=move || !parts.with(Vec::is_empty)>
+            <section data-testid="moving">
+                <h2>"Kde prídu texty inak"</h2>
+                <ul class="moving">{list}</ul>
+            </section>
+        </Show>
     }
 }
 

@@ -374,6 +374,7 @@ textarea {
 .course .places output { flex: 1 1 120px; text-align: center; }
 .course .wall-of-loops { max-height: none; }
 .course .reach .remark { flex-basis: 260px; }
+.moving { list-style: none; margin: 0; padding: 0; }
 select { width: 100%; min-height: 52px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: inherit; font: inherit; }
 /* The loops of a background. */
 .strip { display: flex; gap: 4px; }

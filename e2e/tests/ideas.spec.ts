@@ -272,7 +272,12 @@ test("the AI drafts how the backgrounds go with the whole song", async ({ idle, 
   await page.getByTestId("halves").getByRole("button", { name: "Priebeh" }).click();
 
   // One draft is enough, and one tap asks for it.
-  const look = (bright: number, over: object[] = []) => ({ bright, jump: 0, over });
+  const look = (bright: number, over: object[] = [], ...motion: string[]) => ({
+    bright,
+    jump: 0,
+    over,
+    motion: motion.map((use) => ({ use, strength: 1, speed: 1, delay: 0 })),
+  });
   const stars = { light: "stars", over: "screen", strength: 0.3 };
   ai.drafts = [
     {
@@ -282,7 +287,7 @@ test("the AI drafts how the backgrounds go with the whole song", async ({ idle, 
       looks: {
         quiet: look(0.4),
         middle: look(0.6),
-        strong: look(0.9, [stars]),
+        strong: look(0.9, [stars], "slam", "leave"),
         strongest: look(1),
       },
     },
@@ -295,6 +300,7 @@ test("the AI drafts how the backgrounds go with the whole song", async ({ idle, 
   answer();
   const draft = card(page, "Od ticha k radosti");
   await expect(draft).toContainText("Pozadie sa v skladbe zmení 2-krát.");
+  await expect(draft).toContainText("V jednej časti prídu texty inak.");
   expect(ai.seen.length).toBe(1);
   expect(ai.seen[0].body.messages[1].content).toContain('- p02 "Refrén", 24 beats');
 
@@ -306,8 +312,15 @@ test("the AI drafts how the backgrounds go with the whole song", async ({ idle, 
   const told = () => steps.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")));
   const course = ["pozadie 1 od 0:00,0", "pozadie 2 od 0:08,0", "pozadie 1 od 0:20,0"];
   expect(await told()).toEqual(course);
+  // The texts of the chorus come with more force. A tap goes there.
+  const moving = page.getByTestId("moving").getByRole("listitem");
+  await expect(moving).toHaveCount(1);
+  await expect(moving).toContainText("Refrén, 0:07,0 až 0:19,0: Úder + ");
+  await moving.getByRole("button", { name: "Ísť tam" }).click();
+  await expect(page.getByTestId("line-time")).toHaveText("0:07,0");
   await card(page, "Pôvodné").click();
   await expect(steps).toHaveCount(0);
+  await expect(moving).toHaveCount(0);
   await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
   await draft.click();
   await page.getByTestId("save").click();
@@ -315,6 +328,13 @@ test("the AI drafts how the backgrounds go with the whole song", async ({ idle, 
   const saved = idle.read("songs/900.toml");
   expect(saved).toMatch(/background = \[\s*\[0, 1\], \[16, 2\], \[40, 1\],?\s*\]/);
   expect(saved).toMatch(/live = "stars", over = "screen", strength = 0\.3/);
+  expect(saved).toContain('[[part]]\nfrom = 14\nto = 38\nmotion = ["slam", "leave"]\n');
+  // One that does not fit goes, and the texts move there as they say themselves.
+  await moving.getByRole("button", { name: "Nechať podľa fráz" }).click();
+  await expect(moving).toHaveCount(0);
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  expect(idle.read("songs/900.toml")).not.toContain("[[part]]");
   expect(wrong).toEqual([]);
   await ai.stop();
 });

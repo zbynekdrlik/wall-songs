@@ -5,7 +5,7 @@ use super::*;
 use crate::testing::film;
 use ws_api::prepare::course::Course;
 use ws_api::prepare::ideas::Dynamics;
-use ws_api::prepare::{Background, Lit, Over, What};
+use ws_api::prepare::{Background, Lit, Over, Part, Used, What};
 
 const NOTES: &str = "\
 2026-12-22T17:59:50Z 12 4 100  # deck 6
@@ -72,7 +72,18 @@ fn look(bright: f64, jump: f64, over: &[(&str, f64)]) -> Value {
     let over = over
         .iter()
         .map(|(light, strength)| json!({ "light": light, "over": "screen", "strength": strength }));
-    json!({ "bright": bright, "jump": jump, "over": over.collect::<Vec<_>>() })
+    json!({ "bright": bright, "jump": jump, "over": over.collect::<Vec<_>>(), "motion": [] })
+}
+
+/// The looks with motions for one strength.
+fn with_motion(place: usize, motions: &[(&str, f64)]) -> [Value; 4] {
+    let mut looks = looks();
+    let motion = motions.iter();
+    let motion = motion.map(
+        |(name, strength)| json!({ "use": name, "strength": strength, "speed": 1, "delay": 0 }),
+    );
+    looks[place]["motion"] = motion.collect();
+    looks
 }
 
 fn answer(strengths: [&str; 4], looks: [Value; 4]) -> Value {
@@ -133,6 +144,8 @@ fn the_ai_gets_what_was_measured_in_each_passage_and_what_is_sung_there() {
         "The lowest light of the whole song is `Red Sea`.",
         "- red, fast: Red Rain\n",
         "- 6: [{\"light\":\"rays\",\"over\":\"add\",\"strength\":1.0}]\n",
+        "- `slam` (comes, ",
+        "- main 3, 8 beats: \"Radujme sa!\" [",
     ] {
         assert!(question.text.contains(line), "{line} in {}", question.text);
     }
@@ -195,6 +208,38 @@ fn one_draft_goes_with_the_song_and_keeps_one_design() {
     assert_eq!(made.backgrounds, expected);
     // The band falls silent in the last passage, so it is calm there.
     assert_eq!(made.steps, [(0.0, 1), (8.0, 3), (24.0, 0)]);
+    assert_eq!(made.parts, [], "the texts move as they say themselves");
+}
+
+#[test]
+fn the_texts_of_a_passage_move_by_its_strength() {
+    let (_root, bench, text) = site("parts", SONG);
+    let of = |strengths, looks| made(&bench, &text, &passages(), answer(strengths, looks)).unwrap();
+    let used = |was, name: &str, strength| Used {
+        was: Some(was),
+        name: name.into(),
+        strength,
+        speed: 1.0,
+        delay: 0.0,
+    };
+    // A motion that nobody knows is left out.
+    let strong = with_motion(2, &[("slam", 0.8), ("nothing", 1.0), ("leave", 1.0)]);
+    let part = Part {
+        // A text begins a little before its passage. Two that follow each other are one.
+        from: 6.0,
+        to: 22.0,
+        motion: vec![used(0, "slam", 0.8), used(1, "leave", 1.0)],
+    };
+    let first = of(["quiet", "strong", "strong", "middle"], strong);
+    assert_eq!(first.parts, [part]);
+    let quiet = with_motion(0, &[("settle", 1.0)]);
+    let both = of(["quiet", "strong", "middle", "quiet"], quiet);
+    let both: Vec<_> = both.parts.iter().map(|part| (part.from, part.to)).collect();
+    assert_eq!(
+        both,
+        [(0.0, 6.0), (22.0, 86.0)],
+        "nobody knows how long the last one is"
+    );
 }
 
 #[test]
@@ -223,21 +268,25 @@ fn a_slow_song_does_not_jump_and_the_calm_comes_before_a_loud_end() {
 #[test]
 fn what_is_there_already_is_no_draft() {
     let (_root, bench, text) = site("again", SONG);
-    let answered = answer(["quiet", "strong", "strong", "middle"], looks());
+    let strengths = ["quiet", "strong", "strong", "middle"];
+    let answered = answer(strengths, with_motion(2, &[("slam", 0.8), ("leave", 1.0)]));
     let first = made(&bench, &text, &passages(), answered.clone()).unwrap();
-    let again = |backgrounds: &[Background], steps: &[(f64, u16)]| {
+    let again = |backgrounds: &[Background], steps: &[(f64, u16)], parts: &[Part]| {
         let mut wish = wish(&text);
         wish.draft.backgrounds = Some(backgrounds.to_vec());
+        wish.draft.parts = Some(parts.to_vec());
         wish.draft.course = Some(Course {
             background: steps.to_vec(),
             ..Course::default()
         });
         drafts(&bench, 900, &wish, &passages(), answered.clone()).is_ok()
     };
-    assert!(!again(&first.backgrounds, &first.steps));
-    // A draft can also change only when they begin, or only how they look.
-    assert!(again(&first.backgrounds, &[(0.0, 1)]));
+    let parts = &first.parts;
+    assert!(!again(&first.backgrounds, &first.steps, parts));
+    // A draft can also change only when they begin, how they look, or how the texts move.
+    assert!(again(&first.backgrounds, &[(0.0, 1)], parts));
+    assert!(again(&first.backgrounds, &first.steps, &[]));
     let mut darker = first.backgrounds.clone();
     darker[2].loops[0].strength = 0.5;
-    assert!(again(&darker, &first.steps));
+    assert!(again(&darker, &first.steps, parts));
 }

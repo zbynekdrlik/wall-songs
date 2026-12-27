@@ -9,7 +9,7 @@ use ws_api::prepare::ideas::Dynamics;
 use ws_api::prepare::sung::Words;
 use ws_api::prepare::{
     Alone, Background, Block, Change, Colours, Draft, Feel, Kind, Lit, Look, Motion, Over, OwnLook,
-    Phrase, Property, Question, Shape, Song, Track, Used, What,
+    Part, Phrase, Property, Question, Shape, Song, Track, Used, What,
 };
 
 /// More loops than this over each other are one grey light.
@@ -37,6 +37,8 @@ pub struct Work {
     backgrounds: Vec<Background>,
     look: OwnLook,
     course: Course,
+    /// Where the texts move otherwise.
+    parts: Vec<Part>,
 }
 
 impl Work {
@@ -50,6 +52,7 @@ impl Work {
             backgrounds: base.backgrounds.clone(),
             look: base.look.clone(),
             course: base.course.clone(),
+            parts: base.parts.clone(),
             base,
         }
     }
@@ -111,6 +114,7 @@ impl Work {
             || self.backgrounds != self.base.backgrounds
             || self.look != self.base.look
             || self.course != self.base.course
+            || self.parts != self.base.parts
     }
 
     /// The phrases that are different, and what of them is.
@@ -143,6 +147,7 @@ impl Work {
             changes: self.changes(),
             backgrounds: (self.backgrounds != self.base.backgrounds)
                 .then(|| self.backgrounds.clone()),
+            parts: (self.parts != self.base.parts).then(|| self.parts.clone()),
             course: (self.course != self.base.course).then(|| self.course.clone()),
             look: (self.look != self.base.look).then(|| self.look.clone()),
             seen: (self.look != self.base.look).then(|| self.base.look.look.clone()),
@@ -158,6 +163,7 @@ impl Work {
         let this = |change: &Change| (change.track, change.number) == (phrase.track, phrase.number);
         draft.changes.retain(this);
         draft.backgrounds = None;
+        draft.parts = None;
         draft.course = None;
         let behind = self
             .backgrounds
@@ -444,11 +450,12 @@ impl Work {
         self.tidy();
     }
 
-    /// The backgrounds of the whole song and when they begin.
+    /// The backgrounds of the whole song and when they begin, and how its texts move where.
     pub fn dynamics(&self) -> Dynamics {
         Dynamics {
             backgrounds: self.backgrounds.clone(),
             steps: self.course.background.clone(),
+            parts: self.parts.clone(),
         }
     }
 
@@ -456,7 +463,24 @@ impl Work {
     pub fn go(&mut self, dynamics: Dynamics) {
         self.backgrounds = dynamics.backgrounds;
         self.course.background = dynamics.steps;
+        self.parts = dynamics.parts;
         self.tidy();
+    }
+
+    /// The passages in which the texts move otherwise than they say themselves.
+    pub fn parts(&self) -> &[Part] {
+        &self.parts
+    }
+
+    /// The texts of a passage move again as they say themselves.
+    pub fn drop_part(&mut self, place: usize) {
+        if place < self.parts.len() {
+            self.parts.remove(place);
+        }
+    }
+
+    pub fn restore_parts(&mut self) {
+        self.parts.clone_from(&self.base.parts);
     }
 
     /// A new background of one light, with the first number that is free. Returns the number.
@@ -669,6 +693,7 @@ mod tests {
             before: false,
             changes: vec![],
             backgrounds: None,
+            parts: None,
             course: None,
             look: None,
             seen: None,

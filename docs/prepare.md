@@ -119,7 +119,7 @@ A phrase or background that is taken out of the song goes out of its course as w
 
 ### The draft of the whole song
 
-`Podľa nahrávky` under the rows asks an AI for one draft of how the backgrounds go with the song from its beginning to its end; a wish in words of one's own does the same. It is there when AbleSet knows the passages of the song and the song has a background to begin with. The way back is `Pôvodné`, and like every draft it is saved only by `Uložiť`.
+`Podľa nahrávky` under the rows asks an AI for one draft of how the backgrounds and the texts go with the song from its beginning to its end; a wish in words of one's own does the same. It is there when AbleSet knows the passages of the song and the song has a background to begin with. The way back is `Pôvodné`, and like every draft it is saved only by `Uložiť`.
 
 The AI hears nothing. The service measures in the newest recording how loud each passage was in its first and in its second half and how often the drums hit, and sends that with the words that are sung there. The AI gives each passage one of four strengths and says once what each strength looks like. The rest is not left to it:
 
@@ -127,6 +127,8 @@ The AI hears nothing. The service measures in the newest recording how loud each
 - over it come at most two lights, drawings or loops in the colours of the song;
 - nothing jumps with the drums in a song under 80 beats a minute;
 - the first background begins at beat 0, and the background gets [calm](songs.md#after-the-song) with the last passage when the band gets quieter there by 4 dB, else a bar before the end of the recording. Without a recording the calm comes only when AbleSet stops.
+
+A strength can also have motions for the texts of its passages, softer in a quiet one or with more force in the strongest one. Then these passages are in the file of the song as its [`[[part]]`s](songs.md#the-same-phrase-in-a-loud-and-in-a-quiet-part), and the list `Kde prídu texty inak` on this side shows them: `Ísť tam` takes the line there, and `Nechať podľa fráz` takes one back, so that its texts move as they say themselves. Most drafts leave the texts as they are, because somebody has tuned them phrase by phrase.
 
 Without a recording the AI has only the names of the passages, their lengths and the words.
 
@@ -154,7 +156,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `GET /api/prepare/songs/<number>/heard?zero=…` | What the hall heard that time, the whole song as one WAV file. A player can ask for any part of it (`Range`) |
 | `POST /api/prepare/songs/<number>/sung` | Finds when the texts of the `course` in the question are sung in the recording `zero`. The answer says how far it is, `{"heard":0.4}`, and so does `GET` at the same address, until it is `{"timed":{"course":…,"unsure":[["main",14.0]],"words":[{"track":"main","number":1,"sung":[0.25,1.0]}]}}` or `{"failed":"silent"}`. One song at a time; `DELETE` ends it |
 | `POST /api/prepare/songs/<number>/sound` | What the hall heard in the seconds of the film, as a WAV file: 16 bits, 48 000 samples a second, two channels, 2 MB at most. The question is that of the film and has to name a place |
-| `POST /api/prepare/songs/<number>/ideas` | Drafts by an AI: `words` with the wish, what it is `about`, and the changes that are not saved. `about` is `{"phrases":[["main",3]]}` with none for the whole song, `"look"`, `{"background":2}` with `null` for a new one, or `"dynamics"` for how the backgrounds go with the whole song (one draft, [above](#the-draft-of-the-whole-song)). Each of the `ideas` has a `name`, a sentence `why`, and what is `made`: `motions` as changes, a `look`, a `background` as its loops, or the `dynamics`: all `backgrounds` of the song and the `steps` at which they begin |
+| `POST /api/prepare/songs/<number>/ideas` | Drafts by an AI: `words` with the wish, what it is `about`, and the changes that are not saved. `about` is `{"phrases":[["main",3]]}` with none for the whole song, `"look"`, `{"background":2}` with `null` for a new one, or `"dynamics"` for how the backgrounds go with the whole song (one draft, [above](#the-draft-of-the-whole-song)). Each of the `ideas` has a `name`, a sentence `why`, and what is `made`: `motions` as changes, a `look`, a `background` as its loops, or the `dynamics`: all `backgrounds` of the song the `steps` at which they begin, and the `parts` in which the texts move otherwise |
 | `PUT /api/prepare/songs/<number>` | Saves changes; the answer is the song as it is then |
 | `POST /api/prepare/film` | The film of a background alone: its `loops`, the `bpm` and the `colours` for what is drawn live |
 | `GET /api/prepare/loops` | The loops and photos in the folders; the small picture of one is at `GET /api/prepare/loops/<name>` |
@@ -170,7 +172,7 @@ A question for a film names a place with `take`, the `at` of it. Without one the
 
 Without drafts the answer is 424, and the header `x-ai-silent` has the reason: `key` (there is none, or it does not count), `credit`, `busy` (too many questions, or somebody else waits for drafts), `away`, or `nothing` that the song could use. Whether there is an AI at all is `ideas` of the song.
 
-The types are in `crates/ws-api/src/prepare.rs` and in `prepare/takes.rs` and `prepare/ideas.rs` beside it. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` that says what it was: `{"phrase":["main",3]}`, `"backgrounds"` or `"look"`. The body has to be `application/json`, so a page of a stranger cannot send it.
+The types are in `crates/ws-api/src/prepare.rs` and in `prepare/takes.rs` and `prepare/ideas.rs` beside it. A change names the `version` it was made on; when the file is another one by now, the answer is 409. A change that is possible only in the file itself is refused with 422 and the header `x-only-in-the-file` that says what it was: `{"phrase":["main",3]}`, `"backgrounds"`, `"course"`, `"parts"` or `"look"`. The body has to be `application/json`, so a page of a stranger cannot send it.
 
 There is one film at a time for the whole service: a newer question ends the one before, which is answered with 204. With `?wait=true` it ends nothing and comes after the film that is being drawn; the page asks like that after a 204, so that two people do not end the films of each other for ever. The graphics card gets one small picture at a time, so the wall waits for one of them at most. Opening the card would hold up the wall for 40 to 70 ms; so wall-songs opens it for these pictures at once after the start (`a card is open for pictures` in the log, for each of the sizes). The service logs `a film was drawn` with `drawn_ms`, the time with the card, and `took_ms`, all of it. Whether the wall noticed is in `/api/status`: `engine.late` and `output.long_gaps` must not grow while films are drawn.
 

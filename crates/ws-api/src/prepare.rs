@@ -24,14 +24,15 @@ pub const LETTERS: usize = 500;
 /// the [`Spot`].
 pub const ELSEWHERE: &str = "x-only-in-the-file";
 
-/// What cannot be changed on the page: `{"phrase":["main",3]}`, `"backgrounds"`, `"course"` or
-/// `"look"`.
+/// What cannot be changed on the page: `{"phrase":["main",3]}`, `"backgrounds"`, `"course"`,
+/// `"parts"` or `"look"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Spot {
     Phrase(Track, u16),
     Backgrounds,
     Course,
+    Parts,
     Look,
 }
 
@@ -92,6 +93,9 @@ pub struct Song {
     pub backgrounds: Vec<Background>,
     #[serde(default)]
     pub course: Course,
+    /// Where its texts move otherwise.
+    #[serde(default)]
+    pub parts: Vec<Part>,
     /// The slides of Presenter start its phrases where its course does not, instead of notes.
     #[serde(default)]
     pub by_slides: bool,
@@ -287,6 +291,15 @@ pub struct Used {
     pub delay: f64,
 }
 
+/// A passage of the song in which the texts move like this, whatever they or the song say. A text
+/// belongs to it when it begins there; the beats are those of AbleSet.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Part {
+    pub from: f64,
+    pub to: f64,
+    pub motion: Vec<Used>,
+}
+
 /// A phrase on the timeline.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Shape {
@@ -350,6 +363,9 @@ pub struct Draft {
     /// All backgrounds of the song when one of them is different.
     #[serde(default)]
     pub backgrounds: Option<Vec<Background>>,
+    /// All passages with motions of their own when one of them is different.
+    #[serde(default)]
+    pub parts: Option<Vec<Part>>,
     /// The whole course when it is different.
     #[serde(default)]
     pub course: Option<Course>,
@@ -587,6 +603,7 @@ mod tests {
                     ..Change::default()
                 }],
                 backgrounds: None,
+                parts: None,
                 course: None,
                 look: None,
                 seen: None,

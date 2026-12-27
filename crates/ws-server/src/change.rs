@@ -6,10 +6,12 @@
 mod behind;
 mod course;
 mod list;
+mod parts;
 pub mod style;
 
 pub use behind::{backgrounds, lights};
 pub use course::course;
+pub use parts::{parts, told as parts_of, used};
 
 use crate::show;
 use std::ops::Range;
@@ -33,6 +35,8 @@ pub enum Refused {
     Backgrounds,
     #[error("the course is written in the file in a way that can only be changed there")]
     Course,
+    #[error("the passages are written in the file in a way that can only be changed there")]
+    Parts,
     #[error("the style is written in the file in a way that can only be changed there")]
     Look,
     #[error("{0}")]

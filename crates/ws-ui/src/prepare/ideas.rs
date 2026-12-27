@@ -229,10 +229,15 @@ pub fn reach(idea: &Idea) -> String {
     format!("Mení {count} {name}.")
 }
 
-/// How often the background changes in a draft of the whole song.
+/// How much a draft of the whole song changes on the wall.
 pub fn turns(dynamics: &Dynamics) -> String {
     let count = dynamics.steps.len().saturating_sub(1);
-    format!("Pozadie sa v skladbe zmení {count}-krát.")
+    let behind = format!("Pozadie sa v skladbe zmení {count}-krát.");
+    match dynamics.parts.len() {
+        0 => behind,
+        1 => format!("{behind} V jednej časti prídu texty inak."),
+        count => format!("{behind} V {count} častiach prídu texty inak."),
+    }
 }
 
 /// Why there are no drafts.
@@ -258,7 +263,7 @@ pub fn silent(trouble: &Trouble) -> String {
 mod tests {
     use super::*;
     use ws_api::prepare::{
-        Background, Lit, Look, OwnLook, Phrase, Property, Song, Track, Used, What,
+        Background, Lit, Look, OwnLook, Part, Phrase, Property, Song, Track, Used, What,
     };
 
     fn used(was: Option<usize>, name: &str) -> Used {
@@ -501,20 +506,38 @@ mod tests {
     #[test]
     fn the_draft_of_the_whole_song_is_put_on_and_taken_off() {
         let mut work = work();
+        let part = |from| Part {
+            from,
+            to: from + 8.0,
+            motion: vec![used(Some(0), "slam")],
+        };
         let behind = |number, name: &str| Background {
             number,
             loops: vec![lit(name)],
         };
         let before = Dynamics {
             backgrounds: vec![behind(2, "rays")],
-            steps: Vec::new(),
+            ..Dynamics::default()
         };
         assert_eq!(work.dynamics(), before);
         let arc = Dynamics {
             backgrounds: vec![behind(1, "rays"), behind(2, "waves")],
             steps: vec![(0.0, 1), (16.0, 2), (40.0, 0)],
+            parts: vec![part(14.0), part(30.0)],
         };
-        assert_eq!(turns(&arc), "Pozadie sa v skladbe zmení 2-krát.");
+        let told = |count: usize| {
+            turns(&Dynamics {
+                parts: vec![part(1.0); count],
+                ..arc.clone()
+            })
+        };
+        let behind = "Pozadie sa v skladbe zmení 2-krát.";
+        assert_eq!(told(0), behind);
+        assert_eq!(
+            told(1),
+            format!("{behind} V jednej časti prídu texty inak.")
+        );
+        assert_eq!(told(2), format!("{behind} V 2 častiach prídu texty inak."));
         let seen = on(Side::Course);
         let mut offer = offer(&work, seen, false, vec![made(Made::Dynamics(arc.clone()))]);
         assert_eq!(offer.about, About::Dynamics);
@@ -536,6 +559,14 @@ mod tests {
         offer.take(&mut work, None, seen);
         offer.take(&mut work, Some(0), seen);
         assert_eq!(work.dynamics(), tuned);
+        // In one passage the texts move as before all.
+        work.drop_part(2);
+        assert_eq!(work.parts(), tuned.parts);
+        work.drop_part(0);
+        assert_eq!(work.parts(), &tuned.parts[1..]);
+        assert_eq!(work.draft().parts.unwrap(), &tuned.parts[1..]);
+        work.restore_parts();
+        assert_eq!((work.parts(), work.draft().parts), (&[][..], None));
     }
 
     #[test]
