@@ -14,12 +14,15 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOW, WTSQuerySessionInformationW, WTSSessionInfo,
 };
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, NORMAL_PRIORITY_CLASS,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, HWND_NOTOPMOST,
+    HWND_TOPMOST, IsIconic, IsWindowVisible, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetForegroundWindow, SetWindowPos, ShowWindow,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 use ws_tray::window::{Front, Windows, arguments, is_arena, is_ours};
@@ -86,7 +89,23 @@ pub fn windows() -> Windows {
             .iter()
             .any(|(window, title)| is_ours(title) && !unsafe { IsIconic(*window) }.as_bool()),
         arena: all.iter().any(|(_, title)| is_arena(title)),
+        untouched: untouched(),
     }
+}
+
+/// How long nobody has touched the keyboard or the mouse; no time when Windows does not say it.
+fn untouched() -> Duration {
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: plain calls; Windows writes into the place that is given with its length.
+    let since = unsafe {
+        let is_known = GetLastInputInfo(&mut last).as_bool();
+        // Both count milliseconds in 32 bits and begin anew after 49 days.
+        is_known.then(|| GetTickCount().wrapping_sub(last.dwTime))
+    };
+    Duration::from_millis(since.unwrap_or(0).into())
 }
 
 /// Puts the operator's window in front. Whether there is one.
@@ -111,8 +130,24 @@ pub fn raise() -> bool {
         }
         GetForegroundWindow() == window
     };
-    info!(is_in_front, "the window of the operator is to be in front");
+    // For minutes after a logon Windows gives the front to nobody who asks for it.
+    let is_over = is_in_front || lay_over(window);
+    info!(
+        is_in_front,
+        is_over, "the window of the operator is to be in front"
+    );
     true
+}
+
+/// Lays a window over all the others; the keyboard stays where it is. Whether Windows did it.
+fn lay_over(window: HWND) -> bool {
+    [HWND_TOPMOST, HWND_NOTOPMOST].into_iter().all(|place| {
+        let as_it_is = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // SAFETY: a plain call; a window that is gone meanwhile refuses it.
+        let done = unsafe { SetWindowPos(window, Some(place), 0, 0, 0, 0, as_it_is) };
+        done.inspect_err(|error| warn!(%error, "the window stays where it is"))
+            .is_ok()
+    })
 }
 
 /// Opens the page in a window of its own, or in the usual browser when neither Chrome nor Edge is
@@ -177,7 +212,9 @@ mod tests {
     use std::net::TcpListener;
     use std::time::Instant;
     use windows::Win32::Foundation::WPARAM;
-    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, PostMessageW, WINDOW_EX_STYLE, WM_CLOSE, WS_POPUP, WS_VISIBLE,
+    };
 
     #[test]
     fn the_logon_was_before_this_test() {
@@ -199,6 +236,30 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(60), "{what}");
             std::thread::sleep(Duration::from_millis(200));
         }
+    }
+
+    /// A window over all the others, which ends with this thread.
+    fn cover() -> HWND {
+        // SAFETY: a plain call with a class that Windows has.
+        let window = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                &HSTRING::from("STATIC"),
+                &HSTRING::from("somebody else"),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                300,
+                200,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        let window = window.unwrap();
+        assert!(lay_over(window));
+        window
     }
 
     /// In one test, because all of it is about the one window of this session.
@@ -229,6 +290,13 @@ mod tests {
         assert!(raise());
 
         let (window, _) = ours().unwrap();
+        // Another one covers it, and it comes over that one without being given the front.
+        let other = cover();
+        let place = |wanted| all().iter().position(|(window, _)| *window == wanted);
+        assert!(place(other) < place(window));
+        assert!(lay_over(window));
+        assert!(place(window) < place(other));
+
         // SAFETY: a plain call.
         unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
         until("it is closed", || !windows().ours);

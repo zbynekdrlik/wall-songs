@@ -75,6 +75,8 @@ pub struct Windows {
     /// It is there, and nobody made it small.
     pub ours: bool,
     pub arena: bool,
+    /// So long nobody has touched the keyboard or the mouse.
+    pub untouched: Duration,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +87,7 @@ pub enum Step {
 }
 
 /// Opens the window by itself after a logon, puts it in front of an Arena that starts at the same
-/// time, and leaves both alone from then on.
+/// time and of all that nobody has opened, and leaves the windows alone from then on.
 #[derive(Debug)]
 pub struct Greeting(State);
 
@@ -94,6 +96,7 @@ enum State {
     /// For the first answer of the service.
     Waits,
     Opened {
+        at: Duration,
         /// When the later one of the two windows came.
         came: Duration,
         is_arena_there: bool,
@@ -115,6 +118,7 @@ impl Greeting {
             State::Waits if now > LOGON => self.end(),
             State::Waits if answers => {
                 self.0 = State::Opened {
+                    at: now,
                     came: now,
                     is_arena_there: windows.arena,
                 };
@@ -127,6 +131,7 @@ impl Greeting {
             }
             State::Waits => Step::Nothing,
             State::Opened {
+                at,
                 came,
                 is_arena_there,
             } => {
@@ -137,10 +142,17 @@ impl Greeting {
                     return self.end();
                 }
                 self.0 = State::Opened {
+                    at,
                     came,
                     is_arena_there,
                 };
-                if windows.front == Front::Arena && windows.ours {
+                let is_covered = match windows.front {
+                    Front::Ours => false,
+                    Front::Arena => true,
+                    // It came by itself when nobody was there since.
+                    Front::Other => windows.untouched >= now.saturating_sub(at),
+                };
+                if is_covered && windows.ours {
                     Step::Raise
                 } else {
                     Step::Nothing
@@ -163,16 +175,18 @@ mod tests {
         front: Front::Other,
         ours: false,
         arena: false,
+        untouched: Duration::ZERO,
     };
     const OURS_ALONE: Windows = Windows {
         front: Front::Ours,
         ours: true,
-        arena: false,
+        ..NOBODY
     };
     const ARENA_IN_FRONT: Windows = Windows {
         front: Front::Arena,
         ours: true,
         arena: true,
+        ..NOBODY
     };
     const OURS_IN_FRONT: Windows = Windows {
         front: Front::Ours,
@@ -267,6 +281,23 @@ mod tests {
         let at = |at| after_a_logon(&[(0, NOBODY), (40, OTHER_IN_FRONT), (at, ARENA_IN_FRONT)])[2];
         assert_eq!(at(60), Raise);
         assert_eq!(at(61), Nothing);
+    }
+
+    /// Chrome asks who uses it, by itself, over a minute after the logon.
+    #[test]
+    fn what_nobody_has_opened_goes_behind_it() {
+        let asks = |at, untouched| {
+            let windows = Windows {
+                untouched: s(untouched),
+                ..OTHER_IN_FRONT
+            };
+            after_a_logon(&[(2, NOBODY), (4, OURS_ALONE), (at, windows)])[2]
+        };
+        assert_eq!(asks(70, 120), Raise);
+        // Since it was opened nobody was there, or somebody was.
+        assert_eq!(asks(70, 68), Raise);
+        assert_eq!(asks(70, 67), Nothing);
+        assert_eq!(asks(301, 400), Nothing);
     }
 
     #[test]
