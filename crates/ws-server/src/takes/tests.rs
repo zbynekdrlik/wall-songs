@@ -471,7 +471,7 @@ fn a_whole_song_is_heard_once_for_all_its_places() {
     let known = playback((4.0, 3.0)).unwrap();
     assert_eq!(known.to, 30.0, "as long as that is enough");
     assert_eq!(playback((28.5, 0.5)).unwrap().to, 30.0);
-    assert_eq!(playback((28.0, 2.0)).unwrap().to, 34.0);
+    assert_eq!(playback((0.5, 15.0)).unwrap().to, 34.0, "half a beat more");
     // Another song is not this one, even if it was played at the same time.
     let another = Song {
         number: 901,
