@@ -92,7 +92,7 @@ pub fn shown(
     };
     live.both = number.is_some_and(|number| {
         let mut texts = index.texts.values();
-        index.has_phrases(number) && texts.any(|t| t.presentation.number == Some(number))
+        cues.has_phrases(index) && texts.any(|t| t.presentation.number == Some(number))
     });
     Shown {
         live,

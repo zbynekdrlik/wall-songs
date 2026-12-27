@@ -192,6 +192,12 @@ impl Index {
     pub fn has_phrases(&self, number: u16) -> bool {
         self.songs.get(&number).is_some_and(|song| song.has_phrases)
     }
+
+    /// Whether the course of a song starts its phrases, whoever does when it does not.
+    pub fn has_texts_in_course(&self, number: u16) -> bool {
+        let song = self.songs.get(&number);
+        song.is_some_and(|song| song.course.has_texts())
+    }
 }
 
 /// A song on its way to the graphics card.
@@ -1366,6 +1372,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn it_is_known_whether_the_course_of_a_song_has_its_texts() {
+        let root = Root::with_songs("course");
+        let with = |course: &str| format!("{}\n[course]\n{course}", song(900, "a"));
+        root.write("songs/900.toml", &with("main = [[2, 1]]"));
+        let mut library = root.open(&Config::default());
+        assert!(library.index().has_texts_in_course(900));
+        assert!(
+            !library.index().has_texts_in_course(901),
+            "there is no such song"
+        );
+        root.write("songs/900.toml", &with("main = []"));
+        assert!(library.look());
+        assert!(!library.index().has_texts_in_course(900));
+    }
+
+    #[test]
     fn the_slides_start_the_phrases_of_a_file_that_presenter_leads() {
         let root = Root::with_songs("slides");
         root.write(
@@ -1376,6 +1398,7 @@ pub(crate) mod tests {
         );
         let mut library = root.open(&Config::default());
         assert!(!library.index().has_phrases(163), "no note starts them");
+        assert!(!library.index().has_texts_in_course(163));
         let ours = ["Radujme sa!", "Haj"].map(String::from);
         assert_eq!(library.files()[&163], Said::Slides(ours.into()));
 

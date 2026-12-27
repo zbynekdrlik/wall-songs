@@ -1,7 +1,7 @@
 //! The course of the song on the page: which text and which background is on at which beat, and
 //! what a finger makes of it. As long as the song has no steps of its own for its texts, those are
-//! seen that the notes of Ableton began last time; the first change takes them over. The same goes
-//! for its backgrounds.
+//! seen that the notes of Ableton or the slides of Presenter began last time; the first change takes
+//! them over. The same goes for its backgrounds.
 //!
 //! The file has a list for each track of texts. When both stand in the same place of the wall,
 //! each text sends away the one before, whatever its track; so here they are one row.
@@ -203,8 +203,8 @@ impl Work {
         }
     }
 
-    /// The song itself says when its texts or its backgrounds begin; else the notes do. All texts
-    /// go together.
+    /// The song itself says when its texts or its backgrounds begin; else the notes or the slides
+    /// do. All texts go together.
     pub fn is_led(&self, row: Row) -> bool {
         match row {
             Row::Background => !self.course.background.is_empty(),
@@ -385,7 +385,7 @@ impl Work {
         });
     }
 
-    /// Without its last step a song would be led by the notes again.
+    /// Without its last step a song would be led by the notes or the slides again.
     pub fn is_last_step(&self, known: &Known, row: Row) -> bool {
         let its = |other: &Row| (*other == Row::Background) == (row == Row::Background);
         let rows = self.rows().into_iter().filter(its);
@@ -402,8 +402,8 @@ impl Work {
         }
     }
 
-    /// The notes of Ableton lead the texts or the backgrounds again.
-    pub fn leave_to_notes(&mut self, row: Row) {
+    /// The notes of Ableton, or the slides of Presenter, lead the texts or the backgrounds again.
+    pub fn leave(&mut self, row: Row) {
         if row == Row::Background {
             self.course.background.clear();
         } else {

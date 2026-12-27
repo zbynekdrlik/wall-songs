@@ -18,8 +18,8 @@ use ws_api::prepare::course::{Heard, Known};
 pub fn follow(desk: Desk, number: u16) {
     let wanted = Memo::new(move |_| {
         let version = desk.work.with(|work| {
-            let song = work.as_ref()?.song();
-            (!song.by_slides).then(|| song.version.clone())
+            let work = work.as_ref()?;
+            Some(work.song().version.clone())
         })?;
         (desk.side.get() == Side::Course).then_some(version)
     });

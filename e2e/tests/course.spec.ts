@@ -216,6 +216,59 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   expect(heard).toEqual([]);
 });
 
+test("the slides of Presenter are a course too, and it can be given back to them", async ({
+  page,
+  idle,
+  site,
+}) => {
+  const heard = complaints(page);
+  // A slide has the words of a phrase in its own lines, and one was on before the band began.
+  const slides = `2026-12-22T17:59:50Z text 900 Narodil sa\\nKristus Pán
+2026-12-22T18:00:00.2Z at 900 0.4 120
+2026-12-22T18:00:00.25Z 13 0 100
+2026-12-22T18:00:08Z text 900 VESEĽME SA
+2026-12-22T18:00:14Z text 900
+2026-12-22T18:00:18.6Z at -
+`;
+  played(idle, slides);
+  const song = SONG.replace("bpm", 'led_by = "presenter"\nbpm').replace(
+    /\[\[second\]\][^[]*/,
+    "",
+  );
+  await start(idle, site, song);
+  await open(page, idle);
+
+  const led = page.getByTestId("led-texts");
+  await expect(texts(page)).toHaveText(["Narodil sa Kristus Pán", "Veseľme sa!", ""]);
+  const began = ["fráza 1 od 0:00,0", "fráza 3 od 0:08,0", "bez textu od 0:14,0"];
+  expect(await told(page, "steps-texts")).toEqual(began);
+  expect(await told(page, "steps-behind")).toEqual(["pozadie 1 od 0:00,3"]);
+  await expect(led).toContainText("Texty idú podľa slajdov z Presentera.");
+  await expect(page.getByTestId("led-behind")).toContainText("Pozadia idú podľa nôt");
+  await expect(led.getByRole("button")).toHaveCount(0);
+  // The cut of the wall has the text of that place.
+  await texts(page).first().click();
+  await expect.poll(async () => (await shown(page)).middle).toBeGreaterThan(10);
+
+  // The first change makes it the course of the song. Who leads without it stays in the file.
+  await texts(page).nth(1).click();
+  await page.getByTestId("later-step").click();
+  await expect(page.getByTestId("step-from")).toHaveText("Text od 0:08,1");
+  await expect(led).toContainText("Texty idú podľa tejto osi");
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  const main = "main = [\n    [0, 1], [16.125, 3], [28, 0],\n]\n";
+  expect(idle.read("songs/900.toml")).toBe(`${song}\n[course]\n${main}`);
+
+  await led.getByRole("button", { name: "Vrátiť na slajdy" }).click();
+  await expect(led).toContainText("Texty idú podľa slajdov z Presentera.");
+  expect(await told(page, "steps-texts")).toEqual(began);
+  await page.getByTestId("save").click();
+  await expect(page.getByTestId("saved")).toHaveText("Všetko je uložené.");
+  expect(idle.read("songs/900.toml")).toBe(`${song}\n[course]\nmain = []\n`);
+  expect(heard).toEqual([]);
+});
+
 /** The picture in the cut of the wall: its size, whether it is of the place of the line, how
  * light its middle is, and all of it to compare. */
 const wall = (page: Page) =>

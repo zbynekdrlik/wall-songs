@@ -264,7 +264,6 @@ impl Board {
 pub fn Course(desk: Desk, number: u16) -> impl IntoView {
     let line = desk.line;
     on_cleanup(move || line.playing.set(false));
-    let by_slides = desk.part(|work| work.song().by_slides);
     let there = Memo::new(move |_| line.known.with(Option::is_some));
     let board = Board {
         desk,
@@ -277,30 +276,19 @@ pub fn Course(desk: Desk, number: u16) -> impl IntoView {
     view! {
         <main class="desk course" prop:inert=move || desk.busy.get()>
             <Show
-                when=move || !by_slides.get()
-                fallback=|| {
-                    view! {
-                        <p class="remark" data-testid="by-slides">
-                            "Texty tejto skladby spúšťajú slajdy z Presentera, preto nemá priebeh."
-                        </p>
-                    }
-                }
+                when=move || there.get()
+                fallback=|| view! { <p class="remark">"Priebeh sa načítava…"</p> }
             >
-                <Show
-                    when=move || there.get()
-                    fallback=|| view! { <p class="remark">"Priebeh sa načítava…"</p> }
-                >
-                    <Wall board=board/>
-                    <Playing board=board number=number/>
-                    <div class="at-line">
-                        <Now board=board/>
-                        <Begin board=board/>
-                    </div>
-                    <Song board=board rows=rows/>
-                    <Chosen board=board/>
-                    <New board=board rows=rows/>
-                    <Leads board=board/>
-                </Show>
+                <Wall board=board/>
+                <Playing board=board number=number/>
+                <div class="at-line">
+                    <Now board=board/>
+                    <Begin board=board/>
+                </div>
+                <Song board=board rows=rows/>
+                <Chosen board=board/>
+                <New board=board rows=rows/>
+                <Leads board=board/>
             </Show>
         </main>
     }
@@ -399,7 +387,7 @@ fn Played(board: Board) -> impl IntoView {
                 day(zero)
             ),
             (None, None) => "Skladba za posledných 30 dní nehrala, preto tu nie je jej zvuk ani \
-                             to, čo v nej spustili noty. Čiara ide v jej tempe."
+                             to, čo v nej spustili noty a slajdy. Čiara ide v jej tempe."
                 .into(),
         }
     };
@@ -971,22 +959,25 @@ fn New(board: Board, rows: Memo<Vec<Row>>) -> impl IntoView {
     }
 }
 
-/// Who says when the texts and the backgrounds begin, and the way back to the notes.
+/// Who says when the texts and the backgrounds begin, and the way back to who did before.
 #[component]
 fn Leads(board: Board) -> impl IntoView {
     let Board { desk, line, .. } = board;
+    let by_slides = desk.part(|work| work.song().by_slides);
     let one = move |row: Row, name: &'static str, id: &'static str| {
         let is_led = desk.part(move |work| work.is_led(row));
-        let said = move || words::led(name, is_led.get());
+        // The slides have nothing to do with what is behind the texts.
+        let slides = move || row != Row::Background && by_slides.get();
+        let said = move || words::led(name, is_led.get(), slides());
         let back = move |_| {
             line.step.set(None);
-            desk.edit(|work| work.leave_to_notes(row));
+            desk.edit(|work| work.leave(row));
         };
         view! {
             <div class="reach" data-testid=id>
                 <p class="remark">{said}</p>
                 <Show when=move || is_led.get()>
-                    <button on:click=back>"Vrátiť na noty"</button>
+                    <button on:click=back>{move || words::back(slides())}</button>
                 </Show>
             </div>
         }

@@ -41,7 +41,7 @@ pub enum SecondPlace {
     Below,
 }
 
-/// Who starts the phrases of a song.
+/// Who starts the phrases of a song when its course does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LedBy {
@@ -81,7 +81,8 @@ pub struct Song {
     /// What is behind its texts.
     #[serde(default)]
     pub background: Vec<Background>,
-    /// When its phrases and backgrounds begin. Without it the notes of Ableton say so.
+    /// When its phrases and backgrounds begin. Without it the notes of Ableton say so, and the
+    /// slides of Presenter where they lead the song.
     #[serde(default)]
     pub course: Course,
     #[serde(default)]
@@ -237,12 +238,6 @@ impl Song {
             return Err(SongError::Song {
                 song: self.number,
                 problem: "Presenter shows one text at a time, so it leads only [[main]]".into(),
-            });
-        }
-        if self.led_by == LedBy::Presenter && !self.course.is_empty() {
-            return Err(SongError::Song {
-                song: self.number,
-                problem: "Presenter starts the phrases, so there is no [course]".into(),
             });
         }
         let problem = self.problem_of_parts();

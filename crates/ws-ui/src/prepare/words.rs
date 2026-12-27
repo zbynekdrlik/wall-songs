@@ -118,14 +118,26 @@ pub fn beats(value: f64) -> String {
 }
 
 /// Who says when the texts or the backgrounds begin, by their name.
-pub fn led(name: &str, by_the_course: bool) -> String {
+pub fn led(name: &str, by_the_course: bool, by_slides: bool) -> String {
+    let other = match by_slides {
+        true => "slajdov z Presentera",
+        false => "nôt z Abletonu",
+    };
     if by_the_course {
         format!(
             "{name} idú podľa tejto osi, podľa miesta skladby v AbleSete. Keď AbleSet neodpovedá, \
-             idú podľa nôt z Abletonu."
+             idú podľa {other}."
         )
     } else {
-        format!("{name} idú podľa nôt z Abletonu. Prvou zmenou tu prejdú na túto os.")
+        format!("{name} idú podľa {other}. Prvou zmenou tu prejdú na túto os.")
+    }
+}
+
+/// The way back from the course.
+pub fn back(to_slides: bool) -> &'static str {
+    match to_slides {
+        true => "Vrátiť na slajdy",
+        false => "Vrátiť na noty",
     }
 }
 
@@ -255,8 +267,16 @@ mod tests {
 
     #[test]
     fn it_is_said_who_leads() {
-        assert!(led("Pozadia", true).starts_with("Pozadia idú podľa tejto osi"));
-        assert!(led("Texty", false).starts_with("Texty idú podľa nôt z Abletonu."));
+        let own = led("Pozadia", true, false);
+        assert!(own.starts_with("Pozadia idú podľa tejto osi"));
+        assert!(own.ends_with("idú podľa nôt z Abletonu."));
+        assert!(led("Texty", true, true).ends_with("idú podľa slajdov z Presentera."));
+        assert!(led("Texty", false, false).starts_with("Texty idú podľa nôt z Abletonu."));
+        assert!(led("Texty", false, true).starts_with("Texty idú podľa slajdov z Presentera."));
+        assert_eq!(
+            [true, false].map(back),
+            ["Vrátiť na slajdy", "Vrátiť na noty"]
+        );
     }
 
     #[test]

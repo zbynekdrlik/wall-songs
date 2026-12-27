@@ -42,9 +42,12 @@ impl Course {
     }
 
     pub fn is_empty(&self) -> bool {
-        [&self.main, &self.second, &self.background]
-            .iter()
-            .all(|steps| steps.is_empty())
+        self.background.is_empty() && !self.has_texts()
+    }
+
+    /// Whether it leads the phrases. Those of both tracks go together.
+    pub fn has_texts(&self) -> bool {
+        !(self.main.is_empty() && self.second.is_empty())
     }
 
     /// What is wrong with it in a song that has these phrases and backgrounds.
@@ -95,6 +98,20 @@ mod tests {
     }
 
     #[test]
+    fn a_song_that_the_slides_lead_can_have_a_course_too() {
+        let song = SONG.replace("[[second]]\nnumber = 2\ntext = \"c\"\n", "");
+        let course = |lines: &str| {
+            let song = Song::from_toml(&format!("led_by = \"presenter\"\n{song}{lines}"));
+            song.map(|song| (song.course.is_empty(), song.course.has_texts()))
+                .map_err(|e| e.to_string())
+        };
+        assert_eq!(course(""), Ok((true, false)));
+        assert_eq!(course("background = [[0, 4]]"), Ok((false, false)));
+        assert_eq!(course("main = [[0, 1], [4, 0]]"), Ok((false, true)));
+        assert!(course("second = [[0, 2]]").is_err());
+    }
+
+    #[test]
     fn a_course_says_what_begins_at_which_beat() {
         let lines = "main = [[0, 1], [12.5, 3], [16, 0], [20, 1]]\nsecond = [[14.25, 2]]\n\
                      background = [[0, 4]]";
@@ -105,6 +122,13 @@ mod tests {
         assert_eq!(course.track(Track::Second), [step(14.25, 2)]);
         assert_eq!(course.background, [step(0.0, 4)]);
         assert!(!course.is_empty());
+    }
+
+    #[test]
+    fn the_texts_of_one_track_are_enough() {
+        let has_texts = |lines| course(lines).unwrap().has_texts();
+        assert!(has_texts("main = [[0, 1]]") && has_texts("second = [[0, 2]]"));
+        assert!(!has_texts("background = [[0, 4]]"));
     }
 
     #[test]
@@ -165,11 +189,6 @@ mod tests {
             assert_eq!(refused(lines), expected);
         }
         assert!(course("main = [[10000, 1]]").is_ok());
-        let of_presenter = format!("led_by = \"presenter\"\n{SONG}background = [[0, 4]]");
-        let of_presenter = of_presenter.replace("[[second]]\nnumber = 2\ntext = \"c\"\n", "");
-        let refused_too = Song::from_toml(&of_presenter).unwrap_err().to_string();
-        let expected = "song 900: Presenter starts the phrases, so there is no [course]";
-        assert_eq!(refused_too, expected);
         assert!(refused("other = []").contains("unknown field"));
     }
 }

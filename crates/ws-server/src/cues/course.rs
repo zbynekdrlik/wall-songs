@@ -47,9 +47,23 @@ impl Cues {
     pub(super) fn is_in_course(&self, cue: Cue, index: &Index) -> bool {
         self.course(index).is_some_and(|(course, ..)| match cue {
             Cue::Deck(_) => false,
-            Cue::Phrase(..) => has_texts(course),
+            Cue::Phrase(..) => course.has_texts(),
             Cue::Background(_) => !course.background.is_empty(),
         })
+    }
+
+    /// Whether the course of this song leads it, or did so up to where AbleSet stopped.
+    pub(super) fn is_led(&self, song: u16) -> bool {
+        self.led.as_ref().is_some_and(|led| led.song == song)
+    }
+
+    /// AbleSet does not play, and Presenter has another slide: whoever leads a song by slides goes
+    /// on with them.
+    pub(super) fn leave_to_slides(&mut self, index: &Index) {
+        let led = self.led.as_ref().map(|led| led.song);
+        if self.place.is_none() && led.is_some_and(|song| !index.has_phrases(song)) {
+            self.led = None;
+        }
     }
 
     /// AbleSet tells a place. Is it another one than where the song would be by now, everything
@@ -149,7 +163,7 @@ impl Cues {
         // After a jump everything up to there is gone through again: whether a phrase is still on
         // depends on those after it.
         let mut known = Vec::new();
-        if before.is_none() && has_texts(course) {
+        if before.is_none() && course.has_texts() {
             known = std::mem::take(&mut self.begun);
             self.phrase = None;
         }
@@ -216,10 +230,6 @@ fn apart(one: Instant, other: Instant) -> Duration {
     later.max(other.saturating_duration_since(one))
 }
 
-fn has_texts(course: &Course) -> bool {
-    !(course.main.is_empty() && course.second.is_empty())
-}
-
 /// When the song was or will be at this beat, as it goes on from the place that was told.
 fn moment(beat: f64, place: Place, told: Instant) -> Instant {
     if place.bpm <= 0.0 {
@@ -237,11 +247,12 @@ fn moment(beat: f64, place: Place, told: Instant) -> Instant {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cues::{Due, Effect, What};
+    use crate::cues::{Due, Effect, Want, What};
     use crate::decks::Decks;
     use crate::input::{Arrived, Input, Tap};
     use crate::library::{InFile, Key};
     use std::sync::Arc;
+    use ws_api::Source;
     use ws_model::{Colours, Song};
     use ws_rig::presenter::Slide;
 
@@ -356,6 +367,34 @@ mod tests {
             self.cues.behind().map(|behind| behind.number)
         }
 
+        /// The same song, whose texts the slides of Presenter start where its course does not.
+        fn by_slides(course: &str) -> Run {
+            let mut run = Run::new(course);
+            run.index.songs.get_mut(&900).unwrap().has_phrases = false;
+            run
+        }
+
+        fn slide(&mut self, at: u64, number: u16, text: &str) {
+            let slide = Slide {
+                presentation: Some(number.to_string()),
+                number: Some(number),
+                text: text.into(),
+                ..Slide::default()
+            };
+            self.push(at, Input::Slide(slide));
+        }
+
+        /// Whose texts are on, of which song.
+        fn source(&mut self, at: u64) -> (Option<Source>, Option<u16>) {
+            self.steps(at);
+            let number = match self.cues.want(&self.index) {
+                Want::Phrases(number) => Some(number),
+                Want::Text { number, .. } => number,
+                _ => None,
+            };
+            (self.cues.source(&self.index), number)
+        }
+
         /// Somebody saves the song with another course while it is on.
         fn save(&mut self, course: &str) {
             let song = Song::from_toml(&format!("{SONG}{course}")).unwrap();
@@ -450,6 +489,71 @@ mod tests {
         run.note(200, Cue::Background(2));
         assert_eq!(run.effects(300), [Taken, InCourse, Taken]);
         assert_eq!((run.behind(), run.on(300)), (Some(2), [None, None]));
+    }
+
+    const SLIDES: (Option<Source>, Option<u16>) = (Some(Source::Presenter), Some(900));
+    const PHRASES: (Option<Source>, Option<u16>) = (Some(Source::Notes), Some(900));
+
+    #[test]
+    fn the_course_leads_a_song_of_slides_while_ableset_plays_it() {
+        let mut run = Run::by_slides(COURSE);
+        run.slide(100, 900, "x");
+        assert_eq!(run.source(200), SLIDES, "nobody knows where AbleSet is");
+        assert!(!run.cues.has_phrases(&run.index));
+        run.place(1_000, 900, 0.0);
+        assert_eq!(run.source(1_100), PHRASES);
+        assert!(run.cues.has_phrases(&run.index));
+        assert_eq!(run.on(2_500), [Some(("a", 500)), None]);
+        // Another slide of it does nothing now, not even to what the operator has tapped, and one
+        // of another song waits.
+        run.push(2_550, Input::Tap(Tap::Phrase(Track::Main, 3)));
+        run.slide(2_600, 900, "y");
+        assert_eq!(run.source(2_700), PHRASES);
+        assert_eq!(run.on(2_900), [Some(("b", 350)), None]);
+        run.slide(3_000, 901, "z");
+        assert_eq!(run.source(3_100), PHRASES);
+        run.slide(3_200, 900, "x");
+        assert_eq!(run.on(5_000), [None, Some(("c", 1_000))]);
+        // AbleSet stops, and the text stays until Presenter has another one.
+        run.push(5_100, Input::Place(None));
+        assert_eq!(run.source(5_200), PHRASES);
+        assert_eq!(run.on(5_300), [None, Some(("c", 1_300))]);
+        run.slide(6_000, 900, "y");
+        assert_eq!(run.source(6_100), SLIDES);
+        // It plays again, and all that stands there is on.
+        run.place(7_000, 900, 12.0);
+        assert_eq!(run.source(7_100), PHRASES);
+        assert_eq!(run.on(7_100), [Some(("b", 1_100)), None]);
+        // The next song has no course.
+        run.note(8_000, Cue::Deck(7));
+        run.place(8_100, 901, 0.0);
+        assert_eq!(run.source(8_200).1, Some(901));
+    }
+
+    #[test]
+    fn the_slides_lead_where_the_course_has_no_texts_or_another_song_plays() {
+        let mut run = Run::by_slides("[course]\nbackground = [[0, 1], [10, 2]]\n");
+        run.place(0, 900, 0.0);
+        run.slide(100, 900, "x");
+        assert_eq!(run.source(5_100), SLIDES);
+        assert_eq!(run.behind(), Some(2), "its backgrounds go by the place");
+        let mut run = Run::by_slides(COURSE);
+        run.place(0, 901, 4.0);
+        assert_eq!(run.source(100), SLIDES);
+    }
+
+    #[test]
+    fn a_slide_after_a_stop_changes_nothing_in_a_song_of_notes() {
+        let mut run = Run::new(COURSE);
+        run.place(0, 900, 2.0);
+        run.steps(100);
+        run.push(1_000, Input::Place(None));
+        run.slide(1_100, 900, "x");
+        assert_eq!(run.source(1_200), PHRASES);
+        assert_eq!(run.on(1_200), [Some(("a", 1_200)), None]);
+        // It goes on from where it was, which is no jump: nothing begins anew.
+        run.place(1_300, 900, 4.0);
+        assert_eq!(run.steps(1_400), []);
     }
 
     #[test]
@@ -573,10 +677,10 @@ mod tests {
         run.push(9_000, Input::Place(None));
         run.steps(25_000);
         let on = |run: &Run| run.cues.want(&run.index);
-        assert_ne!(on(&run), crate::cues::Want::Phrases(900));
+        assert_ne!(on(&run), Want::Phrases(900));
         run.place(26_000, 900, 39.0);
         run.steps(26_600);
-        assert_eq!(on(&run), crate::cues::Want::Phrases(900));
+        assert_eq!(on(&run), Want::Phrases(900));
         assert_eq!(run.on(26_600), [Some(("a", 100)), None]);
     }
 
@@ -600,7 +704,7 @@ mod tests {
             (run.cues.want(&run.index), behind)
         };
         // AbleSet plays the song all the time, and its last text came in the first second.
-        let ours = crate::cues::Want::Phrases(900);
+        let ours = Want::Phrases(900);
         assert_eq!(on(&mut run, 20_900), (ours.clone(), Some((900, 2))));
         let (want, behind) = on(&mut run, 21_100);
         assert_ne!(want, ours);
@@ -662,7 +766,7 @@ mod tests {
         run.steps(9_000);
         run.push(9_500, Input::Slide(slide));
         run.steps(29_100);
-        let ours = crate::cues::Want::Phrases(900);
+        let ours = Want::Phrases(900);
         assert_ne!(run.cues.want(&run.index), ours);
         run.save(COURSE);
         run.steps(29_200);

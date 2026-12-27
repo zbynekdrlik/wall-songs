@@ -1,13 +1,16 @@
-//! The course of a song as it was played: Ableton's notes, each at the beat where AbleSet was.
+//! The course of a song as it was played: Ableton's notes, and the slides of Presenter where they
+//! lead the song, each at the beat where AbleSet was.
 //! Whoever wants to lead a song by its place in AbleSet begins with that.
 
 use super::starts::TOGETHER;
 use crate::cues::Cue;
 use crate::input::Input;
 use crate::recording::Kept;
+use crate::words;
 use std::time::{Duration, SystemTime};
-use ws_model::{Course, Song, Step, Track};
+use ws_model::{Course, LedBy, Phrase, Song, Step, Track};
 use ws_rig::ableset::Place;
+use ws_rig::presenter::Slide;
 
 /// AbleSet is asked four times a second: a stop or a jump is known this much later at most.
 const LATE: Duration = Duration::from_millis(600);
@@ -119,6 +122,9 @@ pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
     let mut open: Option<(Run, Vec<(f64, Cue)>)> = None;
     // A note can come before AbleSet has said that it plays.
     let mut early: Vec<(SystemTime, Cue)> = Vec::new();
+    // The slide that is on, as the phrase that it starts.
+    let mut slide: Option<(SystemTime, Cue)> = None;
+    let by_slides = song.led_by == LedBy::Presenter;
     let mut last = SystemTime::UNIX_EPOCH;
     let arrived = kept.list.iter().enumerate();
     for (place, (at, input)) in arrived.take_while(|(_, (at, _))| *at <= until) {
@@ -128,9 +134,19 @@ pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
         }
         last = *at;
         match input {
-            Input::Note(note) => {
-                let Some(cue @ (Cue::Phrase(..) | Cue::Background(_))) = Cue::of(note) else {
-                    continue;
+            Input::Note(_) | Input::Slide(_) => {
+                let cue = match input {
+                    Input::Slide(on) if by_slides => {
+                        let cue = Cue::Phrase(Track::Main, phrase_of(song, on));
+                        slide = Some((*at, cue));
+                        cue
+                    }
+                    Input::Note(note) => match Cue::of(note) {
+                        Some(cue @ Cue::Background(_)) => cue,
+                        Some(cue @ Cue::Phrase(..)) if !by_slides => cue,
+                        _ => continue,
+                    },
+                    _ => continue,
                 };
                 early.retain(|(noted, _)| *noted + LATE >= *at);
                 early.push((*at, cue));
@@ -159,7 +175,13 @@ pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
                     let near = |(noted, _): &&(SystemTime, Cue)| *noted + LATE >= *at;
                     let early = early.iter().filter(near);
                     let early = early.map(|(noted, cue)| (run.beat(*noted), *cue));
-                    let cues = early.filter(|(beat, _)| *beat >= -MEANT).collect();
+                    let mut cues: Vec<_> = early.filter(|(beat, _)| *beat >= -MEANT).collect();
+                    // A slide can be there before the band begins.
+                    let on = slide.map(|(noted, cue)| (run.beat(noted), cue));
+                    let waits = on.filter(|on| run.known().0 <= 0.0 && !cues.contains(on));
+                    if let Some((_, cue)) = waits {
+                        cues.insert(0, (0.0, cue));
+                    }
                     (run, cues)
                 });
             }
@@ -192,7 +214,8 @@ fn closed(song: &Song, (mut run, cues): (Run, Vec<(f64, Cue)>), at: SystemTime) 
             }
             _ => None,
         });
-        laid(steps, track.is_none())
+        // Presenter tells after a restart once more what is on.
+        laid(steps, track.is_none() || song.led_by == LedBy::Presenter)
     };
     run.course = Course {
         main: of(Some(Track::Main)),
@@ -200,6 +223,16 @@ fn closed(song: &Song, (mut run, cues): (Run, Vec<(f64, Cue)>), at: SystemTime) 
         background: of(None),
     };
     Some(run)
+}
+
+/// The phrase with the words of a slide, as on the wall. An empty slide, one of another song and
+/// one whose words the song does not have take away what is on.
+fn phrase_of(song: &Song, slide: &Slide) -> u16 {
+    let heard = words::of(&slide.text);
+    let is_it = |phrase: &&Phrase| words::of(&phrase.text) == heard;
+    let is_ours = slide.number == Some(song.number) && !heard.is_empty();
+    let phrase = song.main.iter().find(is_it).filter(|_| is_ours);
+    phrase.map_or(0, |phrase| phrase.number)
 }
 
 /// The steps as they are written: what comes twice in one moment counts once, and what is on
@@ -251,13 +284,17 @@ mod tests {
 
     /// Lines `SECONDS WHAT`, as wall-songs writes them after 18:00.
     fn runs_of(lines: &str, until: f64) -> Vec<Run> {
+        runs_as(SONG, lines, until)
+    }
+
+    fn runs_as(song: &str, lines: &str, until: f64) -> Vec<Run> {
         let line = |line: &str| {
             let (seconds, what) = line.trim().split_once(' ').unwrap();
             let at = time::OffsetDateTime::from(time(seconds.parse().unwrap()));
             let at = at.format(&time::format_description::well_known::Rfc3339);
             dated(&format!("{} {what}", at.unwrap()), &mut Vec::new()).unwrap()
         };
-        let song = Song::from_toml(SONG).unwrap();
+        let song = Song::from_toml(song).unwrap();
         let kept = Kept {
             list: lines.lines().map(line).collect(),
             ..Kept::default()
@@ -298,6 +335,48 @@ mod tests {
         assert_eq!(steps(&run.course.background), [(0.0, 1), (16.0, 2)]);
         assert_eq!(run.moment(4.0), time(12.0));
         assert_eq!(run.moment(-4.0), time(10.0));
+    }
+
+    #[test]
+    fn the_slides_are_laid_on_the_beats_where_they_lead_the_song() {
+        let song = SONG.replace("[[second]]\nnumber = 1", "[[main]]\nnumber = 7");
+        let song = format!("led_by = \"presenter\"\n{song}");
+        let main = |lines: &str| -> Vec<_> {
+            let all = runs_as(&song, lines, 100.0);
+            all.iter().map(|run| steps(&run.course.main)).collect()
+        };
+        // Two beats a second. The words count, not how they are written; what the song does not
+        // have, an empty slide and one of another song take the text away.
+        let lines = "8 text 900 A!\n10 at 900 0 120\n12 text 900 b\n13 text 900 B\n\
+                     14 text 900 x\n15 text 900\n16 text 900 c\n18 text 901 a\n20 text 900 a\n\
+                     21 main 3\n22 background 2\n30 at -";
+        let expected = [
+            (0.0, 1),
+            (4.0, 3),
+            (8.0, 0),
+            (12.0, 7),
+            (16.0, 0),
+            (20.0, 1),
+        ];
+        assert_eq!(main(lines), [expected]);
+        let all = runs_as(&song, lines, 100.0);
+        assert_eq!(steps(&all[0].course.background), [(24.0, 2)]);
+        // In the middle of the song nobody knows what the slide is from. One that comes together
+        // with the place is new.
+        let lines = "8 text 900 a\n10 at 900 40 120\n19.8 text 900 b\n20 at 900 64 120\n30 at -";
+        assert_eq!(main(lines), [vec![], vec![(63.6, 3)]]);
+        // One that comes in the first beat is not from before it.
+        let lines = "8 text 900 b\n10.3 text 900 a\n10.5 at 900 1 120\n30 at -";
+        assert_eq!(main(lines), [[(0.6, 1)]]);
+        // The slide of the song before is no text of this one.
+        let lines = "8 text 901 a\n10 at 900 0 120\n12 text 900 b\n30 at -";
+        assert_eq!(main(lines), [[(4.0, 3)]]);
+        // Where the notes lead, slides are nothing.
+        let all = runs_of(
+            "8 text 900 a\n10 at 900 0 120\n12 text 900 b\n30 at -",
+            100.0,
+        );
+        assert_eq!(all[0].course, Course::default());
     }
 
     #[test]

@@ -164,11 +164,11 @@ fn the_first_change_takes_over_the_texts_or_the_backgrounds() {
 
     work.turn_into(&known, BEHIND, 0, Item::Background(2));
     assert_eq!(work.draft().course.unwrap().background, [(0.0, 2)]);
-    work.leave_to_notes(TEXTS);
+    work.leave(TEXTS);
     let course = work.draft().course.unwrap();
     assert_eq!((course.main.len(), course.second.len()), (0, 0));
     assert_eq!(row(&work, TEXTS), "4 m1, 12 m2, 16 end, 20 s1");
-    work.leave_to_notes(BEHIND);
+    work.leave(BEHIND);
     assert!(!work.unsaved());
 }
 

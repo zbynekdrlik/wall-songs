@@ -194,11 +194,6 @@ impl Named {
         }
     }
 
-    fn has_phrases(&self, index: &Index) -> bool {
-        let number = self.number(index);
-        number.is_some_and(|number| index.has_phrases(number))
-    }
-
     /// Whether the other one is the same song.
     fn is(&self, other: &Named, index: &Index) -> bool {
         let number = self.number(index);
@@ -326,10 +321,10 @@ impl Cues {
             Cue::Phrase(track, number) => {
                 // Ableton is still playing its song: whatever else is on goes.
                 let deck = self.deck.map(Named::Deck);
-                if let Some(deck) = deck.filter(|deck| deck.has_phrases(index)) {
+                if let Some(deck) = deck.filter(|deck| self.is_in_phrases(deck, index)) {
                     self.name(deck, index);
                 }
-                if self.song.as_ref().is_some_and(|on| on.has_phrases(index)) {
+                if self.has_phrases(index) {
                     (self.noted, self.claim) = (Some(at), None);
                 }
                 if self.is_in_course(cue, index) {
@@ -409,7 +404,7 @@ impl Cues {
 
     /// The operator counts as the band does: who taps a phrase plays the song.
     fn tap(&mut self, tap: &Tap, at: Instant, index: &Index) {
-        let has_phrases = self.song.as_ref().is_some_and(|on| on.has_phrases(index));
+        let has_phrases = self.has_phrases(index);
         if let Tap::Phrase(..) | Tap::Slide(_) = tap {
             // What is tapped is meant to be seen.
             self.hidden = false;
@@ -490,6 +485,7 @@ impl Cues {
             return;
         }
         self.put(slide.clone(), at);
+        self.leave_to_slides(index);
         self.claim = None;
         let Some(id) = slide.presentation else {
             self.chosen = None;
@@ -509,7 +505,7 @@ impl Cues {
         let waits = self.song.as_ref().is_some_and(|on| {
             // The last slides of a song can still come after Ableton has named the next one.
             let late = self.noted.is_some_and(|noted| since <= noted);
-            on.has_phrases(index) || (late && on.number(index).is_some())
+            self.is_in_phrases(on, index) || (late && on.number(index).is_some())
         });
         let silent = self.noted.filter(|_| waits).map(|noted| noted + SILENCE);
         self.claim = Some((song, silent.map_or(at, |silent| silent.max(at))));
@@ -529,11 +525,26 @@ impl Cues {
         }
     }
 
-    /// The one place that decides whose text is on: a song file with phrases is led by notes
-    /// unless the operator says otherwise, every other song has its text from Presenter. `None`
-    /// when no song is on.
+    /// Whether the phrases of the file of the song that is on are started here: by the notes, or by
+    /// its course.
+    pub fn has_phrases(&self, index: &Index) -> bool {
+        let song = self.song.as_ref();
+        song.is_some_and(|song| self.is_in_phrases(song, index))
+    }
+
+    fn is_in_phrases(&self, song: &Named, index: &Index) -> bool {
+        song.number(index).is_some_and(|song| {
+            let by_course = || index.has_texts_in_course(song) && self.is_led(song);
+            index.has_phrases(song) || by_course()
+        })
+    }
+
+    /// The one place that decides whose text is on: a song file with phrases is led by notes or by
+    /// its course unless the operator says otherwise, every other song has its text from
+    /// Presenter. `None` when no song is on.
     pub fn source(&self, index: &Index) -> Option<Source> {
-        let phrases = self.song.as_ref()?.has_phrases(index);
+        self.song.as_ref()?;
+        let phrases = self.has_phrases(index);
         let notes = phrases && self.source != Some(Source::Presenter);
         Some(if notes {
             Source::Notes

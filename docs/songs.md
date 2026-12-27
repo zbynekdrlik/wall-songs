@@ -73,7 +73,7 @@ background = [[0, 1]]
 - AbleSet is asked four times a second, so wall-songs knows of a start, a stop or a jump up to a third of a second late. What the course began only because of that goes back at a stop. At a jump the text that would have come next can be seen for that moment, and at the start of the song the one that a note begins.
 - When a song is saved while it plays, its new course counts at once. After 20 seconds without a text a slide of another song in Presenter takes the wall, as with notes, and the next text of the course brings the song back.
 - The texts, `main` and `second` together, and the backgrounds are led one apart from the other: a course with only `main` leaves the backgrounds to the notes.
-- A song led by the slides (`led_by = "presenter"`) can have no course.
+- A song led by the slides (`led_by = "presenter"`) can have a course too. Where it has texts and AbleSet plays the song, the course starts them and the slides of the song do nothing. When AbleSet does not say where it is, or no note of Ableton has named the song, the slides start them as without a course. A course with only `background` leaves the texts to the slides all the time.
 - A person sets it by ear on the side [`Priebeh`](prepare.md#the-course-of-the-whole-song) of the page.
 
 ### The same phrase in a loud and in a quiet part

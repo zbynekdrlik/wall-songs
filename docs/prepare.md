@@ -99,6 +99,8 @@ One thing differs from the hall: a loop of a background goes by the second of th
 
 As long as the song has no course of its own, the rows show what the notes of Ableton began the last time. The first change on this side writes that down as the [course](songs.md#the-course-of-a-song) of the song, and from then on the wall goes by it, not by the notes. Texts and backgrounds are apart: whoever moves a text leaves the backgrounds to the notes. The way back is `Vrátiť na noty` under the rows.
 
+In a song whose texts the slides of Presenter start, the row of the texts shows what the slides began. A slide is the phrase with the same words; where a slide had other words than every phrase, the row has no text. The first change works there in the same way, and the way back is `Vrátiť na slajdy`.
+
 The band stops and jumps while it tries a song. So the sound is that of the newest recording that has at least half of the longest one, and what was not played that time is in the rows from the newest time that it was. The verses and choruses that nobody has heard in 30 days are named under the picture: they have no texts here until somebody puts them in.
 
 | | |

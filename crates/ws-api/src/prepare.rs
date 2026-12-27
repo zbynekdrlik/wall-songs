@@ -91,7 +91,7 @@ pub struct Song {
     pub backgrounds: Vec<Background>,
     #[serde(default)]
     pub course: Course,
-    /// The slides of Presenter start its phrases, so it can have no course.
+    /// The slides of Presenter start its phrases where its course does not, instead of notes.
     #[serde(default)]
     pub by_slides: bool,
     /// The second texts stand under the main ones. Else both take turns in one place.

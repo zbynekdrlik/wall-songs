@@ -77,8 +77,7 @@ pub fn follow(desk: Desk, number: u16) {
         let of = |work: &Work| {
             line.known.with(|known| {
                 let known = known.as_ref()?;
-                let has_course = !work.course(known).is_empty();
-                (has_course && !work.song().by_slides).then(|| Asked {
+                (!work.course(known).is_empty()).then(|| Asked {
                     draft: work.draft(),
                     zero: known.heard.as_ref().map(|heard| heard.zero),
                 })
