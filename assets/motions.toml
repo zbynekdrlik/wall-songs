@@ -316,7 +316,7 @@ says = "Písmenami prebieha vlna. Čím hlasnejšia kapela, tým je vyššia."
 set = "wave"
 sound = "level"
 quiet = 0.06
-loud = 0.25
+loud = 0.22
 
 [float]
 about = "While it is on: the text sways slowly in space. For slow songs."
