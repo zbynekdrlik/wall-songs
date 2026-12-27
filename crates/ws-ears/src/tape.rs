@@ -117,8 +117,7 @@ impl Tape {
     /// The date at which [`clock`] was at 0. It is always the same until somebody sets the clock of
     /// the computer.
     fn zero(&self) -> SystemTime {
-        let now = u64::try_from(clock::now()).unwrap_or(0);
-        (self.today)() - Duration::from_nanos(now)
+        date((self.today)(), -clock::now())
     }
 
     fn room(&self) -> Result<(), String> {
@@ -131,6 +130,14 @@ impl Tape {
             ));
         }
         Ok(())
+    }
+}
+
+/// So many nanoseconds after that date, or before it.
+fn date(from: SystemTime, nanos: i64) -> SystemTime {
+    match u64::try_from(nanos) {
+        Ok(after) => from + Duration::from_nanos(after),
+        Err(_) => from - Duration::from_nanos(nanos.unsigned_abs()),
     }
 }
 
@@ -256,8 +263,7 @@ impl Writer {
         std::fs::create_dir_all(&self.tape.folder).map_err(told)?;
         self.tape.room()?;
         let zero = self.tape.zero();
-        let at = Duration::from_nanos(u64::try_from(piece.at).unwrap_or(0));
-        let moment = stamp((zero + at).into());
+        let moment = stamp(date(zero, piece.at).into());
         let files = self.tape.parts.iter().map(|part| {
             let name = format!("{moment}{}", part.ending);
             let spec = WavSpec {
