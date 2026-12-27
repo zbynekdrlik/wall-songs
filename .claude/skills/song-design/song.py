@@ -128,6 +128,16 @@ def check(address, file):
         lowest.setdefault(first.get("file") or first.get("live"), []).append(one["number"])
     if len(lowest) > 1:
         found.append(f"one song, one design: {len(lowest)} different lowest loops: {lowest}")
+    behind = song.get("course", {}).get("background", [])
+    if not song.get("background") or song.get("led_by") == "presenter":
+        pass  # none, or the slides of Presenter start them
+    elif not behind:
+        found.append("the backgrounds go by the notes of Ableton, not by the course of the song")
+    else:
+        if behind[0][0] != 0:
+            found.append(f"no background from beat 0 on, the first one comes at {behind[0][0]}")
+        if behind[-1][1] != 0:
+            found.append("the background does not get calm at the end: the last step in the course has to be 0")
     colours = {song.get("style", {}).get("colour")} | {one["lock"]["colour"] for _, one in phrases(song) if "colour" in one.get("lock", {})}
     if len(colours - {None}) > 2:
         found.append(f"more than two colours of the words: {sorted(colours - {None})}")
