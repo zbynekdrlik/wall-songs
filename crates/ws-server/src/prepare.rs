@@ -616,6 +616,11 @@ fn changed(
         text = change::backgrounds(&text, backgrounds)?;
     }
     if let Some(parts) = &draft.parts {
+        // The page has their places by the band's set, so the file gets the others like that too.
+        let mut song = parse(&text)?;
+        if draft.course.is_none() && library.time(&mut song).is_some() {
+            text = change::course(&text, &takes::steps(&song.course))?;
+        }
         text = change::parts(&text, parts)?;
     }
     if let Some(course) = &draft.course {

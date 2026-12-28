@@ -8,6 +8,9 @@ use ws_api::prepare::sung::Timed;
 use ws_model::{Song, Step};
 use ws_rig::ableset::Word;
 
+/// Two backgrounds never begin at once, in beats.
+const APART: f64 = 0.25;
+
 /// A text of the course as it is looked for among the words.
 struct Text {
     place: Place,
@@ -35,10 +38,20 @@ fn laid(song: &Song, course: &Course, words: &[Word]) -> Option<Timed> {
 }
 
 /// Gives a song the times that the set has for it, and returns the texts that are not there, by
-/// their beats. Those go with the others. `None` when nothing of it is there, and then it stays as
-/// its file has it.
+/// their beats. Those go with the others, and so does what else has a place in the song. `None`
+/// when nothing of it is there, and then it stays as its file has it.
 pub fn over(song: &mut Song, words: &[Word]) -> Option<Vec<(Track, f64)>> {
-    let timed = laid(song, &steps(&song.course), words)?;
+    let course = steps(&song.course);
+    let timed = laid(song, &course, words)?;
+    let moves = moves(&course, &timed.course);
+    let mut last = f64::NEG_INFINITY;
+    for step in &mut song.course.background {
+        step.beat = with(&moves, step.beat).max(last + APART);
+        last = step.beat;
+    }
+    for part in &mut song.part {
+        (part.from, part.to) = (with(&moves, part.from), with(&moves, part.to));
+    }
     let steps = |steps: Vec<(f64, u16)>| steps.into_iter().map(Step::from).collect();
     song.course.main = steps(timed.course.main);
     song.course.second = steps(timed.course.second);
@@ -52,6 +65,31 @@ pub fn over(song: &mut Song, words: &[Word]) -> Option<Vec<(Track, f64)>> {
         }
     }
     Some(timed.unsure)
+}
+
+/// By how many beats each text is later than in the file. The band puts in whole beats; less is
+/// only a text that is nearer to its singing, and a background stays on its beat then.
+fn moves(before: &Course, now: &Course) -> Vec<(f64, f64)> {
+    // The end of a text can be gone, a text never.
+    let texts = |course, track| {
+        let texts = list(course, track).iter().copied();
+        texts
+            .filter(|(_, number)| *number != 0)
+            .map(|(beat, _)| beat)
+    };
+    let of = |track| texts(before, track).zip(texts(now, track));
+    let all = of(Track::Main).chain(of(Track::Second));
+    let mut moves: Vec<_> = all.map(|(from, to)| (from, (to - from).round())).collect();
+    moves.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+    moves
+}
+
+/// A place of the song as late as the text that comes after it, the last ones as the last text.
+/// The start of the song is its start.
+fn with(moves: &[(f64, f64)], beat: f64) -> f64 {
+    let next = moves.iter().find(|(from, _)| *from >= beat);
+    let late = next.or(moves.last()).filter(|_| beat > 0.0);
+    late.map_or(beat, |(_, late)| (beat + late).max(0.0))
 }
 
 /// The texts of both tracks in the order in which they come.
@@ -255,6 +293,37 @@ mod tests {
                 (Some(vec![(Track::Main, 20.0)]), &expected)
             );
         }
+    }
+
+    #[test]
+    fn the_backgrounds_and_passages_go_with_their_texts() {
+        let song = Song::from_toml(&format!(
+            "{SONG}[[background]]\nnumber = 1\nloops = [{{ live = \"rays\" }}]\n\
+             [[part]]\nfrom = 8\nto = 16\nmotion = []\n\
+             [course]\nmain = [[4, 1], [12, 0], [15.75, 2], [32, 1]]\n\
+             background = [[0, 1], [3, 0], [8, 1], [16, 1], [40, 0]]\n"
+        ))
+        .unwrap();
+        let behind = |song: &Song| {
+            let steps = song.course.background.iter().map(|step| step.beat);
+            let part = &song.part[0];
+            (steps.collect::<Vec<_>>(), (part.from, part.to))
+        };
+        let laid = |lines: &[(f64, &str)]| {
+            let mut song = song.clone();
+            over(&mut song, &sung(lines)).unwrap();
+            behind(&song)
+        };
+        let first = "haleluja spievaj mu";
+        // Only nearer to the singing: they stay on their beats.
+        let near = laid(&[(4.5, first), (15.9, "radujme sa"), (32.6, first)]);
+        assert_eq!(near, behind(&song));
+        // Four bars were put in before the second text, and one more before the last one.
+        let later = laid(&[(4.25, first), (32.0, "radujme sa"), (52.25, first)]);
+        assert_eq!(later, (vec![0.0, 3.0, 24.0, 36.0, 60.0], (24.0, 36.0)));
+        // Everything went forward: nothing begins before the song or before the one before it.
+        let sooner = laid(&[(0.25, first), (3.0, "radujme sa"), (6.25, first)]);
+        assert_eq!(sooner.0, [0.0, 0.25, 0.5, 0.75, 14.0]);
     }
 
     #[test]

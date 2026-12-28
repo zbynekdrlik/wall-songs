@@ -426,6 +426,24 @@ fn the_page_has_the_times_of_the_set_and_the_file_keeps_its_own() {
     let change = draft(&song.version, beats(2, 3.0));
     let changed = changed(&bench, &library, 900, &change).unwrap();
     assert_eq!(parse(&changed).unwrap().course.main[0].beat, 4.0);
+    // Passages have their places by the times that the page has seen, so those go in as well.
+    let moved = r#"{"900":[{"text":"Radujme","beat":21,"to":22},{"text":"sa","beat":22,"to":23}]}"#;
+    root.write("sung.json", moved);
+    let library = bench.open().unwrap().1;
+    let part = api::Part {
+        from: 20.0,
+        to: 28.0,
+        motion: Vec::new(),
+    };
+    let change = Draft {
+        parts: Some(vec![part.clone()]),
+        ..draft(&song.version, Vec::new())
+    };
+    let changed = super::changed(&bench, &library, 900, &change).unwrap();
+    assert_eq!(parse(&changed).unwrap().course.main[0].beat, 20.75);
+    root.write("songs/900.toml", &changed);
+    let song = told(&bench, 900, false).unwrap();
+    assert_eq!((song.parts, song.course.main[0].0), (vec![part], 20.75));
 }
 
 #[test]
