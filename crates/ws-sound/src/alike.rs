@@ -65,25 +65,22 @@ fn rises(cuts: &[Cut]) -> Result<Vec<f64>, String> {
     if rate <= 2.0 * HIGH[1] {
         return Err(format!("{rate} samples a second have no high tones"));
     }
-    let each = (rate * STEP) as usize * sound.channels;
+    let each = (rate * STEP) as usize;
     let mut filters = between(HIGH[0], HIGH[1], rate);
     let mut loud = Vec::new();
     loop {
-        let (mut square, mut heard, mut sum) = (0.0, 0, 0.0);
-        for sample in sound.samples.by_ref().take(each) {
-            sum += f64::from(sample.map_err(|e| e.to_string())?);
-            heard += 1;
-            if heard % sound.channels == 0 {
-                let mean = sum / sound.channels as f64;
-                let high = filters.iter_mut().fold(mean, |s, f: &mut Filter| f.pass(s));
-                square += high * high;
-                sum = 0.0;
-            }
+        let (mut square, mut is_over) = (0.0, true);
+        for _ in 0..each {
+            let channels = sound.samples.by_ref().take(sound.channels);
+            let sum: Result<f32, _> = channels.inspect(|_| is_over = false).sum();
+            let mean = f64::from(sum.map_err(|e| e.to_string())?) / sound.channels as f64;
+            let high = filters.iter_mut().fold(mean, |s, f: &mut Filter| f.pass(s));
+            square += high * high;
         }
-        if heard < each {
+        if is_over {
             break;
         }
-        let mean = square / (each / sound.channels) as f64;
+        let mean = square / each as f64;
         loud.push(decibels(mean.max(SILENCE).sqrt()));
     }
     let rises = loud.windows(3).map(|three| (three[2] - three[0]).max(0.0));
