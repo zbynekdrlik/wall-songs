@@ -282,6 +282,26 @@ mod tests {
     }
 
     #[test]
+    fn words_that_are_in_no_text_are_passed_over() {
+        let before = course(&[(4.0, 1), (12.0, 2), (30.0, 1)], &[]);
+        let whole = "haleluja spievaj mu";
+        let others = "a potom este dlho nieco celkom ine";
+        let lines = [
+            (1.0, "raz dva"),
+            (5.0, whole),
+            (9.0, others),
+            (17.0, "radujme sa"),
+            (20.0, others),
+            (31.0, whole),
+            (35.0, others),
+        ];
+        let timed = lay(&before, &lines).unwrap();
+        let expected = [(4.75, 1), (16.75, 2), (30.75, 1)];
+        assert_eq!(timed.course.main, expected);
+        assert!(timed.unsure.is_empty());
+    }
+
+    #[test]
     fn a_song_gets_its_times_from_the_set() {
         let song = Song::from_toml(&format!(
             "{SONG}[course]\nmain = [[4, 1], [12, 0], [20, 2]]\n"
