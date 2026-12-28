@@ -84,7 +84,7 @@ mod tests {
              [[main]]\nnumber = 3\ntext = \"dve slová\"\nsung = [0.25, 0.25]\n\
              [[second]]\nnumber = 1\ntext = \"Amen\"\nsung = [0.25]\n\
              [course]\nmain = [[4, 1], [8, 2], [12, 3], [20, 1], [28, 0], [40, 1]]\n\
-             second = [[7.25, 1], [22, 1], [22.35, 1]]\n",
+             second = [[7.25, 1], [22.3, 1], [22.35, 1]]\n",
         )
         .unwrap();
         let clips = clips(&song);
@@ -95,7 +95,7 @@ mod tests {
             told.collect::<Vec<_>>()
         };
         let line = |text: &str, beat, to| (text.to_string(), beat, to);
-        // The one at 22 is sung over the first text, the one at 22.35 a moment after its end.
+        // The one at 22.3 is sung over the last word before it, the one at 22.35 just after it.
         let lines = [
             line("Haleluja, spievaj mu", 4.25, 7.5),
             line("Amen", 7.5, 9.5),

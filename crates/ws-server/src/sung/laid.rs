@@ -134,7 +134,6 @@ fn pairs(texts: &[Text], words: &[Word]) -> Vec<Option<usize>> {
     let wide = theirs.len() + 1;
     // The way to every pair of places in the two lists.
     let mut far: Vec<Far> = vec![(0, 0.0); (ours.len() + 1) * wide];
-    let nearer = |a: Far, b: Far| if (b.0, b.1) < (a.0, a.1) { b } else { a };
     let step = |far: &[Far], i: usize, j: usize| {
         let (edits, beats) = far[(i - 1) * wide + j - 1];
         let edits = edits + u32::from(!is_same(i - 1, j - 1));
@@ -147,13 +146,12 @@ fn pairs(texts: &[Text], words: &[Word]) -> Vec<Option<usize>> {
                 (0, 0) => (0, 0.0),
                 (0, _) => skipped(far[j - 1]),
                 (_, 0) => skipped(far[(i - 1) * wide]),
-                _ => nearer(
-                    step(&far, i, j),
-                    nearer(
-                        skipped(far[(i - 1) * wide + j]),
-                        skipped(far[i * wide + j - 1]),
-                    ),
-                ),
+                _ => {
+                    let (over, under) = (far[(i - 1) * wide + j], far[i * wide + j - 1]);
+                    let ways = [step(&far, i, j), skipped(over), skipped(under)];
+                    let order = |a: &Far, b: &Far| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
+                    ways.into_iter().min_by(order).unwrap_or(ways[0])
+                }
             };
         }
     }
@@ -321,6 +319,9 @@ mod tests {
         // Four bars were put in before the second text, and one more before the last one.
         let later = laid(&[(4.25, first), (32.0, "radujme sa"), (52.25, first)]);
         assert_eq!(later, (vec![0.0, 3.0, 24.0, 36.0, 60.0], (24.0, 36.0)));
+        // An intro was put in before everything, and the first background begins with the song.
+        let whole = laid(&[(20.25, first), (32.0, "radujme sa"), (48.25, first)]);
+        assert_eq!(whole, (vec![0.0, 19.0, 24.0, 32.0, 56.0], (24.0, 32.0)));
         // Everything went forward: nothing begins before the song or before the one before it.
         let sooner = laid(&[(0.25, first), (3.0, "radujme sa"), (6.25, first)]);
         assert_eq!(sooner.0, [0.0, 0.25, 0.5, 0.75, 14.0]);

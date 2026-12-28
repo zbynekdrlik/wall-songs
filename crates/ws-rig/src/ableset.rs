@@ -286,8 +286,11 @@ impl Singing<'_> {
                 self.warn(why);
                 let (since, told) = self.untrue.get_or_insert((Instant::now(), false));
                 let is_news = !*told && since.elapsed() >= self.patience;
-                *told |= is_news;
-                return is_news.then_some(Told::Untrue(why));
+                if is_news {
+                    *told = true;
+                    return Some(Told::Untrue(why));
+                }
+                return None;
             }
             Err(why) => {
                 self.warn(&why);
