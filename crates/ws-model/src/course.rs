@@ -106,6 +106,27 @@ mod tests {
     }
 
     #[test]
+    fn a_song_begins_with_the_first_background_of_its_course_or_the_lowest_it_has() {
+        let has = [4, 3, 7].map(|number| Background {
+            number,
+            loops: Vec::new(),
+        });
+        let first = |steps: &[(f64, u16)]| {
+            let background = steps.iter().copied().map(Step::from).collect();
+            let course = Course {
+                background,
+                ..Course::default()
+            };
+            course.first_background(&has)
+        };
+        assert_eq!(first(&[(0.0, 7), (8.0, 3)]), Some(7));
+        assert_eq!(first(&[(0.0, 0), (8.0, 4), (16.0, 3)]), Some(4), "calm");
+        assert_eq!(first(&[(312.0, 0)]), Some(3));
+        assert_eq!(first(&[]), Some(3));
+        assert_eq!(Course::default().first_background(&[]), None);
+    }
+
+    #[test]
     fn a_song_that_the_slides_lead_can_have_a_course_too() {
         let song = SONG.replace("[[second]]\nnumber = 2\ntext = \"c\"\n", "");
         let course = |lines: &str| {
