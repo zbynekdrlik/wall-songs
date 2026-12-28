@@ -602,6 +602,7 @@ mod tests {
     use super::*;
     use crate::library::{InFile, Key};
     use crate::testing::{Folder, soon};
+    use std::fs::File;
     use ws_engine::Still;
     use ws_loops::Kind;
     use ws_loops::write::{self, alike, plain};
@@ -953,14 +954,17 @@ mod tests {
         let red = hall.asked(1);
         hall.settle(&red);
         assert_eq!(hall.stage.missed(), 0);
-        // A jump over more than what is read ahead.
-        let mut jump = || {
-            let (stage, known) = (&mut hall.stage, Some(&hall.known));
-            stage.go_on(&red, Duration::from_secs(9), known, &hall.mixer);
-            stage.missed()
-        };
-        // Who reads can be quick enough for one of them, and then nothing is missed.
-        assert!((0..100).any(|_| jump() > 0));
+        // From now on nothing can be read, however quick this computer is.
+        let file = File::options()
+            .write(true)
+            .open(hall.folder.0.join("red.mov"));
+        file.unwrap().set_len(0).unwrap();
+        for jump in 1..=2 {
+            // Over more than what is read ahead.
+            let (time, known) = (Duration::from_secs(9), Some(&hall.known));
+            hall.stage.go_on(&red, time, known, &hall.mixer);
+            assert_eq!(hall.stage.missed(), jump);
+        }
     }
 
     #[test]
