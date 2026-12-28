@@ -6,11 +6,14 @@
 //! in the list, and AbleSet's own page does not show them, so only their flag tells.
 //!
 //! The setlist is one answer of more than a megabyte. It is asked for with the mark of the last
-//! one, so it comes only when something changed.
+//! one, so it comes only when something changed. The words that are sung are asked for in the same
+//! way, right after it: their places count from where the songs begin.
 
 mod place;
+mod words;
 
 pub use place::Place;
+pub use words::{Word, Words};
 
 use crate::http::{client, reason};
 use place::{Starts, Transport, is_news};
@@ -22,6 +25,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
 use tracing::warn;
+use words::{Clips, TRACK, Track};
 
 /// The entry before the first song of the event.
 const BEGIN: &str = "MODE GO LIVE 1 !!!";
@@ -69,6 +73,8 @@ pub enum Told {
     Place(Option<Place>),
     /// It has not answered for a while, so nobody knows whether it plays.
     Away,
+    /// The sung words that the band's set has now.
+    Words(Words),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -109,6 +115,14 @@ async fn follow_with(address: &str, patience: Patience, told: impl FnMut(Told)) 
         last: None,
         starts: &starts,
     };
+    let mut sung = Singing {
+        url: format!("{address}/api/lyrics"),
+        client: client(patience.answer),
+        last: None,
+        told: None,
+        trouble: None,
+        starts: &starts,
+    };
     let mut playing = Playing {
         url: format!("{address}/api/global/status"),
         client: client(patience.place),
@@ -127,6 +141,9 @@ async fn follow_with(address: &str, patience: Patience, told: impl FnMut(Told)) 
             if before.as_ref() != Some(&news) {
                 tell(news.clone());
                 before = Some(news);
+            }
+            if let Some(words) = sung.news().await {
+                tell(Told::Words(words));
             }
             sleep(patience.pause).await;
         }
@@ -233,6 +250,72 @@ impl Source<'_> {
         let event = setlist.event();
         self.last = mark.map(|mark| (mark, event.clone()));
         event
+    }
+}
+
+/// The words that are sung.
+struct Singing<'a> {
+    url: String,
+    client: Result<Client, String>,
+    /// The mark of the last clips, and the clips.
+    last: Option<(HeaderValue, Clips)>,
+    told: Option<Words>,
+    /// Why the last answer did not count.
+    trouble: Option<String>,
+    starts: &'a Known,
+}
+
+impl Singing<'_> {
+    /// The words, when they are others than before. What cannot be true or does not come changes
+    /// nothing.
+    async fn news(&mut self) -> Option<Words> {
+        let words = match self.words().await {
+            Ok(words) => words,
+            Err(why) => {
+                if self.trouble.as_ref() != Some(&why) {
+                    warn!(why, "the words of the set are not taken now");
+                    self.trouble = Some(why);
+                }
+                return None;
+            }
+        };
+        self.trouble = None;
+        let is_news = self.told.as_ref() != Some(&words);
+        is_news.then(|| self.told.insert(words).clone())
+    }
+
+    async fn words(&mut self) -> Result<Words, String> {
+        let clips = self.clips().await?;
+        let starts = self.starts.lock().unwrap_or_else(PoisonError::into_inner);
+        let starts = starts.as_ref().ok_or("the setlist was not read yet")?;
+        Ok(clips.words(starts)?)
+    }
+
+    async fn clips(&mut self) -> Result<Clips, String> {
+        let client = self.client.clone()?;
+        let tracks = client.get(&self.url).send().await;
+        let tracks = tracks.and_then(Response::error_for_status);
+        let tracks = tracks.map_err(|e| reason(&e))?.json().await;
+        let tracks: Vec<Track> = tracks.map_err(|e| reason(&e))?;
+        // The band has no such track.
+        let Some(track) = tracks.into_iter().find(|track| track.name.trim() == TRACK) else {
+            return Ok(Clips::default());
+        };
+        let mut request = client.get(format!("{}/{}", self.url, track.slug));
+        if let Some((mark, _)) = &self.last {
+            request = request.header(IF_NONE_MATCH, mark);
+        }
+        let answer = request.send().await.and_then(Response::error_for_status);
+        let answer = answer.map_err(|e| reason(&e))?;
+        if answer.status() == StatusCode::NOT_MODIFIED
+            && let Some((_, clips)) = &self.last
+        {
+            return Ok(clips.clone());
+        }
+        let mark = answer.headers().get(ETAG).cloned();
+        let clips: Clips = answer.json().await.map_err(|e| reason(&e))?;
+        self.last = mark.map(|mark| (mark, clips.clone()));
+        Ok(clips)
     }
 }
 
@@ -532,6 +615,12 @@ mod tests {
         same: u32,
         /// `songTime`, `tempo` and `isPlaying`; without it there is no such answer.
         transport: Option<(f64, f64, bool)>,
+        /// The names of the tracks with words; without them there is no such answer.
+        tracks: Option<Vec<&'static str>>,
+        /// The clips of the track with single words.
+        clips: Vec<(&'static str, f64, f64)>,
+        /// How many times the clips were given, and how many times there was "nothing new".
+        sung: (u32, u32),
     }
 
     impl AbleSet {
@@ -552,6 +641,8 @@ mod tests {
             let router = axum::Router::new()
                 .route("/api/setlist", get(answer))
                 .route("/api/global/status", get(transport))
+                .route("/api/lyrics", get(tracks))
+                .route("/api/lyrics/slova", get(clips))
                 .with_state(self.clone());
             let running = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
             (address, running)
@@ -593,6 +684,29 @@ mod tests {
                 .insert(header::ETAG, mark.parse().unwrap());
         }
         answer
+    }
+
+    async fn tracks(State(ableset): State<AbleSet>) -> impl IntoResponse {
+        let tracks = ableset.0.lock().unwrap().tracks.clone();
+        let tracks = tracks.ok_or(StatusCode::NOT_FOUND)?;
+        let track = |name: &&str| json!({ "name": name, "slug": name.to_lowercase(), "font": "" });
+        Ok::<_, StatusCode>(axum::Json(tracks.iter().map(track).collect::<Vec<_>>()))
+    }
+
+    async fn clips(State(ableset): State<AbleSet>, headers: HeaderMap) -> impl IntoResponse {
+        let mut desk = ableset.0.lock().unwrap();
+        let clip = |(text, start, end): &(&str, f64, f64)| json!({ "id": "live_1", "text": text, "start": start, "end": end });
+        let lines: Vec<_> = desk.clips.iter().map(clip).collect();
+        let body = json!({ "name": "Slova", "lines": lines }).to_string();
+        let mark = format!("W/\"{}\"", body.replace('"', ""));
+        let known = headers.get(header::IF_NONE_MATCH);
+        if known.is_some_and(|known| known.as_bytes() == mark.as_bytes()) {
+            desk.sung.1 += 1;
+            return StatusCode::NOT_MODIFIED.into_response();
+        }
+        desk.sung.0 += 1;
+        let mark = HeaderValue::from_bytes(mark.as_bytes()).unwrap();
+        ([(header::ETAG, mark)], body).into_response()
     }
 
     async fn transport(State(ableset): State<AbleSet>) -> impl IntoResponse {
@@ -671,6 +785,70 @@ mod tests {
             Told::Place(place) => place,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn the_words_of_the_set_are_told_when_they_change() {
+        let at = |time: f64| {
+            let list = setlist(&[("MODE GO LIVE 1 !!!", ON), ("900 a {C 60 4/4}", ON)]);
+            let mut list: serde_json::Value = serde_json::from_str(&list).unwrap();
+            list["songs"][1]["time"] = json!(time);
+            list.to_string()
+        };
+        let words = |list: &[(&str, f64, f64)]| {
+            let word = |&(text, beat, to): &(&str, f64, f64)| Word {
+                text: text.into(),
+                beat,
+                to,
+            };
+            Told::Words([(900, list.iter().map(word).collect())].into())
+        };
+        let ableset = AbleSet::default();
+        ableset.set(|desk| desk.setlist = at(100.0));
+        let (address, _running) = ableset.start("127.0.0.1:0").await;
+        let mut told = follow_quickly(&address);
+        assert_eq!(numbers(&mut told).await, [900]);
+        let mut news = async || of_setlist(&mut told).await;
+
+        ableset.set(|desk| desk.tracks = Some(vec!["Texty"]));
+        assert_eq!(news().await, Told::Words(Words::new()), "no single words");
+        ableset.set(|desk| {
+            desk.tracks = Some(vec!["Texty", "Slova"]);
+            desk.clips = vec![("jeden", 104.0, 105.0), ("dva", 105.0, 106.5)];
+        });
+        let both = words(&[("jeden", 4.0, 5.0), ("dva", 5.0, 6.5)]);
+        assert_eq!(news().await, both);
+        ableset.until(|desk| desk.sung.1 >= 2).await;
+        assert_eq!(ableset.0.lock().unwrap().sung.0, 1, "it comes once");
+
+        // A clip that was just made has no text yet.
+        ableset.set(|desk| desk.clips.push(("", 107.0, 108.0)));
+        ableset
+            .until(|desk| desk.sung.0 == 2 && desk.sung.1 >= 4)
+            .await;
+        ableset.set(|desk| desk.clips[2].0 = "tri");
+        let three = |start: f64| {
+            let at = |beat: f64| beat - start;
+            words(&[
+                ("jeden", at(104.0), at(105.0)),
+                ("dva", at(105.0), at(106.5)),
+                ("tri", at(107.0), at(108.0)),
+            ])
+        };
+        assert_eq!(news().await, three(100.0));
+
+        // The song begins somewhere else now, under the same words.
+        ableset.set(|desk| desk.setlist = at(98.0));
+        assert_eq!(news().await, three(98.0));
+        // Without an answer they stay as they were.
+        ableset.set(|desk| desk.tracks = None);
+        let whole = ableset.0.lock().unwrap().whole;
+        ableset.set(|desk| desk.setlist = setlist(&[("MODE GO LIVE 1 !!!", ON)]));
+        assert_eq!(news().await, Told::Event(Event::default()));
+        ableset
+            .until(|desk| desk.whole > whole && desk.same > 5)
+            .await;
+        assert!(is_quiet(&mut told));
     }
 
     #[test]

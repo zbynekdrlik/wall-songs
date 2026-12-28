@@ -63,6 +63,13 @@ impl Starts {
         Starts(starts)
     }
 
+    /// The song that is there on the line, and where it begins.
+    pub fn song_at(&self, beat: f64) -> Option<(u16, f64)> {
+        let begun = self.0.partition_point(|(start, _)| *start <= beat);
+        let (start, number) = self.0[..begun].last()?;
+        Some(((*number)?, *start))
+    }
+
     /// `None` when nothing plays, or something that is not a song.
     pub fn place(&self, transport: &Transport) -> Option<Place> {
         let Transport {
@@ -70,10 +77,9 @@ impl Starts {
             tempo,
             is_playing,
         } = *transport;
-        let begun = self.0.partition_point(|(start, _)| *start <= song_time);
-        let (start, number) = self.0[..begun].last()?;
-        Some(Place {
-            song: number.filter(|_| is_playing && tempo > 0.0)?,
+        let (song, start) = self.song_at(song_time)?;
+        (is_playing && tempo > 0.0).then_some(Place {
+            song,
             beat: song_time - start,
             bpm: tempo,
         })

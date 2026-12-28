@@ -165,7 +165,7 @@ impl Desk {
                 (self.told.state, self.told.error) = (EventState::Lost, Some(why));
             }
             // It is for the drawing.
-            Told::Place(_) | Told::Away => {}
+            Told::Place(_) | Told::Away | Told::Words(_) => {}
         }
     }
 
@@ -273,6 +273,10 @@ async fn follow_both(
             Told::Away => {
                 board.singing.plays(false);
                 return place(Input::Away);
+            }
+            Told::Words(words) => {
+                let songs: Vec<_> = words.iter().map(|(song, its)| (song, its.len())).collect();
+                return info!(?songs, "the sung words in the band's set");
             }
         }
         board.event(|event| event.setlist(news));
