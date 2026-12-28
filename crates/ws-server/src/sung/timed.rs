@@ -314,6 +314,43 @@ mod tests {
         assert_eq!(timed.course.main, [(0.0, 1)]);
     }
 
+    /// A line that is sung every eight beats, four seconds: the one before it is in reach as well.
+    #[test]
+    fn a_text_that_moved_unlike_the_others_is_for_a_person() {
+        let course = |beats: &[f64]| Course {
+            main: beats.iter().map(|beat| (*beat, 1)).collect(),
+            ..Course::default()
+        };
+        let beats = [20.0, 28.0, 36.0, 44.0, 52.0, 60.0];
+        // Half a second after its note each, only the fifth one was found a line too early.
+        let heard = |many: usize, late: f64| {
+            let one = move |i: usize| {
+                let its = sounding().second(beats[i]) + 0.5;
+                let first = if i == 4 { its + late } else { its };
+                sung((Track::Main, i), first, 1.0)
+            };
+            (6 - many..6).map(one).collect::<Vec<_>>()
+        };
+        let timed = |many, late| timed(&course(&beats), &heard(many, late), &sounding()).unwrap();
+        // A quarter of a second before its first word, so half a beat after its note.
+        let right = [20.5, 28.5, 36.5, 44.5, 52.5, 60.5];
+        let far = timed(6, -4.0);
+        assert_eq!(far.course.main, course(&right).main);
+        assert_eq!(far.unsure, [(Track::Main, 52.5)]);
+        // Nobody sings all lines alike.
+        let near = timed(6, -2.0);
+        assert_eq!(near.course.main[4], (48.5, 1));
+        assert_eq!(near.unsure, []);
+        // What was not heard at all goes with the others too.
+        let five = timed(5, 0.0);
+        assert_eq!(five.course.main, course(&right).main);
+        assert_eq!(five.unsure, [(Track::Main, 20.5)]);
+        // Four texts do not say yet what is usual in this song.
+        let four = timed(4, 0.0);
+        assert_eq!(four.course.main[..2], [(20.0, 1), (28.0, 1)]);
+        assert_eq!(timed(4, -3.0).course.main[4], (46.5, 1));
+    }
+
     #[test]
     fn the_order_stays_whatever_was_heard() {
         let steps = [(10.0, 1), (12.0, 3), (14.0, 0), (16.0, 1)];
