@@ -369,6 +369,11 @@ mod tests {
         let five = timed(5, 0.0);
         assert_eq!(five.course.main, course(&right).main);
         assert_eq!(five.unsure, [(Track::Main, 20.5)]);
+        // The end of the last text has nothing to go with.
+        let mut ended = course(&beats);
+        ended.main.push((70.0, 0));
+        let ended = super::timed(&ended, &heard(6, 0.0), &sounding()).unwrap();
+        assert_eq!(ended.course.main[5..], [(60.5, 1), (70.0, 0)]);
         // Four texts do not say yet what is usual in this song.
         let four = timed(4, 0.0);
         assert_eq!(four.course.main[..2], [(20.0, 1), (28.0, 1)]);
