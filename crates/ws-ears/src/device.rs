@@ -100,7 +100,7 @@ impl Device {
         });
         let (listened, taped) = (heard.clone(), recorded.clone());
         let start = move |place: &Place| {
-            let ports = ports(&settings, place);
+            let ports = ports(&settings, place, &state_file);
             if ports.0.is_none()
                 && let Some(address) = address(place)
                 && let Some(why) = refused(|port| UdpSocket::bind((address, port)))
@@ -215,15 +215,16 @@ fn place(interface: &str) -> Place {
 
 type Ports = (Option<dlink::Ports>, Option<u16>);
 
-/// The ports of the slot in the configuration, or the first that are free on this network card:
+/// The ports of the slot in the configuration, or those that the device had last time, which are
+/// kept beside its state. The first time it takes the first that are free on this network card:
 /// other Dante devices of the computer have some already.
-fn ports(settings: &Settings, place: &Place) -> Ports {
+fn ports(settings: &Settings, place: &Place, state_file: &Path) -> Ports {
     if let Some(slot) = settings.slot {
         let (ports, process) = slots::slot(slot);
         return (Some(ports), Some(process));
     }
     match address(place) {
-        Some(address) => slots::pick(&Place::Ip(address), None, None),
+        Some(address) => slots::pick(&Place::Ip(address), state_file, None, None),
         None => (None, None),
     }
 }
@@ -456,12 +457,22 @@ mod tests {
     }
 
     #[test]
-    fn without_a_slot_the_first_free_ports_are_taken() {
+    fn without_a_slot_the_device_keeps_the_ports_it_had() {
+        let folder = std::env::temp_dir().join(format!("ws-ports-{}", std::process::id()));
+        let state = folder.join("state.toml");
         let settings = settings("");
-        let (ports_here, process) = ports(&settings, &place("127.0.0.1"));
-        assert!(ports_here.is_some() && process.is_some());
-        let nowhere = ports(&settings, &place("no such card"));
+        let ports = |place: &str, state| super::ports(&settings, &self::place(place), state);
+        let first = ports("127.0.0.1", &state);
+        assert!(first.0.is_some() && first.1.is_some());
+        let kept = slots::kept_file(&state);
+        let text = std::fs::read_to_string(&kept).unwrap();
+        assert_eq!(text.trim().parse().ok(), first.1);
+        // Sets before this one are free now, which other tests do not reach.
+        std::fs::write(&kept, "13").unwrap();
+        assert_eq!(ports("127.0.0.1", &state).1, Some(13));
+        let nowhere = ports("no such card", &state);
         assert!(nowhere.0.is_none() && nowhere.1.is_none());
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
@@ -485,7 +496,7 @@ mod tests {
     #[test]
     fn the_device_only_receives_at_the_rate_of_the_network() {
         let settings = settings("channels = [\"a\", \"b\"]\nrecord = [\"c\"]\nslot = 3");
-        let ports = ports(&settings, &place(&settings.interface));
+        let ports = ports(&settings, &place(&settings.interface), Path::new("x.toml"));
         assert_eq!(ports.1, Some(3));
         let config = config(&settings, &"x.toml".into(), ports);
         assert_eq!(config.device_rate(), 96_000);
