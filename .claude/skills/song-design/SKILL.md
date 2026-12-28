@@ -48,11 +48,13 @@ The owner and the designer said all of this while they went through the songs of
 3. Draw every phrase and look at the sheet yourself:
    `python3 .claude/skills/song-design/song.py sheet <address> <draft.toml> <picture.png> [second] [background]`
 4. `python3 .claude/skills/song-design/song.py check <address> <draft.toml>` must find nothing. What stays on purpose is named to the owner with its reason.
-5. Draw the first second of an arrival as well (`sheet` with 0.05, 0.15, 0.3): nothing may be cut.
-6. Time the texts by the singing (owner, 26.12.2026), not by the notes: they come up to a second too early or too late. The song has to be played once while wall-songs records, with the singing; or ask fohmixer for the vocal tracks of the band, one singer is enough, and lay them beside the notes with
+5. Once the song was played whole, no slide of Presenter may be without its text on the wall:
+   `python3 .claude/skills/song-design/song.py slides <draft.toml> <notes.txt>`. The notes of the day are in `logs/` on the songs PC; they hold the texts of the band, so they stay in the scratchpad. Ableton starts some words of a song by the layers for decoration (channel 15), which wall-songs does not read: such a song gets its texts from its own course.
+6. Draw the first second of an arrival as well (`sheet` with 0.05, 0.15, 0.3): nothing may be cut.
+7. Time the texts by the singing (owner, 26.12.2026), not by the notes: they come up to a second too early or too late. The song has to be played once while wall-songs records, with the singing; or ask fohmixer for the vocal tracks of the band, one singer is enough, and lay them beside the notes with
    `python3 scripts/voice.py <address> <song> <first beat> <folder> <voice.flac> ...`
    The file goes into `recordings` on the PC, then `Časovať texty podľa spevu` on the side `Priebeh`, look at the yellow texts, save. After that take the file away again, so that the page plays the whole band. The voices alone are heard better than with the band around them.
    No yellow text is left to the owner. Where two sing at once, hear it again from one singer's track alone: `wall-songs words` with that text and its neighbours answers for that place ([by hand](../../../docs/words.md#by-hand)). For a text that comes again and again with other last words ask it at each repetition; the one it is surest of is right.
-7. Save with `write_song`, then do steps 3 and 4 for **every** song of the event, not only for the one that was changed. A remark about one song is checked in all the others at once.
+8. Save with `write_song`, then do steps 3 and 4 for **every** song of the event, not only for the one that was changed. A remark about one song is checked in all the others at once.
 
 The text of a song never goes into the repository, into a ticket or into a test: drafts and pictures stay in the scratchpad.

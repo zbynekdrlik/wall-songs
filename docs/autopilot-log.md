@@ -59,3 +59,4 @@ One line a ticket and pull request, the newest at the end.
 | 28.12.2026 | #78 surer times by the singing | #77 | 1.5.1 | Song 158 timed again on songs-snv: the text that had landed one repetition too early is yellow and stands half a beat from where the voices begin |
 | 28.12.2026 | #79 ears on dstack 1.5.0 | #77 | 1.5.1 | The same ports on songs-snv before the install, after it and after a restart of the program |
 | 28.12.2026 | #80 the lock for work in Ableton | #77 | 1.5.1 | wall-songs only reads AbleSet, so the program needs none; the rule for sessions is in `CLAUDE.md` |
+| 28.12.2026 | #81 the wall keeps its background | #82 | 1.5.2 | A made-up song on songs-snv that asks for a background it does not have: 1.5.1 went dark, 1.5.2 keeps the one before and names the missing one |

@@ -3,19 +3,23 @@
 
 song.py sheet <address> <song.toml> <picture.png> [second] [background]
 song.py check <address> <song.toml>
+song.py slides <song.toml> <notes.txt>
 
 The address is that of wall-songs, http://<computer>:8940. Nothing is saved there: the file goes
-as a draft with every question. Needs Pillow.
+as a draft with every question. Needs Pillow. The notes are the record of a day in which the song
+was played whole, `logs/notes.<date>.txt` of wall-songs (docs/notes.md).
 """
 
 import base64
 import io
 import json
+import re
 import sys
 import tomllib
 import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 from PIL import Image, ImageDraw
 
@@ -27,6 +31,7 @@ JUMPING = {"punch", "ripple", "crack", "pulse", "twitch"}
 LIGHTS = {"light", "breathe", "flash", "settle"}
 SLOW = 80
 LONG = 8.0
+TRACKS = {"14": "main", "9": "second"}
 
 
 def call(address, name, arguments):
@@ -183,11 +188,71 @@ def check(address, file):
     return 1 if found else 0
 
 
+def runs(number, notes):
+    """The runs of a song in the record of a day: what came at which beat of AbleSet."""
+    found, run = [], None
+    for line in open(notes, encoding="utf-8"):
+        moment, _, what = line.rstrip("\n").partition("Z ")
+        at = re.match(r"at (\d+) ([\d.]+) ([\d.]+)", what)
+        if what.startswith("at ") or not what:
+            if not at or int(at[1]) != number:
+                run = None
+                continue
+        elif run is None:
+            continue
+        now = datetime.fromisoformat(moment[:26]).timestamp()
+        beat = run["beat"] + (now - run["now"]) * run["bpm"] / 60 if run else None
+        if at:
+            if beat is None or abs(float(at[2]) - beat) > 0.75:
+                run = {"events": []}
+                found.append(run)
+            run.update(beat=float(at[2]), now=now, bpm=float(at[3]))
+        elif slide := re.match(r"text (\d+|-) ?(.*)", what):
+            run["events"].append((beat, "slide", slide[2].replace("\\n", " ")))
+        elif (note := re.match(r"(\d+) (\d+) ([1-9]\d*)", what)) and note[1] in TRACKS and int(note[2]) < 99:
+            run["events"].append((beat, TRACKS[note[1]], int(note[2]) + 1))
+    return found
+
+
+def words(text):
+    plain = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode()
+    return set(re.findall(r"[a-z0-9]+", plain))
+
+
+def slides(file, notes):
+    """The slides of Presenter whose words were not on the wall while they were on."""
+    song = tomllib.loads(open(file, encoding="utf-8").read())
+    run = max(runs(song["number"], notes), key=lambda run: len(run["events"]), default={"events": []})
+    shown = [(beat, text) for beat, kind, text in run["events"] if kind == "slide"]
+    if not any(text for _, text in shown):
+        print("Presenter showed no slide of this song on that day")
+        return 1
+    every = {(track, one["number"]): one for track, one in phrases(song)}
+    texts = [(beat, track, phrase) for track in TRACKS.values() for beat, phrase in song.get("course", {}).get(track, [])]
+    texts = sorted(texts or [event for event in run["events"] if event[1] != "slide"])
+    on = []
+    for place, (beat, track, phrase) in enumerate(texts):
+        if one := every.get((track, phrase)):
+            following = next((other[0] for other in texts[place + 1 :] if other[1] == track), float("inf"))
+            on.append((beat, min(following, beat + one.get("beats", float("inf"))), words(one["text"])))
+    found = 0
+    for (beat, text), (end, _) in zip(shown, [*shown[1:], (shown[-1][0] + 8, "")]):
+        seen = set().union(*(there for start, last, there in on if start < end + 1.5 and last > beat - 1.5))
+        missing = words(text) - seen
+        if len(missing) > max(1, len(words(text)) / 3):
+            found += 1
+            print(f"beat {beat:.0f} to {end:.0f}: the slide says what the wall does not: {text}")
+    print(f"{sum(bool(text) for _, text in shown)} slides, {found} without their text on the wall")
+    return 1 if found else 0
+
+
 if __name__ == "__main__":
     match sys.argv[1:]:
         case ["sheet", address, file, picture, *rest]:
             sheet(address, file, picture, *[kind(one) for kind, one in zip((float, int), rest)])
         case ["check", address, file]:
             sys.exit(check(address, file))
+        case ["slides", file, notes]:
+            sys.exit(slides(file, notes))
         case _:
             sys.exit(__doc__)
