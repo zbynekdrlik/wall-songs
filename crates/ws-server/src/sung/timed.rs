@@ -362,9 +362,11 @@ mod tests {
         assert_eq!(far.course.main, course(&right).main);
         assert_eq!(far.unsure, [(Track::Main, 52.5)]);
         // Nobody sings all lines alike.
-        let near = timed(6, -2.0);
-        assert_eq!(near.course.main[4], (48.5, 1));
-        assert_eq!(near.unsure, []);
+        for (late, begins) in [(-2.0, 48.5), (2.0, 56.5)] {
+            let near = timed(6, late);
+            assert_eq!(near.course.main[4], (begins, 1));
+            assert_eq!(near.unsure, []);
+        }
         // What was not heard at all goes with the others too.
         let five = timed(5, 0.0);
         assert_eq!(five.course.main, course(&right).main);
