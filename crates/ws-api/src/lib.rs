@@ -416,6 +416,9 @@ pub struct Event {
     pub error: Option<String>,
     /// Why the slides of Presenter are not known now; those read last still count.
     pub slides_error: Option<String>,
+    /// Why the sung words of the band's set cannot be right now; those read last still count.
+    #[serde(default)]
+    pub words_error: Option<String>,
     /// In the order of the event.
     pub songs: Vec<EventSong>,
     /// Entries among the songs whose name has no number: nobody can say which song they are.
@@ -570,6 +573,7 @@ mod tests {
             state: EventState::Known,
             error: None,
             slides_error: None,
+            words_error: None,
             songs: vec![
                 song(54, Readiness::Broken { why }),
                 song(7, Readiness::Slides),

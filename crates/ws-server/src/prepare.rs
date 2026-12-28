@@ -312,7 +312,9 @@ async fn words(
 ) -> Result<Json<Clips>, Refused> {
     let clips = work(shared.bench, move |bench| {
         let library = bench.open()?.1;
-        Ok(clips(&parse(&saved(bench, &library, number)?)?))
+        let mut song = parse(&saved(bench, &library, number)?)?;
+        library.time(&mut song);
+        Ok(clips(&song))
     });
     clips.await.map(Json)
 }
@@ -644,7 +646,8 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
     let version = version(&text);
     let older = bench.read_of(&library, number, 1);
     let has_before = older.is_ok();
-    let song = parse(&if before { older? } else { text })?;
+    let mut song = parse(&if before { older? } else { text })?;
+    let by_set = library.time(&mut song);
     let theme = library.theme();
     let mut phrases = Vec::new();
     for (of, named) in [
@@ -690,6 +693,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         motions: motions.collect(),
         backgrounds: backgrounds(&song),
         course: takes::steps(&song.course),
+        by_set,
         parts: change::parts_of(&song),
         by_slides: song.led_by == LedBy::Presenter,
         second_below: song.second_place == SecondPlace::Below,

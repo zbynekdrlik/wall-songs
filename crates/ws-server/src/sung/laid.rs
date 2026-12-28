@@ -18,7 +18,7 @@ struct Text {
 /// The course with each text where its words are, or `None` when none of them is there. A text is
 /// there when all its words follow each other: a word that a person wrote differently in Ableton
 /// is still that word, as long as half of the text is the same.
-pub fn laid(song: &Song, course: &Course, words: &[Word]) -> Option<Timed> {
+fn laid(song: &Song, course: &Course, words: &[Word]) -> Option<Timed> {
     let texts = texts(song, course);
     let before = BEFORE * song.bpm / 60.0;
     let found: Found = pairs(&texts, words)
@@ -34,11 +34,11 @@ pub fn laid(song: &Song, course: &Course, words: &[Word]) -> Option<Timed> {
     (!found.is_empty()).then(|| course_by(course, |step| *step, &found))
 }
 
-/// The song with the times that the set has for it. What is not there keeps those of its file.
-pub fn over(mut song: Song, words: &[Word]) -> Song {
-    let Some(timed) = laid(&song, &steps(&song.course), words) else {
-        return song;
-    };
+/// Gives a song the times that the set has for it, and returns the texts that are not there, by
+/// their beats. Those go with the others. `None` when nothing of it is there, and then it stays as
+/// its file has it.
+pub fn over(song: &mut Song, words: &[Word]) -> Option<Vec<(Track, f64)>> {
+    let timed = laid(song, &steps(&song.course), words)?;
     let steps = |steps: Vec<(f64, u16)>| steps.into_iter().map(Step::from).collect();
     song.course.main = steps(timed.course.main);
     song.course.second = steps(timed.course.second);
@@ -51,7 +51,7 @@ pub fn over(mut song: Song, words: &[Word]) -> Song {
             phrase.sung.clone_from(&its.sung);
         }
     }
-    song
+    Some(timed.unsure)
 }
 
 /// The texts of both tracks in the order in which they come.
@@ -244,12 +244,17 @@ mod tests {
         let mut expected = song.clone();
         expected.course.main[0].beat = 4.75;
         expected.main[0].sung = vec![0.25, 1.25, 2.25];
-        assert_eq!(over(song.clone(), &sung), expected);
-        assert_eq!(
-            over(song.clone(), &sung[3..]),
-            song,
-            "nothing of it is there"
-        );
+        let mut now = song.clone();
+        assert_eq!(over(&mut now, &sung[3..]), None, "nothing of it is there");
+        assert_eq!(now, song);
+        // Whoever saves what is seen has it in the file, and nothing moves again.
+        for _ in 0..2 {
+            let missing = over(&mut now, &sung);
+            assert_eq!(
+                (missing, &now),
+                (Some(vec![(Track::Main, 20.0)]), &expected)
+            );
+        }
     }
 
     #[test]

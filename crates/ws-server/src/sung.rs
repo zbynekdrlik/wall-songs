@@ -11,7 +11,7 @@ mod timed;
 
 pub use clips::{Clips, clips};
 pub use job::Singing;
-pub use laid::{laid, over};
+pub use laid::over;
 pub use timed::{Place, lines, timed};
 
 use serde::{Deserialize, Serialize};

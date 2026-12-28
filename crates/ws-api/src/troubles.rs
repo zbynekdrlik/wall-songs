@@ -90,6 +90,7 @@ impl Status {
             self.of_presenter(),
             // A text that is missing is worse than one that moves without the band.
             self.of_the_event(),
+            self.of_the_words(),
             self.of_the_sound(),
             self.of_the_recording(),
             self.of_the_lights(),
@@ -269,6 +270,15 @@ impl Status {
             what: "Skladba akcie nie je pripravená",
             why: Some(songs.join(", ")),
         })
+    }
+
+    /// The texts go by the words that were read last, and those can be at other places now.
+    fn of_the_words(&self) -> Option<Trouble> {
+        let why = self.event.words_error.clone()?;
+        Some(Trouble::warn(
+            "Slová v Abletone nesedia, treba znova spustiť AbleSet",
+            Some(why),
+        ))
     }
 
     /// The motions should follow the band, but they cannot. Silence is no trouble: songs have long

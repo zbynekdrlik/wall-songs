@@ -75,6 +75,9 @@ pub enum Told {
     Away,
     /// The sung words that the band's set has now.
     Words(Words),
+    /// The words that AbleSet gives cannot be true, for longer than a change of the set takes it.
+    /// Those told before still count. It ends with the next [`Told::Words`].
+    Untrue(&'static str),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -90,6 +93,8 @@ struct Patience {
     /// So long without an answer the place goes on as it was: Ableton keeps its tempo. Then nobody
     /// knows it any more. AbleSet was silent for 8 seconds in the middle of a song.
     silence: Duration,
+    /// So long AbleSet may take until its words are true again after a change of the set.
+    change: Duration,
 }
 
 const PATIENCE: Patience = Patience {
@@ -98,6 +103,7 @@ const PATIENCE: Patience = Patience {
     place: Duration::from_secs(1),
     look: Duration::from_millis(250),
     silence: Duration::from_secs(20),
+    change: Duration::from_secs(120),
 };
 
 /// Follows AbleSet at `address` (`http://name` or `http://name:port`) until it is dropped.
@@ -118,9 +124,11 @@ async fn follow_with(address: &str, patience: Patience, told: impl FnMut(Told)) 
     let mut sung = Singing {
         url: format!("{address}/api/lyrics"),
         client: client(patience.answer),
+        patience: patience.change,
         last: None,
         told: None,
         trouble: None,
+        untrue: None,
         starts: &starts,
     };
     let mut playing = Playing {
@@ -142,8 +150,8 @@ async fn follow_with(address: &str, patience: Patience, told: impl FnMut(Told)) 
                 tell(news.clone());
                 before = Some(news);
             }
-            if let Some(words) = sung.news().await {
-                tell(Told::Words(words));
+            if let Some(news) = sung.news().await {
+                tell(news);
             }
             sleep(patience.pause).await;
         }
@@ -262,33 +270,49 @@ struct Singing<'a> {
     told: Option<Words>,
     /// Why the last answer did not count.
     trouble: Option<String>,
+    patience: Duration,
+    /// Since when no answer can be true, and whether that was told.
+    untrue: Option<(Instant, bool)>,
     starts: &'a Known,
 }
 
 impl Singing<'_> {
     /// The words, when they are others than before. What cannot be true or does not come changes
-    /// nothing.
-    async fn news(&mut self) -> Option<Words> {
+    /// nothing, but what stays untrue is told.
+    async fn news(&mut self) -> Option<Told> {
         let words = match self.words().await {
-            Ok(words) => words,
+            Ok(Ok(words)) => words,
+            Ok(Err(why)) => {
+                self.warn(why);
+                let (since, told) = self.untrue.get_or_insert((Instant::now(), false));
+                let is_news = !*told && since.elapsed() >= self.patience;
+                *told |= is_news;
+                return is_news.then_some(Told::Untrue(why));
+            }
             Err(why) => {
-                if self.trouble.as_ref() != Some(&why) {
-                    warn!(why, "the words of the set are not taken now");
-                    self.trouble = Some(why);
-                }
+                self.warn(&why);
                 return None;
             }
         };
         self.trouble = None;
-        let is_news = self.told.as_ref() != Some(&words);
-        is_news.then(|| self.told.insert(words).clone())
+        let was_untrue = self.untrue.take().is_some_and(|(_, told)| told);
+        let is_news = was_untrue || self.told.as_ref() != Some(&words);
+        is_news.then(|| Told::Words(self.told.insert(words).clone()))
     }
 
-    async fn words(&mut self) -> Result<Words, String> {
+    fn warn(&mut self, why: &str) {
+        if self.trouble.as_deref() != Some(why) {
+            warn!(why, "the words of the set are not taken now");
+            self.trouble = Some(why.into());
+        }
+    }
+
+    /// Or why there is no answer; the inner reason is that of an answer that cannot be true.
+    async fn words(&mut self) -> Result<Result<Words, &'static str>, String> {
         let clips = self.clips().await?;
         let starts = self.starts.lock().unwrap_or_else(PoisonError::into_inner);
         let starts = starts.as_ref().ok_or("the setlist was not read yet")?;
-        Ok(clips.words(starts)?)
+        Ok(clips.words(starts))
     }
 
     async fn clips(&mut self) -> Result<Clips, String> {
@@ -729,16 +753,22 @@ mod tests {
         axum::Json(answer).into_response()
     }
 
+    const QUICK: Patience = Patience {
+        answer: Duration::from_millis(400),
+        pause: Duration::from_millis(10),
+        place: Duration::from_millis(400),
+        look: Duration::from_millis(2),
+        silence: Duration::from_millis(150),
+        change: Duration::from_secs(60),
+    };
+
     fn follow_quickly(address: &str) -> UnboundedReceiver<Told> {
+        follow_patiently(address, QUICK)
+    }
+
+    fn follow_patiently(address: &str, patience: Patience) -> UnboundedReceiver<Told> {
         let (tell, told) = unbounded_channel();
         let address = format!("http://{address}/");
-        let patience = Patience {
-            answer: Duration::from_millis(400),
-            pause: Duration::from_millis(10),
-            place: Duration::from_millis(400),
-            look: Duration::from_millis(2),
-            silence: Duration::from_millis(150),
-        };
         tokio::spawn(async move {
             follow_with(&address, patience, move |news| tell.send(news).unwrap()).await
         });
@@ -849,6 +879,38 @@ mod tests {
             .until(|desk| desk.whole > whole && desk.same > 5)
             .await;
         assert!(is_quiet(&mut told));
+    }
+
+    #[tokio::test]
+    async fn words_that_stay_untrue_are_told_until_they_are_true_again() {
+        let ableset = AbleSet::with(&[("MODE GO LIVE 1 !!!", ON), ("900 a {C 60 4/4}", ON)]);
+        let whole = vec![("jeden", 4.0, 5.0), ("dva", 5.0, 6.5)];
+        ableset.set(|desk| {
+            let mut list: serde_json::Value = serde_json::from_str(&desk.setlist).unwrap();
+            list["songs"][1]["time"] = json!(0.0);
+            desk.setlist = list.to_string();
+            desk.tracks = Some(vec!["Slova"]);
+            desk.clips = whole.clone();
+        });
+        let (address, _running) = ableset.start("127.0.0.1:0").await;
+        let change = Duration::from_millis(300);
+        let mut told = follow_patiently(&address, Patience { change, ..QUICK });
+        assert_eq!(numbers(&mut told).await, [900]);
+        let mut news = async || of_setlist(&mut told).await;
+        let words = news().await;
+        assert!(matches!(&words, Told::Words(words) if words[&900].len() == 2));
+
+        // Time was put in, and only the ends are at their new places.
+        let begun = Instant::now();
+        ableset.set(|desk| desk.clips = vec![("jeden", 4.0, 21.0), ("dva", 5.0, 22.5)]);
+        let untrue = Told::Untrue("the words lie over each other");
+        assert_eq!(news().await, untrue);
+        assert!(begun.elapsed() >= change, "it was told too soon");
+        // Once is enough, and the same words as before end it.
+        ableset.set(|desk| desk.sung = (0, 0));
+        ableset.until(|desk| desk.sung.0 + desk.sung.1 >= 3).await;
+        ableset.set(|desk| desk.clips = whole.clone());
+        assert_eq!(news().await, words);
     }
 
     #[test]

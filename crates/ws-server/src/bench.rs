@@ -662,10 +662,11 @@ impl Bench {
                 std::fs::read_to_string(&path).map_err(|e| self.told(&path, &e))?
             }
         };
-        let song = parse(&text)?;
+        let mut song = parse(&text)?;
         if song.number != number {
             return Err(format!("this is song {}, not {number}", song.number));
         }
+        library.time(&mut song);
         Ok(song)
     }
 

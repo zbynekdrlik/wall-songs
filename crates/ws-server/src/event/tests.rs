@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::sync::Mutex;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use ws_api::prepare::sung::{Ask, Sung, Why};
-use ws_rig::ableset::Song;
+use ws_rig::ableset::{Song, Words};
 use ws_rig::presenter::Page;
 
 const BORN: &str = "Narodil sa Kristus Pán, veseľme sa";
@@ -243,6 +243,12 @@ fn every_news_changes_the_readiness() {
     assert!(desk.slides(Answer::default()), "the trouble is over");
     let told = desk.told();
     assert_eq!((&told.error, &told.slides_error), (&None, &None));
+
+    desk.setlist(Told::Untrue("over each other"));
+    desk.setlist(event(&[900, 902]));
+    assert_eq!(desk.told().words_error.as_deref(), Some("over each other"));
+    desk.setlist(Told::Words(Words::new()));
+    assert_eq!(desk.told().words_error, None);
     assert_eq!(judged(&desk), [(900, ALONE), (902, Readiness::Unknown)]);
 }
 

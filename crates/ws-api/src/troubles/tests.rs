@@ -273,6 +273,13 @@ fn a_song_of_the_event_without_a_text_is_told() {
 }
 
 #[test]
+fn words_that_cannot_be_right_are_told() {
+    let told = after(|s| s.event.words_error = Some("over each other".into()));
+    let expected = "Slová v Abletone nesedia, treba znova spustiť AbleSet: over each other";
+    assert_eq!(told, one(Health::Warn, expected));
+}
+
+#[test]
 fn a_band_that_is_not_heard_is_told() {
     use SoundState as S;
     let told = |state, error: Option<&str>| {

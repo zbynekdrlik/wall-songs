@@ -336,13 +336,28 @@ impl Work {
         self.phrases[self.place_of(track, number)?].beats
     }
 
-    /// Changes the steps of a row: from now on the song leads them itself.
-    fn conduct(&mut self, known: &Known, row: Row, change: impl FnOnce(&mut Vec<Step>)) {
+    /// The band's set in Ableton says when this text is sung, so that is changed there.
+    pub fn is_by_set(&self, step: &Step) -> bool {
+        let (Item::Phrase(track, number), Some(missing)) = (step.item, &self.base.by_set) else {
+            return false;
+        };
+        let its = match track {
+            Track::Main => &self.base.course.main,
+            Track::Second => &self.base.course.second,
+        };
+        let is_led = self.is_led(Row::Texts);
+        is_led && its.contains(&(step.from, number)) && !missing.contains(&(track, step.from))
+    }
+
+    /// Changes the steps of a row: from now on the song leads them itself. A change that would
+    /// move a text of the band's set is none: it would not last. Whether there is one.
+    fn conduct(&mut self, known: &Known, row: Row, change: impl FnOnce(&mut Vec<Step>)) -> bool {
         let before = self.steps(known, row);
         let mut steps = before.clone();
         change(&mut steps);
-        if steps == before {
-            return;
+        let mut by_set = before.iter().filter(|step| self.is_by_set(step));
+        if steps == before || !by_set.all(|step| steps.contains(step)) {
+            return false;
         }
         let mut course = self.course(known);
         self.lay(&mut course, row, &steps);
@@ -352,6 +367,7 @@ impl Work {
             // With the first step the song leads both tracks, so what is seen goes in as a whole.
             (self.course.main, self.course.second) = (course.main, course.second);
         }
+        true
     }
 
     /// See [`dragged`].
@@ -362,9 +378,9 @@ impl Work {
     /// Lets a step begin at a beat. Those that it comes to make room, because whoever goes along
     /// with the singing sets them next. One that goes far away leaves them where they are and
     /// takes its new place among the others. Returns its place.
-    pub fn begin_at(&mut self, known: &Known, row: Row, place: usize, beat: f64) -> usize {
-        let mut place = place;
-        self.conduct(known, row, |steps| {
+    pub fn begin_at(&mut self, known: &Known, row: Row, before: usize, beat: f64) -> usize {
+        let mut place = before;
+        let is_changed = self.conduct(known, row, |steps| {
             let Some(mut step) = steps.get(place).copied() else {
                 return;
             };
@@ -386,7 +402,7 @@ impl Work {
                 step.from = from;
             }
         });
-        place
+        if is_changed { place } else { before }
     }
 
     /// A new step at a beat, or the one that is there. Returns its place; `None` when the song has
@@ -406,9 +422,8 @@ impl Work {
             return Some(there);
         }
         let item = follows(&steps[..place], &items).unwrap_or(first);
-        self.conduct(known, row, |steps| {
-            steps.insert(place, Step { from: beat, item });
-        });
+        let step = Step { from: beat, item };
+        self.conduct(known, row, |steps| steps.insert(place, step));
         Some(place)
     }
 

@@ -113,11 +113,9 @@ mod tests {
         assert_eq!(told(&clips.words)[..4], first);
         assert_eq!(clips.words.len(), 11);
         // From there they come back as they were.
-        let untimed = {
-            let mut song = song.clone();
-            song.main[0].sung.clear();
-            song
-        };
-        assert_eq!(over(untimed, &clips.words).main[0].sung, [0.25, 1.0, 2.5]);
+        let mut again = song;
+        again.main[0].sung.clear();
+        over(&mut again, &clips.words);
+        assert_eq!(again.main[0].sung, [0.25, 1.0, 2.5]);
     }
 }

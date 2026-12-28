@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 use tracing::{info, warn};
+use ws_api::prepare::Track as Named;
 use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
 use ws_model::motion::Uses;
@@ -516,6 +517,11 @@ impl Library {
         true
     }
 
+    /// Gives a song the times that the band's set has for it, as [`over`] does.
+    pub fn time(&self, song: &mut Song) -> Option<Vec<(Named, f64)>> {
+        over(song, self.sung.get(&song.number)?)
+    }
+
     /// The songs whose words are at other places now are read again.
     fn look_at_sung(&mut self) {
         let sung = match self.sung_file.news() {
@@ -572,10 +578,12 @@ impl Library {
             file.number = song.as_ref().map(|song| song.number).ok().or(file.number);
             let item = &mut file.item;
             (item.next, item.problem) = match song {
-                Ok(song) => match self.sung.get(&song.number) {
-                    Some(words) => (Some(over(song, words)), None),
-                    None => (Some(song), None),
-                },
+                Ok(mut song) => {
+                    if let Some(words) = self.sung.get(&song.number) {
+                        over(&mut song, words);
+                    }
+                    (Some(song), None)
+                }
                 Err(e) => (None, Some(e)),
             };
             if let Some(problem) = &item.problem {

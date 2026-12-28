@@ -164,8 +164,10 @@ impl Desk {
             Told::Lost(why) => {
                 (self.told.state, self.told.error) = (EventState::Lost, Some(why));
             }
+            Told::Untrue(why) => self.told.words_error = Some(why.into()),
+            Told::Words(_) => self.told.words_error = None,
             // It is for the drawing.
-            Told::Place(_) | Told::Away | Told::Words(_) => {}
+            Told::Place(_) | Told::Away => {}
         }
     }
 
@@ -277,7 +279,14 @@ async fn follow_both(
                 board.singing.plays(false);
                 return place(Input::Away);
             }
-            Told::Words(words) => return sung(words),
+            Told::Words(words) => {
+                sung(words);
+                return board.event(|event| event.setlist(news));
+            }
+            Told::Untrue(why) => {
+                warn!(why, "AbleSet has to be started again for the sung words");
+                return board.event(|event| event.setlist(news));
+            }
         }
         board.event(|event| event.setlist(news));
         changed.send_replace(());

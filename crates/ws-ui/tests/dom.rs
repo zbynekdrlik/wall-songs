@@ -76,6 +76,7 @@ async fn the_page_follows_the_state() {
             state: EventState::Known,
             error: None,
             slides_error: None,
+            words_error: None,
             songs: vec![
                 song(900, "Koleda", Readiness::Ready { compared: true }),
                 song(54, "Nová <i>", Readiness::Textless),
