@@ -1,0 +1,303 @@
+//! Against a small service that answers like the one beside BlinderKitten.
+
+use super::*;
+use crate::library::{InFile, Index, Key};
+use crate::testing::Folder;
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use tokio::net::TcpListener;
+use ws_model::{Background, Calm, Colours};
+
+/// The song 900 has three backgrounds, the last one without a scene; 901 has one with the scene of
+/// the first of 900.
+fn index() -> Index {
+    let song = |scenes: &[Option<&str>]| {
+        let background = |(scene, number): (&Option<&str>, u16)| Background {
+            number,
+            loops: Vec::new(),
+            lights: scene.map(String::from),
+        };
+        InFile {
+            key: Key::File("x".into()),
+            has_phrases: true,
+            backgrounds: scenes.iter().zip(1..).map(background).collect(),
+            course: Arc::default(),
+            colours: Colours::default(),
+        }
+    };
+    let one = song(&[Some("gold"), Some("blue"), None, Some("gold")]);
+    let songs = [(900, one), (901, song(&[Some("gold")]))];
+    Index {
+        songs: songs.into(),
+        background_fade: 2.0,
+        ..Index::default()
+    }
+}
+
+fn asked(song: u16, number: u16) -> Asked {
+    Asked::new(Some(Behind { song, number }), &index(), 60.0)
+}
+
+/// What begins, by its scene and the seconds of its fade; `-` when nothing has to any more.
+fn step(follower: &mut Follower, asked: &Asked, begins: bool) -> Option<String> {
+    let told = follower.step(asked, begins, Instant::now())?;
+    Some(told.map_or("-".into(), |Begin { scene, fade, .. }| {
+        format!("{scene} {}", fade.as_secs_f64())
+    }))
+}
+
+#[test]
+fn a_scene_begins_with_its_background_and_only_then() {
+    let mut follower = Follower::default();
+    let mut step = |asked: Asked, begins| step(&mut follower, &asked, begins);
+    let gold = Some("gold 0.333".to_string());
+    let blue = Some("blue 2".to_string());
+    let nothing = Some("-".to_string());
+    let empty = || Asked::new(None, &index(), 60.0);
+    assert_eq!(step(empty(), false), None, "nothing was on at the start");
+    assert_eq!(step(asked(900, 1).at_once(), true), gold);
+    assert_eq!(step(asked(900, 1).at_once(), true), None, "it is on");
+    assert_eq!(step(asked(900, 1), false), None);
+    assert_eq!(step(asked(900, 2), false), blue);
+    // The hand at the lights is not disturbed by a background that says nothing, or the same.
+    assert_eq!(step(asked(900, 3), false), nothing);
+    assert_eq!(step(asked(900, 2), false), None);
+    assert_eq!(step(asked(900, 1), false), Some("gold 2".into()));
+    assert_eq!(step(asked(900, 4), false), None);
+    assert_eq!(step(asked(900, 1).at_once(), true), None, "a jump");
+    assert_eq!(
+        step(asked(900, 2).at_once(), true),
+        Some("blue 0.333".into())
+    );
+    assert_eq!(step(asked(900, 4), false), Some("gold 2".into()));
+    // Between the songs the lights stay, and the next song begins, also with the same scene.
+    let calm = || asked(900, 4).calm(Calm::default());
+    assert_eq!(step(calm(), false), nothing);
+    assert_eq!(step(calm(), false), None);
+    assert_eq!(step(asked(901, 1).at_once(), true), gold);
+    // The band begins the same song again.
+    let calm = asked(901, 1).calm(Calm::default());
+    assert_eq!(step(calm, true), nothing);
+    assert_eq!(step(asked(901, 1).at_once(), true), gold);
+}
+
+#[test]
+fn what_was_on_before_a_start_is_left_to_the_lights() {
+    let mut follower = Follower::default();
+    assert_eq!(step(&mut follower, &asked(900, 1), true), None);
+    assert_eq!(step(&mut follower, &asked(900, 1), true), None);
+    let next = step(&mut follower, &asked(900, 2), false);
+    assert_eq!(next, Some("blue 2".into()));
+}
+
+/// A service that says what it is told to, one answer after the other and then the last one again.
+#[derive(Clone, Default)]
+struct Desk {
+    answers: Arc<Mutex<VecDeque<Value>>>,
+    asked: Arc<Mutex<Vec<String>>>,
+    now: Arc<Mutex<Value>>,
+}
+
+impl Desk {
+    /// Its address as well.
+    async fn open(answers: &[Value]) -> (Desk, String) {
+        let desk = Desk {
+            answers: Arc::new(Mutex::new(answers.iter().cloned().collect())),
+            now: Arc::new(Mutex::new(on(None, "hand", true))),
+            ..Desk::default()
+        };
+        let scenes = json!({ "scenes": [
+            { "id": "gold", "name": "Zlatá", "base": [1, 0.5, 0], "effect": [1, 1, 1] },
+        ] });
+        let (look, start) = (desk.clone(), desk.clone());
+        let router = Router::new()
+            .route("/api/scenes", get(async || Json(scenes)))
+            .route(
+                "/api/scene",
+                get(async move || Json(look.now.lock().unwrap().clone())).post(
+                    async move |Json(asked): Json<Value>| {
+                        let scene = asked["id"].as_str().unwrap().to_string();
+                        start.asked.lock().unwrap().push(scene);
+                        let mut answers = start.answers.lock().unwrap();
+                        let answer = answers.pop_front().unwrap();
+                        if answers.is_empty() {
+                            answers.push_back(answer.clone());
+                        }
+                        Json(answer)
+                    },
+                ),
+            );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, router).await });
+        (desk, address)
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+fn on(scene: Option<&str>, by: &str, enabled: bool) -> Value {
+    json!({ "id": scene, "name": scene, "by": by, "enabled": enabled })
+}
+
+fn taken() -> Value {
+    json!({ "taken": true })
+}
+
+fn refused(reason: &str) -> Value {
+    json!({ "taken": false, "reason": reason })
+}
+
+fn begin(scene: &str) -> Option<Begin> {
+    Some(Begin {
+        scene: scene.into(),
+        fade: Duration::from_millis(333),
+        at: Instant::now(),
+    })
+}
+
+/// The lights at this address are followed.
+fn followed(url: String) -> Arc<Board> {
+    let board = Arc::new(Board::default());
+    let (desk, config) = (board.clone(), LightsConfig { url: Some(url) });
+    tokio::spawn(async move { match follow(&config, &desk).await {} });
+    board
+}
+
+/// Waits until it is so, at most ten seconds.
+async fn until(what: &str, is_so: impl Fn() -> bool) {
+    for _ in 0..1000 {
+        if is_so() {
+            return;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("it never came: {what}");
+}
+
+fn page(board: &Board) -> ws_api::Lights {
+    board.status().lights.unwrap_or_default()
+}
+
+#[tokio::test]
+async fn the_lights_go_over_and_the_page_says_so() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed == Some(true)).await;
+    assert_eq!(board.lights.scenes()[0].name, "Zlatá");
+    assert!(page(&board).on && !page(&board).ours);
+    *desk.now.lock().unwrap() = on(Some("gold"), "wall-songs", true);
+    board.lights.begin(begin("gold"));
+    // At once, not only at the next look.
+    until("the scene", || page(&board).ours).await;
+    assert_eq!(page(&board).scene.as_deref(), Some("gold"));
+    assert_eq!(desk.asked(), ["gold"]);
+    // Over: nothing is asked for.
+    board.lights.begin(None);
+    board.lights.begin(begin("blue"));
+    until("the next one", || desk.asked().len() == 2).await;
+    assert_eq!(desk.asked(), ["gold", "blue"]);
+}
+
+#[tokio::test]
+async fn it_is_tried_again_only_while_that_can_help() {
+    let not_ready = refused("blinderkitten not ready");
+    let (desk, url) = Desk::open(&[not_ready, taken()]).await;
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed.is_some()).await;
+    board.lights.begin(begin("gold"));
+    until("the second try", || desk.asked().len() == 2).await;
+    sleep(AGAIN * 2).await;
+    assert_eq!(desk.asked(), ["gold", "gold"], "it was taken");
+    for reason in ["off", "unknown scene"] {
+        *desk.answers.lock().unwrap() = [refused(reason)].into();
+        desk.asked.lock().unwrap().clear();
+        board.lights.begin(begin("blue"));
+        until("the only try", || desk.asked().len() == 1).await;
+        sleep(AGAIN * 2).await;
+        assert_eq!(desk.asked(), ["blue"], "{reason}");
+    }
+    // What nobody wants any more is not tried again.
+    *desk.answers.lock().unwrap() = [refused("blinderkitten not ready"), taken()].into();
+    desk.asked.lock().unwrap().clear();
+    board.lights.begin(begin("gold"));
+    until("the first try", || desk.asked().len() == 1).await;
+    board.lights.begin(begin("blue"));
+    until("the newer one", || desk.asked().len() == 2).await;
+    sleep(AGAIN * 2).await;
+    assert_eq!(desk.asked(), ["gold", "blue"]);
+}
+
+#[tokio::test]
+async fn too_late_a_scene_would_be_a_change_of_its_own() {
+    let (desk, url) = Desk::open(&[refused("blinderkitten not ready")]).await;
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed.is_some()).await;
+    board.lights.begin(begin("gold"));
+    sleep(LATE + AGAIN).await;
+    let tries = desk.asked().len();
+    assert!((3..=8).contains(&tries), "{tries}");
+    sleep(AGAIN * 3).await;
+    assert_eq!(desk.asked().len(), tries);
+}
+
+#[tokio::test]
+async fn turned_off_nothing_is_asked_for_and_turned_on_the_song_has_its_scene() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed.is_some()).await;
+    board.lights.turn(false);
+    assert!(!page(&board).on);
+    board.lights.begin(begin("gold"));
+    sleep(AGAIN).await;
+    assert_eq!(desk.asked(), [""; 0]);
+    board.lights.turn(true);
+    until("the scene", || desk.asked() == ["gold"]).await;
+}
+
+#[tokio::test]
+async fn while_the_wall_has_resolume_the_lights_stay() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed.is_some()).await;
+    assert!(board.wall.is_for_us(), "there is no switch");
+    let names = ws_wire::wall::Sources::default().names("PC (TXT)".into(), None, None);
+    board.wall.sources(Some(names), Vec::new());
+    assert!(!board.wall.is_for_us(), "nobody has chosen wall-songs yet");
+    board.lights.begin(begin("gold"));
+    sleep(AGAIN).await;
+    assert_eq!(desk.asked(), [""; 0]);
+}
+
+#[tokio::test]
+async fn lights_that_do_not_answer_are_told_after_a_while() {
+    let nobody = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", nobody.local_addr().unwrap());
+    drop(nobody);
+    let start = Instant::now();
+    let board = followed(url);
+    until("the page knows of them", || board.status().lights.is_some()).await;
+    assert_eq!(page(&board).error, None);
+    until("the reason", || page(&board).error.is_some()).await;
+    assert!(start.elapsed() >= SILENCE);
+    assert_eq!((page(&board).allowed, page(&board).scene), (None, None));
+    board.lights.clear();
+    assert_eq!(board.status().lights, None);
+}
+
+#[test]
+fn a_choice_lasts_and_a_broken_one_lets_the_lights_alone() {
+    let root = Folder::new("lights-choice");
+    assert_eq!(left(&root.0), Ok(true), "nobody has turned it off");
+    for on in [false, true] {
+        keep(&root.0, on).unwrap();
+        assert_eq!(left(&root.0), Ok(on));
+    }
+    root.write(FILE, "{ \"on\": 1 }");
+    assert!(left(&root.0).unwrap_err().starts_with("lights.json: "));
+    let board = Arc::new(Board::default());
+    let _ = router(board.clone(), root.0.clone());
+    assert!(!board.lights.is_on());
+}

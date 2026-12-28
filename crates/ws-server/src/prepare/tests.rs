@@ -357,6 +357,7 @@ fn the_backgrounds_are_told_and_changed_with_the_song() {
             lit("Neon.mov", api::Over::Add, 1.0),
             lit("Dots.mov", api::Over::Screen, 0.5),
         ],
+        lights: None,
     };
     assert_eq!(now, [expected]);
 

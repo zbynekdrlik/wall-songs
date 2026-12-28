@@ -306,7 +306,33 @@ loops = [{ live = "waves" }, { live = "stars", over = "screen", strength = 0.6 }
 - `pulse` lets a loop jump with the bass drum: `{ file = "Dots.mov", pulse = 0.06 }` is 6 % larger at every hit and settles before the next one, at most 0.5. The words can then stay still, with only their light following the sound. A `live` drawing answers the drums by itself.
 - One song is one design. The same loop goes on through the whole song, and a strong passage only gets more light over it in the same colours. A loop of another style or colour in the middle of a song looks like a mistake.
 - One background goes over to the next one within the beats that `background_fade` in the theme says; 0 is a cut. A loop that two of them have goes on without a break.
+- `lights = "scene-06"` is the colour scene of the lights in the hall that begins with this background, in the same moment and as slowly as the picture comes. See [the lights of the hall](#the-lights-of-the-hall).
 - A background stays until the next one, also over a new song that has none of its own, but not as it was: see [after the song](#after-the-song). A note for a background that the song does not have changes nothing, and the page says which one is missing. A song begins with the first one in its course, also when that stands at a later beat, else with the one that has the lowest number, within a third of a second after Ableton, AbleSet or Presenter has named it. Only where the notes of Ableton lead the backgrounds of a song it waits for the first of those.
+
+### The lights of the hall
+
+```toml
+number = 900
+title = "Narodil sa Kristus Pán"
+bpm = 120
+
+[[main]]
+number = 1
+text = "Radujme sa!"
+
+[[background]]
+number = 1
+loops = [{ live = "waves" }]
+lights = "scene-06"
+```
+
+- The scenes belong to the people at the lights. The tool `lights` and the page name them, each with its `id` and its two colours: `base` is on the whole stage, `effect` stands out from it. Take the scene that is nearest to the colours of the background, not to those of the letters.
+- One song is one design, so all backgrounds of a song usually have the same scene. Another one is right where the background itself changes its colour.
+- A scene is started once, when its background begins. After that the hand at the lights counts until a background with another scene, or the next song. Two backgrounds with the same scene one after the other change nothing.
+- A background without `lights` leaves the lights as they are, and so does the calm between two songs.
+- When no scene fits, tell the people at the lights which two colours are missing, and take the nearest one until they have made it.
+- The lights are found by `url` of `[lights]` in `config.toml`, for example `http://127.0.0.1:42011`: the small service beside BlinderKitten, on the same computer. Without it none of this happens and no page speaks of them.
+- On the first page and on `/live` one tap stops the songs from changing the lights. The people at the lights have a switch of their own. While the wall has Resolume, nothing is sent either.
 
 ### After the song
 

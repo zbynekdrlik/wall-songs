@@ -23,6 +23,12 @@ The owner and the designer said all of this while they went through the songs of
 - Pure white dazzles in a calm song: `opacity` 0.82 for the words.
 - The words are read easily over the brightest place of the background. If not, make the background darker (`strength`), then the shadow stronger. A light around the letters does not help.
 
+**Lights of the hall**
+- Every background names a colour scene of the lights (`lights`). The owner wants the lights to change in the same second as the background (28.12.2026, #83).
+- Take the scene from the tool `lights` by the colours of the drawn background: `base` nearest to its large dark part, `effect` nearest to the light in it. Not by the colour of the words.
+- All backgrounds of a song have the same scene. A second one only where the background itself changes its colour.
+- When none fits, write the two missing colours on the ticket of the lights (zbynekdrlik/blinderkitten#49) and take the nearest one until it exists.
+
 **Font**
 - Sober and readable from the back of the hall, with all Slovak letters. No handwriting, nothing that looks like a book for children, no thin strokes.
 - The letter I must not look like the number 1.
@@ -44,7 +50,7 @@ The owner and the designer said all of this while they went through the songs of
 ## Way of working
 
 1. Songs and their order: the nearest event in AbleSet (tool `event`). Read the song (`read_song`) and its tempo.
-2. Choose the loop first (`loops`, `show_loops`), draw it, take the palette from it, then font, size and motions.
+2. Choose the loop first (`loops`, `show_loops`), draw it, take the palette and the scene of the lights from it, then font, size and motions.
 3. Draw every phrase and look at the sheet yourself:
    `python3 .claude/skills/song-design/song.py sheet <address> <draft.toml> <picture.png> [second] [background]`
 4. `python3 .claude/skills/song-design/song.py check <address> <draft.toml>` must find nothing. What stays on purpose is named to the owner with its reason.

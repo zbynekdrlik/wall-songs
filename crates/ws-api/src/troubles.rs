@@ -92,6 +92,7 @@ impl Status {
             self.of_the_event(),
             self.of_the_sound(),
             self.of_the_recording(),
+            self.of_the_lights(),
         ];
         let mut all: Vec<Trouble> = all.into_iter().flatten().collect();
         all.sort_by_key(|trouble| Reverse(trouble.health));
@@ -240,6 +241,14 @@ impl Status {
             what: "Presenter neodpovedá",
             why: self.presenter.error.clone(),
         })
+    }
+
+    /// The songs should change the lights and cannot. That the people at the lights keep them for
+    /// themselves is no trouble.
+    fn of_the_lights(&self) -> Option<Trouble> {
+        let lights = self.lights.as_ref().filter(|lights| lights.on)?;
+        let why = lights.error.clone()?;
+        Some(Trouble::warn("Svetlá neodpovedajú", Some(why)))
     }
 
     /// The nearest event has a song that would have no text, or nobody can say whether it has one.

@@ -25,6 +25,7 @@ use leptos::prelude::*;
 use rows::{Looks, Rows};
 use sound::{Places, Player, Sound};
 use timeline::{Timeline, motion_of};
+use ws_api::Scene;
 use ws_api::prepare::{Feel, LETTERS, Lit, Loops, Motion, Phrase, Spot, Track, Used, Wall};
 
 /// What a person asks for beside the changes themselves.
@@ -59,6 +60,8 @@ pub struct Desk {
     pub pick: RwSignal<Option<Choosing>>,
     /// The loops there are, once somebody wants to see them.
     pub loops: RwSignal<Option<Loops>>,
+    /// The colour scenes of the lights; none while nobody told them.
+    pub scenes: RwSignal<Vec<Scene>>,
     pub trouble: RwSignal<Option<Trouble>>,
     /// What the service does differently than the phrase asks.
     pub notes: RwSignal<Vec<String>>,
@@ -89,6 +92,7 @@ impl Desk {
             number: RwSignal::new(0),
             pick: RwSignal::new(None),
             loops: RwSignal::new(None),
+            scenes: RwSignal::new(Vec::new()),
             trouble: RwSignal::new(None),
             notes: RwSignal::new(Vec::new()),
             busy: RwSignal::new(true),

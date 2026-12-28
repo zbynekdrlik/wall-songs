@@ -102,6 +102,25 @@ impl Asked {
         }
     }
 
+    /// Which one is asked for, whether the song has it or not.
+    pub fn on(&self) -> Option<Behind> {
+        self.on
+    }
+
+    pub fn is_calm(&self) -> bool {
+        self.calm.is_some()
+    }
+
+    /// How long it takes the place of the one before.
+    pub fn fade(&self) -> Duration {
+        self.fade
+    }
+
+    /// The colour scene of the lights that goes with it.
+    pub fn scene(&self) -> Option<&str> {
+        self.background()?.lights.as_deref()
+    }
+
     /// The background that is asked for, if the song has it.
     fn background(&self) -> Option<&Background> {
         let on = self.on?;
@@ -620,6 +639,7 @@ mod tests {
         Background {
             number,
             loops: files.iter().map(one).collect(),
+            lights: None,
         }
     }
 

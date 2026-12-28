@@ -15,6 +15,9 @@ pub struct Background {
     pub number: u16,
     /// From the lowest one up.
     pub loops: Vec<Light>,
+    /// The colour scene of the lights of the hall that begins with it: the ID that the program of
+    /// the lights gives it. Without one the lights stay as they are.
+    pub lights: Option<String>,
 }
 
 /// One of the lights of a background.
@@ -158,6 +161,12 @@ impl Background {
         }
         if !(1..=MOST).contains(&self.loops.len()) {
             return Some(format!("it needs one to {MOST} loops"));
+        }
+        // Which scenes there are is known only beside the lights.
+        if let Some(scene) = &self.lights
+            && (scene.is_empty() || scene.contains(|c: char| c.is_whitespace() || c.is_control()))
+        {
+            return Some(format!("{scene:?} is not the ID of a colour scene"));
         }
         self.loops.iter().find_map(Light::problem)
     }

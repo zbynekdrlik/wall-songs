@@ -26,6 +26,7 @@ pub struct Config {
     pub sound: Option<ws_wire::Settings>,
     pub ableset: AbleSetConfig,
     pub presenter: PresenterConfig,
+    pub lights: LightsConfig,
     /// The name of this PC in the rig and its addresses there, for the check of the rig.
     pub machine: Option<Machine>,
     /// Who makes drafts of motions. It is asked only when somebody has given it a key.
@@ -118,6 +119,14 @@ pub struct PresenterConfig {
     pub library: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LightsConfig {
+    /// The service with the colour scenes, `http://127.0.0.1:port`. Without it the songs do not
+    /// change the lights.
+    pub url: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TlsConfig {
@@ -155,6 +164,7 @@ impl Default for Config {
             sound: None,
             ableset: AbleSetConfig::default(),
             presenter: PresenterConfig::default(),
+            lights: LightsConfig::default(),
             machine: None,
             ai: AiConfig::default(),
             tls: None,
@@ -311,6 +321,7 @@ impl Config {
         let addresses = [
             ("ableset.url", &self.ableset.url),
             ("presenter.url", &self.presenter.url),
+            ("lights.url", &self.lights.url),
         ];
         for (key, url) in addresses {
             if let Some(url) = url.as_ref().filter(|url| !url.starts_with("http://")) {
@@ -493,6 +504,10 @@ mod tests {
             (
                 "[presenter]\nurl = \"https://x\"",
                 "presenter.url: \"https://x\" does not",
+            ),
+            (
+                "[lights]\nurl = \"127.0.0.1:1\"",
+                "lights.url: \"127.0.0.1:1\" does not",
             ),
         ] {
             let error = parse(text).unwrap_err();

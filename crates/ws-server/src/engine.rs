@@ -8,6 +8,7 @@ use crate::cues::{Cue, Cues, Due as Taken, Effect};
 use crate::hearing::Hearing;
 use crate::input::Arrived;
 use crate::library::{Index, Library};
+use crate::lights::Follower;
 use crate::live::shown;
 use crate::output::{self, Job};
 use crate::pace::{Due, Every, Pace};
@@ -105,6 +106,7 @@ pub struct Outside {
     cues: Cues,
     texts: Texts,
     hearing: Hearing,
+    lights: Follower,
 }
 
 fn run(
@@ -179,6 +181,10 @@ fn run(
                 (false, true) => asked.at_once(),
                 (false, false) => asked,
             };
+            let begins = cues.comes_at_once();
+            if let Some(begin) = outside.lights.step(&asked, begins, due.instant) {
+                board.lights.begin(begin);
+            }
             let heard = Heard {
                 at: due.instant,
                 sound: sounds.map_or_else(|| show::pulse(seconds, bpm), |[now, _]| now),
@@ -264,6 +270,7 @@ impl Outside {
             cues: Cues::default(),
             texts,
             hearing,
+            lights: Follower::default(),
         }
     }
 

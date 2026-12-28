@@ -3,6 +3,7 @@
 
 pub mod hall;
 
+use crate::lights::TheLights;
 use crate::preview::{Preview, TEXT};
 use crate::wall::OnTheWall;
 use crate::{LOST, state_class};
@@ -35,6 +36,8 @@ pub fn LivePage(
     tap: Callback<Tap>,
     /// Whose picture the wall gets.
     show: Callback<Show>,
+    /// Whether the songs change the lights.
+    follow: Callback<bool>,
 ) -> impl IntoView {
     let there = Memo::new(move |_| live.with(Option::is_some));
     let off = Memo::new(move |_| status.with(|s| s.as_ref().is_some_and(Status::is_off)));
@@ -82,7 +85,10 @@ pub fn LivePage(
             view! {
                 <Hall status=status live=live senses=senses/>
                 <div class="sides">
-                    <OnTheWall status=status show=show/>
+                    <div class="controls">
+                        <OnTheWall status=status show=show/>
+                        <TheLights status=status follow=follow/>
+                    </div>
                     <div class="leading">
                         <Switches live=live tap=tap/>
                         {problem}

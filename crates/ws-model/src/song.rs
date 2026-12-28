@@ -594,6 +594,7 @@ mod tests {
                    [[background]]\nnumber = 4\nloops = [\n\
                    { file = \"Neon.mov\", strength = 0.5 },\n\
                    { file = \"Rain.mov\", over = \"screen\" }]\n\
+                   lights = \"scene-06\"\n\
                    [[background]]\nnumber = 5\nloops = [{ live = \"rays\", strength = 0.75 }]\n";
         let of = |file: &str, over, strength| crate::Light {
             what: What::File(file.into()),
@@ -620,7 +621,11 @@ mod tests {
                 }],
             ),
         ];
-        let expected = expected.map(|(number, loops)| Background { number, loops });
+        let expected = expected.map(|(number, loops)| Background {
+            number,
+            loops,
+            lights: (number == 4).then(|| "scene-06".into()),
+        });
         assert_eq!(read(two).unwrap(), expected);
         assert_eq!(read("").unwrap(), []);
         let one = |number: u32, loops: &str| {
@@ -635,6 +640,14 @@ mod tests {
             ),
             (one(0, file), "background 0: the numbers begin with 1"),
             (one(2, ""), "background 2: it needs one to 4 loops"),
+            (
+                one(2, file) + "lights = \"scene 6\"\n",
+                "background 2: \"scene 6\" is not the ID of a colour scene",
+            ),
+            (
+                one(2, file) + "lights = \"\"\n",
+                "background 2: \"\" is not the ID of a colour scene",
+            ),
             (one(2, &five), "background 2: it needs one to 4 loops"),
             (
                 one(3, "{ file = \"../a.mov\" }"),

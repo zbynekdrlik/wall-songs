@@ -34,6 +34,7 @@ const INSTRUCTIONS: &str = "wall-songs draws the animated song texts of a band o
     animated text, or other words than the slides of Presenter. `slides` gives the texts for a \
     new song, `passages` its parts in AbleSet, `guide` says how a song file is written. Work on a draft and look at it with `draw_phrase` and `draw_row`. \
     `loops` names what a background can be made of, `show_loops` and `draw_background` show it. \
+    `lights` names the colour scenes of the lights in the hall that can begin with a background. \
     `style` is the look that the event gives to all songs, `draw_songs` shows all of them in another one. \
     The owner decides about the texts, the backgrounds and the style: show him the pictures before you save anything, because `write_song` and `write_style` put it \
     on the wall within seconds, also when the song is just being played.";
@@ -353,6 +354,16 @@ impl Tools {
             .chain(files)
             .collect::<Vec<_>>()
             .join("\n"))
+    }
+
+    /// The colour scenes of the lights in the hall: a background names one by its `id`
+    /// (`lights = "…"` under `[[background]]` in the guide), and the lights go over to it when that
+    /// background begins. `base` is the colour of the whole stage and `effect` the one that stands
+    /// out from it, as red, green and blue from 0 to 1. Draw the background first and take the
+    /// scene that is nearest to its colours. Empty when there are no lights or they do not answer.
+    #[tool(annotations(read_only_hint = true))]
+    async fn lights(&self) -> Result<String, String> {
+        serde_json::to_string(&self.board.lights.scenes()).map_err(|e| e.to_string())
     }
 
     /// A small picture of each of these loops, to choose by. A drawing is named as after `live`,

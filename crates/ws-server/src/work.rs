@@ -15,7 +15,7 @@ use crate::notes::{self, Notes, Source};
 use crate::recording::Recording;
 use crate::resume::{self, Before};
 use crate::texts::Texts;
-use crate::{event, link, presenter};
+use crate::{event, lights, link, presenter};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
@@ -151,6 +151,8 @@ fn follow(config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<
     if let Some(inlet) = inlet {
         let (from, board_of_link) = (config.midi.from.clone(), board.clone());
         followers.spawn(async move { match link::follow(from.as_ref(), &board_of_link).await {} });
+        let (of_lights, board_of_lights) = (config.lights.clone(), board.clone());
+        followers.spawn(async move { match lights::follow(&of_lights, &board_of_lights).await {} });
         let (config, board) = (config.presenter.clone(), board.clone());
         followers.spawn(async move { match presenter::follow(&config, &inlet, &board).await {} });
     }

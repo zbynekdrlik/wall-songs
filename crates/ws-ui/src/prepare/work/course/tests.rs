@@ -22,6 +22,7 @@ fn song() -> Song {
             what: What::Live("rays".into()),
             ..Lit::default()
         }],
+        lights: None,
     };
     Song {
         number: 900,

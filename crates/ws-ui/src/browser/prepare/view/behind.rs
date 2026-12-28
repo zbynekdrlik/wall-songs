@@ -149,6 +149,7 @@ fn Layers(desk: Desk) -> impl IntoView {
         <section class="layers" data-testid="layers">
             <h2>{move || format!("Pozadie {}", desk.number.get())}</h2>
             <ol>{rows}</ol>
+            <Hall desk=desk/>
             <div class="switches">
                 <button
                     data-testid="loop-over"
@@ -162,6 +163,68 @@ fn Layers(desk: Desk) -> impl IntoView {
                 </button>
             </div>
         </section>
+    }
+}
+
+/// The colours of the lights in the hall that begin with this background. Nothing while there are no
+/// scenes to choose from and the background names none.
+#[component]
+fn Hall(desk: Desk) -> impl IntoView {
+    let chosen = desk.part(move |work| {
+        let background = work.background(desk.number.get())?;
+        background.lights.clone()
+    });
+    let there = Memo::new(move |_| {
+        desk.scenes.with(|scenes| !scenes.is_empty()) || chosen.with(Option::is_some)
+    });
+    let choose = move |scene: Option<String>| {
+        let number = desk.number.get_untracked();
+        desk.edit(|work| work.colour_the_hall(number, scene));
+    };
+    let button = move |id: Option<String>, name: String, colours: Option<[String; 2]>| {
+        let to = id.clone();
+        let is_on = move || chosen.with(|chosen| *chosen == id);
+        let swatch = colours.map(|[base, effect]| {
+            view! { <i style:background=base style:border-color=effect></i> }
+        });
+        view! {
+            <button aria-pressed=move || is_on().to_string() on:click=move |_| choose(to.clone())>
+                {swatch}
+                <span>{name}</span>
+            </button>
+        }
+    };
+    let buttons = move || {
+        let scenes = desk.scenes.get().into_iter().map(|scene| {
+            let colours = [scene.base, scene.effect].map(words::colour_of_light);
+            button(Some(scene.id), scene.name, Some(colours))
+        });
+        scenes.collect_view()
+    };
+    // The lights do not answer now, or somebody took the scene away.
+    let lack = move || {
+        let chosen = chosen.get()?;
+        let scenes = desk.scenes.get();
+        if scenes.iter().any(|scene| scene.id == chosen) {
+            return None;
+        }
+        Some(match scenes.is_empty() {
+            true => format!("Pozadie má scénu {chosen}. Svetlá teraz neodpovedajú."),
+            false => format!("Scénu {chosen} svetlá nemajú, na nich sa nič nezmení."),
+        })
+    };
+    view! {
+        <Show when=move || there.get()>
+            <div class="hall-lights" data-testid="hall-lights">
+                <h3>"Svetlá v sále"</h3>
+                <p class="remark">"Farebná scéna sa spustí spolu s týmto pozadím."</p>
+                {move || lack().map(|lack| view! { <p class="lack">{lack}</p> })}
+                <div class="scenes" role="group" aria-label="Farebná scéna">
+                    {buttons}
+                    {button(None, "Nemeniť".into(), None)}
+                </div>
+            </div>
+        </Show>
     }
 }
 

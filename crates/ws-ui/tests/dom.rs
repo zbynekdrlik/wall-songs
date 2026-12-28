@@ -5,8 +5,8 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use ws_api::{
-    Engine, EngineState, Event, EventSong, EventState, Midi, Output, OutputState, PowerState,
-    Presenter, Readiness, Show, Songs, Sound, Status, Wall,
+    Engine, EngineState, Event, EventSong, EventState, Lights, Midi, Output, OutputState,
+    PowerState, Presenter, Readiness, Show, Songs, Sound, Status, Wall,
 };
 use ws_ui::{Asked, LOST, Page};
 
@@ -36,7 +36,11 @@ async fn the_page_follows_the_state() {
     let on = Callback::new(move |()| taps.update(|taps| *taps += 1));
     let chosen = RwSignal::new(None);
     let show = Callback::new(move |one: Show| chosen.set(Some(one)));
-    mount_to_body(move || view! { <Page status=status asked=asked on=on show=show/> });
+    let followed = RwSignal::new(None);
+    let follow = Callback::new(move |on: bool| followed.set(Some(on)));
+    mount_to_body(move || {
+        view! { <Page status=status asked=asked on=on show=show follow=follow/> }
+    });
     leptos::task::tick().await;
     assert_eq!(text("state"), LOST);
     assert_eq!(part("state").class_name(), "state bad");
@@ -80,6 +84,7 @@ async fn the_page_follows_the_state() {
         },
         https: None,
         wall: None,
+        lights: None,
     }));
     leptos::task::tick().await;
     assert_eq!(text("version"), "v9.8.7");
@@ -155,6 +160,33 @@ async fn the_page_follows_the_state() {
         .unwrap()
         .click();
     assert_eq!(chosen.get_untracked(), Some(Show::Resolume));
+
+    assert!(there("lights").is_none(), "nobody follows the lights");
+    let lights = |on, allowed| {
+        let lights = Lights {
+            on,
+            allowed: Some(allowed),
+            scene: Some("Zlatá".into()),
+            ours: true,
+            error: None,
+        };
+        set_status.update(|status| status.as_mut().unwrap().lights = Some(lights));
+        leptos::task::tick()
+    };
+    lights(true, false).await;
+    let button = part("lights").query_selector("button").unwrap().unwrap();
+    let button: leptos::web_sys::HtmlElement = button.dyn_into().unwrap();
+    let pressed = || button.get_attribute("aria-pressed").unwrap();
+    assert_eq!(pressed(), "true");
+    let told = "Svieti Zlatá, spustila ju skladba. Osvetľovač má skladby na svojom pulte vypnuté.";
+    assert!(text("lights").ends_with(told), "{}", text("lights"));
+    button.click();
+    assert_eq!(followed.get_untracked(), Some(false));
+    lights(false, true).await;
+    // The same button: a finger may still be on it.
+    assert_eq!(pressed(), "false");
+    button.click();
+    assert_eq!(followed.get_untracked(), Some(true));
 
     set_status.set(None);
     leptos::task::tick().await;

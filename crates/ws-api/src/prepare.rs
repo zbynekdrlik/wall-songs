@@ -117,6 +117,9 @@ pub struct Background {
     pub number: u16,
     /// From the lowest one up.
     pub loops: Vec<Lit>,
+    /// The colour scene of the lights of the hall that begins with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lights: Option<String>,
 }
 
 /// One of the lights of a background.

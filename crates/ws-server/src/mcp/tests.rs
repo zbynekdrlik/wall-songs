@@ -118,6 +118,7 @@ async fn an_ai_reads_what_it_can_do_here() {
         "draw_songs",
         "event",
         "guide",
+        "lights",
         "loops",
         "passages",
         "read_song",
@@ -344,6 +345,7 @@ async fn a_phrase_can_be_looked_at() {
 #[tokio::test]
 async fn an_ai_finds_loops_and_looks_at_a_background() {
     let site = Site::new("loops").await;
+    assert_eq!(site.told("lights", json!({})).await, "[]");
     let none = site.told("loops", json!({})).await;
     let (count, drawings) = none.split_once('\n').unwrap();
     assert_eq!((count, drawings.lines().count()), ("0 of 0", 6));

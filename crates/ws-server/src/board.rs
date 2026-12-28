@@ -6,6 +6,7 @@ use crate::cues::Cue;
 use crate::event::Desk;
 use crate::glimpse::{Copies, Glimpse};
 use crate::hall::Hall;
+use crate::lights::Lights;
 use crate::live::Shown;
 use crate::rate::Rate;
 use crate::sung::Singing;
@@ -43,6 +44,8 @@ pub struct Board {
     https: Mutex<Option<Https>>,
     /// What the wall shows. It stays when wall-songs is turned off.
     pub wall: Wall,
+    /// The colours of the lights in the hall.
+    pub lights: Lights,
     /// What listens to a recording for the words of a song.
     pub singing: Singing,
     /// For the page of the operator, who cannot wait a second for it.
@@ -68,6 +71,7 @@ impl Default for Board {
             event: Mutex::default(),
             https: Mutex::default(),
             wall: Wall::default(),
+            lights: Lights::default(),
             singing: Singing::default(),
             live: watch::Sender::default(),
         }
@@ -162,6 +166,7 @@ impl Board {
         *lock(&self.presenter) = Presenter::default();
         *lock(&self.songs) = Songs::default();
         *lock(&self.event) = Desk::default();
+        self.lights.clear();
         self.live(Shown::default());
     }
 
@@ -192,6 +197,7 @@ impl Board {
             event: lock(&self.event).told().clone(),
             https: lock(&self.https).clone(),
             wall: self.wall.page().borrow().clone(),
+            lights: self.lights.page().borrow().clone(),
         }
     }
 

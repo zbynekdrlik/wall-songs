@@ -201,6 +201,13 @@ impl Wall {
         self.page.subscribe()
     }
 
+    /// Whether somebody wants wall-songs on the wall. Without a switch there is only this one.
+    pub fn is_for_us(&self) -> bool {
+        let page = self.page.borrow();
+        page.as_ref()
+            .is_none_or(|wall| wall.wish == Show::WallSongs)
+    }
+
     /// The streams are about to end: the wall leaves them first, so nobody sees it.
     pub async fn leave(&self) {
         self.look(false, Instant::now());

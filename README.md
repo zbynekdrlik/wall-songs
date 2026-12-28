@@ -58,6 +58,8 @@ They have no login and write what the wall shows, so they answer only in the net
 | `guide` | How a song file is written, with an example and all motions |
 | `draw_phrase`, `draw_row` | A phrase at one moment, or its motion as a row of pictures; also of a draft that is not saved |
 | `write_song` | Saves a song that can be drawn |
+| `loops`, `show_loops`, `draw_background` | What a background can be made of, and how it looks |
+| `lights` | The colour scenes of the lights in the hall that can begin with a background |
 
 A saved song is on the wall within seconds, also while it is being played. So the owner sees the pictures first. The version before stays beside it in `songs\` as `900.toml.<time>`; to go back, read it and write it again. There is no login, so everybody in the network of the PC can use the tools; web pages cannot, they are refused.
 

@@ -298,6 +298,7 @@ mod tests {
             backgrounds: vec![Background {
                 number: 2,
                 loops: vec![lit("rays")],
+                lights: None,
             }],
             ..Song::default()
         })
@@ -514,6 +515,7 @@ mod tests {
         let behind = |number, name: &str| Background {
             number,
             loops: vec![lit(name)],
+            lights: None,
         };
         let before = Dynamics {
             backgrounds: vec![behind(2, "rays")],

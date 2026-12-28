@@ -133,6 +133,14 @@ def check(address, file):
         lowest.setdefault(first.get("file") or first.get("live"), []).append(one["number"])
     if len(lowest) > 1:
         found.append(f"one song, one design: {len(lowest)} different lowest loops: {lowest}")
+    scenes = {scene["id"] for scene in json.loads(call(address, "lights", {})[0]["text"])}
+    for one in song.get("background", []):
+        if "lights" not in one:
+            found.append(f"background {one['number']}: no colour scene of the lights goes with it")
+        elif scenes and one["lights"] not in scenes:
+            found.append(f"background {one['number']}: the lights have no scene {one['lights']}")
+        elif not scenes:
+            found.append(f"background {one['number']}: the lights do not say whether they have {one['lights']}")
     behind = song.get("course", {}).get("background", [])
     if not song.get("background") or song.get("led_by") == "presenter":
         pass  # none, or the slides of Presenter start them

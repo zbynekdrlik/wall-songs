@@ -1,0 +1,224 @@
+//! The colour scenes of the lights. The people at the lights make and name them in BlinderKitten;
+//! a small service beside it lists them and starts one (zbynekdrlik/blinderkitten#49). Nothing
+//! else of the lights can be reached there: no brightness, no strobe, nobody's own light.
+
+use crate::http::{client, reason};
+use reqwest::{RequestBuilder, Response};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+/// The service is on the same computer. What takes longer is too late for the beginning of a
+/// background.
+const PATIENCE: Duration = Duration::from_secs(1);
+/// The longest fade that the service takes.
+const LONGEST: Duration = Duration::from_secs(10);
+
+/// A scene, with colours of red, green and blue from 0 to 1.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Scene {
+    /// It stays when somebody renames or sorts the scenes.
+    pub id: String,
+    pub name: String,
+    /// The whole stage.
+    pub base: [f32; 3],
+    /// The lights that stand out from it.
+    pub effect: [f32; 3],
+}
+
+/// What is on.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Now {
+    /// `None` while it is no scene of the list.
+    pub id: Option<String>,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub by: By,
+    /// `false` while the people at the lights keep it for themselves.
+    pub enabled: bool,
+}
+
+/// Who started it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum By {
+    WallSongs,
+    #[default]
+    #[serde(other)]
+    Hand,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Taken,
+    /// The people at the lights keep them for themselves.
+    Off,
+    /// It would not be taken a moment later either.
+    Never(String),
+    NotNow(String),
+}
+
+#[derive(Serialize)]
+struct Start<'a> {
+    id: &'a str,
+    fade_s: f64,
+}
+
+#[derive(Deserialize)]
+struct Told {
+    taken: bool,
+    #[serde(default)]
+    reason: String,
+}
+
+#[derive(Deserialize)]
+struct List {
+    scenes: Vec<Scene>,
+}
+
+/// The service at an address, `http://name:port`.
+pub struct Lights {
+    address: String,
+    client: reqwest::Client,
+}
+
+impl Lights {
+    pub fn new(address: &str) -> Result<Lights, String> {
+        Ok(Lights {
+            address: address.trim_end_matches('/').into(),
+            client: client(PATIENCE)?,
+        })
+    }
+
+    /// In the order of the people at the lights.
+    pub async fn scenes(&self) -> Result<Vec<Scene>, String> {
+        let List { scenes } = self.ask("/api/scenes").await?;
+        Ok(scenes)
+    }
+
+    pub async fn now(&self) -> Result<Now, String> {
+        self.ask("/api/scene").await
+    }
+
+    /// The lights go over to this scene. It is asked for once: whether it is still wanted a moment
+    /// later is known only to the caller.
+    pub async fn start(&self, scene: &str, fade: Duration) -> Result<Answer, String> {
+        let start = Start {
+            id: scene,
+            fade_s: fade.min(LONGEST).as_secs_f64(),
+        };
+        let url = format!("{}/api/scene", self.address);
+        let Told { taken, reason } = told(self.client.post(url).json(&start)).await?;
+        Ok(match (taken, reason.as_str()) {
+            (true, _) => Answer::Taken,
+            (false, "off") => Answer::Off,
+            (false, "unknown scene") => Answer::Never(reason),
+            (false, _) => Answer::NotNow(reason),
+        })
+    }
+
+    async fn ask<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
+        told(self.client.get(format!("{}{path}", self.address))).await
+    }
+}
+
+async fn told<T: DeserializeOwned>(question: RequestBuilder) -> Result<T, String> {
+    let answer = question.send().await;
+    let answer = answer.and_then(Response::error_for_status);
+    let answer = answer.map_err(|e| reason(&e))?;
+    answer.json().await.map_err(|e| reason(&e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::Router;
+    use axum::extract::Json;
+    use axum::http::StatusCode;
+    use axum::routing::get;
+    use serde_json::{Value, json};
+    use tokio::net::TcpListener;
+
+    /// Answers like the service beside BlinderKitten.
+    async fn service() -> Lights {
+        let scenes = json!({ "scenes": [
+            { "id": "scene-06", "name": "jantárová", "base": [1.0, 0.42, 0], "effect": [1, 1, 1],
+              "cue": 6 },
+        ] });
+        let now = json!({ "id": null, "name": null, "by": "hand", "since": "x", "enabled": false });
+        let start = async |Json(start): Json<Value>| {
+            let reason = match start["id"].as_str() {
+                Some("scene-06") => {
+                    assert_eq!(start, json!({ "id": "scene-06", "fade_s": 2.5 }));
+                    return (StatusCode::OK, Json(json!({ "taken": true })));
+                }
+                Some("scene-07") => {
+                    assert_eq!(start["fade_s"], 10.0, "a longer one is not taken");
+                    "off"
+                }
+                Some("scene-08") => "blinderkitten not ready",
+                Some("broken") => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({}))),
+                _ => "unknown scene",
+            };
+            let told = json!({ "taken": false, "reason": reason });
+            (StatusCode::OK, Json(told))
+        };
+        let router = Router::new()
+            .route("/api/scenes", get(async || Json(scenes)))
+            .route("/api/scene", get(async || Json(now)).post(start));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, router).await });
+        Lights::new(&address).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_scenes_and_what_is_on_are_read() {
+        let lights = service().await;
+        let scene = Scene {
+            id: "scene-06".into(),
+            name: "jantárová".into(),
+            base: [1.0, 0.42, 0.0],
+            effect: [1.0; 3],
+        };
+        assert_eq!(lights.scenes().await, Ok(vec![scene]));
+        let now = Now {
+            id: None,
+            name: None,
+            by: By::Hand,
+            enabled: false,
+        };
+        assert_eq!(lights.now().await, Ok(now));
+        let by = |by: &str| serde_json::from_value::<By>(json!(by)).unwrap();
+        assert_eq!(by("wall-songs"), By::WallSongs);
+        assert_eq!(by("somebody new"), By::Hand);
+    }
+
+    #[tokio::test]
+    async fn a_scene_is_taken_or_the_reason_says_whether_to_ask_again() {
+        let lights = service().await;
+        let start = |scene: &'static str, seconds| {
+            let fade = Duration::from_secs_f64(seconds);
+            lights.start(scene, fade)
+        };
+        assert_eq!(start("scene-06", 2.5).await, Ok(Answer::Taken));
+        assert_eq!(start("scene-07", 60.0).await, Ok(Answer::Off));
+        let later = Answer::NotNow("blinderkitten not ready".into());
+        assert_eq!(start("scene-08", 1.0).await, Ok(later));
+        let never = Answer::Never("unknown scene".into());
+        assert_eq!(start("scene-99", 1.0).await, Ok(never));
+        let error = start("broken", 1.0).await.unwrap_err();
+        assert!(error.contains("500"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn lights_that_are_not_there_are_told() {
+        let nobody = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", nobody.local_addr().unwrap());
+        drop(nobody);
+        let lights = Lights::new(&address).unwrap();
+        assert!(lights.now().await.is_err());
+        let start = lights.start("scene-06", Duration::ZERO).await;
+        assert!(start.unwrap_err().contains("error sending request"));
+    }
+}

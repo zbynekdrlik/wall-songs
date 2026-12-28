@@ -31,7 +31,7 @@ fn every_example_can_be_read() {
     let (calm, songs): (Vec<&str>, Vec<&str>) =
         songs.iter().partition(|text| text.starts_with("[calm]"));
     let count = (songs.len(), themes.len(), held.len(), calm.len());
-    assert_eq!(count, (7, 1, 1, 1));
+    assert_eq!(count, (8, 1, 1, 1));
     for example in held {
         // The style itself is not in the example.
         let style = &THEME[THEME.find("[style]").unwrap()..];

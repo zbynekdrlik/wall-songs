@@ -423,6 +423,20 @@ impl Work {
         }
     }
 
+    /// The colour scene of the lights in the hall that begins with a background; without one they
+    /// stay as they are.
+    pub fn colour_the_hall(&mut self, number: u16, scene: Option<String>) {
+        let one = self.backgrounds.iter_mut().find(|one| one.number == number);
+        if let Some(one) = one {
+            one.lights = scene;
+        }
+    }
+
+    /// The scene of the song, for a background that is new in it: one song has one design.
+    fn lights(&self) -> Option<String> {
+        self.backgrounds.first()?.lights.clone()
+    }
+
     /// Takes a light away; a background without one goes as a whole.
     pub fn take_down(&mut self, number: u16, place: usize) {
         if let Some(loops) = self.loops(number)
@@ -442,9 +456,17 @@ impl Work {
 
     /// Makes a background of these lights, whether it was there or not; without any it goes.
     pub fn light(&mut self, number: u16, loops: Vec<Lit>) {
+        let lights = match self.background(number) {
+            Some(background) => background.lights.clone(),
+            None => self.lights(),
+        };
         self.backgrounds.retain(|one| one.number != number);
         if !loops.is_empty() {
-            self.backgrounds.push(Background { number, loops });
+            self.backgrounds.push(Background {
+                number,
+                loops,
+                lights,
+            });
             self.backgrounds.sort_by_key(|one| one.number);
         }
         self.tidy();
@@ -486,9 +508,11 @@ impl Work {
     /// A new background of one light, with the first number that is free. Returns the number.
     pub fn begin(&mut self, what: What) -> u16 {
         let number = self.free();
+        let lights = self.lights();
         self.backgrounds.push(Background {
             number,
             loops: Vec::new(),
+            lights,
         });
         self.backgrounds.sort_by_key(|one| one.number);
         self.hang(number, None, what);
@@ -973,11 +997,32 @@ mod tests {
         let one = |number, file| Background {
             number,
             loops: vec![lit(file, Over::Add, 1.0)],
+            lights: None,
         };
         Song {
             backgrounds: vec![one(3, "Neon.mov"), one(1, "Snow.mov")],
             ..song()
         }
+    }
+
+    #[test]
+    fn a_new_background_has_the_scene_of_the_song_until_somebody_chooses_another() {
+        let mut work = Work::new(behind());
+        let scene = |work: &Work, number| work.background(number).unwrap().lights.clone();
+        let gold = Some("gold".to_string());
+        work.colour_the_hall(1, gold.clone());
+        assert!(work.unsaved());
+        assert_eq!(scene(&work, 3), None, "the others stay");
+        assert_eq!(work.begin(file("Sea.mov")), 2);
+        assert_eq!(scene(&work, 2), gold);
+        // Other lights in a background are no other scene.
+        work.light(3, vec![lit("Fire.mov", Over::Add, 1.0)]);
+        work.light(4, vec![lit("Fire.mov", Over::Add, 1.0)]);
+        assert_eq!((scene(&work, 3), scene(&work, 4)), (None, gold));
+        work.colour_the_hall(1, None);
+        assert_eq!(scene(&work, 1), None);
+        work.colour_the_hall(9, Some("gold".into()));
+        assert!(work.background(9).is_none());
     }
 
     #[test]

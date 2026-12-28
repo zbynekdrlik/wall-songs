@@ -1,6 +1,6 @@
 [package]
 name = "ws-rig"
-description = "Read-only clients of the programs that run the songs: they only listen and ask"
+description = "Clients of the programs that run the songs: they listen and ask, and start the colour scenes of the lights"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

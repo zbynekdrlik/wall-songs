@@ -2,6 +2,7 @@
 //! a new one goes to the end of the file.
 
 use super::{Refused, read, remarks};
+use std::ops::Range;
 use toml_edit::{Document, Item, Table};
 use ws_api::prepare as api;
 use ws_model::{Background, Drawing, Light, Over, What};
@@ -39,10 +40,11 @@ pub fn backgrounds(text: &str, now: &[api::Background]) -> Result<String, Refuse
         let table = table.ok_or(Refused::Backgrounds)?;
         match now {
             Some(now) => {
-                let loops = table.get("loops").and_then(Item::as_value);
-                let span = loops.and_then(|loops| loops.span());
-                let span = span.ok_or(Refused::Backgrounds)?;
-                done.replace_range(span, &written(&now.loops, end));
+                let mut changes = changes(text, table, was, &now, end)?;
+                changes.sort_by_key(|(span, _)| span.start);
+                for (span, new) in changes.into_iter().rev() {
+                    done.replace_range(span, &new);
+                }
             }
             None => {
                 let (from, to) = lines(text, table).ok_or(Refused::Backgrounds)?;
@@ -58,6 +60,9 @@ pub fn backgrounds(text: &str, now: &[api::Background]) -> Result<String, Refuse
             done += &format!(
                 "{start}{end}[[background]]{end}number = {number}{end}loops = {loops}{end}"
             );
+            if let Some(scene) = &one.lights {
+                done += &format!("lights = {}{end}", quoted(scene));
+            }
         }
     }
     // What is wrong with a background is told in words, not that it is in the file otherwise.
@@ -68,10 +73,51 @@ pub fn backgrounds(text: &str, now: &[api::Background]) -> Result<String, Refuse
     Ok(done)
 }
 
+/// What has to be written where in the table of a background that was and is now like this.
+fn changes(
+    text: &str,
+    table: &Table,
+    was: &Background,
+    now: &Background,
+    end: &str,
+) -> Result<Vec<(Range<usize>, String)>, Refused> {
+    let span = |key| table.get(key).and_then(Item::as_value)?.span();
+    let loops = span("loops").ok_or(Refused::Backgrounds)?;
+    let mut changes = Vec::new();
+    let next = |from: usize| text[from..].find('\n').map(|at| from + at + 1);
+    match (span("lights"), &now.lights) {
+        _ if was.lights == now.lights => {}
+        (Some(old), Some(scene)) => changes.push((old, quoted(scene))),
+        (Some(old), None) => {
+            let from = text[..old.start].rfind('\n').map_or(0, |at| at + 1);
+            changes.push((from..next(old.end).unwrap_or(text.len()), String::new()));
+        }
+        (None, Some(scene)) => {
+            let line = format!("lights = {}", quoted(scene));
+            changes.push(match next(loops.end) {
+                Some(at) => (at..at, line + end),
+                None => (text.len()..text.len(), format!("{end}{line}")),
+            });
+        }
+        // It is not where it has to be.
+        (None, None) => return Err(Refused::Backgrounds),
+    }
+    if was.loops != now.loops {
+        changes.push((loops, written(&now.loops, end)));
+    }
+    Ok(changes)
+}
+
+/// The two formats write a text in the same way.
+fn quoted(text: &str) -> String {
+    serde_json::Value::from(text).to_string()
+}
+
 fn background(one: &api::Background) -> Result<Background, Refused> {
     Ok(Background {
         number: one.number,
         loops: lights(&one.loops)?,
+        lights: one.lights.clone(),
     })
 }
 
@@ -112,8 +158,7 @@ fn written(lights: &[Light], end: &str) -> String {
             What::File(file) => ("file", file.as_str()),
             What::Live(drawing) => ("live", drawing.name()),
         };
-        // The two formats write a text in the same way.
-        text += &format!("    {{ {key} = {}", serde_json::Value::from(name));
+        text += &format!("    {{ {key} = {}", quoted(name));
         if *over == Over::Screen {
             text += ", over = \"screen\"";
         }
@@ -190,6 +235,7 @@ loops = [
                 lit("Snow.mov", api::Over::Add, 1.0),
                 lit("Dots.mov", api::Over::Screen, strength),
             ],
+            lights: None,
         }
     }
 
@@ -197,6 +243,7 @@ loops = [
         api::Background {
             number,
             loops: vec![lit("Neon.mov", api::Over::Add, 1.0)],
+            lights: None,
         }
     }
 
@@ -231,6 +278,45 @@ loops = [
     }
 
     #[test]
+    fn the_scene_of_the_lights_is_written_without_a_touch_on_the_loops() {
+        let with = |one: api::Background, scene: &str| api::Background {
+            lights: Some(scene.into()),
+            ..one
+        };
+        // The loops of the second one have a remark inside.
+        let written = backgrounds(
+            SONG,
+            &[with(snow(0.5), "scene-01"), with(neon(3), "scene-06")],
+        );
+        let written = written.unwrap();
+        let first = "strength = 0.5 }]\n";
+        let second = "   # loud\n]\n";
+        let expected = SONG
+            .replace(first, &format!("{first}lights = \"scene-01\"\n"))
+            .replace(second, &format!("{second}lights = \"scene-06\"\n"));
+        assert_eq!(written, expected);
+        // Another one, together with other loops, and none any more.
+        let other = backgrounds(&written, &[with(snow(0.35), "scene-02"), neon(3)]).unwrap();
+        assert!(
+            other.contains("strength = 0.35 },\n]\nlights = \"scene-02\"\n"),
+            "{other}"
+        );
+        assert_eq!(other.matches("lights").count(), 1);
+        assert!(other.contains(second), "{other}");
+        // A new one has it from the start, and one that ends the file gets it on a line of its own.
+        let new = backgrounds(SONG, &[snow(0.5), neon(3), with(neon(2), "scene-06")]).unwrap();
+        assert!(new.ends_with("\n]\nlights = \"scene-06\"\n"), "{new}");
+        let bare = "number = 9\ntitle = \"x\"\nbpm = 60\n[[background]]\nnumber = 3\n\
+                    loops = [{ file = \"Neon.mov\" }]";
+        let last = backgrounds(bare, &[with(neon(3), "scene-06")]).unwrap();
+        assert_eq!(last, format!("{bare}\nlights = \"scene-06\""));
+        // A remark about the scene is not lost with it.
+        let told = written.replace("\"scene-06\"\n", "\"scene-06\"  # warm\n");
+        let gone = backgrounds(&told, &[with(snow(0.5), "scene-01"), neon(3)]);
+        assert_eq!(gone, Err(Refused::Backgrounds));
+    }
+
+    #[test]
     fn a_new_one_goes_to_the_end_and_one_goes_away() {
         let written = backgrounds(SONG, &[snow(0.5), neon(3), neon(2)]).unwrap();
         let new = "\n\n[[background]]\nnumber = 2\nloops = [\n    { file = \"Neon.mov\" },\n]\n";
@@ -255,6 +341,7 @@ loops = [
         let one = |file: &str, number| api::Background {
             number,
             loops: vec![lit(file, api::Over::Add, 1.0)],
+            lights: None,
         };
         let second = backgrounds(&two, &[one("B.mov", 2)]).unwrap();
         let expected =
@@ -304,7 +391,11 @@ loops = [
 
     #[test]
     fn what_is_wrong_with_a_background_is_told() {
-        let bad = |loops: Vec<api::Lit>| api::Background { number: 1, loops };
+        let bad = |loops: Vec<api::Lit>| api::Background {
+            number: 1,
+            loops,
+            lights: None,
+        };
         let of = |file: &str, strength| lit(file, api::Over::Add, strength);
         for (now, expected) in [
             (vec![bad(vec![])], "background 1: it needs one to 4 loops"),

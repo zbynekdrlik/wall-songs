@@ -940,6 +940,7 @@ mod tests {
             let background = |number| Background {
                 number,
                 loops: Vec::new(),
+                lights: None,
             };
             let file = InFile {
                 key,
