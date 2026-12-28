@@ -193,6 +193,8 @@ fn goes_on(moves: [Option<bool>; 2], sources: [Option<&Seen>; 2]) -> Option<bool
 /// NDI gives a name on one computer only once, to whoever is first. Resolume had those of the
 /// wall before, so a switch that takes them too early leaves it without. That is why each source
 /// is there only while Resolume is seen under the other name, or while wall-songs is on the wall.
+/// There it stays as long as Resolume sends nothing, whatever is asked for: nobody goes to a
+/// program that is off (zbynekdrlik/wall-songs#68).
 pub struct Wall<N: Net> {
     root: PathBuf,
     net: N,
@@ -378,6 +380,7 @@ impl<N: Net> Wall<N> {
             free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed));
             there = [0, 1].map(|i| !direct[i] && new[i]);
         }
+        let show = self.to_whoever_sends(show, held == [true; 2]);
         for (half, there) in self.halves.iter_mut().zip(there) {
             let is_gone = here.is_some() && !there;
             half.gone = is_gone.then(|| half.gone.unwrap_or(now));
@@ -409,6 +412,18 @@ impl<N: Net> Wall<N> {
         }
         self.shows = show;
         self.fails(failed);
+    }
+
+    /// Resolume gets the wall when its pictures come, and nobody waits in the dark for one that is
+    /// off. As long as nobody knows, both sources stay where they are.
+    fn to_whoever_sends(&self, show: Show, are_there: bool) -> Show {
+        match self.resolume {
+            // The configuration has no wall any more: whoever has the old names needs the place.
+            _ if show == Show::WallSongs || self.ends => show,
+            Some(false) => Show::WallSongs,
+            None if are_there => self.shows,
+            Some(true) | None => Show::Resolume,
+        }
     }
 
     fn each<T>(&self, of: impl Fn(usize, &Half<N::Source>) -> T) -> [T; 2] {
@@ -703,81 +718,123 @@ pub mod tests {
 
     #[test]
     fn a_resolume_that_hangs_does_not_send() {
-        let root = Folder::new("still");
-        root.config("[wall]");
-        let mut wall = Wall::new(root.0.clone(), net());
-        wall.look();
         let new = ["Arena - Resolume TXT", "Arena - Resolume BG"];
         let old = ["Arena - TXT", "Arena - BG"];
         for (names, is_direct) in [(new, false), (old, true)] {
+            let root = Folder::new(&format!("still-{is_direct}"));
+            root.config("[wall]");
+            let mut wall = Wall::new(root.0.clone(), net());
+            wall.look();
             sent(&names);
             for (texts, background, expected) in [
                 (Some(true), Some(true), Some(true)),
+                (None, Some(true), None),
                 (Some(false), Some(true), Some(false)),
+                (None, Some(true), None),
                 (Some(true), Some(false), Some(false)),
                 (None, Some(false), Some(false)),
-                (None, Some(true), None),
+                (Some(true), Some(true), Some(true)),
             ] {
+                let before = wall.shows();
                 STILL.set(vec![(names[0], texts), (names[1], background)]);
                 wall.show(Show::Resolume);
-                let told = wall.told();
-                assert_eq!((told.resolume, told.direct), (expected, is_direct));
+                // wall-songs has the wall until it goes on. As long as nobody knows, nothing moves.
+                let shows = match expected {
+                    _ if is_direct => None,
+                    Some(true) => Some(Show::Resolume),
+                    Some(false) => Some(Show::WallSongs),
+                    None => before,
+                };
+                assert_eq!(state(&wall), (shows, expected, is_direct));
                 assert_eq!(WATCHED.take(), names.map(|name| Some(name.into())));
             }
-            // Its names alone say whether there are sources: a pause moves nothing on the wall.
-            let expected = if is_direct { &FREE[..] } else { &RESOLUME[..] };
-            assert_eq!(news(), expected);
             // Its end is seen by the names, and nobody may be looked at who is not there.
             sent(&[]);
             wall.show(Show::Resolume);
             assert_eq!(wall.told().resolume, Some(false));
             assert_eq!(WATCHED.take(), [None, None]);
-            wall.show_at(Show::Resolume, Instant::now() + GONE);
+        }
+    }
+
+    /// The two of the switch, as the network sees them.
+    const OWN: [&str; 2] = ["Arena - TXT @switch", "Arena - BG @switch"];
+
+    #[test]
+    fn nobody_waits_on_the_wall_for_a_resolume_that_is_off() {
+        let root = Folder::new("off");
+        root.config("[wall]\n[backgrounds]\nfolders = [\"loops\"]");
+        let start = Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let mut wall = Wall::new(root.0.clone(), net());
+        wall.look();
+        let (resolume, ours) = (Some(Show::Resolume), Some(Show::WallSongs));
+        wall.show_at(Show::Resolume, at(0));
+        assert_eq!(state(&wall), (resolume, Some(true), false));
+        assert_eq!(news(), RESOLUME);
+        // Somebody closes it, and it stays off.
+        sent(&["TXT", "BG", OWN[0], OWN[1]]);
+        for seconds in [1, 60] {
+            wall.show_at(Show::Resolume, at(seconds));
+            assert_eq!(state(&wall), (ours, Some(false), false));
+        }
+        assert_eq!(news(), ["texts -> TXT", "background -> BG"]);
+        // It starts: its names come before its pictures.
+        sent(&[&BOTH[..], &OWN].concat());
+        for (moves, shows) in [(None, ours), (Some(false), ours), (Some(true), resolume)] {
+            STILL.set(vec![("Arena - Resolume TXT", moves)]);
+            wall.show_at(Show::Resolume, at(61));
+            assert_eq!(state(&wall), (shows, moves, false));
+        }
+        assert_eq!(
+            news(),
+            [
+                "texts -> Arena - Resolume TXT",
+                "background -> Arena - Resolume BG"
+            ]
+        );
+        // After a restart of the PC only wall-songs is there, or not even that yet.
+        for here in [&["TXT", "BG"][..], &[]] {
+            sent(here);
+            let mut wall = Wall::new(root.0.clone(), Fake);
+            wall.look();
+            wall.show_at(Show::Resolume, at(0));
+            assert_eq!(state(&wall), (ours, Some(false), false));
         }
     }
 
     #[test]
-    fn resolume_can_always_start_again_under_the_names_of_the_wall() {
+    fn a_name_that_resolume_may_still_want_is_free_soon_after_its_end() {
         let root = Folder::new("back");
         root.config("[wall]");
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut wall = Wall::new(root.0.clone(), net());
         wall.look();
+        // Nobody has ever seen both of its screens under their new names.
+        let one = ["TXT", "Arena - Resolume TXT", OWN[0]];
+        sent(&one[..2]);
         wall.show_at(Show::Resolume, at(0));
-        assert_eq!(news(), RESOLUME);
-        // Its screen is only set up anew. Our own sources are seen too.
-        let own = ["Arena - TXT @switch", "Arena - BG @switch"];
-        sent(&["TXT", "Arena - Resolume TXT", own[0], own[1]]);
+        assert_eq!(news(), RESOLUME[..1]);
+        // Its screen is only set up anew. Our own source is seen too.
+        sent(&["TXT", OWN[0]]);
         wall.show_at(Show::Resolume, at(1000));
         wall.show_at(Show::Resolume, at(5999));
-        assert_eq!(state(&wall), (Some(Show::Resolume), Some(false), false));
-        sent(&[&BOTH[..], &own].concat());
+        assert_eq!(state(&wall), (None, Some(false), false));
+        sent(&one);
         wall.show_at(Show::Resolume, at(6000));
         assert_eq!(news(), [""; 0]);
-        // It ends. Ours are seen for some time after their end.
-        sent(&["TXT", own[0], own[1]]);
+        // It ends, and the network does not name ours for a while.
+        sent(&["TXT"]);
         wall.show_at(Show::Resolume, at(7000));
         assert_eq!(news(), [""; 0]);
         wall.show_at(Show::Resolume, at(12_000));
-        assert_eq!(news(), FREE);
+        assert_eq!(news(), FREE[..2]);
         assert_eq!(wall.told().receivers, [0, 0]);
+        // It does so after their end.
+        sent(&["TXT", OWN[0]]);
         wall.show_at(Show::Resolume, at(12_500));
         assert_eq!(state(&wall), (None, Some(false), false));
-        // The wall has nothing from it, and somebody takes wall-songs, which needs both.
-        sent(&["TXT"]);
-        wall.show_at(Show::WallSongs, at(13_000));
-        assert_eq!(state(&wall), (Some(Show::WallSongs), Some(false), false));
-        assert_eq!(news(), ["texts: TXT", RESOLUME[1]]);
-        wall.show_at(Show::WallSongs, at(60_000));
-        assert_eq!(news(), [""; 0], "it stays for as long as it is chosen");
-        wall.show_at(Show::Resolume, at(60_001));
-        assert_eq!(news(), FREE);
-        // The network did not name ours for a while, and does so after their end.
-        sent(&["TXT", own[0], own[1]]);
-        wall.show_at(Show::Resolume, at(60_500));
-        assert_eq!(state(&wall), (None, Some(false), false));
-        // It is there again, under the old names.
+        // Resolume is there again, under the old names.
         sent(&["TXT", "Arena - TXT", "Arena - BG"]);
         wall.show_at(Show::WallSongs, at(70_000));
         assert_eq!(state(&wall), (None, Some(true), true));
@@ -785,6 +842,11 @@ pub mod tests {
         wall.show_at(Show::WallSongs, at(80_000));
         assert_eq!(state(&wall), (None, Some(false), false), "it may come back");
         assert_eq!(news(), [""; 0]);
+        // Both have their new names, and somebody takes wall-songs, which needs both.
+        sent(&BOTH);
+        wall.show_at(Show::WallSongs, at(81_000));
+        assert_eq!(state(&wall), (Some(Show::WallSongs), Some(true), false));
+        assert_eq!(news(), ["texts: TXT", RESOLUME[1]]);
     }
 
     #[test]
