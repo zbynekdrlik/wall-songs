@@ -672,6 +672,13 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_song_goes_on_over_a_silence_as_long_as_the_longest_one_so_far() {
+        // While song 016 played on 28.12.2026.
+        let longest = Duration::from_secs(8);
+        assert!(PATIENCE.silence >= longest * 2);
+    }
+
     #[tokio::test]
     async fn a_place_is_told_when_it_is_another_one_than_expected() {
         let ableset = AbleSet::with(&[("MODE GO LIVE 1 !!!", ON), ("900 a {C 60 4/4}", ON)]);
