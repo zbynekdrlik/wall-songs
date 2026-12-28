@@ -238,8 +238,11 @@ async fn start(client: &Client, board: &Board, news: &Notify) -> Infallible {
         }
         tokio::select! {
             () = go_over(client, &begin) => news.notify_one(),
-            // What it was tried for is over, or something else has to begin.
-            _ = wanted.changed() => wanted.mark_changed(),
+            // It may be over, or something else has to begin. Is it still the same, it is tried on.
+            _ = wanted.changed() => {
+                wanted.mark_changed();
+                before = None;
+            }
         }
     }
     // The board is gone, and so is everybody else.

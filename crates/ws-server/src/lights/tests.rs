@@ -219,6 +219,15 @@ async fn it_is_tried_again_only_while_that_can_help() {
         sleep(AGAIN * 2).await;
         assert_eq!(desk.asked(), ["blue"], "{reason}");
     }
+    // A tap that changes nothing does not end the tries.
+    *desk.answers.lock().unwrap() = [refused("blinderkitten not ready"), taken()].into();
+    desk.asked.lock().unwrap().clear();
+    board.lights.begin(begin("gold"));
+    until("the first try", || desk.asked().len() == 1).await;
+    board.lights.turn(true);
+    until("the second try", || desk.asked().len() == 2).await;
+    sleep(AGAIN * 2).await;
+    assert_eq!(desk.asked(), ["gold", "gold"]);
     // What nobody wants any more is not tried again.
     *desk.answers.lock().unwrap() = [refused("blinderkitten not ready"), taken()].into();
     desk.asked.lock().unwrap().clear();
