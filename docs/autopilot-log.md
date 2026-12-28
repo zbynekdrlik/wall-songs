@@ -64,3 +64,5 @@ One line a ticket and pull request, the newest at the end.
 | 28.12.2026 | #85 the page plays only the band | #86 | 1.6.2 | Real recordings on songs-snv: the five songs of 24.12. have their sound, the ten recorded while the hall was closed are refused with the reason, and 016 is one play of 551 beats |
 | 28.12.2026 | #87 a text does not start twice | #86 | 1.6.2 | The notes of the 8 seconds without AbleSet, played again: the second text 14 began twice before, and begins once now |
 | 29.12.2026 | #70 the sung words live in Ableton | – | 1.7.0 | The answer of AbleSet for song 163, from a copy of the band's set: all 42 texts are found and begin within 0.01 beat of where they are sung, also when the part of the song is moved by 16 beats |
+| 29.12.2026 | #88 the band's own track drives the motions | – | 1.8.0 | – |
+| 29.12.2026 | #89 a bundle and an install for Linux | – | 1.8.0 | – |
