@@ -1,7 +1,7 @@
 //! Which program the wall shows, on the first page and on `/live`.
 
 use leptos::prelude::*;
-use ws_api::{Show, Status, Wall};
+use ws_api::{Show, Start, Status, Wall};
 
 /// What the operator has to know before a tap.
 pub fn said(wall: &Wall) -> &'static str {
@@ -16,7 +16,7 @@ pub fn said(wall: &Wall) -> &'static str {
         Some(_) if wall.receivers[0] == 0 => {
             "Stena si tento obraz ešte neberie, takže sa na nej nič nezmení."
         }
-        Some(Show::WallSongs) => "Na stene je wall-songs.",
+        Some(Show::WallSongs) => beside_ours(wall),
         Some(Show::Resolume) if wall.resolume == Some(false) => {
             "Na stene má byť Resolume, ale neposiela obraz."
         }
@@ -27,8 +27,40 @@ pub fn said(wall: &Wall) -> &'static str {
     }
 }
 
+/// The wall has wall-songs: what Resolume does meanwhile, and what a tap on it would.
+fn beside_ours(wall: &Wall) -> &'static str {
+    match (wall.resolume, wall.wish, wall.start) {
+        (None, ..) => "Na stene je wall-songs.",
+        (Some(true), ..) => {
+            "Na stene je wall-songs. Resolume beží popri ňom a berie výkon počítača, zavri ho, \
+             keď ho netreba."
+        }
+        (_, _, Start::Now) => {
+            "Resolume sa spúšťa, trvá to asi pol minúty. Dovtedy je na stene wall-songs."
+        }
+        (_, Show::Resolume, Start::ByTap) => {
+            "Na stene je wall-songs, lebo Resolume je vypnutý. Ďalším ťuknutím sa spustí."
+        }
+        (_, Show::Resolume, Start::ByHand) => {
+            "Na stene je wall-songs, lebo Resolume je vypnutý. Zapni ho na počítači."
+        }
+        (_, Show::WallSongs, Start::ByTap) => {
+            "Na stene je wall-songs. Resolume je vypnutý, ťuknutím sa spustí."
+        }
+        (_, Show::WallSongs, Start::ByHand) => {
+            "Na stene je wall-songs. Resolume je vypnutý, zapína sa na počítači."
+        }
+    }
+}
+
 /// Whether there is something to see after a tap on this one, and how that looks.
 fn sends(wall: &Wall, one: Show) -> Option<(&'static str, &'static str)> {
+    // Nobody misses it while the wall has wall-songs.
+    if one == Show::Resolume && wall.resolume == Some(false) && wall.shows == Some(Show::WallSongs)
+    {
+        let starts = wall.start == Start::Now;
+        return Some((if starts { "spúšťa sa" } else { "vypnutý" }, ""));
+    }
     let sends = match one {
         Show::Resolume => wall.resolume?,
         Show::WallSongs => wall.ours?,
@@ -138,9 +170,9 @@ mod tests {
             (
                 Wall {
                     resolume: Some(false),
-                    ..wall(ours, [1, 1], false)
+                    ..wall(ours, [1, 1], true)
                 },
-                "Na stene je wall-songs.",
+                "Na stene je wall-songs, lebo Resolume je vypnutý.",
             ),
             (
                 wall(resolume, [0, 0], true),
@@ -177,5 +209,67 @@ mod tests {
         assert_eq!(sends(&wall, Show::Resolume), Some(("vysiela", "good")));
         assert_eq!(sends(&wall, Show::WallSongs), Some(("nevysiela", "bad")));
         assert_eq!(sends(&Wall::default(), Show::Resolume), None);
+        let bad = Some(("nevysiela", "bad"));
+        for (shows, start, theirs) in [
+            (None, Start::ByTap, bad),
+            (Some(Show::Resolume), Start::ByTap, bad),
+            (Some(Show::WallSongs), Start::ByHand, Some(("vypnutý", ""))),
+            (Some(Show::WallSongs), Start::ByTap, Some(("vypnutý", ""))),
+            (Some(Show::WallSongs), Start::Now, Some(("spúšťa sa", ""))),
+        ] {
+            let off = Wall {
+                shows,
+                start,
+                resolume: Some(false),
+                ours: Some(false),
+                ..Wall::default()
+            };
+            assert_eq!(sends(&off, Show::Resolume), theirs, "{off:?}");
+            assert_eq!(sends(&off, Show::WallSongs), bad);
+        }
+    }
+
+    #[test]
+    fn beside_wall_songs_it_says_what_resolume_does_and_what_a_tap_would() {
+        let said = |resolume, wish, start| {
+            said(&Wall {
+                shows: Some(Show::WallSongs),
+                receivers: [1, 1],
+                resolume,
+                wish,
+                start,
+                ..Wall::default()
+            })
+        };
+        for wish in [Show::Resolume, Show::WallSongs] {
+            for start in [Start::ByHand, Start::ByTap, Start::Now] {
+                assert_eq!(said(None, wish, start), "Na stene je wall-songs.");
+                let runs = said(Some(true), wish, start);
+                assert!(
+                    runs.contains("berie výkon počítača, zavri ho, keď"),
+                    "{runs}"
+                );
+            }
+            let starts = said(Some(false), wish, Start::Now);
+            assert!(starts.starts_with("Resolume sa spúšťa"), "{starts}");
+        }
+        for (wish, start, end) in [
+            (Show::Resolume, Start::ByTap, "Ďalším ťuknutím sa spustí."),
+            (Show::Resolume, Start::ByHand, "Zapni ho na počítači."),
+            (
+                Show::WallSongs,
+                Start::ByTap,
+                "vypnutý, ťuknutím sa spustí.",
+            ),
+            (
+                Show::WallSongs,
+                Start::ByHand,
+                "vypnutý, zapína sa na počítači.",
+            ),
+        ] {
+            let off = said(Some(false), wish, start);
+            assert!(off.starts_with("Na stene je wall-songs"), "{off}");
+            assert!(off.ends_with(end), "{off}");
+        }
     }
 }

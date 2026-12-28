@@ -1,5 +1,5 @@
 import { expect, Page } from "@playwright/test";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import { complaints, drawing, test } from "./fixtures";
 
@@ -333,7 +333,7 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   const heard = complaints(page);
   idle.write("songs/900.toml", CAROL);
   idle.write("decks.toml", "6 = 900\n");
-  idle.configure("[wall]\n");
+  idle.configure(`[wall]\nstart = ["touch", ${JSON.stringify(join(idle.root, "started"))}]\n`);
   idle.replay("0 deck 6\n");
   await drawing(idle);
   await page.setViewportSize({ width: 800, height: 1100 });
@@ -390,6 +390,28 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   expect((await idle.status()).wall).toMatchObject({ wish: "wall-songs", waits: true });
   await resolume.click();
   await expect(resolume).toHaveAttribute("aria-pressed", "true");
+
+  // Resolume is off: the wall stays with wall-songs, and a tap starts it.
+  await beside.evaluate(() => {
+    const { beside } = window as unknown as { beside: { told: object; obeys: boolean } };
+    beside.obeys = false;
+    Object.assign(beside.told, { shows: "wall-songs", resolume: false });
+  });
+  await expect(wall).toContainText("Na stene je wall-songs, lebo Resolume je vypnutý.");
+  await expect(resolume).toHaveText("Resolumevypnutý");
+  await ours.click();
+  await expect(wall).toContainText("Resolume je vypnutý, ťuknutím sa spustí.");
+  expect(existsSync(join(idle.root, "started"))).toBe(false);
+  await resolume.click();
+  await expect(wall).toContainText("Resolume sa spúšťa");
+  await expect(resolume).toHaveText("Resolumespúšťa sa");
+  await expect(() => expect(existsSync(join(idle.root, "started"))).toBe(true)).toPass();
+  await beside.evaluate(() => {
+    const { beside } = window as unknown as { beside: { told: object } };
+    Object.assign(beside.told, { shows: "resolume", resolume: true });
+  });
+  await expect(wall).toContainText("Čo robíš tu");
+  await expect(resolume).toHaveText("Resolumevysiela");
 
   // Resolume still has the names of the wall.
   await beside.evaluate(() => {

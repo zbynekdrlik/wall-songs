@@ -12,7 +12,7 @@ pub use live::{ChosenBy, Line, Live, Place, Source, Tap};
 pub use rig_service::PowerState;
 use serde::{Deserialize, Serialize};
 pub use troubles::{Health, Trouble};
-pub use wall::{Show, Wall};
+pub use wall::{Show, Start, Wall};
 pub use wstack_https::Https;
 
 /// The port of the service unless its configuration says otherwise.

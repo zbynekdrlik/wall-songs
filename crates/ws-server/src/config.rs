@@ -227,6 +227,12 @@ impl Config {
         Some(wall.names(self.ndi.name.clone(), behind, self.ndi.runtime.clone()))
     }
 
+    /// What opens Resolume, and what it is told; nothing when somebody has to do it by hand.
+    pub fn start_of_resolume(&self) -> Vec<String> {
+        let wall = self.wall.as_ref();
+        wall.map(|wall| wall.start.clone()).unwrap_or_default()
+    }
+
     /// The text of the file and what it says, with its paths as they stand there.
     pub fn written(root: &Path) -> Result<(String, Config), String> {
         let path = root.join(Config::FILE);
@@ -351,6 +357,10 @@ fn check_wall(wall: &Sources, ours: [&String; 2]) -> Result<(), String> {
             return Err(format!("wall.{key}: another source has the name {name:?}"));
         }
     }
+    let program = wall.start.first();
+    if program.is_some_and(|name| name.trim().is_empty()) {
+        return Err("wall.start: the program has no name".into());
+    }
     Ok(())
 }
 
@@ -457,6 +467,10 @@ mod tests {
                 "wall.resolume_texts: another source",
             ),
             (
+                "[wall]\nstart = [\" \", \"x\"]",
+                "wall.start: the program has no name",
+            ),
+            (
                 "[wall]\nresolume_background = \"BG\"",
                 "wall.resolume_background: another source",
             ),
@@ -559,6 +573,16 @@ mod tests {
         assert_eq!(ours("[wall]").unwrap(), ["TXT", "Arena - Resolume BG"]);
         let both = "[wall]\n[ndi]\nname = \"A\"\n[backgrounds]\nname = \"B\"\nfolders = [\"x\"]";
         assert_eq!(ours(both).unwrap(), ["A", "B"]);
+    }
+
+    #[test]
+    fn what_opens_resolume_stands_beside_its_names() {
+        let start = |text: &str| parse(text).unwrap().start_of_resolume();
+        let nobody: [&str; 0] = [];
+        assert_eq!(start(""), nobody);
+        assert_eq!(start("[wall]"), nobody);
+        let start = start("[wall]\nstart = [\"explorer.exe\", 'C:\\Resolume songs.lnk']");
+        assert_eq!(start, ["explorer.exe", "C:\\Resolume songs.lnk"]);
     }
 
     #[test]

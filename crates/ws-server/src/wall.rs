@@ -1,6 +1,7 @@
 //! Which program the wall shows, Resolume or wall-songs (zbynekdrlik/wall-songs#23). Here is what
 //! somebody chose, and whether wall-songs is fit for it; `wall-songs-switch` beside the service
-//! does it. When this program ends, the wall has Resolume.
+//! does it. When this program ends, the wall has Resolume, if that runs. It is off most of the
+//! time, and whoever chooses it starts it (zbynekdrlik/wall-songs#68).
 
 use crate::board::Board;
 use crate::switch::Refused;
@@ -17,13 +18,15 @@ use std::convert::Infallible;
 use std::io::ErrorKind;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::task::spawn_blocking;
 use tokio::time::{interval, timeout};
 use tracing::{info, warn};
-use ws_api::Show;
+use ws_api::{Show, Start};
 use ws_wire::file::replace;
 use ws_wire::wall::{EVERY, Names, Order, PATH, SILENCE, Told};
 
@@ -34,6 +37,9 @@ const STEADY: Duration = Duration::from_secs(10);
 const LOOK: Duration = Duration::from_millis(100);
 /// The picture waits at most so long for the wall to leave it.
 const LEAVE: Duration = Duration::from_millis(500);
+/// Resolume needs up to half a minute until it sends. A second tap in this time starts no second
+/// one.
+const START: Duration = Duration::from_secs(60);
 
 const FILE: &str = "wall.json";
 
@@ -69,6 +75,9 @@ struct State {
     order: Show,
     /// What it said last; `None` while it is not there.
     told: Option<Told>,
+    /// The program that opens Resolume, and when it did so last.
+    start: Vec<String>,
+    started: Option<Instant>,
 }
 
 impl State {
@@ -80,13 +89,38 @@ impl State {
         };
     }
 
-    fn page(&self) -> Option<ws_api::Wall> {
+    fn resolume_is_off(&self) -> bool {
+        self.told
+            .as_ref()
+            .is_some_and(|told| told.resolume == Some(false))
+    }
+
+    /// How a Resolume that is off begins.
+    fn start(&self, now: Instant) -> Start {
+        let is_new = |at| now.saturating_duration_since(at) < START;
+        match self.start.is_empty() {
+            true => Start::ByHand,
+            false if self.started.is_some_and(is_new) => Start::Now,
+            false => Start::ByTap,
+        }
+    }
+
+    /// The wall does not have what somebody chose. The switch goes to nobody who sends nothing.
+    fn waits(&self) -> bool {
+        match self.wish {
+            Show::Resolume => self.resolume_is_off(),
+            Show::WallSongs => self.order != self.wish && !self.resolume_is_off(),
+        }
+    }
+
+    fn page(&self, now: Instant) -> Option<ws_api::Wall> {
         let told = self.told.clone().unwrap_or_default();
         self.names.as_ref().map(|_| ws_api::Wall {
             wish: self.wish,
-            waits: self.wish != self.order,
+            waits: self.waits() && told.shows != Some(self.wish),
             shows: told.shows,
             resolume: told.resolume,
+            start: self.start(now),
             ours: Some(self.since.is_some()),
             direct: told.direct,
             receivers: told.receivers,
@@ -114,12 +148,33 @@ impl Wall {
         }
         let (show, names) = (state.order, state.names.clone());
         set(&self.order, Order { show, names });
-        set(&self.page, state.page());
+        set(&self.page, state.page(now));
     }
 
-    /// The sources that the configuration has for the wall.
-    pub fn sources(&self, names: Option<Names>) {
-        self.change(Instant::now(), |state| state.names = names);
+    /// The sources that the configuration has for the wall, and what opens Resolume.
+    pub fn sources(&self, names: Option<Names>, start: Vec<String>) {
+        self.change(Instant::now(), |state| {
+            state.names = names;
+            state.start = start;
+        });
+    }
+
+    /// What has to be run now so that the wall can get what somebody chose.
+    fn begins(&self, now: Instant) -> Option<Vec<String>> {
+        let mut program = None;
+        self.change(now, |state| {
+            let is_wanted = state.wish == Show::Resolume && state.resolume_is_off();
+            if is_wanted && state.start(now) == Start::ByTap {
+                state.started = Some(now);
+                program = Some(state.start.clone());
+            }
+        });
+        program
+    }
+
+    /// It did not work, so the next tap may try it again.
+    fn did_not_begin(&self) {
+        self.change(Instant::now(), |state| state.started = None);
     }
 
     fn wished(&self) -> Wish {
@@ -150,9 +205,11 @@ impl Wall {
     pub async fn leave(&self) {
         self.look(false, Instant::now());
         let mut page = self.page();
+        // Without Resolume it stays, and keeps the last picture until ours come again.
         let ours = |wall: &Option<ws_api::Wall>| {
-            let shows = wall.as_ref().and_then(|wall| wall.shows);
-            shows == Some(Show::WallSongs)
+            let is_ours = |wall: &ws_api::Wall| wall.shows == Some(Show::WallSongs);
+            wall.as_ref()
+                .is_some_and(|wall| is_ours(wall) && wall.resolume != Some(false))
         };
         let left = timeout(LEAVE, page.wait_for(|wall| !ours(wall))).await;
         if left.is_err() {
@@ -231,8 +288,33 @@ async fn choose(
     let kept = spawn_blocking(write).await;
     let kept = kept.map_err(|e| e.to_string()).flatten();
     kept.map_err(|e| Refused::Failed(format!("the wall follows, but not after a restart: {e}")))?;
+    if let Some(program) = wall.begins(Instant::now()) {
+        run(&program).map_err(|e| {
+            wall.did_not_begin();
+            Refused::Failed(format!("Resolume does not start: {e}"))
+        })?;
+    }
     let wall = wall.page().borrow().clone();
     Ok((StatusCode::ACCEPTED, Json(wall)).into_response())
+}
+
+/// Runs what opens Resolume. It goes on by itself, and nobody waits for it.
+fn run(program: &[String]) -> Result<(), String> {
+    let (name, told) = program.split_first().ok_or("no program")?;
+    let mut command = Command::new(name);
+    command.args(told).stdin(Stdio::null());
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = command.spawn().map_err(|e| {
+        warn!(error = %e, ?program, "Resolume does not start");
+        format!("{name}: {e}")
+    })?;
+    info!(?program, "Resolume starts, somebody chose it");
+    tokio::spawn(async move {
+        // The explorer of Windows ends with 1 also when everything is well.
+        let end = child.wait().await.map(|status| status.to_string());
+        info!(?end, "the program that starts Resolume has ended");
+    });
+    Ok(())
 }
 
 fn is_here(from: &SocketAddr) -> bool {

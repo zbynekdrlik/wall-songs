@@ -17,6 +17,14 @@ fn told(shows: Show) -> Option<Told> {
     })
 }
 
+/// The wall has wall-songs, and Resolume is off.
+fn alone() -> Option<Told> {
+    Some(Told {
+        resolume: Some(false),
+        ..told(Show::WallSongs).unwrap()
+    })
+}
+
 fn names(texts: &str) -> Option<Names> {
     Some(ws_wire::wall::Sources::default().names(texts.into(), None, None))
 }
@@ -61,7 +69,7 @@ fn the_page_knows_what_is_wished_for_and_what_is_shown() {
     };
     wall.wish(wish, start);
     assert!(!page.has_changed().unwrap(), "there are no sources");
-    wall.sources(names("TXT"));
+    wall.sources(names("TXT"), Vec::new());
     assert!(page.has_changed().unwrap());
     let now = |page: &mut watch::Receiver<Option<ws_api::Wall>>| {
         page.borrow_and_update().clone().unwrap()
@@ -99,6 +107,69 @@ fn the_page_knows_what_is_wished_for_and_what_is_shown() {
 }
 
 #[test]
+fn whoever_waits_for_a_program_that_is_off_is_told_so() {
+    let wall = Wall::default();
+    let start = Instant::now();
+    wall.sources(names("TXT"), Vec::new());
+    let waits = |show, told| {
+        wall.wish(Wish { show }, start);
+        wall.told(told);
+        wall.page().borrow().as_ref().unwrap().waits
+    };
+    let (resolume, ours) = (Show::Resolume, Show::WallSongs);
+    // The streams of wall-songs begin just now, and nobody else has the wall.
+    assert!(!waits(ours, alone()));
+    assert!(waits(ours, told(resolume)));
+    assert!(waits(ours, None));
+    assert!(waits(resolume, alone()));
+    assert!(!waits(resolume, told(resolume)));
+    assert!(!waits(resolume, told(ours)), "it is on its way");
+    // Resolume has just gone, or hangs: the switch takes the wall away from it now.
+    let hangs = Some(Told {
+        resolume: Some(false),
+        ..told(resolume).unwrap()
+    });
+    assert!(!waits(resolume, hangs.clone()));
+    assert!(!waits(ours, hangs));
+}
+
+#[test]
+fn a_resolume_that_is_off_is_started_once_by_whoever_wants_it() {
+    let wall = Wall::default();
+    let start = Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    let program = vec!["arena".to_string(), "x".to_string()];
+    let wish = |show| wall.wish(Wish { show }, start);
+    let how = |now| {
+        wall.look(true, now);
+        wall.page().borrow().as_ref().unwrap().start
+    };
+    wall.told(alone());
+    wall.sources(names("TXT"), Vec::new());
+    assert_eq!(wall.begins(at(0)), None, "nobody knows how");
+    assert_eq!(how(at(0)), Start::ByHand);
+    wall.sources(names("TXT"), program.clone());
+    assert_eq!(how(at(0)), Start::ByTap);
+    wish(Show::WallSongs);
+    assert_eq!(wall.begins(at(0)), None, "nobody wants it");
+    wish(Show::Resolume);
+    for told in [None, told(Show::Resolume), told(Show::WallSongs)] {
+        wall.told(told);
+        assert_eq!(wall.begins(at(0)), None, "it runs, or nobody can say");
+    }
+    wall.told(alone());
+    assert_eq!(wall.begins(at(0)), Some(program.clone()));
+    for seconds in [0, 59] {
+        assert_eq!(how(at(seconds)), Start::Now);
+        assert_eq!(wall.begins(at(seconds)), None, "it needs its time");
+    }
+    assert_eq!(how(at(60)), Start::ByTap);
+    assert_eq!(wall.begins(at(60)), Some(program.clone()));
+    wall.did_not_begin();
+    assert_eq!(wall.begins(at(61)), Some(program));
+}
+
+#[test]
 fn the_wish_lasts_in_a_file() {
     let root = Folder::new("wall-wish");
     assert_eq!(left(&root.0), Ok(Wish::default()));
@@ -122,7 +193,7 @@ fn the_wish_lasts_in_a_file() {
 #[tokio::test(start_paused = true)]
 async fn the_streams_end_after_the_wall_has_left_them() {
     let wall = Arc::new(Wall::default());
-    wall.sources(names("TXT"));
+    wall.sources(names("TXT"), Vec::new());
     let start = Instant::now();
     let show = Show::WallSongs;
     wall.wish(Wish { show }, start);
@@ -151,10 +222,12 @@ async fn the_streams_end_after_the_wall_has_left_them() {
     wall.told(told(show));
     wall.leave().await;
     assert!(before.elapsed() >= LEAVE + LEAVE / 2);
-    wall.told(None);
-    let before = tokio::time::Instant::now();
-    wall.leave().await;
-    assert_eq!(before.elapsed(), Duration::ZERO);
+    for nowhere_to_go in [None, alone()] {
+        wall.told(nowhere_to_go);
+        let before = tokio::time::Instant::now();
+        wall.leave().await;
+        assert_eq!(before.elapsed(), Duration::ZERO);
+    }
 }
 
 /// The part of the service that switches the wall, without an engine.
@@ -263,7 +336,7 @@ async fn a_tap_goes_to_the_switch_and_what_it_shows_comes_back() {
     assert!(code == 400 && why.contains("[wall]"), "{code} {why}");
     assert_eq!(left(&site.root.0), Ok(Wish::default()), "nothing is kept");
 
-    site.board.wall.sources(names("TXT"));
+    site.board.wall.sources(names("TXT"), Vec::new());
     let long_ago = Instant::now() - STEADY;
     site.board.wall.look(true, long_ago);
     let mut switch = site.switch().await;
@@ -316,7 +389,7 @@ async fn a_tap_goes_to_the_switch_and_what_it_shows_comes_back() {
 #[tokio::test]
 async fn a_switch_that_is_silent_is_none() {
     let site = Site::new("wall-silent").await;
-    site.board.wall.sources(names("TXT"));
+    site.board.wall.sources(names("TXT"), Vec::new());
     let mut switch = site.switch().await;
     says(&mut switch, told(Show::Resolume)).await;
     until(|| site.wall().shows.is_some()).await;
@@ -333,7 +406,7 @@ async fn a_switch_that_is_silent_is_none() {
 #[tokio::test]
 async fn neither_a_foreign_page_nor_another_computer_switches_the_wall() {
     let site = Site::new("wall-foreign").await;
-    site.board.wall.sources(names("TXT"));
+    site.board.wall.sources(names("TXT"), Vec::new());
     let ours = json!({ "show": "wall-songs" });
     let from = "Origin: https://elsewhere.example.org\r\n";
     assert_eq!(site.choose(&ours, from).await.0, 403);
@@ -362,14 +435,14 @@ async fn neither_a_foreign_page_nor_another_computer_switches_the_wall() {
     }
     assert_eq!(near.ask("POST /api/wall/leave", &ours, "").await.0, 204);
     // Whoever holds the tablet is on another computer.
-    far.board.wall.sources(names("TXT"));
+    far.board.wall.sources(names("TXT"), Vec::new());
     assert_eq!(far.choose(&ours, "").await.0, 202);
 }
 
 #[tokio::test]
 async fn the_wall_follows_a_tap_that_cannot_be_written_down() {
     let site = Site::new("wall-full").await;
-    site.board.wall.sources(names("TXT"));
+    site.board.wall.sources(names("TXT"), Vec::new());
     site.board.wall.look(true, Instant::now() - STEADY);
     let ours = json!({ "show": "wall-songs" });
     assert_eq!(site.choose(&ours, "").await.0, 202);
@@ -384,10 +457,51 @@ async fn the_wall_follows_a_tap_that_cannot_be_written_down() {
     assert_eq!(site.board.wall.order.borrow().show, Show::Resolume);
 }
 
+/// A program that writes a line into this file.
+fn writes(file: &Path) -> Vec<String> {
+    let line = format!("echo x>>{}", file.display());
+    let shell = match cfg!(windows) {
+        true => ["cmd", "/C"],
+        false => ["sh", "-c"],
+    };
+    [shell[0], shell[1], &line].map(Into::into).into()
+}
+
+#[tokio::test]
+async fn a_tap_on_resolume_starts_it_when_it_is_off() {
+    let site = Site::new("wall-start").await;
+    let ran = site.root.0.join("ran");
+    let runs = || std::fs::read_to_string(&ran).map_or(0, |text| text.lines().count());
+    let nothing = vec!["wall-songs-no-such-program".to_string()];
+    site.board.wall.sources(names("TXT"), nothing);
+    site.board.wall.told(alone());
+    let tap = async |show: &str| site.choose(&json!({ "show": show }), "").await;
+    // It cannot be started: that is told, and the wish is kept all the same.
+    let (code, why) = tap("resolume").await;
+    assert!(
+        code == 500 && why.contains("does not start"),
+        "{code} {why}"
+    );
+    let show = Show::Resolume;
+    assert_eq!(left(&site.root.0), Ok(Wish { show }));
+
+    site.board.wall.sources(names("TXT"), writes(&ran));
+    assert_eq!(tap("wall-songs").await.0, 202);
+    let (code, answer) = tap("resolume").await;
+    let answer: ws_api::Wall = serde_json::from_str(&answer).unwrap();
+    assert_eq!((code, answer.start, answer.waits), (202, Start::Now, true));
+    until(|| runs() == 1).await;
+    for show in ["resolume", "wall-songs", "resolume"] {
+        assert_eq!(tap(show).await.0, 202);
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(runs(), 1, "it is on its way");
+}
+
 #[tokio::test]
 async fn of_many_taps_at_once_the_last_one_lasts() {
     let site = Site::new("wall-many").await;
-    site.board.wall.sources(names("TXT"));
+    site.board.wall.sources(names("TXT"), Vec::new());
     let taps = (0..20).map(|i| {
         let show = if i % 2 == 0 { "wall-songs" } else { "resolume" };
         let site = &site;
@@ -403,7 +517,7 @@ async fn of_many_taps_at_once_the_last_one_lasts() {
 #[tokio::test]
 async fn a_tap_of_somebody_who_went_away_does_not_spoil_the_next_one() {
     let site = Site::new("wall-away").await;
-    site.board.wall.sources(names("TXT"));
+    site.board.wall.sources(names("TXT"), Vec::new());
     // A pipe in the place of the new file: nothing is written as long as nobody reads.
     let slow = site.root.0.join("wall.json.new");
     let pipe = std::process::Command::new("mkfifo").arg(&slow).status();
@@ -434,7 +548,7 @@ async fn the_wish_of_before_the_start_counts_and_the_streams_are_watched() {
     )
     .unwrap();
     let board = Board::default();
-    board.wall.sources(names("TXT"));
+    board.wall.sources(names("TXT"), Vec::new());
     let since = || board.wall.state.lock().unwrap().since;
     let watch = async {
         until(|| board.status().wall.unwrap().wish == Show::WallSongs).await;

@@ -112,9 +112,11 @@ impl Sources {
             Some(Show::Resolume) => "na stene je Resolume, ",
             None => "",
         };
-        let waits = match wall.shows {
-            Some(Show::WallSongs) => "čaká ako záloha",
-            _ => "ide na stenu",
+        // Off is somebody's wish as long as the wall does not need it.
+        let (waits, state) = match wall.shows {
+            Some(Show::WallSongs) if wall.resolume == Some(false) => ("vypnutý", PowerState::Off),
+            Some(Show::WallSongs) => ("čaká ako záloha", PowerState::On),
+            _ => ("ide na stenu", PowerState::On),
         };
         let down = |which: usize, id| {
             Link::new(
@@ -127,6 +129,7 @@ impl Sources {
         };
         let up = |which: usize, id| Link {
             detail: waits.into(),
+            state,
             ..Link::new(
                 id,
                 &names.resolume[which],
@@ -318,11 +321,19 @@ mod tests {
 
     #[test]
     fn a_silent_resolume_is_said_where_it_comes_in() {
-        let links = with_wall(|wall| wall.resolume = Some(false));
+        let links = with_wall(|wall| {
+            wall.resolume = Some(false);
+            wall.shows = Some(Show::Resolume);
+        });
         for id in ["resolume-texts", "resolume-background"] {
             assert_eq!(state(&links, id), (PowerState::On, Health::Warn));
         }
-        // The wall has wall-songs.
+        // Nobody needs it while the wall has wall-songs.
+        let links = with_wall(|wall| wall.resolume = Some(false));
+        for id in ["resolume-texts", "resolume-background"] {
+            assert_eq!(state(&links, id), (PowerState::Off, Health::Ok));
+            assert_eq!(one(&links, id).detail, "vypnutý");
+        }
         assert_eq!(state(&links, "wall-texts"), (PowerState::On, Health::Ok));
 
         let links = with_wall(|wall| wall.shows = Some(Show::Resolume));
