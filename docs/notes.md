@@ -72,7 +72,7 @@ What counts, from the strongest: the choice on the page `/live` for this song, t
 
 ## The page of the operator
 
-`http://<the PC>:8940/live` is made for a tablet. It shows the song, its phrases or slides with the one that is on and the next one, and does this:
+`http://<the PC>:8940/live` is made for a tablet, and from 1500 points on for the whole window of a PC, as all pages are. It shows the song, its phrases or slides with the one that is on and the next one, and does this:
 
 - A tap on a line puts it on the wall. Ableton and Presenter go on from there as they always do.
 - `Animovaný text` or `Presenter` says where the song that is on has its text from, when it has both. The next song starts as it was prepared.
