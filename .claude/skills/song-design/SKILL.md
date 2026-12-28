@@ -23,6 +23,12 @@ The owner and the designer said all of this while they went through the songs of
 - Pure white dazzles in a calm song: `opacity` 0.82 for the words.
 - The words are read easily over the brightest place of the background. If not, make the background darker (`strength`), then the shadow stronger. A light around the letters does not help.
 
+**Lights of the hall**
+- Every background names a colour scene of the lights (`lights`). The owner wants the lights to change in the same second as the background (28.12.2026, #83).
+- Take the scene from the tool `lights` by the colours of the drawn background: `base` nearest to its large dark part, `effect` nearest to the light in it. Not by the colour of the words.
+- All backgrounds of a song have the same scene. A second one only where the background itself changes its colour.
+- When none fits, write the two missing colours on the ticket of the lights (zbynekdrlik/blinderkitten#49) and take the nearest one until it exists.
+
 **Font**
 - Sober and readable from the back of the hall, with all Slovak letters. No handwriting, nothing that looks like a book for children, no thin strokes.
 - The letter I must not look like the number 1.
@@ -44,15 +50,18 @@ The owner and the designer said all of this while they went through the songs of
 ## Way of working
 
 1. Songs and their order: the nearest event in AbleSet (tool `event`). Read the song (`read_song`) and its tempo.
-2. Choose the loop first (`loops`, `show_loops`), draw it, take the palette from it, then font, size and motions.
+2. Choose the loop first (`loops`, `show_loops`), draw it, take the palette and the scene of the lights from it, then font, size and motions.
 3. Draw every phrase and look at the sheet yourself:
    `python3 .claude/skills/song-design/song.py sheet <address> <draft.toml> <picture.png> [second] [background]`
 4. `python3 .claude/skills/song-design/song.py check <address> <draft.toml>` must find nothing. What stays on purpose is named to the owner with its reason.
-5. Draw the first second of an arrival as well (`sheet` with 0.05, 0.15, 0.3): nothing may be cut.
-6. Time the texts by the singing (owner, 26.12.2026), not by the notes: they come up to a second too early or too late. The song has to be played once while wall-songs records, with the singing; or ask fohmixer for the vocal tracks of the band, one singer is enough, and lay them beside the notes with
+5. Once the song was played whole, no slide of Presenter may be without its text on the wall:
+   `python3 .claude/skills/song-design/song.py slides <draft.toml> <notes.txt>`. The notes of the day are in `logs/` on the songs PC; they hold the texts of the band, so they stay in the scratchpad. Ableton starts some words of a song by the layers for decoration (channel 15), which wall-songs does not read: such a song gets its texts from its own course.
+6. Draw the first second of an arrival as well (`sheet` with 0.05, 0.15, 0.3): nothing may be cut.
+7. Time the texts by the singing (owner, 26.12.2026), not by the notes: they come up to a second too early or too late. The song has to be played once while wall-songs records, with the singing; or ask fohmixer for the vocal tracks of the band, one singer is enough, and lay them beside the notes with
    `python3 scripts/voice.py <address> <song> <first beat> <folder> <voice.flac> ...`
+   Check the first beat before you trust it, a table of places was wrong once (28.12.2026): the first words come 0.4 to 0.9 s after the notes of Ableton (or the slides) in every song so far, and a voice that begins after a silence begins on the beat or half of it. A song that is far from that has a wrong first beat.
    The file goes into `recordings` on the PC, then `Časovať texty podľa spevu` on the side `Priebeh`, look at the yellow texts, save. After that take the file away again, so that the page plays the whole band. The voices alone are heard better than with the band around them.
    No yellow text is left to the owner. Where two sing at once, hear it again from one singer's track alone: `wall-songs words` with that text and its neighbours answers for that place ([by hand](../../../docs/words.md#by-hand)). For a text that comes again and again with other last words ask it at each repetition; the one it is surest of is right.
-7. Save with `write_song`, then do steps 3 and 4 for **every** song of the event, not only for the one that was changed. A remark about one song is checked in all the others at once.
+8. Save with `write_song`, then do steps 3 and 4 for **every** song of the event, not only for the one that was changed. A remark about one song is checked in all the others at once.
 
 The text of a song never goes into the repository, into a ticket or into a test: drafts and pictures stay in the scratchpad.

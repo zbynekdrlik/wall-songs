@@ -185,6 +185,20 @@
         }
       }
     },
+    "lights": {
+      "title": "Svetlá",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Adresa",
+          "description": "http://127.0.0.1:port služby s farebnými scénami. Bez adresy skladby svetlá nemenia.",
+          "type": ["string", "null"],
+          "pattern": "^http://",
+          "default": null
+        }
+      }
+    },
     "presenter": {
       "title": "Presenter",
       "type": "object",

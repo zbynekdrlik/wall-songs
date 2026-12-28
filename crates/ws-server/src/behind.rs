@@ -102,6 +102,25 @@ impl Asked {
         }
     }
 
+    /// Which one is asked for, whether the song has it or not.
+    pub fn on(&self) -> Option<Behind> {
+        self.on
+    }
+
+    pub fn is_calm(&self) -> bool {
+        self.calm.is_some()
+    }
+
+    /// How long it takes the place of the one before.
+    pub fn fade(&self) -> Duration {
+        self.fade
+    }
+
+    /// The colour scene of the lights that goes with it.
+    pub fn scene(&self) -> Option<&str> {
+        self.background()?.lights.as_deref()
+    }
+
     /// The background that is asked for, if the song has it.
     fn background(&self) -> Option<&Background> {
         let on = self.on?;
@@ -583,6 +602,7 @@ mod tests {
     use super::*;
     use crate::library::{InFile, Key};
     use crate::testing::{Folder, soon};
+    use std::fs::File;
     use ws_engine::Still;
     use ws_loops::Kind;
     use ws_loops::write::{self, alike, plain};
@@ -620,6 +640,7 @@ mod tests {
         Background {
             number,
             loops: files.iter().map(one).collect(),
+            lights: None,
         }
     }
 
@@ -933,14 +954,17 @@ mod tests {
         let red = hall.asked(1);
         hall.settle(&red);
         assert_eq!(hall.stage.missed(), 0);
-        // A jump over more than what is read ahead.
-        let mut jump = || {
-            let (stage, known) = (&mut hall.stage, Some(&hall.known));
-            stage.go_on(&red, Duration::from_secs(9), known, &hall.mixer);
-            stage.missed()
-        };
-        // Who reads can be quick enough for one of them, and then nothing is missed.
-        assert!((0..100).any(|_| jump() > 0));
+        // From now on nothing can be read, however quick this computer is.
+        let file = File::options()
+            .write(true)
+            .open(hall.folder.0.join("red.mov"));
+        file.unwrap().set_len(0).unwrap();
+        for jump in 1..=2 {
+            // Over more than what is read ahead.
+            let (time, known) = (Duration::from_secs(9), Some(&hall.known));
+            hall.stage.go_on(&red, time, known, &hall.mixer);
+            assert_eq!(hall.stage.missed(), jump);
+        }
     }
 
     #[test]

@@ -207,7 +207,11 @@ fn one_draft_goes_with_the_song_and_keeps_one_design() {
             }],
         ),
     ];
-    let expected = expected.map(|(number, loops)| Background { number, loops });
+    let expected = expected.map(|(number, loops)| Background {
+        number,
+        loops,
+        lights: None,
+    });
     assert_eq!(made.backgrounds, expected);
     // The band falls silent in the last passage, but not at once.
     assert_eq!(made.steps, [(0.0, 1), (8.0, 3), (24.0, 2), (28.0, 0)]);

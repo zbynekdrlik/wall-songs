@@ -138,6 +138,7 @@ async fn a_draft_is_made_of_what_is_there() {
     whole.backgrounds = Some(vec![Background {
         number: 2,
         loops: lights(&ideas[0]).to_vec(),
+        lights: None,
     }]);
     let library = shared.bench.open().unwrap().1;
     let saved = super::super::super::changed(&shared.bench, &library, 900, &whole).unwrap();
@@ -159,6 +160,7 @@ async fn a_background_goes_on_from_what_is_on_the_page() {
     wish.draft.backgrounds = Some(vec![Background {
         number: 2,
         loops: vec![lit(What::Live("aurora".into()), Over::Add, 0.5)],
+        lights: None,
     }]);
     let ideas = ask_for(&shared, wish).await.unwrap();
     assert_eq!(lights(&ideas[0]).len(), 1, "it is another one than there");

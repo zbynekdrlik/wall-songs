@@ -129,6 +129,10 @@ export class Service {
   }
 }
 
+/** The entries of the setlist begin so many beats after each other. */
+const BEGINS = 1_000;
+const TEMPO = 120;
+
 /** A server that answers like the AbleSet and the Presenter of a site. What it says can be changed
  * while it runs. */
 export class Site {
@@ -136,6 +140,8 @@ export class Site {
   setlist: string[] = [];
   /** The passages of a song of the setlist, by its name there: each with its first beat. */
   passages: Record<string, [string, number][]> = {};
+  /** What AbleSet plays: a beat of its line, and when it was there. */
+  private playing?: { beat: number; at: number };
   /** The slides of the presentations in the library of the band, by name. */
   library: Record<string, string[]> = {};
   private readonly server = createServer((question, answer) => {
@@ -155,19 +161,30 @@ export class Site {
     await new Promise((done) => this.server.close(done));
   }
 
+  /** AbleSet plays from this beat of an entry of the setlist on. */
+  play(entry: number, beat: number) {
+    this.playing = { beat: BEGINS * entry + beat, at: Date.now() };
+  }
+
   private answer(path: string) {
     const names = Object.keys(this.library);
     if (path === "/api/setlist") {
-      const entry = (name: string) => {
+      const entry = (name: string, i: number) => {
         const raw = name.replace(/^-/, "");
         const meta = { raw, name: raw.split("{")[0].trim() };
         // The beats of the setlist go on from song to song.
-        const time = 1_000;
+        const time = BEGINS * i;
         const part = ([name, beat]: [string, number]) => ({ meta: { name }, time: time + beat });
         const children = (this.passages[name] ?? []).map(part);
         return { meta, internalMeta: { skipped: name.startsWith("-") }, time, children };
       };
       return { songs: this.setlist.map(entry) };
+    }
+    if (path === "/api/global/status") {
+      const { beat, at } = this.playing ?? { beat: 0, at: 0 };
+      const isPlaying = this.playing !== undefined;
+      const songTime = isPlaying ? beat + ((Date.now() - at) / 60_000) * TEMPO : beat;
+      return { songTime, tempo: TEMPO, isPlaying };
     }
     if (path === "/libraries/summary") {
       const presentations = names.map((name, i) => ({ id: `p${i}`, name }));
@@ -178,5 +195,55 @@ export class Site {
     const slide = (value: string, i: number) => ({ id: `s${i}`, content: { main: { value } } });
     const slides = this.library[name].map(slide);
     return { libraryName: "TEST", presentation: { id: path.split("/")[2], name, slides } };
+  }
+}
+
+/** The small service beside BlinderKitten: its colour scenes, and which one is on. */
+export class Desk {
+  readonly scenes = [
+    { id: "scene-01", name: "Modrá", base: [0, 0, 1], effect: [0, 0.9, 1] },
+    { id: "scene-06", name: "Jantárová", base: [1, 0.42, 0], effect: [1, 0.74, 0.48] },
+  ];
+  /** What was asked for, in this order. */
+  readonly begun: { id: string; fade_s: number }[] = [];
+  private on: { id: string | null; name: string | null; by: string } = {
+    id: null,
+    name: null,
+    by: "hand",
+  };
+  private readonly server = createServer((question, answer) => {
+    let body = "";
+    question.on("data", (part) => (body += part));
+    question.on("end", () => {
+      answer.writeHead(200, { "content-type": "application/json" });
+      answer.end(JSON.stringify(this.answer(question.method!, question.url!, body)));
+    });
+  });
+
+  /** Returns the address. */
+  async start(): Promise<string> {
+    await new Promise<void>((done) => this.server.listen(0, "127.0.0.1", done));
+    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  async stop() {
+    this.server.closeAllConnections();
+    await new Promise((done) => this.server.close(done));
+  }
+
+  /** Somebody at the lights chooses this one. */
+  choose(id: string, by = "hand") {
+    this.on = { id, name: this.scenes.find((scene) => scene.id === id)!.name, by };
+  }
+
+  private answer(method: string, path: string, body: string) {
+    if (path === "/api/scenes") return { scenes: this.scenes };
+    if (method === "POST") {
+      const wish = JSON.parse(body);
+      this.begun.push(wish);
+      this.choose(wish.id, "wall-songs");
+      return { taken: true };
+    }
+    return { ...this.on, since: "2026-12-28T18:00:00Z", enabled: true };
   }
 }

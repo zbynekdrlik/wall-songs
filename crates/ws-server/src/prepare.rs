@@ -409,6 +409,7 @@ fn lights(lights: &[Lit]) -> Result<Vec<Light>, Refused> {
     let one = Background {
         number: 1,
         loops: change::lights(lights)?,
+        lights: None,
     };
     match one.problem().filter(|_| !one.loops.is_empty()) {
         Some(why) => Err(why.into()),
@@ -701,6 +702,7 @@ fn backgrounds(song: &Song) -> Vec<api::Background> {
     let all = song.background.iter().map(|one| api::Background {
         number: one.number,
         loops: one.loops.iter().map(lit).collect(),
+        lights: one.lights.clone(),
     });
     all.collect()
 }

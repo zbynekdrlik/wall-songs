@@ -123,7 +123,8 @@ pub fn under_our_names(web: Router, public: Option<String>) -> Router {
     }))
 }
 
-/// What a WebSocket tells is for our own pages and for programs, and so is the switch of the wall. A
+/// What a WebSocket tells is for our own pages and for programs, and so are the switches of the wall
+/// and of the lights. A
 /// browser would let any page that somebody in the hall has open read it, and only says in `Origin`
 /// where that page is from.
 pub async fn only_our_pages(request: Request, next: Next) -> Response {
@@ -221,15 +222,17 @@ async fn tap(State(shared): State<Shared>, Json(tap): Json<Tap>) -> Response {
     }
 }
 
-/// The same as `GET /api/status`, every second and when something changes on the wall: whoever
+/// The same as `GET /api/status`, every second and when something changes on the wall or in the lights: whoever
 /// tapped wants to see it at once.
 async fn push(mut socket: WebSocket, shared: Shared) {
     let mut tick = tokio::time::interval(EVERY);
     let mut wall = shared.board.wall.page();
+    let mut lights = shared.board.lights.page();
     loop {
         tokio::select! {
             _ = tick.tick() => {}
             changed = wall.changed() => if changed.is_err() { return },
+            changed = lights.changed() => if changed.is_err() { return },
             // A page says nothing, but its goodbye and its pings arrive here.
             message = socket.recv() => match message {
                 Some(Ok(_)) => continue,

@@ -11,7 +11,7 @@
 | `health` | the weight of the worst trouble, `ok` without one |
 | `problems` | every trouble in one Slovak sentence, the worst first |
 
-The same comes every second over the websocket `/api/ws`, and at once when something changes on the wall. All other keys are its own state (`engine`, `output`, `backgrounds`, `midi`, `sound`, `presenter`, `songs`, `event`, `https` for the page under its public name, [`https.md`](https.md), and `wall` for what the wall shows, [`wall.md`](wall.md)). How the settings are read and changed is in [`settings.md`](settings.md).
+The same comes every second over the websocket `/api/ws`, and at once when something changes on the wall or in the lights. All other keys are its own state (`engine`, `output`, `backgrounds`, `midi`, `sound`, `presenter`, `songs`, `event`, `https` for the page under its public name, [`https.md`](https.md), `wall` for what the wall shows, [`wall.md`](wall.md), and `lights` for the colour scene of the lights, [`songs.md`](songs.md#the-lights-of-the-hall)). How the settings are read and changed is in [`settings.md`](settings.md).
 
 ## Troubles
 
@@ -31,6 +31,7 @@ While it is off, there is none: somebody wanted that.
 | `warn` | a song of the nearest event would have no text |
 | `warn` | the sound that drives the motions cannot come ([`sound.md`](sound.md)) |
 | `warn` | somebody wants the real sound of the songs recorded, and it is not |
+| `warn` | the songs should change the colours of the lights, and their service does not answer (BlinderKitten closed is no trouble, `lights.closed` says it) |
 
 What a receiver of the stream loses on its side is not known here; NDI tells it only to the receiver.
 

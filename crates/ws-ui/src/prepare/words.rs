@@ -242,6 +242,12 @@ pub fn lights(count: usize) -> String {
     format!("{count} {name}")
 }
 
+/// A colour of the lights, of red, green and blue from 0 to 1, as the page writes it.
+pub fn colour_of_light(colour: [f32; 3]) -> String {
+    let [red, green, blue] = colour.map(|part| (part.clamp(0.0, 1.0) * 255.0).round());
+    format!("rgb({red} {green} {blue})")
+}
+
 /// When a motion works, in a word.
 pub fn kind(kind: Option<Kind>) -> &'static str {
     match kind {
@@ -287,6 +293,12 @@ mod tests {
         let unknown = sung(false);
         assert!(unknown.contains("ide slovo každú pol dobu"), "{unknown}");
         assert!(unknown.contains("„Časovať texty podľa spevu“"), "{unknown}");
+    }
+
+    #[test]
+    fn a_colour_of_the_lights_is_one_of_the_page() {
+        assert_eq!(colour_of_light([1.0, 0.42, 0.0]), "rgb(255 107 0)");
+        assert_eq!(colour_of_light([-0.5, 2.0, 0.5]), "rgb(0 255 128)");
     }
 
     #[test]

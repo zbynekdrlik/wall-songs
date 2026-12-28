@@ -29,6 +29,7 @@ pub mod hall;
 pub mod hearing;
 pub mod input;
 pub mod library;
+pub mod lights;
 pub mod link;
 pub mod live;
 pub mod map;

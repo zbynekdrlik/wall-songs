@@ -5,6 +5,7 @@
 #[cfg(target_arch = "wasm32")]
 mod browser;
 pub mod event;
+pub mod lights;
 pub mod live;
 pub mod prepare;
 pub mod preview;
@@ -13,6 +14,7 @@ pub mod wall;
 
 use event::EventPart;
 use leptos::prelude::*;
+use lights::TheLights;
 use wall::OnTheWall;
 use ws_api::{Health, Show, Status, Trouble};
 
@@ -65,13 +67,15 @@ fn beside_the_headline(status: &Status) -> Vec<String> {
 }
 
 /// The whole page. `status` is `None` while the service does not answer. `on` turns wall-songs on
-/// and tells about it in `asked`; `show` chooses what is on the wall.
+/// and tells about it in `asked`; `show` chooses what is on the wall, and `follow` whether the
+/// songs change the lights.
 #[component]
 pub fn Page(
     #[prop(into)] status: Signal<Option<Status>>,
     asked: RwSignal<Asked>,
     on: Callback<()>,
     show: Callback<Show>,
+    follow: Callback<bool>,
 ) -> impl IntoView {
     let version = move || {
         status.with(|status| match status {
@@ -112,7 +116,10 @@ pub fn Page(
             {errors}
             {turn_on}
         </section>
-        <OnTheWall status=status show=show/>
+        <div class="controls">
+            <OnTheWall status=status show=show/>
+            <TheLights status=status follow=follow/>
+        </div>
         {event}
         <dl data-testid="rows">{table}</dl>
         <footer>

@@ -28,6 +28,7 @@ use web_sys::{
     AbortController, AbortSignal, Blob, CanvasRenderingContext2d, Headers, HtmlCanvasElement,
     ImageBitmap, RequestInit, Response,
 };
+use ws_api::Scene;
 use ws_api::prepare::ideas::{Ideas, SILENT};
 use ws_api::prepare::takes::{LACK, Lack};
 use ws_api::prepare::{Alone, Begin, ELSEWHERE, Looked, Loops, Question, Song, Spot, Track};
@@ -142,6 +143,7 @@ pub fn song(number: u16) {
         course::play(desk);
         stretch::follow(desk, number);
         gallery(desk);
+        scenes(desk);
         Effect::new(move |_| draw(desk, film));
         view! { <SongPage number=number desk=desk act=act leave=leave/> }
     });
@@ -207,6 +209,26 @@ fn gallery(desk: Desk) {
                 sleep(LOOK).await;
             }
             asking.set_value(false);
+        });
+    });
+}
+
+/// Asks for the colour scenes of the lights whenever somebody comes to the backgrounds: the people
+/// at the lights may have made a new one.
+fn scenes(desk: Desk) {
+    let shows = Memo::new(move |_| desk.side.get() == Side::Backgrounds);
+    Effect::new(move |_| {
+        if !shows.get() {
+            return;
+        }
+        spawn_local(async move {
+            let answer = match ask::<()>("GET", "/api/lights/scenes", None, None).await {
+                Ok(answer) => read::<Vec<Scene>>(answer).await,
+                Err(e) => Err(e),
+            };
+            if let Ok(scenes) = answer {
+                desk.scenes.set(scenes);
+            }
         });
     });
 }

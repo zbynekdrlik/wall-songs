@@ -15,7 +15,7 @@ use std::time::Duration;
 use wasm_bindgen::prelude::Closure;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{MessageEvent, RequestInit, Response, WebSocket};
-use ws_api::{Live, Show, Status, Tap};
+use ws_api::{LightsWish, Live, Show, Status, Tap};
 
 const TRY_AGAIN: Duration = Duration::from_secs(2);
 /// The service speaks every second. A connection that is silent this long is dead even when the
@@ -59,6 +59,8 @@ pub fn start() {
     connect::<Status>(set_status, StoredValue::new(None));
     let show = |show: Show| send("PUT", "/api/wall", serde_json::json!({ "show": show }));
     let show = Callback::new(show);
+    let follow = |on: bool| send("PUT", "/api/lights", LightsWish { on });
+    let follow = Callback::new(follow);
     if path.trim_end_matches('/') == "/live" {
         let (live, set_live) = signal(None);
         connect::<Live>(set_live, StoredValue::new(None));
@@ -66,12 +68,24 @@ pub fn start() {
         let tap = Callback::new(|tap: Tap| send("POST", "/api/live/tap", tap));
         let senses = hall::senses();
         mount_to_body(move || {
-            view! { <LivePage status=status live=live senses=senses now=now tap=tap show=show/> }
+            view! {
+                <LivePage
+                    status=status
+                    live=live
+                    senses=senses
+                    now=now
+                    tap=tap
+                    show=show
+                    follow=follow
+                />
+            }
         });
     } else {
         let asked = RwSignal::new(Asked::default());
         let on = Callback::new(move |()| turn_on(asked));
-        mount_to_body(move || view! { <Page status=status asked=asked on=on show=show/> });
+        mount_to_body(move || {
+            view! { <Page status=status asked=asked on=on show=show follow=follow/> }
+        });
     }
 }
 

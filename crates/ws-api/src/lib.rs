@@ -1,13 +1,16 @@
 //! What wall-songs says about itself: `GET /api/status` and every message of `GET /api/ws`.
 //! The service fills it; the page and the tray read it. What the page `/live` shows and what is
-//! tapped there is in [`live`], which program is on the wall in [`wall`], what is wrong in
-//! [`troubles`], and what the pages for preparation say and hear in [`prepare`].
+//! tapped there is in [`live`], which program is on the wall in [`wall`], what the lights of the
+//! hall do in [`lights`], what is wrong in [`troubles`], and what the pages for preparation say and
+//! hear in [`prepare`].
 
+mod lights;
 mod live;
 pub mod prepare;
 mod troubles;
 mod wall;
 
+pub use lights::{Lights, LightsWish, Scene};
 pub use live::{ChosenBy, Line, Live, Place, Source, Tap};
 pub use rig_service::PowerState;
 use serde::{Deserialize, Serialize};
@@ -44,6 +47,9 @@ pub struct Status {
     /// `None` when the configuration has no sources for the wall.
     #[serde(default)]
     pub wall: Option<Wall>,
+    /// `None` when the configuration has no address of the lights.
+    #[serde(default)]
+    pub lights: Option<Lights>,
 }
 
 impl Status {
@@ -520,6 +526,7 @@ mod tests {
             event: Event::default(),
             https: None,
             wall: None,
+            lights: None,
         }
     }
 

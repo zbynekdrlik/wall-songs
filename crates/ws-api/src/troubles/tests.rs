@@ -1,8 +1,8 @@
 use super::*;
 use crate::SoundState;
 use crate::{
-    Backgrounds, Engine, Event, Link, Midi, Output, PowerState, Presenter, Recording, Show, Sound,
-    Wall,
+    Backgrounds, Engine, Event, Lights, Link, Midi, Output, PowerState, Presenter, Recording, Show,
+    Sound, Wall,
 };
 
 /// Everything as it should be.
@@ -400,6 +400,23 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
         ..Wall::default()
     };
     assert_eq!(on(broken), warn("Prepínač steny nefunguje: no NDI"));
+}
+
+#[test]
+fn lights_that_are_not_there_are_a_trouble_only_while_the_songs_should_change_them() {
+    let after = |on, error: Option<&str>| {
+        after(|s| {
+            s.lights = Some(Lights {
+                on,
+                error: error.map(String::from),
+                ..Lights::default()
+            });
+        })
+    };
+    assert_eq!(after(true, None), []);
+    assert_eq!(after(false, Some("refused")), []);
+    let told = (Health::Warn, "Svetlá neodpovedajú: refused".to_string());
+    assert_eq!(after(true, Some("refused")), [told]);
 }
 
 #[test]

@@ -110,6 +110,7 @@ mod tests {
         let has = [4, 3, 7].map(|number| Background {
             number,
             loops: Vec::new(),
+            lights: None,
         });
         let first = |steps: &[(f64, u16)]| {
             let background = steps.iter().copied().map(Step::from).collect();

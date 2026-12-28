@@ -127,7 +127,7 @@ pub fn told(page: &Page, number: Option<u16>) -> Result<Told, Refused> {
     if !has.is_empty() {
         text += "\nThe backgrounds of the song now:\n";
     }
-    for Background { number, loops } in &has {
+    for Background { number, loops, .. } in &has {
         let loops: Vec<Value> = loops.iter().map(written).collect();
         let _ = writeln!(text, "- {number}: {}", Value::from(loops));
     }
@@ -192,6 +192,8 @@ pub fn made(page: &Page, number: Option<u16>, parts: Value) -> Result<Option<Mad
     let new = Background {
         number,
         loops: loops.clone(),
+        // The person chose it for the song, not for these loops.
+        lights: before.and_then(|place| all[place].lights.clone()),
     };
     match before {
         Some(place) => all[place] = new,

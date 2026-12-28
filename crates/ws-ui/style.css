@@ -105,6 +105,7 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 .on-the-wall .choice .good { color: var(--good); }
 .on-the-wall .choice .bad { color: var(--bad); }
 .on-the-wall .remark { margin: 10px 0 0; }
+.lights .choice { grid-template-columns: 1fr; }
 .lines {
   position: relative;
   max-height: 56vh;
@@ -154,7 +155,7 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 @media (min-width: 1000px) {
   body:has(.sides) { max-width: 1320px; }
   .sides { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
-  .sides > .on-the-wall { grid-column: 1 / -1; }
+  .sides > .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); column-gap: 28px; grid-column: 1 / -1; }
   .sides .types { margin-top: 16px; }
 }
 
@@ -407,6 +408,13 @@ select { width: 100%; min-height: 52px; padding: 6px 12px; border: 1px solid var
 .layer .switches { margin: 4px 0 0; }
 .layer .switches button { min-height: 48px; background: var(--page); font-size: 16px; }
 .lack { margin: 4px 0 0; color: var(--bad); }
+/* The colour scenes of the lights: the ring is the colour that stands out from the stage. */
+.hall-lights h3 { margin: 16px 0 0; font-size: 18px; }
+.hall-lights .remark { margin: 4px 0 0; }
+.scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 0; }
+.scenes button { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; font-size: 16px; text-align: left; }
+.scenes button[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
+.scenes i { flex: 0 0 30px; height: 30px; border: 8px solid; border-radius: 50%; }
 .gallery { margin: 20px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
 .gallery .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .gallery .top h2 { margin: 0; overflow-wrap: anywhere; }
@@ -573,7 +581,7 @@ input[type="color"] {
     grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }
-  .sides > .on-the-wall { grid-area: 1 / 3; align-self: start; }
+  .sides > .controls { display: block; grid-area: 1 / 3; overflow-y: auto; }
   .sides > .types { overflow-y: auto; }
   .leading { display: flex; flex-direction: column; min-height: 0; }
   .leading .lines { flex: 1; max-height: none; min-height: 0; }

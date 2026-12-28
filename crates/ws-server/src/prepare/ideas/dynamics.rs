@@ -106,7 +106,7 @@ pub fn told(page: &Page) -> Result<Told, Refused> {
     let goes = |shade| shade == of || shade == Some(Shade::None);
     text += &loops(all.into_values().filter(|(_, file)| goes(file.shade)));
     text += "\nThe backgrounds of the song now:\n";
-    for Background { number, loops } in &has {
+    for Background { number, loops, .. } in &has {
         let loops: Vec<Value> = loops.iter().map(written).collect();
         let _ = writeln!(text, "- {number}: {}", Value::from(loops));
     }
@@ -227,7 +227,13 @@ pub fn made(page: &Page, parts: Value) -> Result<Option<Made>, Refused> {
                 });
             }
         }
-        all.push(Background { number, loops });
+        // One song, one design: the scene with which it begins now.
+        let lights = has.first().and_then(|first| first.lights.clone());
+        all.push(Background {
+            number,
+            loops,
+            lights,
+        });
     }
     let background = background(page, &strengths, &used);
     // The notes of Ableton can still ask for the others when AbleSet does not answer.
