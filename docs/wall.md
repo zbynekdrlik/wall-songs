@@ -33,7 +33,7 @@ A tap on Resolume while it is off starts it, when `config.toml` says how:
 start = ["explorer.exe", 'C:\ProgramData\wall-songs\Resolume songs.lnk']
 ```
 
-A program and what it is told, one text each. Through `explorer.exe`, because only then Resolume gets the rights and the priority of the desktop (zbynekdrlik/wall-songs#23). wall-songs stays on the wall until Resolume sends, and a second tap within a minute starts no second one. Without the line the page says that somebody has to open it at the computer. After its start Resolume sends empty pictures until the next song begins in Ableton.
+A program and what it is told, one text each. It is changed only in the file, never over the network. Through `explorer.exe`, because only then Resolume gets the rights and the priority of the desktop (zbynekdrlik/wall-songs#23). wall-songs stays on the wall until Resolume sends, and a second tap within a minute starts no second one. Without the line the page says that somebody has to open it at the computer. After its start Resolume sends empty pictures until the next song begins in Ableton.
 
 Nobody closes it but a person: it asks whether to save, and while it runs beside wall-songs the page says that it takes its share of the computer.
 

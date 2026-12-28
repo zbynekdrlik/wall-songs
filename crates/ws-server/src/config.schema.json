@@ -305,6 +305,14 @@
           "type": "string",
           "minLength": 1,
           "default": "Arena - Resolume BG"
+        },
+        "start": {
+          "title": "Ako sa spustí Resolume",
+          "description": "Program a čo sa mu povie, keď niekto na stránke zvolí vypnutý Resolume. Mení sa len v súbore config.toml.",
+          "type": "array",
+          "items": { "type": "string" },
+          "readOnly": true,
+          "default": []
         }
       }
     },
