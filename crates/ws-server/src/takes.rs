@@ -2,9 +2,11 @@
 //! notes of that time ([`starts`]) when each phrase began; together they say how a phrase sounds
 //! at each of its places in the song.
 //!
-//! Only the newest recording in which the song was played counts. When a place cannot be heard, or
-//! what was written then speaks against it, there is a reason ([`Lack`]) and no sound.
+//! Only the newest recording in which the song was played counts, and in which the hall heard the
+//! band ([`music`]). When a place cannot be heard, or what was written then speaks against it, there
+//! is a reason ([`Lack`]) and no sound.
 
+mod music;
 mod passages;
 mod runs;
 mod starts;
@@ -16,6 +18,7 @@ use crate::hearing::Sounds;
 use crate::library::Library;
 use crate::recording::kept;
 use crate::words;
+use music::{Compared, Music};
 pub use passages::Played as Passage;
 use runs::{Run, best, joined, runs, whole};
 use starts::{Heard, Start, starts};
@@ -53,6 +56,7 @@ pub struct Takes {
     wave: Mutex<Option<(SystemTime, SystemTime, Vec<u8>)>>,
     /// The song that somebody looks at from place to place.
     whole: Mutex<Option<Arc<Playback>>>,
+    compared: Compared,
 }
 
 /// A song as it was played once, from its first beat to its last.
@@ -103,8 +107,21 @@ impl Sounding {
 struct Last {
     run: Run,
     tape: Option<Tape>,
+    /// What the hall heard then. With other music only the drums of the recording are of use.
+    music: Music,
     /// Every time that it was played, as far back as anything is known.
     all: Vec<Run>,
+}
+
+impl Last {
+    /// The recording, when the hall heard the band.
+    fn hall(&self) -> Result<&Tape, Lack> {
+        let tape = self.tape.as_ref().ok_or(Lack::Song)?;
+        match self.music {
+            Music::Other => Err(Lack::Foreign),
+            _ => Ok(tape),
+        }
+    }
 }
 
 /// The newest recording in which a song was played.
@@ -159,14 +176,16 @@ impl Takes {
             last: Mutex::default(),
             wave: Mutex::default(),
             whole: Mutex::default(),
+            compared: Compared::default(),
         }
     }
 
     /// How the song was played last, with its sound if there is a recording. It takes a moment:
     /// the whole song is read for the wave.
     pub fn course(&self, song: &Song) -> Option<api::Heard> {
-        let Last { run, tape, all } = self.last(song)?;
-        let wave = tape.map(|tape| self.wave(&run, &tape));
+        let last = self.last(song)?;
+        let wave = last.hall().map(|tape| self.wave(&last.run, tape));
+        let Last { run, all, .. } = last;
         let (course, parts) = joined(&run, &all);
         Some(api::Heard {
             zero: micros(run.zero),
@@ -175,6 +194,7 @@ impl Takes {
             to: run.to,
             course: steps(&course),
             parts,
+            foreign: wave == Err(Lack::Foreign),
             wave: wave.unwrap_or_default(),
         })
     }
@@ -193,10 +213,12 @@ impl Takes {
 
     /// The files of it.
     pub fn sounding(&self, song: &Song, zero: u64) -> Result<Sounding, Lack> {
-        let Last { run, tape, .. } = self.last(song).ok_or(Lack::Song)?;
-        let tape = tape.filter(|_| micros(run.zero) == zero);
-        let tape = tape.ok_or(Lack::Song)?;
-        let [from, to] = [run.from, run.to].map(|beat| seconds_of(&tape, run.moment(beat)));
+        let last = self.last(song).ok_or(Lack::Song)?;
+        let (run, tape) = (&last.run, last.hall()?);
+        if micros(run.zero) != zero {
+            return Err(Lack::Song);
+        }
+        let [from, to] = seconds(run, tape);
         Ok(Sounding {
             cuts: tape.cuts(Side::Hall, from, to),
             from: run.from,
@@ -221,7 +243,7 @@ impl Takes {
         if let Some(known) = known.filter(is_in) {
             return Ok(known.clone());
         }
-        let Last { run, tape, all } = self.last(song).ok_or(Lack::Song)?;
+        let Last { run, tape, all, .. } = self.last(song).ok_or(Lack::Song)?;
         if micros(run.zero) != zero {
             return Err(Lack::Song);
         }
@@ -266,8 +288,8 @@ impl Takes {
         })
     }
 
-    /// The last time that the song was played as a whole, from the newest recording that has it,
-    /// else from the notes alone.
+    /// The last time that the song was played as a whole, from the newest recording that has the
+    /// band with it, else from one with other music in the hall, else from the notes alone.
     fn last(&self, song: &Song) -> Option<Last> {
         let now = SystemTime::now();
         let tapes = tapes(&self.root.join("recordings"));
@@ -282,11 +304,20 @@ impl Takes {
                 .filter_map(|run| run.within(tape.from, tape.to()));
             Some((best(played.collect())?, tape))
         });
-        let (run, tape) = match whole(recorded.collect()) {
-            Some((run, tape)) => (run, Some(tape)),
-            None => (best(all.clone())?, None),
+        let plays = whole(recorded.collect());
+        let found = self
+            .compared
+            .first(plays, |(run, tape)| (tape, seconds(run, tape)));
+        let (run, tape, music) = match found {
+            Some(((run, tape), music)) => (run, Some(tape), music),
+            None => (best(all.clone())?, None, Music::Unknown),
         };
-        Some(Last { run, tape, all })
+        Some(Last {
+            run,
+            tape,
+            music,
+            all,
+        })
     }
 
     fn wave(&self, run: &Run, tape: &Tape) -> Vec<u8> {
@@ -298,7 +329,7 @@ impl Takes {
             return wave.clone();
         }
         let begin = Instant::now();
-        let [from, to] = ends.map(|at| seconds_of(tape, at));
+        let [from, to] = seconds(run, tape);
         let wave = loudness(&tape.cuts(Side::Hall, from, to), WAVE).unwrap_or_else(|why| {
             warn!(why, "a recording has no wave");
             Vec::new()
@@ -319,7 +350,7 @@ impl Takes {
         let mut phrases = Vec::new();
         for (track, named) in [(Track::Main, Named::Main), (Track::Second, Named::Second)] {
             for phrase in song.track(track) {
-                let places = found.as_mut().ok_or(Lack::Song);
+                let places = found.as_mut().map_err(|lack| *lack);
                 let places = places.and_then(|found| found.places(track, phrase));
                 let take = |start: &Start| Take {
                     at: micros(start.at),
@@ -349,7 +380,7 @@ impl Takes {
         at: u64,
         wanted: impl Fn() -> bool,
     ) -> Result<Option<Played>, Lack> {
-        let mut found = self.newest(library, song).ok_or(Lack::Song)?;
+        let mut found = self.newest(library, song)?;
         let mut places = found.places(track, phrase)?.into_iter();
         let start = places.find(|start| micros(start.at) == at);
         let start = start.ok_or(Lack::Phrase)?;
@@ -379,19 +410,30 @@ impl Takes {
         }))
     }
 
-    fn newest(&self, library: &Library, song: &Song) -> Option<Found> {
+    fn newest(&self, library: &Library, song: &Song) -> Result<Found, Lack> {
         let index = library.index();
-        let mut tapes = tapes(&self.root.join("recordings")).into_iter();
-        let (tape, starts) = tapes.find_map(|tape| {
+        let tapes = tapes(&self.root.join("recordings")).into_iter();
+        let plays = tapes.filter_map(|tape| {
             let arrived = kept(&self.root, tape.from - NAMED, tape.to()).list;
             let mut starts = starts(song, &index, arrived, tape.to());
             starts.retain(|start| start.at >= tape.from && start.at < tape.to());
             // An empty slide alone is no song.
             let is_song = |start: &Start| start.what != Heard::Words(Vec::new());
             starts.iter().any(is_song).then_some((tape, starts))
-        })?;
-        let then = Then::new(library.path_of(song.number)?);
-        Some(Found { tape, starts, then })
+        });
+        let found = self.compared.first(plays, |(tape, starts)| {
+            let its = starts.iter().map(|start| seconds_of(tape, start.at));
+            let from = its.clone().fold(f64::INFINITY, f64::min);
+            let last = its.fold(0.0, f64::max) + film_seconds(f64::INFINITY);
+            (tape, [from, last.min(seconds_of(tape, tape.to()))])
+        });
+        let ((tape, starts), music) = found.ok_or(Lack::Song)?;
+        if music == Music::Other {
+            return Err(Lack::Foreign);
+        }
+        let path = library.path_of(song.number).ok_or(Lack::Song)?;
+        let then = Then::new(path);
+        Ok(Found { tape, starts, then })
     }
 
     fn piece(
@@ -463,7 +505,7 @@ impl Found {
 /// What drove the motions of a whole song, with the time before, and its second of beat 0.
 fn motions(run: &Run, tape: &Tape) -> Result<(Recorded, f64), String> {
     let begin = Instant::now();
-    let [from, to] = [run.from, run.to].map(|beat| seconds_of(tape, run.moment(beat)));
+    let [from, to] = seconds(run, tape);
     let heard = Recorded::of(&tape.cuts(Side::Motions, from - BEFORE, to))?;
     let before = length(&tape.cuts(Side::Motions, from - BEFORE, from));
     let took_ms = begin.elapsed().as_millis();
@@ -479,6 +521,11 @@ pub fn steps(course: &Course) -> api::Course {
         second: list(&course.second),
         background: list(&course.background),
     }
+}
+
+/// From which second of the recording to which one the song was played.
+fn seconds(run: &Run, tape: &Tape) -> [f64; 2] {
+    [run.from, run.to].map(|beat| seconds_of(tape, run.moment(beat)))
 }
 
 fn seconds_of(tape: &Tape, at: SystemTime) -> f64 {

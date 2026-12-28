@@ -362,6 +362,27 @@ fn a_phrase_can_end_before_the_next_step() {
 }
 
 #[test]
+fn the_page_says_when_the_song_was_played_and_why_there_is_no_sound() {
+    let day = |zero: u64| format!("DAY {zero}");
+    let heard = |wave: &[u8], foreign| Heard {
+        zero: 7,
+        wave: wave.to_vec(),
+        foreign,
+        ..Heard::default()
+    };
+    let told = |heard: Option<Heard>| played(heard.as_ref(), day);
+    assert_eq!(told(Some(heard(&[1], false))), "Takto skladba hrala DAY 7.");
+    let line = "Čiara ide v jej tempe.";
+    let silent = format!("Skladba hrala naposledy DAY 7, zvuk z toho nie je. {line}");
+    assert_eq!(told(Some(heard(&[], false))), silent);
+    let foreign = told(Some(heard(&[], true)));
+    assert!(foreign.starts_with("Skladba hrala DAY 7,") && foreign.ends_with(line));
+    assert!(foreign.contains("iná hudba"), "{foreign}");
+    let never = told(None);
+    assert!(never.contains("30 dní nehrala") && never.ends_with(line));
+}
+
+#[test]
 fn what_nobody_has_heard_is_named() {
     let passages = [
         ("Intro", 0.0),

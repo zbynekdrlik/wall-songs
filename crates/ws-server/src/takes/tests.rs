@@ -3,7 +3,7 @@
 use super::*;
 use crate::bench::{Bench, parse};
 use crate::recording::START;
-use crate::testing::{Folder, struck, tone};
+use crate::testing::{Folder, drums, other, struck, tone};
 
 /// Half a second a beat. The third passage of eight beats has motions of its own.
 const SONG: &str = r#"
@@ -565,18 +565,6 @@ impl Site {
     }
 }
 
-/// When the drums hit: never twice after the same pause.
-fn drums() -> Vec<f64> {
-    let hit = |n: u32| 2.2 + f64::from(n) * 0.4 + f64::from(n * n % 7) * 0.03;
-    (0..36).map(hit).collect()
-}
-
-/// The same for music that has nothing to do with it.
-fn other() -> Vec<f64> {
-    let hit = |n: u32| 2.0 + f64::from(n) * 0.47 + f64::from(n * 5 % 11) * 0.023;
-    (0..36).map(hit).collect()
-}
-
 #[test]
 fn a_recording_with_other_music_is_not_taken_for_the_song() {
     let site = Site::new("foreign");
@@ -590,7 +578,7 @@ fn a_recording_with_other_music_is_not_taken_for_the_song() {
         micros(at(2.0)),
         "the newest one is not the band"
     );
-    assert!(!heard.wave.is_empty());
+    assert!(!heard.wave.is_empty() && !heard.foreign);
     assert_eq!(site.list()[0], Ok(vec![4.0]));
     // The band again: that is the newest one now.
     site.play(24, &late);
@@ -598,6 +586,13 @@ fn a_recording_with_other_music_is_not_taken_for_the_song() {
     let heard = site.bench.takes().course(&site.song()).unwrap();
     assert_eq!(heard.zero, micros(at(day + 2.0)));
     assert_eq!(site.list()[0], Ok(vec![day + 4.0]));
+    // A person takes that one away and lays the voices alone beside the notes of the 23rd.
+    let newest = "recordings/2026-12-24T18-00-00.000000Z.wav";
+    std::fs::remove_file(site.folder.0.join(newest)).unwrap();
+    site.sound("23T17-59-59.000000Z.wav", &struck(21, &other()));
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(heard.zero, micros(at(day / 2.0 + 2.0)));
+    assert!(!heard.wave.is_empty());
 }
 
 #[test]
@@ -607,12 +602,14 @@ fn of_a_song_with_other_music_there_is_no_sound_but_it_moves_by_its_drums() {
     let (song, takes) = (site.song(), site.bench.takes());
     let heard = takes.course(&song).unwrap();
     assert_eq!((heard.from, heard.to), (0.4, 30.0));
-    assert!(heard.wave.is_empty());
-    assert!(takes.heard(&song, heard.zero).is_err());
-    assert!(takes.passages(&song, &[0.0, 8.0]).is_err());
+    assert!(heard.wave.is_empty() && heard.foreign);
+    let foreign = Some(Lack::Foreign);
+    assert_eq!(takes.heard(&song, heard.zero).err(), foreign);
+    assert_eq!(takes.passages(&song, &[0.0, 8.0]).err(), foreign);
     let playback = takes.playback(&song, heard.zero, (0.0, 4.0)).unwrap();
     assert!(playback.sounds(1.0).unwrap()[0].high > 0.0);
-    assert!(site.list().iter().all(Result::is_err));
+    assert_eq!(site.list(), vec![Err(Lack::Foreign); 3]);
+    assert_eq!(site.hear(&song, 0, 4.0).err(), foreign);
 }
 
 impl Site {
@@ -673,6 +670,15 @@ fn a_song_that_wall_songs_did_not_see_end_is_as_long_as_what_it_heard() {
     let heard = site.bench.takes().course(&site.song()).unwrap();
     assert_eq!(heard.to.round(), 16.0);
     assert_eq!(steps_of(&heard.course).0, [(4.0, 1), (16.0, 2)]);
+}
+
+#[test]
+fn a_song_during_which_ableset_was_away_and_then_wall_songs_ends_where_it_was_known() {
+    let site = Site::new("course-away");
+    site.note("0 at 900 0 120\n2 14 0 100\n6 at ?\n8 14 1 100\n# start\n1800 at -");
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert!((heard.to - 10.8).abs() < 0.1, "{}", heard.to);
+    assert_eq!(steps_of(&heard.course).0, [(4.0, 1)]);
 }
 
 #[test]

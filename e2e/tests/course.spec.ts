@@ -1,8 +1,8 @@
 import { expect, Page } from "@playwright/test";
-import { readFileSync } from "fs";
+import { readFileSync, rmSync } from "fs";
 import { resolve } from "path";
 import { complaints, drawing, test } from "./fixtures";
-import { climbing, played } from "./recording";
+import { climbing, DRUMS, hits, OTHER, played } from "./recording";
 import { Service, Site } from "./service";
 
 /** A beat is half a second. */
@@ -104,7 +104,7 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   const lights = ["pozadie 1 od 0:00,3", "pozadie 2 od 0:10,0"];
   expect(await told(page, "steps-behind")).toEqual(lights);
   await expect(behind(page).first().locator("img")).toBeVisible();
-  await expect(page.getByTestId("played")).toContainText("hrala naposledy, 22. 12.");
+  await expect(page.getByTestId("played")).toContainText("Takto skladba hrala 22. 12.");
   await expect(page.getByTestId("unheard")).toContainText("ani pozadia: Záver od 0:20,0.");
   await expect(page.getByTestId("led-texts")).toContainText("Texty idú podľa nôt z Abletonu.");
   await expect(page.getByTestId("steps-below")).toHaveCount(0);
@@ -510,5 +510,34 @@ test("the texts go where they are sung in the recording", async ({ page, idle, s
       known.has(name) ? "Slová idú presne vtedy, keď sa spievajú." : "ešte nevie",
     );
   }
+  expect(heard).toEqual([]);
+});
+
+test("the sound of a song is the band, never what the hall heard instead", async ({
+  page,
+  service,
+  site,
+}) => {
+  const heard = complaints(page);
+  // On the 23rd the hall was closed and had other music, while the band played in Ableton.
+  played(service, NOTES, "22", hits(DRUMS), hits(DRUMS));
+  played(service, NOTES, "23", hits(OTHER), hits(DRUMS));
+  await start(service, site);
+  await open(page, service);
+  await expect(page.getByTestId("played")).toContainText("Takto skladba hrala 22. 12.");
+  await expect(page.getByTestId("wave").locator("polygon")).toBeVisible();
+  const sound = await page.getByTestId("song-player").getAttribute("src");
+  expect((await page.request.get(`${service.url}${sound}`)).status()).toBe(200);
+
+  // Without the older one there is no sound, and the page says why.
+  rmSync(resolve(service.root, "recordings/2026-12-22T18-00-00.000000Z.wav"));
+  await open(page, service);
+  const why = "Skladba hrala 23. 12.";
+  await expect(page.getByTestId("played")).toContainText(why);
+  await expect(page.getByTestId("played")).toContainText("bola vtedy pustená iná hudba");
+  await expect(page.getByTestId("wave").locator("polygon")).toHaveCount(0);
+  await expect(page.getByTestId("song-player")).not.toHaveAttribute("src");
+  await page.getByTestId("play-song").click();
+  await expect(time(page)).not.toHaveText("0:00,0");
   expect(heard).toEqual([]);
 });

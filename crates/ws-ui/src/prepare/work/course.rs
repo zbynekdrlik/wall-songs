@@ -8,7 +8,7 @@
 
 use super::Work;
 use ws_api::prepare::Track;
-use ws_api::prepare::course::{Course, Known, Passage, Step as Listed};
+use ws_api::prepare::course::{Course, Heard, Known, Passage, Step as Listed};
 use ws_api::prepare::sung::Timed;
 
 /// How many times wider than the page the course can be seen.
@@ -175,6 +175,28 @@ pub fn unheard(known: &Known) -> Vec<&Passage> {
         !parts.any(|(from, to)| (*from..=*to).contains(&middle))
     });
     unheard.map(|(passage, _)| passage).collect()
+}
+
+/// Which time of the song the page plays, and why it has no sound of it. `day` says when that was.
+pub fn played(heard: Option<&Heard>, day: impl Fn(u64) -> String) -> String {
+    const LINE: &str = "Čiara ide v jej tempe.";
+    let Some(heard) = heard else {
+        return format!(
+            "Skladba za posledných 30 dní nehrala, preto tu nie je jej zvuk ani to, čo v nej \
+             spustili noty a slajdy. {LINE}"
+        );
+    };
+    let day = day(heard.zero);
+    if heard.foreign {
+        format!(
+            "Skladba hrala {day}, ale v sále bola vtedy pustená iná hudba, preto tu jej zvuk nie \
+             je. {LINE}"
+        )
+    } else if heard.wave.is_empty() {
+        format!("Skladba hrala naposledy {day}, zvuk z toho nie je. {LINE}")
+    } else {
+        format!("Takto skladba hrala {day}.")
+    }
 }
 
 /// A beat as a time of the song: `1:12,5`.

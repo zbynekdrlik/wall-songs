@@ -11,7 +11,8 @@ use crate::browser::prepare::course::{day, failed, sounding};
 use crate::prepare::sung::State;
 use crate::prepare::timeline::{TAP, beats, percent};
 use crate::prepare::work::course::{
-    Item, Row, Step, ZOOMS, dragged, is_unsure, on, passage, seen, time, unheard, wave, whole,
+    Item, Row, Step, ZOOMS, dragged, is_unsure, on, passage, played, seen, time, unheard, wave,
+    whole,
 };
 use leptos::ev::{Event, MouseEvent, PointerEvent};
 use leptos::html::{Audio, Canvas, Div};
@@ -391,20 +392,10 @@ fn Played(board: Board) -> impl IntoView {
         if line.failed.get() {
             return "Zvuk sa nepodarilo načítať, skús to ešte raz.".to_string();
         }
-        let played = line.known.with(|known| {
-            let heard = known.as_ref()?.heard.as_ref()?;
-            Some(heard.zero)
-        });
-        match (line.heard(), played) {
-            (Some(zero), _) => format!("Takto skladba hrala naposledy, {}.", day(zero)),
-            (None, Some(zero)) => format!(
-                "Skladba hrala naposledy {}, zvuk z toho nie je. Čiara ide v jej tempe.",
-                day(zero)
-            ),
-            (None, None) => "Skladba za posledných 30 dní nehrala, preto tu nie je jej zvuk ani \
-                             to, čo v nej spustili noty a slajdy. Čiara ide v jej tempe."
-                .into(),
-        }
+        line.known.with(|known| {
+            let heard = known.as_ref().and_then(|known| known.heard.as_ref());
+            played(heard, day)
+        })
     };
     // Once the song leads itself, that is what a person made of it.
     let by_notes = desk.part(|work| !(work.is_led(Row::Texts) && work.is_led(Row::Background)));
