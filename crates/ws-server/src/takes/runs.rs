@@ -107,13 +107,13 @@ pub fn best(runs: Vec<Run>) -> Option<Run> {
     whole.find(|run| run.length() > 0.0 && run.length() >= longest * 0.95)
 }
 
-/// The first of these runs that is at least half as long as the longest of them: the band can have
+/// Those of these runs that are at least half as long as the longest of them: the band can have
 /// played only a piece of the song after it.
-pub fn whole<T>(runs: Vec<(Run, T)>) -> Option<(Run, T)> {
+pub fn whole<T>(mut runs: Vec<(Run, T)>) -> Vec<(Run, T)> {
     let lengths = runs.iter().map(|(run, _)| run.length());
     let longest = lengths.fold(0.0, f64::max);
-    let mut runs = runs.into_iter();
-    runs.find(|(run, _)| run.length() >= longest / 2.0)
+    runs.retain(|(run, _)| run.length() >= longest / 2.0);
+    runs
 }
 
 /// Every time that the song was played, in the order of the time.
@@ -125,12 +125,15 @@ pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
     // The slide that is on, as the phrase that it starts.
     let mut slide: Option<(SystemTime, Cue)> = None;
     let by_slides = song.led_by == LedBy::Presenter;
+    // Since when AbleSet does not answer.
+    let mut away: Option<SystemTime> = None;
     let mut last = SystemTime::UNIX_EPOCH;
     let arrived = kept.list.iter().enumerate();
     for (place, (at, input)) in arrived.take_while(|(_, (at, _))| *at <= until) {
         // wall-songs was off before that, and nobody knows how the song went on.
         if kept.starts.contains(&place) {
-            runs.extend(open.take().and_then(|open| closed(song, open, last + LATE)));
+            let end = away.take().unwrap_or(last + LATE);
+            runs.extend(open.take().and_then(|open| closed(song, open, end)));
         }
         last = *at;
         match input {
@@ -154,11 +157,10 @@ pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
                     cues.push((run.beat(*at), cue));
                 }
             }
-            Input::Place(_) | Input::Away => {
-                let place = match input {
-                    Input::Place(place) => *place,
-                    _ => None,
-                };
+            // The band can be playing on, and the next place says whether it did.
+            Input::Away => _ = away.get_or_insert(*at),
+            Input::Place(place) => {
+                let end = away.take().unwrap_or(*at);
                 let its = |place: &Place| place.song == song.number && place.bpm > 0.0;
                 let place = place.filter(its);
                 let goes_on = open.as_ref().zip(place).is_some_and(|((run, _), place)| {
@@ -167,7 +169,7 @@ pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
                 if goes_on {
                     continue;
                 }
-                runs.extend(open.take().and_then(|open| closed(song, open, *at)));
+                runs.extend(open.take().and_then(|open| closed(song, open, end)));
                 open = place.map(|Place { beat, bpm, .. }| {
                     let run = Run {
                         zero: *at - Duration::from_secs_f64(beat.max(0.0) * 60.0 / bpm),
@@ -193,7 +195,7 @@ pub fn runs(song: &Song, kept: &Kept, until: SystemTime) -> Vec<Run> {
         }
     }
     // Nobody knows what was after the last news: wall-songs may have been turned off.
-    let end = until.min(last + LATE);
+    let end = until.min(away.unwrap_or(last + LATE));
     runs.extend(open.and_then(|open| closed(song, open, end)));
     runs
 }
@@ -411,6 +413,31 @@ mod tests {
     }
 
     #[test]
+    fn a_song_goes_on_while_ableset_does_not_answer() {
+        let of = |lines: &str| {
+            let all = runs_of(lines, 100.0);
+            let told = |run: &Run| (run.from, run.to, steps(&run.course.main));
+            all.iter().map(told).collect::<Vec<_>>()
+        };
+        // Beat 28 is where the song has to be after four seconds without an answer.
+        let lines = "0 at 900 0 120\n2 main 1\n10 at ?\n12 main 3\n14 at 900 28.2 120\n\
+                     15 main 1\n20 at -";
+        let whole = (0.0, 38.8, vec![(4.0, 1), (24.0, 3), (30.0, 1)]);
+        assert_eq!(of(lines), [whole]);
+        // It was stopped or went somewhere else meanwhile: nobody knows when.
+        let before = (0.0, 18.8, vec![(4.0, 1)]);
+        for next in ["at -", "at 901 28 120", "at 900 28 100"] {
+            let lines = format!("0 at 900 0 120\n2 main 1\n10 at ?\n12 main 3\n14 {next}");
+            assert_eq!(of(&lines)[0], before, "{next}");
+        }
+        let lines = "0 at 900 0 120\n2 main 1\n10 at ?\n12 main 3\n14 at 900 8 120\n20 at -";
+        assert_eq!(of(lines), [before.clone(), (8.0, 18.8, vec![])]);
+        // Nothing was heard of it any more.
+        let lines = "0 at 900 0 120\n2 main 1\n10 at ?\n12 main 3";
+        assert_eq!(of(lines), [before]);
+    }
+
+    #[test]
     fn a_note_at_the_very_end_belongs_to_what_comes_next() {
         // The band goes back to beat 40, and the note there comes before AbleSet says so.
         let lines = "0 at 900 0 120\n9.8 main 3\n10 at 900 40.3 120\n20 at -";
@@ -515,10 +542,11 @@ mod tests {
         let chosen = |lengths: &[f64]| {
             let runs = lengths.iter().enumerate();
             let runs = runs.map(|(place, length)| (run(2.0, 2.0 + length, 1.0), place));
-            whole(runs.collect()).map(|(_, place)| place)
+            let runs = whole(runs.collect()).into_iter();
+            runs.map(|(_, place)| place).collect::<Vec<_>>()
         };
-        assert_eq!(chosen(&[50.0, 100.0]), Some(0));
-        assert_eq!(chosen(&[49.0, 100.0, 80.0]), Some(1));
-        assert_eq!(chosen(&[]), None);
+        assert_eq!(chosen(&[50.0, 100.0]), [0, 1]);
+        assert_eq!(chosen(&[49.0, 100.0, 80.0]), [1, 2]);
+        assert_eq!(chosen(&[]), [0; 0]);
     }
 }

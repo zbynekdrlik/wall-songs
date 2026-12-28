@@ -98,6 +98,27 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
   let a page of another web site send.
 - For that page the two files of a moment and `logs/notes.<date>.txt` of its day belong together: keep their names.
 
+## Whether the hall heard the band
+
+The recorded channel is what goes to the speakers of the hall. While the hall is closed that is other music or nothing, and
+the band can play in Ableton all the same: the notes, AbleSet and the drums (`<moment>.motions.wav`) are right then, the
+hall is not. So before a recording is taken as the sound of a song, its hall is compared with its drums: at a hit of a drum
+the high tones (3 to 12 kHz) get louder within a few milliseconds, and where the band is heard they do it in both files at
+the same moments. The hall may be up to 60 ms ahead of the drums and 160 ms behind them.
+
+| | How well they go together |
+|---|---|
+| 22 recordings of the band, 24. and 28.12.2026 | 0.26 to 0.7 |
+| 16 of other music, 28.12.2026 | 0.05 at most |
+
+Under 0.12 it is other music. Twelve pieces of six seconds all over the song are compared; that takes about a second for a
+song, once after a start of the service, and the log says what came out (`the hall was compared with the drums`).
+
+- The newest recording with the band is taken. Without one, the newest of which nobody can tell, because nobody plays the
+  drums in the song. Without that, one with other music: the picture still moves by its drums, there is no sound, and the
+  page says why.
+- A file without drums beside it was laid there by a person, like the voices alone (`scripts/voice.py`), and always counts.
+
 ## Listening from anywhere
 
 Who tunes a song from home hears the hall by `Počúvať sálu` on `/live`. It is the sound of the two channels in

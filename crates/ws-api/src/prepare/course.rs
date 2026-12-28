@@ -58,8 +58,11 @@ pub struct Heard {
     /// The beats of which the notes are known, from one to the other.
     pub parts: Vec<(f64, f64)>,
     /// How loud the hall was from `from` to `to`, in equal parts from 0 to 255. Empty without a
-    /// recording.
+    /// recording of the band.
     pub wave: Vec<u8>,
+    /// There is a recording, but the hall heard other music then.
+    #[serde(default)]
+    pub foreign: bool,
 }
 
 #[cfg(test)]
@@ -81,6 +84,17 @@ mod tests {
             serde_json::from_str::<Course>("{}").unwrap(),
             Course::default()
         );
+    }
+
+    #[test]
+    fn a_hall_with_other_music_is_told() {
+        let heard = Heard {
+            foreign: true,
+            ..Heard::default()
+        };
+        let json = serde_json::to_string(&heard).unwrap();
+        assert!(json.ends_with(r#""wave":[],"foreign":true}"#), "{json}");
+        assert_eq!(serde_json::from_str::<Heard>(&json).unwrap(), heard);
     }
 
     #[test]

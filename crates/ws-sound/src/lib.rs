@@ -6,6 +6,7 @@
 //! stretch long enough to tell deep tones apart (43 ms) is half full of a new hit only after half
 //! of its length. A filter answers from the first sample of the hit on.
 
+mod alike;
 mod drums;
 mod ear;
 mod even;
@@ -15,6 +16,7 @@ mod pieces;
 mod recorded;
 mod whole;
 
+pub use alike::{ALIKE, alike};
 pub use ear::{Ear, later};
 pub use excerpt::Excerpt;
 pub use pieces::{Cut, loudness, power, seconds};

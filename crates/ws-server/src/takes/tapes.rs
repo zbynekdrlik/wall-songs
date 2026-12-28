@@ -30,6 +30,19 @@ struct File {
     to: f64,
 }
 
+impl File {
+    fn name(&self, ending: &str) -> PathBuf {
+        named(&self.path, ending)
+    }
+}
+
+/// A path with an ending more.
+fn named(path: &Path, ending: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(ending);
+    name.into()
+}
+
 /// One recording. After an hour it goes on in another file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tape {
@@ -44,6 +57,12 @@ impl Tape {
         self.from + Duration::from_secs_f64(to)
     }
 
+    /// wall-songs always writes the drums beside the hall. A file without them is one that a person
+    /// laid there, like the voices alone.
+    pub fn is_laid(&self) -> bool {
+        !self.files.iter().any(|file| file.name(MOTIONS).exists())
+    }
+
     /// The files between two times in seconds since the start. What is missing between two of
     /// them is left out.
     pub fn cuts(&self, side: Side, from: f64, to: f64) -> Vec<Cut> {
@@ -51,14 +70,10 @@ impl Tape {
             Side::Hall => HALL,
             Side::Motions => MOTIONS,
         };
-        let cuts = self.files.iter().map(|file| {
-            let mut name = file.path.as_os_str().to_owned();
-            name.push(ending);
-            Cut {
-                file: name.into(),
-                from: from.max(file.from) - file.from,
-                to: to.min(file.to) - file.from,
-            }
+        let cuts = self.files.iter().map(|file| Cut {
+            file: file.name(ending),
+            from: from.max(file.from) - file.from,
+            to: to.min(file.to) - file.from,
         });
         cuts.filter(|cut| cut.from < cut.to).collect()
     }
@@ -81,11 +96,7 @@ pub fn tapes(folder: &Path) -> Vec<Tape> {
     files.sort_unstable();
     let mut tapes: Vec<Tape> = Vec::new();
     for (at, path) in files {
-        let length = |ending: &str| {
-            let mut name = path.as_os_str().to_owned();
-            name.push(ending);
-            ws_sound::seconds(name.as_ref())
-        };
+        let length = |ending: &str| ws_sound::seconds(&named(&path, ending));
         let seconds = match (length(HALL), length(MOTIONS)) {
             (Ok(hall), Ok(motions)) => hall.min(motions),
             // Without the motions it is said once somebody wants to hear them.

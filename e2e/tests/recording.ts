@@ -30,6 +30,22 @@ export const climbing = (i: number) => {
   return 9_000 * Math.sin(2 * Math.PI * (110 * time + 40 * time * time));
 };
 
+/** When something is hit in twenty seconds: by the drums of the band, and in other music. */
+export const DRUMS = Array.from({ length: 36 }, (_, n) => 2.2 + n * 0.4 + ((n * n) % 7) * 0.03);
+export const OTHER = Array.from({ length: 36 }, (_, n) => 2 + n * 0.47 + ((n * 5) % 11) * 0.023);
+
+/** Something that hisses for a moment at these seconds. */
+export function hits(moments: number[]) {
+  const sound = new Float64Array(20 * RATE);
+  for (const moment of moments) {
+    const from = Math.floor(moment * RATE);
+    for (let i = 0; i < 4_800; i++) {
+      sound[from + i] += 13_000 * Math.exp(-i / 800) * Math.sin(i * i * 0.7);
+    }
+  }
+  return (i: number) => sound[i];
+}
+
 /** The band has played on this day of December from 18:00 on, for twenty seconds. The notes are
  * those of the 22nd. */
 export function played(
@@ -37,9 +53,9 @@ export function played(
   notes: string,
   day = "22",
   hall = (i: number) => loud(Math.floor(i / RATE)),
+  drum = (i: number) => 16_000 * Math.sin((i / RATE) * 60 * 2 * Math.PI),
 ) {
   const name = `recordings/2026-12-${day}T18-00-00.000000Z`;
-  const drum = (i: number) => 16_000 * Math.sin((i / RATE) * 60 * 2 * Math.PI);
   service.write(`${name}.motions.wav`, wav(20, drum));
   service.write(`logs/notes.2026-12-${day}.txt`, notes.replaceAll("12-22T", `12-${day}T`));
   service.write(`${name}.wav`, wav(20, hall));

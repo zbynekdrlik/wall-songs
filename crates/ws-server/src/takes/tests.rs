@@ -3,7 +3,7 @@
 use super::*;
 use crate::bench::{Bench, parse};
 use crate::recording::START;
-use crate::testing::{Folder, tone};
+use crate::testing::{Folder, drums, other, struck, tone};
 
 /// Half a second a beat. The third passage of eight beats has motions of its own.
 const SONG: &str = r#"
@@ -554,6 +554,78 @@ fn a_song_without_a_recording_has_its_course_and_no_sound() {
 }
 
 impl Site {
+    /// The song as [`PLAYED`] has it on a day of December, while the hall heard `hall`.
+    fn play(&self, day: u8, hall: &[f64]) {
+        let notes = PLAYED.replace("12-22T", &format!("12-{day}T"));
+        let file = format!("logs/notes.2026-12-{day}.txt");
+        self.folder.write(&file, &notes);
+        let name = format!("{day}T18-00-00.000000Z");
+        self.sound(&format!("{name}.wav"), &struck(20, hall));
+        self.sound(&format!("{name}.motions.wav"), &struck(20, &drums()));
+    }
+}
+
+#[test]
+fn a_recording_with_other_music_is_not_taken_for_the_song() {
+    let site = Site::new("foreign");
+    // The hall is a little behind the drums.
+    let late: Vec<f64> = drums().into_iter().map(|hit| hit + 0.04).collect();
+    site.play(22, &late);
+    site.play(23, &other());
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(
+        heard.zero,
+        micros(at(2.0)),
+        "the newest one is not the band"
+    );
+    assert!(!heard.wave.is_empty() && !heard.foreign);
+    assert_eq!(site.list()[0], Ok(vec![4.0]));
+    // The band again: that is the newest one now.
+    site.play(24, &late);
+    let day = 48.0 * 3600.0;
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(heard.zero, micros(at(day + 2.0)));
+    assert_eq!(site.list()[0], Ok(vec![day + 4.0]));
+    // A person takes that one away and lays the voices alone beside the notes of the 23rd.
+    let newest = "recordings/2026-12-24T18-00-00.000000Z.wav";
+    std::fs::remove_file(site.folder.0.join(newest)).unwrap();
+    site.sound("23T17-59-59.000000Z.wav", &struck(21, &other()));
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(heard.zero, micros(at(day / 2.0 + 2.0)));
+    assert!(!heard.wave.is_empty());
+}
+
+#[test]
+fn the_song_after_it_does_not_count() {
+    let site = Site::new("foreign-before");
+    site.play(22, &other());
+    // The hall is opened, and the band goes on with another song.
+    let next = drums().into_iter().map(|hit| hit + 30.0);
+    let both = |first: Vec<f64>| first.into_iter().chain(next.clone()).collect::<Vec<_>>();
+    let name = "22T18-00-00.000000Z";
+    site.sound(&format!("{name}.wav"), &struck(50, &both(other())));
+    site.sound(&format!("{name}.motions.wav"), &struck(50, &both(drums())));
+    assert_eq!(site.list(), vec![Err(Lack::Foreign); 3]);
+}
+
+#[test]
+fn of_a_song_with_other_music_there_is_no_sound_but_it_moves_by_its_drums() {
+    let site = Site::new("foreign-alone");
+    site.play(22, &other());
+    let (song, takes) = (site.song(), site.bench.takes());
+    let heard = takes.course(&song).unwrap();
+    assert_eq!((heard.from, heard.to), (0.4, 30.0));
+    assert!(heard.wave.is_empty() && heard.foreign);
+    let foreign = Some(Lack::Foreign);
+    assert_eq!(takes.heard(&song, heard.zero).err(), foreign);
+    assert_eq!(takes.passages(&song, &[0.0, 8.0]).err(), foreign);
+    let playback = takes.playback(&song, heard.zero, (0.0, 4.0)).unwrap();
+    assert!(playback.sounds(1.0).unwrap()[0].high > 0.0);
+    assert_eq!(site.list(), vec![Err(Lack::Foreign); 3]);
+    assert_eq!(site.hear(&song, 0, 4.0).err(), foreign);
+}
+
+impl Site {
     /// The only notes there are: lines `SECONDS WHAT`, from an hour ago on.
     fn note(&self, lines: &str) {
         self.note_before(time::Duration::HOUR, lines);
@@ -611,6 +683,15 @@ fn a_song_that_wall_songs_did_not_see_end_is_as_long_as_what_it_heard() {
     let heard = site.bench.takes().course(&site.song()).unwrap();
     assert_eq!(heard.to.round(), 16.0);
     assert_eq!(steps_of(&heard.course).0, [(4.0, 1), (16.0, 2)]);
+}
+
+#[test]
+fn a_song_during_which_ableset_was_away_and_then_wall_songs_ends_where_it_was_known() {
+    let site = Site::new("course-away");
+    site.note("0 at 900 0 120\n2 14 0 100\n6 at ?\n8 14 1 100\n# start\n1800 at -");
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert!((heard.to - 10.8).abs() < 0.1, "{}", heard.to);
+    assert_eq!(steps_of(&heard.course).0, [(4.0, 1)]);
 }
 
 #[test]

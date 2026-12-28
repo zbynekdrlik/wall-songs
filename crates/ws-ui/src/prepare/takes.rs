@@ -64,6 +64,9 @@ pub fn place(taken: &Taken, shown: usize) -> Option<String> {
 pub fn lack(lack: Lack) -> &'static str {
     match lack {
         Lack::Song => "Zvuk k ukážke zatiaľ nie je: táto pieseň nie je v žiadnej nahrávke.",
+        Lack::Foreign => {
+            "Zvuk k ukážke nie je: keď sa pieseň nahrávala, v sále hrala iná hudba, nie naša kapela."
+        }
         Lack::Phrase => "Zvuk k ukážke nie je: v poslednej nahrávke piesne táto fráza nezaznela.",
         Lack::Words => "Zvuk k ukážke nie je: keď sa pieseň nahrávala, mala táto fráza iný text.",
         Lack::Silence => "Zvuk k ukážke nie je: na tomto mieste je v nahrávke ticho.",
@@ -149,6 +152,7 @@ mod tests {
     fn every_lack_is_said_in_words_of_its_own() {
         let all = [
             (Lack::Song, "v žiadnej nahrávke"),
+            (Lack::Foreign, "iná hudba"),
             (Lack::Phrase, "nezaznela"),
             (Lack::Words, "iný text"),
             (Lack::Silence, "ticho"),

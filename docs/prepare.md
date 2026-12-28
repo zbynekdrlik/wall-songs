@@ -32,11 +32,12 @@ Whether a motion fits can only be judged with what the band plays there. When th
 
 `Pustiť zvuk` plays what the hall heard at that place. A browser plays nothing before a tap, so the film begins silent. The sound is loaded only then, and from then on the film goes by it.
 
-The newest recording in which the song was played counts, and nobody has to cut or name anything: wall-songs finds the places by the notes and slides of that time in `logs/`. A note names a song by its deck in Arena, and `decks.toml` says which song that is today. So after the decks were numbered anew, an older recording is of use only where AbleSet said what it played: a place at which it names another song is left out. Where AbleSet was silent, listen whether it is the right song. Two slides with the same words one after the other are one place. When there is no sound for a phrase, the drum is made up as before and the page says why:
+The newest recording in which the song was played counts, unless the hall [heard other music](sound.md#whether-the-hall-heard-the-band) then, and nobody has to cut or name anything: wall-songs finds the places by the notes and slides of that time in `logs/`. A note names a song by its deck in Arena, and `decks.toml` says which song that is today. So after the decks were numbered anew, an older recording is of use only where AbleSet said what it played: a place at which it names another song is left out. Where AbleSet was silent, listen whether it is the right song. Two slides with the same words one after the other are one place. When there is no sound for a phrase, the drum is made up as before and the page says why:
 
 | `lack` | |
 |---|---|
 | `song` | The song is in no recording, or the notes of that day are gone; those of the last 30 days that had any are kept |
+| `foreign` | The hall heard other music in every recording of the song |
 | `phrase` | The phrase did not begin in the newest recording of the song |
 | `words` | It had other words then, by the versions beside the song file, or has them now in what is not saved. Capitals, commas and line breaks do not count |
 | `silence` | Nothing is heard there: the hall was not patched, or the band was silent |
@@ -91,7 +92,7 @@ The `Skok` of a loop is how much larger it gets at a hit of the bass drum (`puls
 
 ## The course of the whole song
 
-`Priebeh` on the page of a song shows all of it from left to right: the verses and choruses as AbleSet has them, how loud the band was, and in rows below when each background and each text begins. Texts of both tracks are one row, because on the wall they take turns too; a song with its second texts small below (`second_place = "below"`) has another row for those. `Prehrať` plays the song as the hall heard it the last time, and a line goes along with it; above the rows stand the text and the background that are on there.
+`Priebeh` on the page of a song shows all of it from left to right: the verses and choruses as AbleSet has them, how loud the band was, and in rows below when each background and each text begins. Texts of both tracks are one row, because on the wall they take turns too; a song with its second texts small below (`second_place = "below"`) has another row for those. `Prehrať` plays the song as the hall heard it the last time that the band was in it, and a line goes along with it; the page says from which day and hour that is; above the rows stand the text and the background that are on there.
 
 On top is the song itself, as the LED wall shows it at the line: the texts over their background, in the shape of the wall, with every change that is not saved yet. A tap on a text shows it when it has come, a second and a half later at most. While the song plays the picture goes by the sound and never holds it up: on a slow line pictures are left out, and the last one stays, paler. So whoever is not in the hall sees and hears the song from anywhere the page opens. Three seconds have about 600 kB, so a line of 2 Mbit/s is enough.
 
@@ -101,7 +102,7 @@ As long as the song has no course of its own, the rows show what the notes of Ab
 
 In a song whose texts the slides of Presenter start, the row of the texts shows what the slides began. A slide is the phrase with the same words; where a slide had other words than every phrase, the row has no text. The first change works there in the same way, and the way back is `Vrátiť na slajdy`.
 
-The band stops and jumps while it tries a song. So the sound is that of the newest recording that has at least half of the longest one, and what was not played that time is in the rows from the newest time that it was. The verses and choruses that nobody has heard in 30 days are named under the picture: they have no texts here until somebody puts them in.
+The band stops and jumps while it tries a song. So the sound is that of the newest recording that has at least half of the longest one and the band in it, and what was not played that time is in the rows from the newest time that it was. The verses and choruses that nobody has heard in 30 days are named under the picture: they have no texts here until somebody puts them in.
 
 | | |
 |---|---|

@@ -2,11 +2,11 @@
 
 mod band;
 
-use band::{Mix, RATE, kick, sine, snare, times};
+use band::{Mix, RATE, bass, hat, kick, noise, pad, sine, snare, times, voice};
 use hound::{SampleFormat, WavReader, WavSpec, WavWriter};
 use std::path::PathBuf;
 use ws_model::Sound;
-use ws_sound::{Cut, Ear, Excerpt, Recorded, seconds};
+use ws_sound::{ALIKE, Cut, Ear, Excerpt, Recorded, alike, seconds};
 
 /// A file of its own; it is removed at the end.
 struct File(PathBuf);
@@ -351,4 +351,144 @@ fn one_channel_is_on_both_sides_and_of_many_the_first_two() {
     let mono = excerpt.mono();
     assert_eq!((mono.len(), mono[2_399], mono[2_400]), (4_800, -0.25, 0.5));
     assert_eq!(excerpt.peak(0.0), 0.0);
+}
+
+/// The shortest pause between two hits of the drums, in seconds: of the band, and of other music.
+const BAND: f64 = 0.29;
+const OTHER: f64 = 0.33;
+
+/// Ten seconds of drums that never hit twice after the same pause, so much later.
+fn played(shortest: f64, later: f64, much: f32) -> Mix {
+    let mut mix = Mix::silence(10.0);
+    let pause = |n: u32| shortest + f64::from(n * 5 % 13) * 0.021;
+    let mut at = 0.3 + later;
+    for n in 0..22 {
+        let drum = if n % 2 == 0 { kick() } else { snare() };
+        mix.add(at as f32, 0.8 * much, &drum);
+        at += pause(n);
+    }
+    mix
+}
+
+/// The same drums in the middle of the whole band.
+fn hall(shortest: f64, later: f64) -> Vec<f32> {
+    let mut mix = played(shortest, later, 0.4);
+    mix.add(0.0, 0.3, &bass(55.0, 9.5));
+    mix.add(0.5, 0.2, &pad(&[220.0, 277.0, 330.0], 9.0));
+    for n in 0_u8..5 {
+        mix.add(0.9 + 1.7 * f32::from(n), 0.2, &voice(260.0, 1.5));
+    }
+    mix.each(&times(0.4, 0.5, 18), 0.05, &hat(0.03));
+    mix.0
+}
+
+#[test]
+fn the_drums_tell_whether_the_hall_heard_the_band() {
+    let files = [File::new("hall"), File::new("drums")];
+    files[1].write(&played(BAND, 0.0, 1.0).0, 2, RATE, FLOAT);
+    let pieces = [files.each_ref().map(|file| vec![file.cut(0.0, 10.0)])];
+    let goes = |hall: &[f32]| {
+        files[0].write(hall, 1, RATE, (SampleFormat::Int, 24));
+        alike(&pieces).unwrap().unwrap()
+    };
+    // The two went through other devices.
+    for later in [-0.05, 0.0, 0.02, 0.15] {
+        let goes = goes(&hall(BAND, later));
+        assert!(goes > 0.4, "{later} s later: {goes}");
+    }
+    // The largest differences that count, to the step.
+    for later in [-0.06, 0.16] {
+        let goes = goes(&played(BAND, later, 0.4).0);
+        assert!(goes > 0.95, "{later} s later: {goes}");
+    }
+    for later in [-0.09, 0.19] {
+        let goes = goes(&hall(BAND, later));
+        assert!(
+            goes < ALIKE,
+            "{later} s later is not the same moment: {goes}"
+        );
+    }
+    let other = goes(&hall(OTHER, 0.0));
+    assert!(other < ALIKE, "other music: {other}");
+    assert_eq!(goes(&[0.0; 480_000]), 0.0, "a hall without a sound");
+    let same = goes(&played(BAND, 0.0, 0.3).0);
+    assert!((0.9..=1.0).contains(&same), "the drums alone: {same}");
+}
+
+#[test]
+fn without_drums_nobody_can_tell() {
+    let files = [File::new("nobody-hall"), File::new("nobody-drums")];
+    files[0].write(&hall(BAND, 0.0), 1, RATE, FLOAT);
+    let goes = |drums: &[f32]| {
+        files[1].write(drums, 1, RATE, FLOAT);
+        alike(&[files.each_ref().map(|file| vec![file.cut(0.0, 10.0)])]).unwrap()
+    };
+    assert_eq!(goes(&[0.0; 480_000]), None);
+    let hiss: Vec<f32> = noise(10.0, 3).iter().map(|sample| sample * 0.1).collect();
+    assert_eq!(goes(&hiss[4_800..]), None, "an open microphone");
+    let mut mix = Mix::silence(10.0);
+    mix.add(4.0, 0.8, &snare());
+    assert_eq!(goes(&mix.0), None, "somebody tries the snare once");
+    assert_eq!(alike(&[]), Ok(None));
+    let nothing = [vec![], vec![]];
+    assert!(alike(&[nothing]).is_err());
+}
+
+#[test]
+fn so_many_hits_and_so_strong_ones_are_needed() {
+    let files = [File::new("few-hall"), File::new("few-drums")];
+    let goes = |clicks: u32, strong: f32| {
+        // Each gets louder in one step alone.
+        let mut drums = vec![0.0; 96_000];
+        for click in 1..=clicks {
+            drums[click as usize * 6_000 + 100] = strong;
+        }
+        for file in &files {
+            file.write(&drums, 2, RATE, FLOAT);
+        }
+        alike(&[files.each_ref().map(|file| vec![file.cut(0.0, 2.0)])]).unwrap()
+    };
+    assert_eq!(goes(7, 0.5), None);
+    let same = goes(8, 0.5).unwrap();
+    assert!((same - 1.0).abs() < 1e-6, "{same}");
+    // Two decibels under and over what counts as a hit after silence.
+    assert_eq!(goes(9, 0.016), None);
+    assert!(goes(9, 0.0255).is_some());
+}
+
+#[test]
+fn a_recording_without_high_tones_cannot_be_compared() {
+    let files = [File::new("deep-hall"), File::new("deep-drums")];
+    let pieces = [files.each_ref().map(|file| vec![file.cut(0.0, 2.0)])];
+    for (rate, is_enough) in [(8_000, false), (24_000, false), (RATE, true)] {
+        for file in &files {
+            file.write(&vec![0.0; 2 * rate as usize], 1, rate, FLOAT);
+        }
+        assert_eq!(alike(&pieces).is_ok(), is_enough, "{rate}");
+    }
+}
+
+#[test]
+fn a_piece_without_a_drum_says_nothing_about_the_hall() {
+    let files = [File::new("parts-hall"), File::new("parts-drums")];
+    // The band begins without the drums: ten seconds that are lively in the hall alone.
+    let quiet = vec![0.0; 480_000];
+    files[0].write(
+        &[hall(OTHER, 0.0), hall(BAND, 0.0)].concat(),
+        1,
+        RATE,
+        FLOAT,
+    );
+    files[1].write(&[quiet, played(BAND, 0.0, 1.0).0].concat(), 1, RATE, FLOAT);
+    let piece = |from: f64| {
+        files
+            .each_ref()
+            .map(|file| vec![file.cut(from, from + 5.0)])
+    };
+    let goes = |pieces: &[[Vec<Cut>; 2]]| alike(pieces).unwrap();
+    let played = [piece(10.0), piece(15.0)];
+    let all = [piece(0.0), piece(5.0), piece(10.0), piece(15.0)];
+    assert!(goes(&played).unwrap() > 0.4);
+    assert_eq!(goes(&all), goes(&played));
+    assert_eq!(goes(&all[..2]), None);
 }

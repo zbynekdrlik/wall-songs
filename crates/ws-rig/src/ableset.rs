@@ -81,7 +81,8 @@ struct Patience {
     place: Duration,
     /// Between two questions for the place.
     look: Duration,
-    /// So long without an answer the place goes on as it was. Then nobody knows it any more.
+    /// So long without an answer the place goes on as it was: Ableton keeps its tempo. Then nobody
+    /// knows it any more. AbleSet was silent for 8 seconds in the middle of a song.
     silence: Duration,
 }
 
@@ -90,7 +91,7 @@ const PATIENCE: Patience = Patience {
     pause: Duration::from_secs(5),
     place: Duration::from_secs(1),
     look: Duration::from_millis(250),
-    silence: Duration::from_secs(5),
+    silence: Duration::from_secs(20),
 };
 
 /// Follows AbleSet at `address` (`http://name` or `http://name:port`) until it is dropped.
@@ -670,6 +671,13 @@ mod tests {
             Told::Place(place) => place,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_song_goes_on_over_a_silence_as_long_as_the_longest_one_so_far() {
+        // While song 016 played on 28.12.2026.
+        let longest = Duration::from_secs(8);
+        assert!(PATIENCE.silence >= longest * 2);
     }
 
     #[tokio::test]

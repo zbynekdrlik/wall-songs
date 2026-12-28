@@ -45,6 +45,8 @@ pub struct Take {
 pub enum Lack {
     /// The song is in no recording, or nobody knows it: its notes are gone.
     Song,
+    /// The hall heard other music while the band played it in Ableton.
+    Foreign,
     /// The song is in one, but this phrase of it is not.
     Phrase,
     /// The phrase had other words then.
