@@ -54,4 +54,4 @@ One line a ticket and pull request, the newest at the end.
 | 28.12.2026 | #65 calm between the songs | #66 | 1.4.0 | On songs-snv a song has its own background half a second after its start; between songs it stays as bright and moves slowly, also over a photo |
 | 28.12.2026 | #64 the draft of the dynamics | #66 | 1.4.0 | Tried on songs-snv with song 54: one draft in 21 s, taken and given back, nothing changed by itself |
 | 28.12.2026 | #67 ears on dstack 1.4.0 | #66 | 1.4.0 | Read live on songs-snv, hears the drums; no packet lost since |
-| 28.12.2026 | #68 Resolume songs off by default | #69 | 1.5.0 | Resolume songs ended on songs-snv: the wall stayed with wall-songs, 60 pictures a second; ended by force it left Windows unable to start programs (zbynekdrlik/dasio#351) |
+| 28.12.2026 | #68 Resolume songs off by default | #69 | 1.5.0 | Resolume songs ended on songs-snv: the wall stayed with wall-songs, 60 pictures a second; the PC went from about 40 to 20 % of its processor and from 32 to 10 % of its graphics card |
