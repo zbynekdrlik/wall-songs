@@ -21,6 +21,7 @@ use ws_api::{
     PresenterState, SoundState, Source, Status, Tap,
 };
 use ws_model::Sound;
+use ws_wire::own::{Own, Playing};
 use ws_wire::{State, clock};
 
 #[path = "service/contract.rs"]
@@ -860,6 +861,7 @@ fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
     assert_eq!(drawn.sound.level, 0.0);
 
     let ears = UdpSocket::bind("127.0.0.1:0").unwrap();
+    ears.set_nonblocking(true).unwrap();
     let tell = |level| {
         let sound = Sound {
             level,
@@ -870,6 +872,11 @@ fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
             device: Some("wall".into()),
             sound: Some((clock::now(), sound)),
             tape: None,
+            own: Some(Own {
+                connected: true,
+                drives: true,
+                sounded: None,
+            }),
         };
         let to = ("127.0.0.1", root.port);
         ears.send_to(&message.write(), to).unwrap();
@@ -890,6 +897,13 @@ fn the_sound_comes_from_the_other_program_and_the_drawing_never_waits_for_it() {
     assert_eq!(heard.sound.level, 0.625);
     assert_eq!(heard.sound.state, SoundState::Hearing);
     assert_eq!(heard.sound.source.as_deref(), Some("wall"));
+    let own = heard.sound.own.map(|own| (own.connected, own.drives));
+    assert_eq!(own, Some((true, true)));
+    // They have to know the song. Here is no AbleSet that could tell it.
+    let mut bytes = [0; 100];
+    let length = ears.recv(&mut bytes).unwrap();
+    let playing = Playing::read(&bytes[..length]);
+    assert_eq!(playing, Some(Playing::default()));
 
     let gone = service.until(|s| s.sound.state == SoundState::Missing && s.sound.level == 0.0);
     service.until(|s| s.engine.pictures > gone.engine.pictures);

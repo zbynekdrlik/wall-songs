@@ -66,7 +66,7 @@ impl Compared {
         let pieces = (0..PIECES).map(|place| {
             let middle = from + (place as f64 + 0.5) * each;
             let cuts = |side| tape.cuts(side, middle - half, middle + half);
-            [Side::Hall, Side::Motions].map(cuts)
+            [Side::Hall, Side::Drums].map(cuts)
         });
         let pieces: Vec<_> = pieces.filter(|[hall, _]| !hall.is_empty()).collect();
         let goes = match alike(&pieces) {
@@ -167,6 +167,17 @@ mod tests {
         // Without drums beside it, a person laid it there: the voices alone.
         std::fs::remove_file(folder.0.join(file(".motions"))).unwrap();
         assert_eq!(music(&Compared::default(), after), Music::Band);
+    }
+
+    #[test]
+    fn a_sound_that_the_band_made_for_the_motions_is_not_the_drums() {
+        let days: [(&[f64], &[f64]); 1] = [(&drums(), &other())];
+        let (folder, tapes) = recorded("made", 20, &days);
+        let music = || Compared::default().music(&tapes[0], [2.0, 17.0]);
+        assert_eq!(music(), Music::Other, "so it looks without the drums");
+        let name = "r/2026-12-10T18-00-00.000000Z.drums.wav";
+        folder.write_sound(name, &struck(20, &drums()));
+        assert_eq!(music(), Music::Band);
     }
 
     #[test]

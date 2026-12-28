@@ -220,7 +220,7 @@ mod tests {
             message.own = Some(Own {
                 connected: part == 0,
                 drives: part == 1,
-                sounded: part == 2,
+                sounded: (part == 2).then_some(143),
             });
             assert_eq!(Message::read(&message.write()), Ok(message.clone()));
         }

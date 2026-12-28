@@ -8,6 +8,7 @@ use crate::glimpse::{Copies, Glimpse};
 use crate::hall::Hall;
 use crate::lights::Lights;
 use crate::live::Shown;
+use crate::own::At;
 use crate::rate::Rate;
 use crate::sung::Singing;
 use crate::wall::Wall;
@@ -36,6 +37,7 @@ pub struct Board {
     /// The last note that meant something, and what.
     cue: Mutex<Option<(Heard, Cue)>>,
     sound: Mutex<Sound>,
+    place: Mutex<At>,
     /// The real sound of the songs, for a page that listens.
     pub hall: Hall,
     presenter: Mutex<Presenter>,
@@ -65,6 +67,7 @@ impl Default for Board {
             midi: Mutex::default(),
             cue: Mutex::default(),
             sound: Mutex::default(),
+            place: Mutex::default(),
             hall: Hall::default(),
             presenter: Mutex::default(),
             songs: Mutex::default(),
@@ -217,6 +220,11 @@ impl Board {
 
     pub fn sound(&self, write: impl FnOnce(&mut Sound)) {
         write(&mut lock(&self.sound));
+    }
+
+    /// Which song AbleSet plays.
+    pub fn place<T>(&self, work: impl FnOnce(&mut At) -> T) -> T {
+        work(&mut lock(&self.place))
     }
 
     pub fn presenter(&self, write: impl FnOnce(&mut Presenter)) {

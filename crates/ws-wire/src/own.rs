@@ -19,8 +19,8 @@ pub struct Own {
     pub connected: bool,
     /// The motions follow it now, and else the drums.
     pub drives: bool,
-    /// It had a sound in this song.
-    pub sounded: bool,
+    /// The song that is played, once the track has had a sound in it.
+    pub sounded: Option<u16>,
 }
 
 /// What is played.

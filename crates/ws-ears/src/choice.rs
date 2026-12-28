@@ -33,7 +33,8 @@ pub struct Talk {
     playing: AtomicU32,
     connected: AtomicBool,
     drives: AtomicBool,
-    sounded: AtomicBool,
+    /// As the song in `playing`.
+    sounded: AtomicU32,
 }
 
 const KNOWN: u32 = 1 << 17;
@@ -42,15 +43,15 @@ const OWN: u32 = 1 << 16;
 impl Talk {
     /// Which song it is, for the thread of the device.
     pub fn plays(&self, playing: Playing) {
-        let song = playing.song.map_or(0, |song| KNOWN | u32::from(song));
         let own = if playing.own { OWN } else { 0 };
-        self.playing.store(song | own, Ordering::Relaxed);
+        self.playing
+            .store(packed(playing.song) | own, Ordering::Relaxed);
     }
 
     pub fn playing(&self) -> Playing {
         let all = self.playing.load(Ordering::Relaxed);
         Playing {
-            song: (all & KNOWN != 0).then_some(all as u16),
+            song: song(all),
             own: all & OWN != 0,
         }
     }
@@ -64,9 +65,17 @@ impl Talk {
         Own {
             connected: self.connected.load(Ordering::Relaxed),
             drives: self.drives.load(Ordering::Relaxed),
-            sounded: self.sounded.load(Ordering::Relaxed),
+            sounded: song(self.sounded.load(Ordering::Relaxed)),
         }
     }
+}
+
+fn packed(song: Option<u16>) -> u32 {
+    song.map_or(0, |song| KNOWN | u32::from(song))
+}
+
+fn song(packed: u32) -> Option<u16> {
+    (packed & KNOWN != 0).then_some(packed as u16)
 }
 
 /// The channels of the drums and of the track.
@@ -150,8 +159,8 @@ impl Choice {
         }
         let drives = self.is_own && self.talk.connected.load(Ordering::Relaxed);
         self.talk.drives.store(drives, Ordering::Relaxed);
-        let sounded = after(self.loud, SURE);
-        self.talk.sounded.store(sounded, Ordering::Relaxed);
+        let sounded = self.song.filter(|_| after(self.loud, SURE));
+        self.talk.sounded.store(packed(sounded), Ordering::Relaxed);
         drives
     }
 }
@@ -315,18 +324,18 @@ mod tests {
         let second = RATE / FRAMES;
         both.blocks(second - 1, [0.0, LOUD]);
         both.blocks(100, [0.0; 2]);
-        assert!(!both.talk.told().sounded);
+        assert_eq!(both.talk.told().sounded, None);
         both.blocks(1, [0.0, LOUD]);
-        assert!(both.talk.told().sounded, "one channel is enough");
+        assert_eq!(both.talk.told().sounded, Some(1), "one channel is enough");
         both.blocks(100, [0.0; 2]);
-        assert!(both.talk.told().sounded, "it stays");
+        assert_eq!(both.talk.told().sounded, Some(1), "it stays");
         both.plays(Some(2), true);
         both.blocks(1, [0.0; 2]);
         let told = both.talk.told();
         let next = Own {
             connected: true,
             drives: true,
-            sounded: false,
+            sounded: None,
         };
         assert_eq!(told, next, "the next song has not had one yet");
     }

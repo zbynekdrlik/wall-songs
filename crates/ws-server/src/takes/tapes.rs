@@ -6,10 +6,12 @@ use tracing::{debug, warn};
 use ws_sound::Cut;
 use ws_wire::file::stamped;
 
-/// How the names of the files end: of what the hall hears, and of what drives the motions. The
-/// second ending contains the first one.
+/// How the names of the files end: of what the hall hears, of what drives the motions, and of the
+/// drums. The last one is there only when the band has another sound for the motions; else they
+/// are the second one. The others contain the first ending.
 const HALL: &str = ".wav";
 const MOTIONS: &str = ".motions.wav";
+const DRUMS: &str = ".drums.wav";
 /// An hour of samples and an hour of the clock differ by some milliseconds. A file that begins
 /// this close to the end of the one before goes on with it.
 const TOGETHER: f64 = 1.0;
@@ -19,6 +21,7 @@ const TOGETHER: f64 = 1.0;
 pub enum Side {
     Hall,
     Motions,
+    Drums,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,12 +69,15 @@ impl Tape {
     /// The files between two times in seconds since the start. What is missing between two of
     /// them is left out.
     pub fn cuts(&self, side: Side, from: f64, to: f64) -> Vec<Cut> {
-        let ending = match side {
-            Side::Hall => HALL,
-            Side::Motions => MOTIONS,
+        let named = |file: &File| match side {
+            Side::Hall => file.name(HALL),
+            Side::Motions => file.name(MOTIONS),
+            Side::Drums => Some(file.name(DRUMS))
+                .filter(|drums| drums.exists())
+                .unwrap_or_else(|| file.name(MOTIONS)),
         };
         let cuts = self.files.iter().map(|file| Cut {
-            file: file.name(ending),
+            file: named(file),
             from: from.max(file.from) - file.from,
             to: to.min(file.to) - file.from,
         });
@@ -139,7 +145,7 @@ fn names(folder: &Path) -> std::io::Result<Vec<(SystemTime, PathBuf)>> {
     let mut names = Vec::new();
     for entry in entries {
         let name = entry?.file_name();
-        // Those of the motions are not a moment without this ending.
+        // Those of the motions and of the drums are not a moment without this ending.
         let moment = name.to_str().and_then(|name| name.strip_suffix(HALL));
         if let Some((name, at)) = moment.and_then(|name| Some((name, stamped(name)?))) {
             names.push((at.into(), folder.join(name)));
@@ -190,6 +196,10 @@ mod tests {
                 folder.write_sound(&name, &quiet(seconds));
             }
         }
+        // From the second file on the band had a sound of its own for the motions.
+        for name in ["18-00-03.000000", "18-00-05.900000"] {
+            folder.write(&format!("r/2026-12-22T{name}Z{DRUMS}"), "");
+        }
         // What is no recording, and one that has only just begun.
         folder.write("r/notes.wav", "");
         folder.write("r/2026-12-22T19-00-00.000000Z.txt", "");
@@ -210,6 +220,13 @@ mod tests {
         ];
         assert_eq!(told(&whole), expected);
         assert!((length(&whole) - 6.0).abs() < 1e-6);
+        let drums = tapes[1].cuts(Side::Drums, -1.0, 100.0);
+        let expected = [
+            cut("18-00-00.000000Z.motions.wav", 0.0, 3.0),
+            cut("18-00-03.000000Z.drums.wav", 0.0, 2.0),
+            cut("18-00-05.900000Z.drums.wav", 0.0, 1.0),
+        ];
+        assert_eq!(told(&drums), expected);
         let piece = tapes[1].cuts(Side::Hall, 2.5, 4.0);
         let expected = [
             cut("18-00-00.000000Z.wav", 2.5, 3.0),

@@ -8,6 +8,7 @@ use crate::board::Board;
 use crate::config::{Config, PresenterConfig};
 use crate::decks::Decks;
 use crate::input::Input;
+use crate::own::At;
 use crate::words;
 use futures_util::future::join_all;
 use std::collections::{BTreeMap, BTreeSet};
@@ -273,10 +274,15 @@ async fn follow_both(
             Told::Lost(why) => warn!(why, "the next event is not known now"),
             Told::Place(now) => {
                 board.singing.plays(now.is_some());
+                board.place(|at| {
+                    at.plays = now.is_some();
+                    at.song = now.map(|now| now.song).or(at.song);
+                });
                 return place(Input::Place(*now));
             }
             Told::Away => {
                 board.singing.plays(false);
+                board.place(|at| *at = At::default());
                 return place(Input::Away);
             }
             Told::Words(words) => {

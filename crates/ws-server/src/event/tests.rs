@@ -598,4 +598,17 @@ async fn the_place_in_a_song_goes_to_the_drawing_and_not_to_the_event() {
     let begun = singing.begin("/nowhere".as_ref(), 901, asked, |_| Err(Why::Silent));
     assert_eq!(begun, Ok(Sung::Failed(Why::Playing)));
     assert_eq!(followed.board.status().event, known);
+    let at = |plays| At {
+        song: Some(901),
+        plays,
+    };
+    assert_eq!(followed.board.place(|at| *at), at(true));
+    // It stands on what is no song.
+    followed.set(|site| site.song_time = 40.0);
+    let end = tokio::time::Instant::now() + Duration::from_secs(20);
+    while followed.board.place(|at| at.plays) {
+        assert!(tokio::time::Instant::now() < end, "it still plays");
+        sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(followed.board.place(|at| *at), at(false));
 }

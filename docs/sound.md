@@ -1,11 +1,11 @@
 # The sound of the band
 
-The motions of the texts follow the drums of the band for now (`DRUMS IEM L/R` in the Dante network).
-The goal is the track that the band has in Ableton for driving visuals (`AUDIO FFT`, `FFT RESOLUME
-L/R`): there it chooses which clip drives them, and cuts and shapes it, so that things move only
-where it wants. The change to it is one patch in Dante Controller and one line here
-([below](#the-bands-own-track)). A program of its own, `wall-songs-ears`, is a Dante
-device on the songs PC: it receives two channels, makes values out of them (how strong the low,
+The motions follow the track that the band has in Ableton for driving visuals (`AUDIO FFT`, `FFT
+RESOLUME L/R` in the Dante network): there it chooses which clip drives them, and cuts and shapes it,
+so that things move only where it wants. In a song without a clip on it the drums drive them (`DRUMS
+IEM L/R`); [how that is chosen](#the-bands-own-track) is below. A program of its own,
+`wall-songs-ears`, is a Dante device on the songs PC: it receives both, makes values out of the one
+that drives (how strong the low,
 middle and high tones are, the hits of the kick and the snare, the mood) and tells the service
 about 375 times a second. The sound of the drums itself never leaves it; the sound of the hall does
 only while somebody [records](#the-real-sound-of-the-songs) it or [listens](#listening-from-anywhere).
@@ -32,7 +32,8 @@ rate = 96000
 | `device` | the name of the device in the Dante network |
 | `interface` | the network card of the Dante network, by its name in the system or by its address |
 | `channels` | the names of the receiving channels; what they receive is patched in Dante Controller |
-| `early_ms` | how much earlier these channels come than the band is heard, up to 1000 ([below](#the-bands-own-track)); without it they come together |
+| `own` | the names of more receiving channels, for [the band's own track](#the-bands-own-track); without them the drums always drive |
+| `early_ms` | how much earlier that track comes than the band is heard, up to 1000; without it they come together |
 | `record` | the names of more receiving channels, for the real sound of the songs ([below](#the-real-sound-of-the-songs)); without them nothing is recorded |
 | `rate` | the samples a second of the Dante network |
 | `slot` | the set of ports, when it is agreed with the other Dante devices of the computer; without it the first free one, which the device then keeps |
@@ -54,17 +55,33 @@ of the ears says what is wrong.
 
 ## The band's own track
 
-The clips on `AUDIO FFT` lie 177 ms before the same drums are heard (owner, 23.12.2026,
-zbynekdrlik/fohmixer#308), so with `FFT RESOLUME L/R` every motion would come before the beat.
-`early_ms = 177` in `[sound]` lets the motions wait. The ears keep the sound back right where it
-comes in, so the values, the recordings and the films made of them all have it together with the band.
+`own = ["FFT L", "FFT R"]` in `[sound]` gives the device two channels more for it. A silence there does
+not say that the drums should drive: the band cuts its clips so that things stand still where it
+wants. So it goes by the song:
 
-- Change both at once: the patch (dcontroller) and the line. The device starts again after a change of
-  `[sound]` and keeps its patch.
+- In a song in which the track had a sound when it was played last, the track drives from the first
+  beat to the last, its silence too. Those songs are in `<root>\own.json`; wall-songs writes it.
+- In any other song the drums drive until the track has its first sound, and from then on the track
+  does. After a second of sound the song is in the file.
+- A song that was played for a minute or more without a sound on the track is taken out again. So when
+  the band deletes a clip, play the song once: that one time nothing moves in it.
+- When nobody sends the track, the drums drive. When nobody knows the song, because AbleSet does not
+  answer, what drives goes on, and after a minute of silence on the track the drums do.
+
+What drives takes the place of the drums in front of everything else, over 0.15 s, so the values, the
+recordings and the films made of them always have the same sound. The page says which of the two it is
+(`sound.own` in `GET /api/status`).
+
+The clips on `AUDIO FFT` lie 177 ms before the same drums are heard (owner, 23.12.2026,
+zbynekdrlik/fohmixer#308), so every motion would come before the beat. `early_ms = 177` lets the track
+wait right where it comes in.
+
 - When the wall shows a picture later than the hall hears the band, a smaller number makes up for it.
-  With the drums group that is not possible: it comes together with the band.
-- A version before 1.0.0 does not know the key and refuses the whole `[sound]`: take the line away
-  before going back.
+  With the drums that is not possible: they come together with the band.
+- The channels of `own` come after all others, so those that are patched already stay. The device
+  starts again after a change of `[sound]` and keeps its patches.
+- A version before 1.8.0 does not know `own` and refuses the whole `[sound]`: take the line away
+  before going back, and `early_ms` with it.
 
 ## The real sound of the songs
 
@@ -80,12 +97,13 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
 - It ends by itself when the time is over. Asked again meanwhile, only the end moves; the file goes on. It is kept in
   `recording.json`, so it goes on also after a restart of the ears, in a new file.
 - The files are `<root>\recordings\<moment>.wav`, 24 bit, at the rate of the network, and beside each `<moment>.motions.wav`
-  with the channels that drive the motions. Both have the same sound at the same place, to a few milliseconds, so
+  with the sound that drives the motions. With the band's own track there is `<moment>.drums.wav` as well, the drums in one
+  channel. All of them have the same moment at the same place, to a few milliseconds, so
   `wall-songs clip` draws the picture of that time again from `logs/notes.<date>.txt` and the second one; how they are laid
   together is in [`notes.md`](notes.md#a-run-without-ableton-and-presenter). The moment in the name is that of the
   first sample, in UTC by the clock of the PC, as in `logs/notes.<date>.txt`: a film and its sound are laid together by it. After
   an hour a new file goes on without a hole.
-- An hour of four channels at 96 kHz has 4 GB. Nobody deletes the files; when less than 20 GB of the disk are free, it stops.
+- An hour of four channels at 96 kHz has 4 GB, with the drums 5. Nobody deletes the files; when less than 20 GB of the disk are free, it stops.
 - `sound.recording` in `GET /api/status`: whether anybody sends the sound (`connected`), until when it is wanted, the
   `file` that is written, and the `error` when there is none. The page warns when it is wanted and does not go.
 - Before `record` is taken away again, or an older version is installed, its channels have to be unpatched in Dante
@@ -96,14 +114,14 @@ curl -s -X PUT -d '{"minutes": 0}'  http://songs:8940/api/recording   # enough
   repository. `/prepare` plays the few seconds of one phrase from them, so that a person hears whether its motions fit
   ([`prepare.md`](prepare.md#the-sound-of-a-phrase)); the question has to be JSON, which a browser does not
   let a page of another web site send.
-- For that page the two files of a moment and `logs/notes.<date>.txt` of its day belong together: keep their names.
+- For that page the files of a moment and `logs/notes.<date>.txt` of its day belong together: keep their names.
 
 ## Whether the hall heard the band
 
 The recorded channel is what goes to the speakers of the hall. While the hall is closed that is other music or nothing, and
-the band can play in Ableton all the same: the notes, AbleSet and the drums (`<moment>.motions.wav`) are right then, the
-hall is not. So before a recording is taken as the sound of a song, its hall is compared with its drums: at a hit of a drum
-the high tones (3 to 12 kHz) get louder within a few milliseconds, and where the band is heard they do it in both files at
+the band can play in Ableton all the same: the notes, AbleSet and the drums (`<moment>.drums.wav`, without it
+`<moment>.motions.wav`) are right then, the hall is not. So before a recording is taken as the sound of a song, its hall is
+compared with its drums: at a hit of a drum the high tones (3 to 12 kHz) get louder within a few milliseconds, and where the band is heard they do it in both files at
 the same moments. The hall may be up to 60 ms ahead of the drums and 160 ms behind them.
 
 | | How well they go together |
@@ -117,7 +135,7 @@ song, once after a start of the service, and the log says what came out (`the ha
 - The newest recording with the band is taken. Without one, the newest of which nobody can tell, because nobody plays the
   drums in the song. Without that, one with other music: the picture still moves by its drums, there is no sound, and the
   page says why.
-- A file without drums beside it was laid there by a person, like the voices alone (`scripts/voice.py`), and always counts.
+- A file without `<moment>.motions.wav` beside it was laid there by a person, like the voices alone (`scripts/voice.py`), and always counts.
 
 ## Listening from anywhere
 

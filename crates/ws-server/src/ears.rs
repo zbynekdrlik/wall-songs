@@ -2,6 +2,7 @@
 
 use crate::board::Board;
 use crate::config::Config;
+use crate::own::Songs;
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
-use ws_api::{Recording, SoundState};
+use ws_api::{Own, Recording, SoundState};
 use ws_model::Sound;
 use ws_wire::{EVERY, Message, State, clock, hall};
 
@@ -98,6 +99,7 @@ fn take(
     let wanted = || !Config::load(root).is_ok_and(|config| config.sound.is_none());
     // When a page wanted to hear the hall the last time that the ears were told.
     let mut asked: Option<Instant> = None;
+    let mut songs = Songs::read(root, Instant::now());
     while !stop.load(Ordering::Relaxed) {
         let read = match socket.recv_from(&mut bytes) {
             Ok((length, ears)) => {
@@ -113,7 +115,7 @@ fn take(
                         board.hall.came(packet);
                         None
                     }
-                    None => Some(Message::read(&bytes[..length])),
+                    None => Some((Message::read(&bytes[..length]), ears)),
                 }
             }
             Err(e) => {
@@ -125,16 +127,32 @@ fn take(
                 None
             }
         };
-        if let Some(Ok(message)) = &read
-            && let Some((at, sound)) = message.sound
-        {
-            let _ = tell.try_send((clock::instant(at), sound));
+        if let Some((Ok(message), ears)) = &read {
+            if let Some((at, sound)) = message.sound {
+                let _ = tell.try_send((clock::instant(at), sound));
+            }
+            let place = board.place(|at| *at);
+            let playing = message.own;
+            let playing = playing.and_then(|own| songs.hear(own, place, Instant::now()));
+            if let Some(playing) = playing
+                && let Err(e) = socket.send_to(&playing.write(), ears)
+            {
+                warn!(error = %e, "the ears cannot be told which song it is");
+            }
         }
+        let read = read.map(|(read, _)| read);
         if let Some(told) = news.hear(read, Instant::now(), wanted) {
-            info!(state = ?told.state, source = told.source, error = told.error, "the sound");
+            let Told {
+                state,
+                source,
+                error,
+                own,
+                ..
+            } = &told;
+            info!(?state, source, error, ?own, "the sound");
             board.sound(|sound| {
                 (sound.state, sound.source, sound.error) = (told.state, told.source, told.error);
-                sound.recording = told.recording;
+                (sound.recording, sound.own) = (told.recording, told.own);
             });
         }
     }
@@ -147,6 +165,7 @@ struct Told {
     source: Option<String>,
     error: Option<String>,
     recording: Option<Recording>,
+    own: Option<Own>,
 }
 
 /// Keeps what was said last, so that only what changes is said again.
@@ -165,6 +184,7 @@ impl News {
                 source: None,
                 error: None,
                 recording: None,
+                own: None,
             },
         }
     }
@@ -188,6 +208,7 @@ impl News {
                 source: None,
                 error: None,
                 recording: None,
+                own: None,
             },
             Some(read) => Told::of(read),
         };
@@ -214,6 +235,7 @@ impl Told {
                         "the ears speak {theirs}, the service version {ours}"
                     )),
                     recording: None,
+                    own: None,
                 };
             }
         };
@@ -235,6 +257,10 @@ impl Told {
                 file: tape.file,
                 error: tape.error,
             }),
+            own: message.own.map(|own| Own {
+                connected: own.connected,
+                drives: own.drives,
+            }),
         }
     }
 }
@@ -250,6 +276,7 @@ mod tests {
             device: Some("wall".into()),
             sound: None,
             tape: None,
+            own: None,
         }
     }
 
@@ -306,6 +333,33 @@ mod tests {
         let told = hear(Some(tape.clone())).unwrap();
         assert_eq!(told.recording, Some(expected));
         assert_eq!(hear(Some(tape)), None, "it is known already");
+    }
+
+    #[test]
+    fn which_sound_drives_the_motions_is_told_too() {
+        let now = Instant::now();
+        let mut news = News::new(now);
+        let mut message = message(State::Hearing);
+        let mut hear = |own| {
+            message.own = own;
+            let told = news.hear(Some(Ok(message.clone())), now, || true);
+            told.map(|told| told.own.map(|own| (own.connected, own.drives)))
+        };
+        let own = |connected, drives, sounded| {
+            Some(ws_wire::own::Own {
+                connected,
+                drives,
+                sounded,
+            })
+        };
+        assert_eq!(hear(None), Some(None));
+        assert_eq!(hear(own(true, false, None)), Some(Some((true, false))));
+        assert_eq!(hear(own(false, true, None)), Some(Some((false, true))));
+        assert_eq!(
+            hear(own(false, true, Some(1))),
+            None,
+            "that is not for the page"
+        );
     }
 
     #[test]
