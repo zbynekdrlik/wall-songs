@@ -53,7 +53,7 @@ pub fn alike(pieces: &[[Vec<Cut>; 2]]) -> Result<Option<f64>, String> {
         return Ok(None);
     }
     let most = together.into_iter().fold(0.0, f64::max);
-    let whole = (squares[0] * squares[1]).sqrt();
+    let whole: f64 = squares.map(f64::sqrt).iter().product();
     // A hall without a sound goes with nothing.
     Ok(Some(if whole > 0.0 { most / whole } else { 0.0 }))
 }
@@ -62,6 +62,9 @@ pub fn alike(pieces: &[[Vec<Cut>; 2]]) -> Result<Option<f64>, String> {
 fn rises(cuts: &[Cut]) -> Result<Vec<f64>, String> {
     let mut sound = join(cuts)?;
     let rate = f64::from(sound.rate);
+    if rate <= 2.0 * HIGH[1] {
+        return Err(format!("{rate} samples a second have no high tones"));
+    }
     let each = (rate * STEP) as usize * sound.channels;
     let mut filters = between(HIGH[0], HIGH[1], rate);
     let mut loud = Vec::new();

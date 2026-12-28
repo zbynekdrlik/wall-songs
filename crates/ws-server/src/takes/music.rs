@@ -23,7 +23,7 @@ pub enum Music {
     Other,
 }
 
-/// What was compared already: from which second of a recording to which one, in milliseconds.
+/// What was compared already: from which second of a recording to which one, by their bits.
 #[derive(Default)]
 pub struct Compared(Mutex<HashMap<(SystemTime, [u64; 2]), Music>>);
 
@@ -54,7 +54,7 @@ impl Compared {
         if tape.is_laid() {
             return Music::Band;
         }
-        let ends = [from, to].map(|second| (second * 1000.0) as u64);
+        let ends = [from, to].map(f64::to_bits);
         // Whoever wants the same meanwhile waits for it.
         let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(music) = known.get(&(tape.from, ends)) {
