@@ -50,5 +50,6 @@ exclude_re = [
   "sung/job.rs.* idle( |$)",
   # Only how often a trouble is written into the log.
   "log_notes",
+  "ableset.rs.* Singing<'_>::warn",
   "player.rs.* delete ! in read",
 ]
