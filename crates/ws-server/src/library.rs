@@ -524,16 +524,12 @@ impl Library {
 
     /// The songs whose words are at other places now are read again.
     fn look_at_sung(&mut self) {
-        let sung = match self.sung_file.news() {
-            None => return,
-            Some(Err(e)) if e.kind() == ErrorKind::NotFound => Words::new(),
-            Some(news) => match news
-                .map_err(|e| e.to_string())
-                .and_then(|t| kept::parse(&t))
-            {
-                Ok(sung) => sung,
-                Err(why) => return warn!(file = kept::FILE, why, "it cannot be read"),
-            },
+        let Some(news) = self.sung_file.news() else {
+            return;
+        };
+        let sung = match kept::read(news) {
+            Ok(sung) => sung,
+            Err(why) => return warn!(file = kept::FILE, why, "it cannot be read"),
         };
         for file in self.files.values_mut() {
             let of = |sung: &Words| file.number.and_then(|number| sung.get(&number).cloned());
