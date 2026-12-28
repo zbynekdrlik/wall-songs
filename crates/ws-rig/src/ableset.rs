@@ -81,7 +81,8 @@ struct Patience {
     place: Duration,
     /// Between two questions for the place.
     look: Duration,
-    /// So long without an answer the place goes on as it was. Then nobody knows it any more.
+    /// So long without an answer the place goes on as it was: Ableton keeps its tempo. Then nobody
+    /// knows it any more. AbleSet was silent for 8 seconds in the middle of a song.
     silence: Duration,
 }
 
@@ -90,7 +91,7 @@ const PATIENCE: Patience = Patience {
     pause: Duration::from_secs(5),
     place: Duration::from_secs(1),
     look: Duration::from_millis(250),
-    silence: Duration::from_secs(5),
+    silence: Duration::from_secs(20),
 };
 
 /// Follows AbleSet at `address` (`http://name` or `http://name:port`) until it is dropped.

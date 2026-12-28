@@ -106,7 +106,7 @@ Notes and sound start together: second 0 of the WAV is second 0 of the notes, fo
 
 `tap` before a line is the same thing done on the page of the operator: `tap main 3`, `tap second 2`, `tap text 163 Radujme sa!`. The other taps are `tap source presenter`, `tap source notes`, `tap off`, `tap on`, `tap black on`, `tap black off`, `tap type all Silno` and `tap type 163 Silno`; `-` instead of the type takes the choice back.
 
-`at` is the place in the song, from which it goes on until the next such line; `at -` is when AbleSet does not play, `at ?` when it has not answered for five seconds, so that nobody knows whether it does. The passages and the course [of a song](songs.md) go by it, and nothing else. The service asks AbleSet four times a second and writes a line only when it stops, jumps or changes its tempo.
+`at` is the place in the song, from which it goes on until the next such line; `at -` is when AbleSet does not play, `at ?` when it has not answered for twenty seconds, so that nobody knows whether it does; a song goes on by its place until then. The passages and the course [of a song](songs.md) go by it, and nothing else. The service asks AbleSet four times a second and writes a line only when it stops, jumps or changes its tempo.
 
 `text` is a slide of Presenter: the number of its song and its text up to the end of the line. `\n` starts a new line, `\\` is a `\`, and a `#` belongs to the text. Without a text the slide is empty; `text -` means that nothing is chosen in Presenter. A word instead of the number stands for a presentation that is not a song of the band. The texts of the file are prepared before it starts.
 
