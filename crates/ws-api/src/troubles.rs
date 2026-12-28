@@ -60,13 +60,12 @@ impl Wall {
         }
     }
 
-    /// No picture comes from Resolume.
+    /// The wall has nothing from Resolume. While wall-songs is on it, Resolume may be off.
     pub fn of_resolume(&self) -> Option<Trouble> {
-        let why = match self.shows {
-            _ if self.resolume != Some(false) => return None,
-            Some(Show::WallSongs) => "Keby wall-songs vypadol, stena nemá kam prejsť",
-            _ => "Stena má len posledný obrázok",
-        };
+        if self.resolume != Some(false) || self.shows == Some(Show::WallSongs) {
+            return None;
+        }
+        let why = "Stena má len posledný obrázok";
         Some(Trouble::warn("Resolume neposiela obraz", Some(why.into())))
     }
 }
@@ -154,6 +153,10 @@ impl Status {
             None => (
                 "Stena berie Resolume priamo",
                 "prepínač čaká, kým sa jeho výstupy premenujú na Resolume TXT a Resolume BG",
+            ),
+            Some(_) if wall.waits && wall.wish == Show::Resolume => (
+                "Na stene je wall-songs",
+                "Resolume sa ukáže, keď začne vysielať",
             ),
             Some(_) if wall.waits => (
                 "Na stene je Resolume",

@@ -121,7 +121,7 @@ fn the_limits_of_the_schema_are_those_of_the_configuration() {
         if leaf["readOnly"] == true {
             refused(match name.as_str() {
                 "ndi.runtime" | "tls.name" => json!("other.example.org"),
-                "backgrounds.folders" => json!(["elsewhere"]),
+                "backgrounds.folders" | "wall.start" => json!(["elsewhere"]),
                 _ => json!(2),
             });
             continue;
@@ -272,6 +272,36 @@ fn the_key_of_the_ai_goes_nowhere_else_from_outside() {
     new.ai.address = "https://ai.example.org".into();
     let error = asked(Path::new("/root"), &now, json_of(&new)).unwrap_err();
     assert!(error.starts_with("ai.address is read only"), "{error}");
+}
+
+#[test]
+fn what_starts_resolume_is_never_said_from_outside() {
+    let starts = |program: &str| {
+        let mut config = full();
+        config.wall.as_mut().unwrap().start = vec![program.into()];
+        config
+    };
+    let ask = |now: &Config, new: &Config| asked(Path::new("/root"), now, json_of(new));
+    let (now, other) = (starts("arena"), starts("other"));
+    let gone = Config {
+        wall: None,
+        ..now.clone()
+    };
+    for (now, new) in [
+        (&now, &other),
+        (&now, &full()),
+        (&full(), &now),
+        (&gone, &now),
+    ] {
+        let error = ask(now, new).unwrap_err();
+        assert!(error.starts_with("wall.start is read only"), "{error}");
+    }
+    // The other names can change beside it, and the whole part can go and come without it.
+    let mut named = now.clone();
+    named.wall.as_mut().unwrap().texts = "Wall".into();
+    for (now, new) in [(&now, &named), (&now, &gone), (&gone, &full())] {
+        assert_eq!(&ask(now, new).unwrap(), new);
+    }
 }
 
 #[test]

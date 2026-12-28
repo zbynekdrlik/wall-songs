@@ -95,7 +95,8 @@ impl Switch {
     /// What others than the work need from the configuration.
     fn known(&self, config: &Config) {
         self.service.name(config);
-        self.board.wall.sources(config.names());
+        let start = config.start_of_resolume();
+        self.board.wall.sources(config.names(), start);
     }
 
     pub fn root(&self) -> &Path {

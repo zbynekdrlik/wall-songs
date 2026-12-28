@@ -13,11 +13,25 @@ pub enum Show {
     WallSongs,
 }
 
+/// How Resolume begins when somebody wants it and it is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Start {
+    /// Somebody has to open it at the computer.
+    #[default]
+    ByHand,
+    /// Whoever chooses it starts it.
+    ByTap,
+    /// Somebody has just done so.
+    Now,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Wall {
     /// What somebody chose. It lasts over a restart.
     pub wish: Show,
-    /// Wished for wall-songs, but its streams have not gone out for long enough without a break.
+    /// The wall does not have what somebody chose: wall-songs, whose streams have not gone out for
+    /// long enough without a break, or a Resolume that sends nothing.
     pub waits: bool,
     /// Where the two sources point now. `None` while the program that makes them does not run or
     /// cannot make them.
@@ -26,6 +40,7 @@ pub struct Wall {
     /// picture that stands still; `None` when nobody can say.
     pub resolume: Option<bool>,
     pub ours: Option<bool>,
+    pub start: Start,
     /// The wall takes Resolume itself and not the switch, because Resolume has a name that the
     /// switch needs.
     pub direct: bool,

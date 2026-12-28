@@ -128,6 +128,10 @@ fn allowed(root: &Path, now: &Config, new: &Config) -> Result<(), String> {
     if new.ndi.runtime != now.ndi.runtime {
         return Err("ndi.runtime is read only: it is a program that is run".into());
     }
+    // Without `[wall]` nothing is left to run.
+    if new.wall.is_some() && new.start_of_resolume() != now.start_of_resolume() {
+        return Err("wall.start is read only: it is a program that is run".into());
+    }
     if new.backgrounds.folders != now.backgrounds.folders {
         return Err("backgrounds.folders is read only: they are anywhere on the computer".into());
     }

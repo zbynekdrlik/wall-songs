@@ -143,7 +143,12 @@ async fn the_page_follows_the_state() {
     });
     leptos::task::tick().await;
     let wall = ["Na stene", "Resolumevysiela", "wall-songsnevysiela"].concat();
-    assert_eq!(text("wall"), format!("{wall}Na stene je wall-songs."));
+    assert_eq!(
+        text("wall"),
+        format!(
+            "{wall}Na stene je wall-songs. Resolume beží popri ňom a berie výkon počítača, zavri ho, keď ho netreba."
+        )
+    );
     let first = part("wall").query_selector("button").unwrap().unwrap();
     first
         .dyn_into::<leptos::web_sys::HtmlElement>()

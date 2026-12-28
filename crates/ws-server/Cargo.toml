@@ -38,7 +38,7 @@ serde_json = { workspace = true }
 serde_path_to_error = "0.1"
 thiserror = { workspace = true }
 time = { workspace = true }
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 toml = { workspace = true }
 # Says where in the text of a song file or of config.toml something stands, so that nothing else
 # there is touched.

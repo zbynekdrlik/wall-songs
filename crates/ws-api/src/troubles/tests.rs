@@ -357,23 +357,27 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
     let why = "wall-songs sa ukáže, keď bude 10 sekúnd vysielať bez prerušenia";
     assert_eq!(on(waits), warn(&format!("Na stene je Resolume: {why}")));
     // There is nothing to see after a tap back.
-    for (shows, why) in [
-        (None, "Stena má len posledný obrázok"),
-        (Some(Show::Resolume), "Stena má len posledný obrázok"),
-        (
-            Some(Show::WallSongs),
-            "Keby wall-songs vypadol, stena nemá kam prejsť",
-        ),
-    ] {
+    for shows in [None, Some(Show::Resolume)] {
         let wall = Wall {
             shows,
             waits: true,
             resolume: Some(false),
             ..Wall::default()
         };
-        let sentence = format!("Resolume neposiela obraz: {why}");
-        assert_eq!(on(wall), warn(&sentence));
+        let sentence = "Resolume neposiela obraz: Stena má len posledný obrázok";
+        assert_eq!(on(wall), warn(sentence));
     }
+    // It is off, which is no trouble as long as nobody chose it.
+    let mut off = Wall {
+        wish: Show::WallSongs,
+        shows: Some(Show::WallSongs),
+        resolume: Some(false),
+        ..Wall::default()
+    };
+    assert_eq!(on(off.clone()), []);
+    (off.wish, off.waits) = (Show::Resolume, true);
+    let sentence = "Na stene je wall-songs: Resolume sa ukáže, keď začne vysielať";
+    assert_eq!(on(off), warn(sentence));
     let hung = Wall {
         direct: true,
         resolume: Some(false),

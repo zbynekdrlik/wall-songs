@@ -24,6 +24,9 @@ pub struct Sources {
     /// The two of Resolume: `Arena - ` and the name of the screen in its Advanced Output.
     pub resolume_texts: String,
     pub resolume_background: String,
+    /// The program that opens Resolume, and what it is told. Without it somebody has to do that at
+    /// the computer.
+    pub start: Vec<String>,
 }
 
 impl Default for Sources {
@@ -33,6 +36,7 @@ impl Default for Sources {
             background: "Arena - BG".into(),
             resolume_texts: "Arena - Resolume TXT".into(),
             resolume_background: "Arena - Resolume BG".into(),
+            start: Vec::new(),
         }
     }
 }
