@@ -93,6 +93,8 @@ fn what_was_on_before_a_start_is_left_to_the_lights() {
 /// A service that says what it is told to, one answer after the other and then the last one again.
 #[derive(Clone, Default)]
 struct Desk {
+    /// The names of the scenes.
+    scenes: Arc<Mutex<Vec<&'static str>>>,
     answers: Arc<Mutex<VecDeque<Value>>>,
     asked: Arc<Mutex<Vec<String>>>,
     now: Arc<Mutex<Value>>,
@@ -104,29 +106,30 @@ impl Desk {
         let desk = Desk {
             answers: Arc::new(Mutex::new(answers.iter().cloned().collect())),
             now: Arc::new(Mutex::new(on(None, "hand", true))),
+            scenes: Arc::new(Mutex::new(vec!["Zlatá"])),
             ..Desk::default()
         };
-        let scenes = json!({ "scenes": [
-            { "id": "gold", "name": "Zlatá", "base": [1, 0.5, 0], "effect": [1, 1, 1] },
-        ] });
-        let (look, start) = (desk.clone(), desk.clone());
-        let router = Router::new()
-            .route("/api/scenes", get(async || Json(scenes)))
-            .route(
-                "/api/scene",
-                get(async move || Json(look.now.lock().unwrap().clone())).post(
-                    async move |Json(asked): Json<Value>| {
-                        let scene = asked["id"].as_str().unwrap().to_string();
-                        start.asked.lock().unwrap().push(scene);
-                        let mut answers = start.answers.lock().unwrap();
-                        let answer = answers.pop_front().unwrap();
-                        if answers.is_empty() {
-                            answers.push_back(answer.clone());
-                        }
-                        Json(answer)
-                    },
-                ),
-            );
+        let scene = |name: &&str| json!({ "id": name, "name": name, "base": [1, 0.5, 0], "effect": [1, 1, 1] });
+        let (list, look, start) = (desk.clone(), desk.clone(), desk.clone());
+        let scenes = async move || {
+            let scenes: Vec<Value> = list.scenes.lock().unwrap().iter().map(scene).collect();
+            Json(json!({ "scenes": scenes }))
+        };
+        let router = Router::new().route("/api/scenes", get(scenes)).route(
+            "/api/scene",
+            get(async move || Json(look.now.lock().unwrap().clone())).post(
+                async move |Json(asked): Json<Value>| {
+                    let scene = asked["id"].as_str().unwrap().to_string();
+                    start.asked.lock().unwrap().push(scene);
+                    let mut answers = start.answers.lock().unwrap();
+                    let answer = answers.pop_front().unwrap();
+                    if answers.is_empty() {
+                        answers.push_back(answer.clone());
+                    }
+                    Json(answer)
+                },
+            ),
+        );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async { axum::serve(listener, router).await });
@@ -160,9 +163,13 @@ fn begin(scene: &str) -> Option<Begin> {
 
 /// The lights at this address are followed.
 fn followed(url: String) -> Arc<Board> {
+    followed_with(url, PATIENCE)
+}
+
+fn followed_with(url: String, patience: Patience) -> Arc<Board> {
     let board = Arc::new(Board::default());
     let (desk, config) = (board.clone(), LightsConfig { url: Some(url) });
-    tokio::spawn(async move { match follow(&config, &desk).await {} });
+    tokio::spawn(async move { match follow_with(&config, patience, &desk).await {} });
     board
 }
 
@@ -199,6 +206,24 @@ async fn the_lights_go_over_and_the_page_says_so() {
     board.lights.begin(begin("blue"));
     until("the next one", || desk.asked().len() == 2).await;
     assert_eq!(desk.asked(), ["gold", "blue"]);
+}
+
+#[tokio::test]
+async fn a_scene_that_somebody_makes_is_there_after_a_while() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let patience = Patience {
+        look: Duration::from_millis(100),
+        list: Duration::from_millis(50),
+        ..PATIENCE
+    };
+    let board = followed_with(url, patience);
+    let names = || {
+        let scenes = board.lights.scenes().into_iter();
+        scenes.map(|scene| scene.name).collect::<Vec<_>>()
+    };
+    until("the first ones", || names() == ["Zlatá"]).await;
+    desk.scenes.lock().unwrap().push("Indigová");
+    until("the new one", || names() == ["Zlatá", "Indigová"]).await;
 }
 
 #[tokio::test]
@@ -290,10 +315,34 @@ async fn lights_that_do_not_answer_are_told_after_a_while() {
     until("the page knows of them", || board.status().lights.is_some()).await;
     assert_eq!(page(&board).error, None);
     until("the reason", || page(&board).error.is_some()).await;
-    assert!(start.elapsed() >= SILENCE);
+    assert!(start.elapsed() >= PATIENCE.silence);
     assert_eq!((page(&board).allowed, page(&board).scene), (None, None));
     board.lights.clear();
     assert_eq!(board.status().lights, None);
+}
+
+#[tokio::test]
+async fn a_tap_counts_at_once_and_lasts() {
+    let root = Folder::new("lights-tap");
+    let board = Arc::new(Board::default());
+    let tap = |on| {
+        let ways = Ways {
+            board: board.clone(),
+            root: Arc::new(root.0.clone()),
+            writes: Arc::default(),
+        };
+        let from = ConnectInfo(([127, 0, 0, 1], 1).into());
+        choose(Shared(ways), from, Json(LightsWish { on }))
+    };
+    let refused = tap(false).await.unwrap_err();
+    assert!(matches!(refused, Refused::Wrong(why) if why.contains("[lights]")));
+    assert_eq!(left(&root.0), Ok(true), "there is nothing to choose");
+    board.lights.change(|state| state.is_there = true);
+    for on in [false, true] {
+        let Json(lights) = tap(on).await.unwrap();
+        assert_eq!(lights.map(|lights| lights.on), Some(on));
+        assert_eq!((board.lights.is_on(), left(&root.0)), (on, Ok(on)));
+    }
 }
 
 #[test]

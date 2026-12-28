@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, watch};
 use tokio::task::spawn_blocking;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use tracing::{info, warn};
 use ws_api::{LightsWish, Scene};
 use ws_rig::lights::{Answer, By, Lights as Client, Now};
@@ -34,14 +34,23 @@ use ws_wire::file::replace;
 const LATE: Duration = Duration::from_secs(2);
 /// Between two tries to start one.
 const AGAIN: Duration = Duration::from_millis(250);
-/// How often is asked which scene is on.
-const LOOK: Duration = Duration::from_secs(2);
-/// Without an answer for so long the lights are not there.
-const SILENCE: Duration = Duration::from_secs(5);
-/// How often the list of the scenes is read: the people at the lights change it seldom.
-const LIST: Duration = Duration::from_secs(30);
+const PATIENCE: Patience = Patience {
+    look: Duration::from_secs(2),
+    silence: Duration::from_secs(5),
+    list: Duration::from_secs(30),
+};
 
 const FILE: &str = "lights.json";
+
+#[derive(Debug, Clone, Copy)]
+struct Patience {
+    /// How often is asked which scene is on.
+    look: Duration,
+    /// Without an answer for so long the lights are not there.
+    silence: Duration,
+    /// How often the list of the scenes is read: the people at the lights change it seldom.
+    list: Duration,
+}
 
 /// What the lights are to do now.
 #[derive(Debug, Clone, PartialEq)]
@@ -194,6 +203,10 @@ impl Lights {
 
 /// Follows the lights and starts their scenes until this is dropped.
 pub async fn follow(config: &LightsConfig, board: &Board) -> Infallible {
+    follow_with(config, PATIENCE, board).await
+}
+
+async fn follow_with(config: &LightsConfig, patience: Patience, board: &Board) -> Infallible {
     let client = config.url.as_deref().map(Client::new);
     board
         .lights
@@ -207,7 +220,10 @@ pub async fn follow(config: &LightsConfig, board: &Board) -> Infallible {
         }
         Some(Ok(client)) => {
             let news = Notify::new();
-            let (start, look) = (start(&client, board, &news), look(&client, board, &news));
+            let (start, look) = (
+                start(&client, board, &news),
+                look(&client, patience, board, &news),
+            );
             tokio::select! {
                 never = start => never,
                 never = look => never,
@@ -251,41 +267,42 @@ async fn start(client: &Client, board: &Board, news: &Notify) -> Infallible {
 
 async fn go_over(client: &Client, begin: &Begin) {
     let Begin { scene, fade, at } = begin;
-    let start = Instant::now();
-    loop {
-        let why = match client.start(scene, *fade).await {
-            Ok(Answer::Taken) => {
-                let after_ms = at.elapsed().as_millis();
-                info!(scene, ?fade, after_ms, "the lights go over");
-                return;
-            }
-            Ok(Answer::Off) => {
-                info!(scene, "the people at the lights keep them");
-                return;
-            }
-            Ok(Answer::Never(why)) => {
-                warn!(scene, why, "the lights stay as they are");
-                return;
-            }
-            Ok(Answer::NotNow(why)) | Err(why) => why,
-        };
-        if start.elapsed() + AGAIN > LATE {
-            warn!(
-                scene,
-                why, "the lights stay as they are, it is too late now"
-            );
-            return;
+    let mut why = String::new();
+    let tries = async {
+        loop {
+            why = match client.start(scene, *fade).await {
+                Ok(Answer::Taken) => {
+                    let after_ms = at.elapsed().as_millis();
+                    info!(scene, ?fade, after_ms, "the lights go over");
+                    return;
+                }
+                Ok(Answer::Off) => {
+                    info!(scene, "the people at the lights keep them");
+                    return;
+                }
+                Ok(Answer::Never(why)) => {
+                    warn!(scene, why, "the lights stay as they are");
+                    return;
+                }
+                Ok(Answer::NotNow(why)) | Err(why) => why,
+            };
+            sleep(AGAIN).await;
         }
-        sleep(AGAIN).await;
+    };
+    if timeout(LATE, tries).await.is_err() {
+        warn!(
+            scene,
+            why, "the lights stay as they are, it is too late now"
+        );
     }
 }
 
 /// Reads which scene is on and which ones there are.
-async fn look(client: &Client, board: &Board, news: &Notify) -> Infallible {
+async fn look(client: &Client, patience: Patience, board: &Board, news: &Notify) -> Infallible {
     let mut answered = Instant::now();
     let mut list: Option<Instant> = None;
     loop {
-        let is_old = list.is_none_or(|at| at.elapsed() >= LIST);
+        let is_old = list.is_none_or(|at| at.elapsed() >= patience.list);
         let told = async {
             let now = client.now().await?;
             let scenes = match is_old {
@@ -308,7 +325,7 @@ async fn look(client: &Client, board: &Board, news: &Notify) -> Infallible {
                     }
                 });
             }
-            Err(why) if answered.elapsed() >= SILENCE => board.lights.change(|state| {
+            Err(why) if answered.elapsed() >= patience.silence => board.lights.change(|state| {
                 if state.error.is_none() {
                     warn!(why, "the lights do not answer");
                 }
@@ -317,7 +334,7 @@ async fn look(client: &Client, board: &Board, news: &Notify) -> Infallible {
             Err(_) => {}
         }
         tokio::select! {
-            () = sleep(LOOK) => {}
+            () = sleep(patience.look) => {}
             () = news.notified() => {}
         }
     }
