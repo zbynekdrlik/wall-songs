@@ -396,6 +396,11 @@ fn the_drums_tell_whether_the_hall_heard_the_band() {
         let goes = goes(&hall(BAND, later));
         assert!(goes > 0.4, "{later} s later: {goes}");
     }
+    // The largest differences that count, to the step.
+    for later in [-0.06, 0.16] {
+        let goes = goes(&played(BAND, later, 0.4).0);
+        assert!(goes > 0.95, "{later} s later: {goes}");
+    }
     for later in [-0.09, 0.19] {
         let goes = goes(&hall(BAND, later));
         assert!(
@@ -427,6 +432,40 @@ fn without_drums_nobody_can_tell() {
     assert_eq!(alike(&[]), Ok(None));
     let nothing = [vec![], vec![]];
     assert!(alike(&[nothing]).is_err());
+}
+
+#[test]
+fn so_many_hits_and_so_strong_ones_are_needed() {
+    let files = [File::new("few-hall"), File::new("few-drums")];
+    let goes = |clicks: u32, strong: f32| {
+        // Each gets louder in one step alone.
+        let mut drums = vec![0.0; 96_000];
+        for click in 1..=clicks {
+            drums[click as usize * 6_000 + 100] = strong;
+        }
+        for file in &files {
+            file.write(&drums, 2, RATE, FLOAT);
+        }
+        alike(&[files.each_ref().map(|file| vec![file.cut(0.0, 2.0)])]).unwrap()
+    };
+    assert_eq!(goes(7, 0.5), None);
+    let same = goes(8, 0.5).unwrap();
+    assert!((same - 1.0).abs() < 1e-6, "{same}");
+    // Two decibels under and over what counts as a hit after silence.
+    assert_eq!(goes(9, 0.016), None);
+    assert!(goes(9, 0.0255).is_some());
+}
+
+#[test]
+fn a_recording_without_high_tones_cannot_be_compared() {
+    let files = [File::new("deep-hall"), File::new("deep-drums")];
+    let pieces = [files.each_ref().map(|file| vec![file.cut(0.0, 2.0)])];
+    for (rate, is_enough) in [(8_000, false), (24_000, false), (RATE, true)] {
+        for file in &files {
+            file.write(&vec![0.0; 2 * rate as usize], 1, rate, FLOAT);
+        }
+        assert_eq!(alike(&pieces).is_ok(), is_enough, "{rate}");
+    }
 }
 
 #[test]

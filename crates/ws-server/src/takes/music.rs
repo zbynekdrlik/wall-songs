@@ -154,7 +154,7 @@ mod tests {
         let (folder, tapes) = recorded("opened", 40, &days);
         let compared = Compared::default();
         let music = |compared: &Compared, part| compared.music(&tapes[0], part);
-        let (before, after) = ([0.0, 20.0], [20.0, 40.0]);
+        let (before, after) = ([8.0, 20.0], [20.0, 40.0]);
         assert_eq!(music(&compared, before), Music::Other);
         assert_eq!(music(&compared, after), Music::Band);
         // It is read once.

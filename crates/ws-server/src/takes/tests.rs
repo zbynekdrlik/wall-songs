@@ -596,6 +596,19 @@ fn a_recording_with_other_music_is_not_taken_for_the_song() {
 }
 
 #[test]
+fn the_song_after_it_does_not_count() {
+    let site = Site::new("foreign-before");
+    site.play(22, &other());
+    // The hall is opened, and the band goes on with another song.
+    let next = drums().into_iter().map(|hit| hit + 30.0);
+    let both = |first: Vec<f64>| first.into_iter().chain(next.clone()).collect::<Vec<_>>();
+    let name = "22T18-00-00.000000Z";
+    site.sound(&format!("{name}.wav"), &struck(50, &both(other())));
+    site.sound(&format!("{name}.motions.wav"), &struck(50, &both(drums())));
+    assert_eq!(site.list(), vec![Err(Lack::Foreign); 3]);
+}
+
+#[test]
 fn of_a_song_with_other_music_there_is_no_sound_but_it_moves_by_its_drums() {
     let site = Site::new("foreign-alone");
     site.play(22, &other());
