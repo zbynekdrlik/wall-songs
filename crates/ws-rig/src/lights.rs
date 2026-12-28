@@ -233,6 +233,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_look_has_more_time_than_a_start() {
+        // The service looks for a closed BlinderKitten for two seconds.
+        let slow = async || {
+            tokio::time::sleep(PATIENCE * 2).await;
+            (StatusCode::SERVICE_UNAVAILABLE, "{}")
+        };
+        let router = Router::new().route("/api/scene", get(slow).post(slow));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, router).await });
+        let lights = Lights::new(&address).unwrap();
+        let start = lights.start("scene-03", Duration::ZERO);
+        let (now, start) = tokio::join!(lights.now(), start);
+        assert_eq!(now, Ok(None));
+        assert!(start.unwrap_err().contains("timed out"));
+    }
+
+    #[tokio::test]
     async fn lights_that_are_not_there_are_told() {
         let nobody = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", nobody.local_addr().unwrap());
