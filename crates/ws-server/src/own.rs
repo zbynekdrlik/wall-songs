@@ -37,12 +37,7 @@ pub struct Songs {
 impl Songs {
     pub fn read(root: &Path, now: Instant) -> Songs {
         let file = root.join(FILE);
-        let songs = match std::fs::read_to_string(&file) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(BTreeSet::new()),
-            Err(e) => Err(e.to_string()),
-        };
-        let songs = songs.unwrap_or_else(|why| {
+        let songs = kept(&file).unwrap_or_else(|why| {
             // They are found again while the songs are played.
             warn!(file = FILE, why, "it cannot be read");
             BTreeSet::new()
@@ -73,7 +68,7 @@ impl Songs {
             self.is(song, true);
         }
         // A song with a sound can be played again without one, but not in the same go.
-        if own.sounded.is_some() && own.sounded == self.song {
+        if own.sounded == self.song {
             self.silent = Duration::ZERO;
         } else if own.connected && at.plays {
             self.silent += since;
@@ -109,6 +104,15 @@ impl Songs {
         if let Err(why) = kept {
             warn!(file = FILE, why, "it cannot be kept");
         }
+    }
+}
+
+/// What was written there; nothing before the first song with a sound.
+fn kept(file: &Path) -> Result<BTreeSet<u16>, String> {
+    match std::fs::read_to_string(file) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -238,7 +242,11 @@ mod tests {
     #[test]
     fn a_file_that_cannot_be_read_is_written_anew() {
         let mut both = Try::new("broken");
+        let file = both.folder.0.join(FILE);
+        assert_eq!(kept(&file), Ok(BTreeSet::new()), "nothing is no fault");
+        assert!(kept(&both.folder.0).is_err(), "a folder is one");
         both.folder.write(FILE, "{");
+        assert!(kept(&file).is_err());
         assert!(!both.own(143));
         both.hear(1, sounded(143), plays(143));
         assert_eq!(both.file(), "[143]");

@@ -29,31 +29,22 @@ const FADE: f64 = 0.15;
 /// What the thread of the device and the others tell each other.
 #[derive(Default)]
 pub struct Talk {
-    /// See [`Talk::plays`].
+    /// See [`packed`].
     playing: AtomicU32,
     connected: AtomicBool,
     drives: AtomicBool,
-    /// As the song in `playing`.
+    /// The song that had a sound, as if it were played.
     sounded: AtomicU32,
 }
-
-const KNOWN: u32 = 1 << 17;
-const OWN: u32 = 1 << 16;
 
 impl Talk {
     /// Which song it is, for the thread of the device.
     pub fn plays(&self, playing: Playing) {
-        let own = if playing.own { OWN } else { 0 };
-        self.playing
-            .store(packed(playing.song) | own, Ordering::Relaxed);
+        self.playing.store(packed(playing), Ordering::Relaxed);
     }
 
     pub fn playing(&self) -> Playing {
-        let all = self.playing.load(Ordering::Relaxed);
-        Playing {
-            song: song(all),
-            own: all & OWN != 0,
-        }
+        unpacked(self.playing.load(Ordering::Relaxed))
     }
 
     /// Whether anybody sends the track.
@@ -65,17 +56,25 @@ impl Talk {
         Own {
             connected: self.connected.load(Ordering::Relaxed),
             drives: self.drives.load(Ordering::Relaxed),
-            sounded: song(self.sounded.load(Ordering::Relaxed)),
+            sounded: unpacked(self.sounded.load(Ordering::Relaxed)).song,
         }
     }
 }
 
-fn packed(song: Option<u16>) -> u32 {
-    song.map_or(0, |song| KNOWN | u32::from(song))
+/// Which song it is in one number, so that nobody has to wait for the other: its own number, whether
+/// it is known at all, and whether the track drives.
+fn packed(playing: Playing) -> u32 {
+    let [low, high] = playing.song.unwrap_or(0).to_le_bytes();
+    let (is_known, own) = (playing.song.is_some(), playing.own);
+    u32::from_le_bytes([low, high, u8::from(is_known), u8::from(own)])
 }
 
-fn song(packed: u32) -> Option<u16> {
-    (packed & KNOWN != 0).then_some(packed as u16)
+fn unpacked(all: u32) -> Playing {
+    let [low, high, is_known, own] = all.to_le_bytes();
+    Playing {
+        song: (is_known == 1).then_some(u16::from_le_bytes([low, high])),
+        own: own == 1,
+    }
 }
 
 /// The channels of the drums and of the track.
@@ -159,8 +158,9 @@ impl Choice {
         }
         let drives = self.is_own && self.talk.connected.load(Ordering::Relaxed);
         self.talk.drives.store(drives, Ordering::Relaxed);
-        let sounded = self.song.filter(|_| after(self.loud, SURE));
-        self.talk.sounded.store(packed(sounded), Ordering::Relaxed);
+        let song = self.song.filter(|_| after(self.loud, SURE));
+        let sounded = packed(Playing { song, own: false });
+        self.talk.sounded.store(sounded, Ordering::Relaxed);
         drives
     }
 }

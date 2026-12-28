@@ -94,15 +94,14 @@ impl Device {
                 now: AtomicI64::new(split.rx_path_ns as i64),
             }),
         };
-        let heard = group(0..settings.channels.len());
-        // New channels come last: a patch belongs to the place of a channel.
-        let hall = heard.channels.end..heard.channels.end + settings.record.len();
-        let all = hall.end + settings.own.len();
-        let own = (!settings.own.is_empty()).then(|| Track {
-            channels: hall.end..all,
+        let [drums, hall, track] = places(&settings);
+        let all = track.end;
+        let heard = group(drums);
+        let own = (!track.is_empty()).then(|| Track {
+            channels: track,
             talk: Arc::default(),
         });
-        let recorded = (!settings.record.is_empty()).then(|| {
+        let recorded = (!hall.is_empty()).then(|| {
             let recorded = group(hall);
             let parts = [(&recorded, ".wav"), (&heard, ".motions.wav")];
             let parts = parts.map(|(group, ending)| Part {
@@ -266,6 +265,17 @@ fn place(interface: &str) -> Place {
         Ok(address) => Place::Ip(address),
         Err(_) => Place::Iface(interface.into()),
     }
+}
+
+/// The channels of the drums, of the hall and of the band's own track, in the order of
+/// [`config`]. New channels come last: a patch belongs to the place of a channel.
+fn places(settings: &Settings) -> [Range<usize>; 3] {
+    let mut next = 0;
+    [&settings.channels, &settings.record, &settings.own].map(|names| {
+        let first = next;
+        next += names.len();
+        first..next
+    })
 }
 
 type Ports = (Option<dlink::Ports>, Option<u16>);
@@ -551,7 +561,7 @@ mod tests {
 
     #[test]
     fn the_device_only_receives_at_the_rate_of_the_network() {
-        let more = "channels = [\"a\", \"b\"]\nown = [\"d\"]\nrecord = [\"c\"]\nslot = 3";
+        let more = "channels = [\"a\", \"b\"]\nown = [\"d\", \"e\"]\nrecord = [\"c\"]\nslot = 3";
         let settings = settings(more);
         let ports = ports(&settings, &place(&settings.interface), Path::new("x.toml"));
         assert_eq!(ports.1, Some(3));
@@ -561,9 +571,10 @@ mod tests {
         assert!(config.directions() == dlink::Directions::of(true, false));
         assert_eq!(
             config.device().unwrap().rx,
-            ["a", "b", "c", "d"],
+            ["a", "b", "c", "d", "e"],
             "patches stay"
         );
+        assert_eq!(places(&settings), [0..2, 2..3, 3..5]);
         // About 15 ms, so a hit is old already when it is noticed.
         let path = config.split().unwrap().rx_path_ns;
         assert!((5_000_000..20_000_000).contains(&path), "{path}");
