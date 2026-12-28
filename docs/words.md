@@ -18,7 +18,7 @@ The numbers in `model.safetensors` may be halves (`F16`) as well, which is half 
 
 - A recording with singing. Ableton's own tracks without the singers have none.
 - The right words in the right order. The order and about the right time come from the timeline: each text is looked for up to 4 seconds around the time in which it is on there. A text that is missing on the timeline makes those beside it less certain.
-- It works in a process of its own (`wall-songs words`) at the lowest priority, needs about 3 GB of memory while it does, and ends when the band begins to play.
+- It works in a process of its own (`wall-songs words`) at the lowest priority, needs about 3 GB of memory while it does, and ends when the band begins to play. A song takes about two minutes on songs-snv (28.12.2026), and the picture stays at 60 a second meanwhile.
 
 A text begins a quarter of a second before its first word. What was not heard well stays where it was and is marked for a person.
 

@@ -16,6 +16,11 @@ const ROOM: f64 = 2.0;
 /// A text that is less sure than that is for a person: see [`Sung::sure`]. So is one that was heard
 /// further than [`AROUND`] from its note: somebody may sing at the note, only with other words.
 const SURE: f64 = 0.3;
+/// The notes of a song are all early or late by about the same, and its texts were heard within a
+/// second of that. One that is so many seconds off it is another time that the line is sung.
+const OFF: f64 = 2.0;
+/// Fewer texts do not say yet what is usual in a song.
+const USUAL: usize = 5;
 /// So many seconds before its first word a text begins, for whoever wants to sing with it.
 const BEFORE: f64 = 0.25;
 /// Two texts have at least so many beats between them.
@@ -68,12 +73,25 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
     if !sung.iter().any(|(_, sung)| sung.sure >= SURE) {
         return Err(Why::Silent);
     }
+    let note = |place: Place| sounding.second(list(course, place.0)[place.1].0);
+    // How long after its note a text was heard.
+    let late = |(place, sung): &(Place, Sung)| {
+        let late = sung.words.first()? - note(*place);
+        (sung.sure >= SURE && late.abs() <= AROUND).then_some(late)
+    };
+    let usual = usual(sung.iter().filter_map(late).collect());
     let begins = |place: Place| {
-        let (_, sung) = sung.iter().find(|(its, _)| *its == place)?;
-        let note = sounding.second(list(course, place.0)[place.1].0);
-        let is_there = |first: &&f64| sung.sure >= SURE && (*first - note).abs() <= AROUND;
-        let first = sung.words.first().filter(is_there)?;
-        Some(rounded(sounding.beat(first - BEFORE)))
+        let late = late(sung.iter().find(|(its, _)| *its == place)?)?;
+        let is_there = usual.is_none_or(|usual| (late - usual).abs() <= OFF);
+        is_there.then(|| rounded(sounding.beat(note(place) + late - BEFORE)))
+    };
+    // Where a text begins that was not heard: it goes with the others.
+    let guess = |(beat, number): &Step| match usual {
+        Some(usual) if *number != 0 => {
+            let begins = sounding.second(*beat) + usual - BEFORE;
+            (rounded(sounding.beat(begins)), *number)
+        }
+        _ => (*beat, *number),
     };
     // Each time that a phrase is sung, its words in beats from where it begins then.
     let mut times: BTreeMap<(Track, u16), Vec<Vec<f64>>> = BTreeMap::new();
@@ -96,9 +114,9 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
         words: words.collect(),
     };
     for track in [Track::Main, Track::Second] {
-        let steps = list(course, track);
+        let steps: Vec<Step> = list(course, track).iter().map(guess).collect();
         let sung: Vec<Option<f64>> = (0..steps.len()).map(|i| begins((track, i))).collect();
-        let (steps, unsure) = moved(steps, &sung);
+        let (steps, unsure) = moved(&steps, &sung);
         timed
             .unsure
             .extend(unsure.into_iter().map(|beat| (track, beat)));
@@ -108,6 +126,12 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
         }
     }
     Ok(timed)
+}
+
+/// How late the texts of a song are, the middle of all.
+fn usual(mut late: Vec<f64>) -> Option<f64> {
+    late.sort_by(f64::total_cmp);
+    (late.len() >= USUAL).then(|| late[late.len() / 2])
 }
 
 /// Beats as they are written into the file.
@@ -312,6 +336,50 @@ mod tests {
         };
         let timed = timed(&course, &[sung((Track::Main, 0), 0.1, 1.0)], &sounding).unwrap();
         assert_eq!(timed.course.main, [(0.0, 1)]);
+    }
+
+    /// A line that is sung every eight beats, four seconds: the one before it is in reach as well.
+    #[test]
+    fn a_text_that_moved_unlike_the_others_is_for_a_person() {
+        let course = |beats: &[f64]| Course {
+            main: beats.iter().map(|beat| (*beat, 1)).collect(),
+            ..Course::default()
+        };
+        let beats = [20.0, 28.0, 36.0, 44.0, 52.0, 60.0];
+        // Half a second after its note each, only the fifth one was found a line too early.
+        let heard = |many: usize, late: f64| {
+            let one = move |i: usize| {
+                let its = sounding().second(beats[i]) + 0.5;
+                let first = if i == 4 { its + late } else { its };
+                sung((Track::Main, i), first, 1.0)
+            };
+            (6 - many..6).map(one).collect::<Vec<_>>()
+        };
+        let timed = |many, late| timed(&course(&beats), &heard(many, late), &sounding()).unwrap();
+        // A quarter of a second before its first word, so half a beat after its note.
+        let right = [20.5, 28.5, 36.5, 44.5, 52.5, 60.5];
+        let far = timed(6, -4.0);
+        assert_eq!(far.course.main, course(&right).main);
+        assert_eq!(far.unsure, [(Track::Main, 52.5)]);
+        // Nobody sings all lines alike.
+        for (late, begins) in [(-2.0, 48.5), (2.0, 56.5)] {
+            let near = timed(6, late);
+            assert_eq!(near.course.main[4], (begins, 1));
+            assert_eq!(near.unsure, []);
+        }
+        // What was not heard at all goes with the others too.
+        let five = timed(5, 0.0);
+        assert_eq!(five.course.main, course(&right).main);
+        assert_eq!(five.unsure, [(Track::Main, 20.5)]);
+        // The end of the last text has nothing to go with.
+        let mut ended = course(&beats);
+        ended.main.push((70.0, 0));
+        let ended = super::timed(&ended, &heard(6, 0.0), &sounding()).unwrap();
+        assert_eq!(ended.course.main[5..], [(60.5, 1), (70.0, 0)]);
+        // Four texts do not say yet what is usual in this song.
+        let four = timed(4, 0.0);
+        assert_eq!(four.course.main[..2], [(20.0, 1), (28.0, 1)]);
+        assert_eq!(timed(4, -3.0).course.main[4], (46.5, 1));
     }
 
     #[test]

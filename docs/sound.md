@@ -35,10 +35,12 @@ rate = 96000
 | `early_ms` | how much earlier these channels come than the band is heard, up to 1000 ([below](#the-bands-own-track)); without it they come together |
 | `record` | the names of more receiving channels, for the real sound of the songs ([below](#the-real-sound-of-the-songs)); without them nothing is recorded |
 | `rate` | the samples a second of the Dante network |
-| `slot` | the set of ports, when it is agreed with the other Dante devices of the computer; without it the first free one |
+| `slot` | the set of ports, when it is agreed with the other Dante devices of the computer; without it the first free one, which the device then keeps |
 
 Without `[sound]` there is no sound and the page says so. The patch and everything else that Dante
-Controller tells the device is kept in `<root>\ears\state` and survives an update.
+Controller tells the device is kept in `<root>\ears\state` and survives an update. The set of ports is
+kept there too, in the file that ends with `.slot`: whichever Dante device of the computer starts
+first, each gets its own again.
 
 While wall-songs is off ([`settings.md`](settings.md)), the ears give the device back: it is not in the
 Dante network, and nothing of the network card is held. They themselves go on running and make it
