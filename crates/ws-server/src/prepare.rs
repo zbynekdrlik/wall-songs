@@ -21,6 +21,7 @@ use crate::first::{self, First};
 use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::library::{Library, Listed};
 use crate::show;
+use crate::sung::{Clips, clips};
 use crate::takes::{self, Played};
 use crate::texts::{BPM, key_of};
 use axum::Router;
@@ -137,6 +138,7 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
         .route("/api/prepare/songs/{number}/sound", post(sound))
         .route("/api/prepare/songs/{number}/course", get(course))
         .route("/api/prepare/songs/{number}/heard", get(heard::heard))
+        .route("/api/prepare/songs/{number}/words", get(words))
         .route("/api/prepare/songs/{number}/stretch", post(stretch))
         .route(
             "/api/prepare/songs/{number}/sung",
@@ -301,6 +303,18 @@ async fn course(
         heard,
         listens,
     }))
+}
+
+/// The sung words of the saved song, for the band's set.
+async fn words(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+) -> Result<Json<Clips>, Refused> {
+    let clips = work(shared.bench, move |bench| {
+        let library = bench.open()?.1;
+        Ok(clips(&parse(&saved(bench, &library, number)?)?))
+    });
+    clips.await.map(Json)
 }
 
 /// Whoever asked is still there. Somebody who goes to another place of a song leaves a question
