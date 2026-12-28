@@ -81,9 +81,9 @@ pub fn LivePage(
         works().then(|| {
             view! {
                 <Hall status=status live=live senses=senses/>
-                <OnTheWall status=status show=show/>
                 <div class="sides">
-                    <div>
+                    <OnTheWall status=status show=show/>
+                    <div class="leading">
                         <Switches live=live tap=tap/>
                         {problem}
                         <Lines live=live tap=tap/>

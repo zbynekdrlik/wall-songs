@@ -502,11 +502,10 @@ fn Film(desk: Desk) -> impl IntoView {
     };
     view! {
         <section class="film">
-            <div class="picture">
+            <div class="picture" style=("--shape", shape)>
                 <canvas
                     node_ref=desk.canvas
                     data-testid="film"
-                    style:aspect-ratio=shape
                     class:old=move || desk.waiting.get()
                 ></canvas>
                 <Show when=move || desk.full.get()><LedWall wall=wall/></Show>

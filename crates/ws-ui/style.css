@@ -94,6 +94,7 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 .switches, .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 0; }
 .switches button, .choice button { min-height: 60px; padding: 8px 12px; font-size: 18px; }
 .choice button[aria-pressed="true"] { border-color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
+.switches + .remark { margin-top: 10px; }
 .switches .off[aria-pressed="true"] { border-color: var(--bad); background: var(--bad); color: var(--page); font-weight: 700; }
 /* Whose picture the wall has. */
 .on-the-wall { margin: 16px 0 0; padding: 14px 16px; border-radius: 6px; background: var(--card); }
@@ -152,7 +153,8 @@ button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 /* A tablet held sideways: the types stand next to the lines, all of it without scrolling. */
 @media (min-width: 1000px) {
   body:has(.sides) { max-width: 1320px; }
-  .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .sides { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+  .sides > .on-the-wall { grid-column: 1 / -1; }
   .sides .types { margin-top: 16px; }
 }
 
@@ -187,8 +189,8 @@ html:has(.on-wall) { scroll-padding-top: calc(36vh + 20px); }
 .desk .words, .facts { display: block; }
 .facts { color: var(--quiet); font-size: 14px; overflow-wrap: anywhere; }
 .phrases { max-height: 30vh; }
-.film { margin: 16px 0 0; min-width: 0; }
-.film canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: #05060a; }
+.film { --shape: 16 / 9; margin: 16px 0 0; min-width: 0; }
+.film canvas { display: block; width: 100%; aspect-ratio: var(--shape); border-radius: 6px; background: #05060a; }
 .film canvas.old { opacity: 0.55; }
 .about-film { display: flex; align-items: center; gap: 12px; min-height: 48px; }
 .about-film .remark { flex: 1 1 auto; margin: 0; }
@@ -556,4 +558,48 @@ input[type="color"] {
   .styling { grid-template-columns: 1.3fr 1fr; }
   .posters { overflow-y: auto; max-height: calc(100vh - 100px); }
   .wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+}
+/* The window of a PC: every page has all of it, and what belongs together stands side by side. */
+@media (min-width: 1500px) {
+  body, body:has(.sides), body:has(.desk) { max-width: none; padding-right: 28px; padding-left: 28px; }
+  .saving { padding-right: 28px; padding-left: 28px; }
+
+  /* The operator: the page stands still, only the lists on it move. */
+  body:has(.sides) { display: flex; flex-direction: column; height: 100vh; padding-top: 16px; padding-bottom: 16px; }
+  .on-wall.hall { --tall: 26vh; margin-top: 12px; }
+  .sides {
+    flex: 1;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(320px, 0.8fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .sides > .on-the-wall { grid-area: 1 / 3; align-self: start; }
+  .sides > .types { overflow-y: auto; }
+  .leading { display: flex; flex-direction: column; min-height: 0; }
+  .leading .lines { flex: 1; max-height: none; min-height: 0; }
+
+  /* The state: how it is, the songs of the event, and the numbers. */
+  body:has(> dl) {
+    display: grid;
+    grid-template-columns: minmax(380px, 1fr) minmax(380px, 1fr) minmax(0, 2fr);
+    grid-template-rows: repeat(3, auto) 1fr auto;
+    column-gap: 28px;
+  }
+  body:has(> dl) > :is(header, footer) { grid-column: 1 / -1; }
+  body > .event { grid-area: 2 / 2 / 5; margin-top: 20px; }
+  body > dl { grid-area: 2 / 3 / 5; columns: 2; column-gap: 28px; }
+  body > dl div { break-inside: avoid; }
+  body > dl ~ footer { grid-row: 5; }
+
+  .songs { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; align-items: start; }
+
+  /* One song: the film grows with the window, but the timeline stays in sight. */
+  .desk { grid-template-columns: minmax(340px, 1fr) 3.4fr; }
+  .work { grid-template-columns: minmax(0, 1.5fr) minmax(420px, 1fr); column-gap: 28px; }
+  .work:has(> .looks) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+  .film .picture { max-width: calc(36vh * var(--shape)); }
+  .behind { grid-template-columns: minmax(260px, 1fr) 5fr; }
+  .behind .work { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  .styling { grid-template-columns: 1fr 1fr; }
+  .wall { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 }

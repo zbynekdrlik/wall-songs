@@ -17,6 +17,19 @@ number = 2
 text = "Radujme sa!"
 `;
 
+const THEME = `name = "Vianoce"
+[style]
+font = "Anton"
+weight = 400
+size = 1.0
+capitals = false
+colour = "#ffffff"
+glow = "#ff9a2e"
+[wall]
+width = 2560
+height = 380
+`;
+
 type Box = { x: number; y: number; width: number; height: number };
 
 const box = async (of: Locator) => (await of.boundingBox())!;
@@ -45,9 +58,11 @@ const over = (page: Page) =>
 
 test("a window on a PC is used from edge to edge", async ({ page, site, idle }) => {
   const heard = complaints(page);
-  site.setlist = ["900 Koleda {A 90 4/4}", "901 Radosť {A 100 4/4}"];
+  const songs = ["900 Koleda {A 90 4/4}", "901 Radosť {A 100 4/4}"];
+  site.setlist = ["MODE GO LIVE 1 !!!", ...songs, "MODE REC STOP"];
   idle.write("songs/900.toml", SONG);
   idle.write("decks.toml", "6 = 900\n");
+  idle.write("themes/event.toml", THEME);
   idle.configure("[wall]\n");
   idle.replay("0 deck 6\n");
   await drawing(idle);
@@ -82,9 +97,9 @@ test("a window on a PC is used from edge to edge", async ({ page, site, idle }) 
 
   // The songs stand beside each other.
   await page.goto(`${idle.url}/prepare`);
-  const songs = page.locator(".songs").first().locator("li");
-  await expect(songs).toHaveCount(2);
-  const [first, second] = [await box(songs.nth(0)), await box(songs.nth(1))];
+  const cards = page.locator(".songs").first().locator("li");
+  await expect(cards).toHaveCount(2);
+  const [first, second] = [await box(cards.nth(0)), await box(cards.nth(1))];
   expect([second.y, second.x > first.x]).toEqual([first.y, true]);
   expect((await over(page))[0]).toBe(0);
 
@@ -93,7 +108,8 @@ test("a window on a PC is used from edge to edge", async ({ page, site, idle }) 
   const film = page.getByTestId("film");
   await expect(film).toBeVisible();
   side_by_side([await box(page.locator(".phrases")), await box(page.locator(".work"))]);
-  expect((await box(film)).width).toBeGreaterThan(800);
+  // Until it is drawn, there is a dark one of another shape.
+  await expect.poll(async () => (await box(film)).width).toBeGreaterThan(800);
   for (const side of ["Vzhľad", "Pozadia", "Priebeh"]) {
     await page.getByTestId("halves").getByRole("button", { name: side }).click();
     const desk = page.locator(".desk");
