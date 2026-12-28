@@ -271,6 +271,17 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_is_sung_twice_has_its_text_where_it_was_nearer() {
+        let whole = "haleluja spievaj mu";
+        let begins = |at| {
+            let timed = lay(&course(&[(at, 1)], &[]), &[(5.0, whole), (30.0, whole)]);
+            timed.unwrap().course.main[0].0
+        };
+        assert_eq!(begins(4.0), 4.75);
+        assert_eq!(begins(29.0), 29.75);
+    }
+
+    #[test]
     fn a_song_gets_its_times_from_the_set() {
         let song = Song::from_toml(&format!(
             "{SONG}[course]\nmain = [[4, 1], [12, 0], [20, 2]]\n"
