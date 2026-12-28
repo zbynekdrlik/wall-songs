@@ -11,6 +11,9 @@ use std::time::Duration;
 /// The service is on the same computer. What takes longer is too late for the beginning of a
 /// background.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// To say that BlinderKitten is closed the service needs two seconds, sometimes twice. A look has
+/// the time for it.
+const LOOKING: Duration = Duration::from_secs(5);
 /// The longest fade that the service takes.
 const LONGEST: Duration = Duration::from_secs(10);
 
@@ -120,7 +123,8 @@ impl Lights {
     }
 
     async fn ask<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, String> {
-        let answer = answered(self.client.get(format!("{}{path}", self.address))).await?;
+        let question = self.client.get(format!("{}{path}", self.address));
+        let answer = answered(question.timeout(LOOKING)).await?;
         if answer.status() == StatusCode::SERVICE_UNAVAILABLE {
             return Ok(None);
         }
