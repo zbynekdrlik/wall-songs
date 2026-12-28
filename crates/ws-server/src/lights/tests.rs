@@ -6,6 +6,7 @@ use crate::testing::Folder;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::net::TcpListener;
 use ws_model::{Background, Calm, Colours};
 
@@ -101,6 +102,9 @@ struct Desk {
     is_closed: Arc<Mutex<bool>>,
     /// The names of the scenes.
     scenes: Arc<Mutex<Vec<&'static str>>>,
+    /// How often somebody asked for them, and for the one that is on.
+    lists: Arc<AtomicUsize>,
+    looks: Arc<AtomicUsize>,
     answers: Arc<Mutex<VecDeque<Value>>>,
     asked: Arc<Mutex<Vec<String>>>,
     now: Arc<Mutex<Value>>,
@@ -118,23 +122,26 @@ impl Desk {
         let scene = |name: &&str| json!({ "id": name, "name": name, "base": [1, 0.5, 0], "effect": [1, 1, 1] });
         let (list, look, start) = (desk.clone(), desk.clone(), desk.clone());
         let scenes = async move || {
+            list.lists.fetch_add(1, Ordering::Relaxed);
             let scenes: Vec<Value> = list.scenes.lock().unwrap().iter().map(scene).collect();
             list.unless_closed(json!({ "scenes": scenes }))
         };
         let router = Router::new().route("/api/scenes", get(scenes)).route(
             "/api/scene",
-            get(async move || look.unless_closed(look.now.lock().unwrap().clone())).post(
-                async move |Json(asked): Json<Value>| {
-                    let scene = asked["id"].as_str().unwrap().to_string();
-                    start.asked.lock().unwrap().push(scene);
-                    let mut answers = start.answers.lock().unwrap();
-                    let answer = answers.pop_front().unwrap();
-                    if answers.is_empty() {
-                        answers.push_back(answer.clone());
-                    }
-                    Json(answer)
-                },
-            ),
+            get(async move || {
+                look.looks.fetch_add(1, Ordering::Relaxed);
+                look.unless_closed(look.now.lock().unwrap().clone())
+            })
+            .post(async move |Json(asked): Json<Value>| {
+                let scene = asked["id"].as_str().unwrap().to_string();
+                start.asked.lock().unwrap().push(scene);
+                let mut answers = start.answers.lock().unwrap();
+                let answer = answers.pop_front().unwrap();
+                if answers.is_empty() {
+                    answers.push_back(answer.clone());
+                }
+                Json(answer)
+            }),
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
@@ -256,6 +263,18 @@ async fn a_scene_that_somebody_makes_is_there_after_a_while() {
     };
     let Json(asked) = scenes(Shared(ways)).await;
     assert_eq!(asked, board.lights.scenes());
+}
+
+#[tokio::test]
+async fn the_list_is_read_seldom() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let patience = Patience {
+        look: Duration::from_millis(10),
+        ..PATIENCE
+    };
+    let _board = followed_with(url, patience);
+    until("ten looks", || desk.looks.load(Ordering::Relaxed) >= 10).await;
+    assert_eq!(desk.lists.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test]
