@@ -10,6 +10,7 @@ app=/opt/wall-songs/app
 if [ -e /opt/wall-songs ] || [ -e "$root" ]; then echo "wall-songs is installed here" >&2; exit 1; fi
 version=$("$bundle/wall-songs" --version)
 log=$root/logs/install.log
+me=$(id -un)
 
 tell() {
     local file
@@ -41,7 +42,7 @@ sys.exit(sys.argv[2] not in str(value))' "$@"
 
 state() { curl -fsS -m 10 -X PUT -H 'content-type: application/json' -d "{\"state\":\"$1\"}" http://127.0.0.1:8940/api/state; }
 
-of_user() { [ "$(stat -c %U "$1")" = "$USER" ]; }
+of_user() { [ "$(stat -c %U "$1")" = "$me" ]; }
 
 sudo "$bundle/install.sh"
 holds "version $version draws" says version "$version"
@@ -54,7 +55,7 @@ holds "nobody else sees the keys" test "$(stat -c %a "$root/tls")" = 700
 holds "without [sound] the state says so" says sound.state unset
 for service in wall-songs wall-songs-ears wall-songs-switch; do
     holds "$service starts with the computer" systemctl is-enabled "$service"
-    holds "$service does not run as root" test "$(ps -o user:32= -p "$(systemctl show -p MainPID --value $service)" | tr -d ' ')" = "$USER"
+    holds "$service does not run as root" test "$(ps -o user:32= -p "$(systemctl show -p MainPID --value $service)" | tr -d ' ')" = "$me"
 done
 
 printf '\n[wall]\n[sound]\ndevice = "test"\ninterface = "no such card"\n' >> "$root/config.toml"

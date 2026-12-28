@@ -8,6 +8,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/common.sh"
 [ "$(id -u)" = 0 ] || { echo "it has to be root: sudo $0" >&2; exit 1; }
 stop
+pkill -x wall-songs-tray || true # there may be no icon
 for service in "${services[@]}"; do rm -f "$units/$service.service"; done
 systemctl daemon-reload
 rm -f "$icon"
