@@ -380,7 +380,7 @@ impl<N: Net> Wall<N> {
             free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed));
             there = [0, 1].map(|i| !direct[i] && new[i]);
         }
-        let show = self.to_whoever_sends(show, held == [true; 2]);
+        let show = self.to_whoever_sends(show);
         for (half, there) in self.halves.iter_mut().zip(there) {
             let is_gone = here.is_some() && !there;
             half.gone = is_gone.then(|| half.gone.unwrap_or(now));
@@ -415,14 +415,14 @@ impl<N: Net> Wall<N> {
     }
 
     /// Resolume gets the wall when its pictures come, and nobody waits in the dark for one that is
-    /// off. As long as nobody knows, both sources stay where they are.
-    fn to_whoever_sends(&self, show: Show, are_there: bool) -> Show {
+    /// off. As long as nobody knows, the wall stays with whoever has it.
+    fn to_whoever_sends(&self, show: Show) -> Show {
         match self.resolume {
             // The configuration has no wall any more: whoever has the old names needs the place.
             _ if show == Show::WallSongs || self.ends => show,
             Some(false) => Show::WallSongs,
-            None if are_there => self.shows,
-            Some(true) | None => Show::Resolume,
+            None => self.shows,
+            Some(true) => Show::Resolume,
         }
     }
 
