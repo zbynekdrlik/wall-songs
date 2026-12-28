@@ -60,3 +60,4 @@ One line a ticket and pull request, the newest at the end.
 | 28.12.2026 | #79 ears on dstack 1.5.0 | #77 | 1.5.1 | The same ports on songs-snv before the install, after it and after a restart of the program |
 | 28.12.2026 | #80 the lock for work in Ableton | #77 | 1.5.1 | wall-songs only reads AbleSet, so the program needs none; the rule for sessions is in `CLAUDE.md` |
 | 28.12.2026 | #81 the wall keeps its background | #82 | 1.5.2 | A made-up song on songs-snv that asks for a background it does not have: 1.5.1 went dark, 1.5.2 keeps the one before and names the missing one |
+| 28.12.2026 | #83 the lights go with the song | #84 | 1.6.1 | Songs 153, 008 and 150 played on songs-snv with the real lights: each began its scene 30 to 65 ms after the first picture of its background, and both took a third of a second. All songs of 31.12. have a scene |
