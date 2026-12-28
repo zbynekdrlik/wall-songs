@@ -77,7 +77,7 @@ impl Cues {
     ) -> Option<Due> {
         let is_new = self.place.is_none_or(|(known, _)| known.song != place.song);
         let named = self.deck.and_then(|deck| index.song_in(deck));
-        if !is_new || named == Some(place.song) || !index.songs.contains_key(&place.song) {
+        if !is_new || named == Some(place.song) {
             return None;
         }
         let deck = Cue::Deck(index.decks.deck(place.song)?);

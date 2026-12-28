@@ -172,7 +172,8 @@ fn run(
             let tempo = show.tempo(cues);
             let tempo = tempo.and_then(|tempo| tempo::of_song(tempo.file, tempo.tapped));
             let bpm = tempo.unwrap_or(UNKNOWN_TEMPO);
-            let asked = Asked::new(cues.behind(), show.index(), bpm).black(cues.black());
+            let asked = Asked::new(cues.behind(), show.index(), bpm);
+            let asked = asked.black(cues.black()).lacks(cues.lacks());
             let asked = match (cues.is_calm(due.instant), cues.comes_at_once()) {
                 (true, _) => asked.calm(show.index().calm),
                 (false, true) => asked.at_once(),

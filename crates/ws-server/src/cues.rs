@@ -343,7 +343,7 @@ impl Cues {
                 if self.deck != Some(deck) {
                     self.deck = Some(deck);
                     self.taps.another_song(at);
-                    self.tempo = None;
+                    (self.tempo, self.lacks) = (None, None);
                 }
                 (self.noted, self.claim) = (Some(at), None);
                 self.name(Named::Deck(deck), index)
@@ -369,15 +369,23 @@ impl Cues {
                 Effect::Taken
             }
             Cue::Background(number) => {
-                let song = self.deck.map(Named::Deck).or_else(|| self.song.clone());
-                let Some(song) = song.and_then(|song| song.number(index)) else {
+                let on = self.deck.map(Named::Deck).or_else(|| self.song.clone());
+                let song = on.as_ref().and_then(|song| song.number(index));
+                let (Some(on), Some(song)) = (on, song) else {
                     return Effect::NoSong;
                 };
                 if self.is_in_course(cue, index) {
                     return Effect::InCourse;
                 }
+                let asked = Behind { song, number };
+                if !index.has_background(asked) {
+                    // A song that has others does not go on with what was behind the one before.
+                    self.begin_behind(&on, false, index);
+                    self.lacks = Some(asked);
+                    return Effect::NoBackground;
+                }
                 self.wake();
-                match self.hang(Behind { song, number }) {
+                match self.hang(asked) {
                     true => Effect::Taken,
                     false => Effect::SameBackground,
                 }
@@ -410,6 +418,7 @@ impl Cues {
 
     /// This is behind the texts now. `false` when it was already.
     fn hang(&mut self, behind: Behind) -> bool {
+        self.lacks = None;
         let is_new = self.behind != Some(behind);
         if is_new {
             self.at_once = !is_behind(self.behind, behind.song);

@@ -2,6 +2,7 @@
 //! presentations of Presenter. A file that changes is read again; one that cannot be used is
 //! named and stops nobody: its last good version stays.
 
+use crate::behind::Behind;
 use crate::choices::Choices;
 use crate::config::Config;
 use crate::cues::Want;
@@ -189,6 +190,15 @@ impl Index {
         };
         let usual = || self.decks.usual(deck).filter(&mut is_here);
         self.decks.song(deck).or_else(usual)
+    }
+
+    pub fn has_background(&self, behind: Behind) -> bool {
+        let song = self.songs.get(&behind.song);
+        song.is_some_and(|song| {
+            song.backgrounds
+                .iter()
+                .any(|one| one.number == behind.number)
+        })
     }
 
     pub fn has_phrases(&self, number: u16) -> bool {
