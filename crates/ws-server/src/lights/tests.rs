@@ -75,6 +75,9 @@ fn a_scene_begins_with_its_background_and_only_then() {
     assert_eq!(step(calm(), false), nothing);
     assert_eq!(step(calm(), false), None);
     assert_eq!(step(asked(901, 1).at_once(), true), gold);
+    // Without a stop between them as well.
+    assert_eq!(step(asked(900, 1).at_once(), true), gold);
+    assert_eq!(step(asked(901, 1).at_once(), true), gold);
     // The band begins the same song again.
     let calm = asked(901, 1).calm(Calm::default());
     assert_eq!(step(calm, true), nothing);
@@ -201,6 +204,10 @@ async fn the_lights_go_over_and_the_page_says_so() {
     until("the scene", || page(&board).ours).await;
     assert_eq!(page(&board).scene.as_deref(), Some("gold"));
     assert_eq!(desk.asked(), ["gold"]);
+    // Somebody at the lights chose the same one: it is not ours any more.
+    *desk.now.lock().unwrap() = on(Some("gold"), "hand", true);
+    until("the hand", || !page(&board).ours).await;
+    assert_eq!(page(&board).scene.as_deref(), Some("gold"));
     // Over: nothing is asked for.
     board.lights.begin(None);
     board.lights.begin(begin("blue"));
@@ -224,6 +231,14 @@ async fn a_scene_that_somebody_makes_is_there_after_a_while() {
     until("the first ones", || names() == ["Zlatá"]).await;
     desk.scenes.lock().unwrap().push("Indigová");
     until("the new one", || names() == ["Zlatá", "Indigová"]).await;
+    // The page asks for the same list.
+    let ways = Ways {
+        board: board.clone(),
+        root: Arc::default(),
+        writes: Arc::default(),
+    };
+    let Json(asked) = scenes(Shared(ways)).await;
+    assert_eq!(asked, board.lights.scenes());
 }
 
 #[tokio::test]
@@ -346,6 +361,25 @@ async fn a_tap_counts_at_once_and_lasts() {
 }
 
 #[test]
+fn a_page_hears_only_of_a_change() {
+    let lights = Lights::default();
+    let mut page = lights.page();
+    let mut is_told = |change: fn(&mut State)| {
+        lights.change(change);
+        let is_told = page.has_changed().unwrap();
+        page.mark_unchanged();
+        is_told
+    };
+    assert!(
+        !is_told(|state| state.error = Some("x".into())),
+        "no lights"
+    );
+    assert!(is_told(|state| state.is_there = true));
+    assert!(!is_told(|_| {}));
+    assert!(is_told(|state| state.error = None));
+}
+
+#[test]
 fn a_choice_lasts_and_a_broken_one_lets_the_lights_alone() {
     let root = Folder::new("lights-choice");
     assert_eq!(left(&root.0), Ok(true), "nobody has turned it off");
@@ -354,6 +388,10 @@ fn a_choice_lasts_and_a_broken_one_lets_the_lights_alone() {
         assert_eq!(left(&root.0), Ok(on));
     }
     root.write(FILE, "{ \"on\": 1 }");
+    assert!(left(&root.0).unwrap_err().starts_with("lights.json: "));
+    // It is there and cannot be read.
+    std::fs::remove_file(root.0.join(FILE)).unwrap();
+    std::fs::create_dir(root.0.join(FILE)).unwrap();
     assert!(left(&root.0).unwrap_err().starts_with("lights.json: "));
     let board = Arc::new(Board::default());
     let _ = router(board.clone(), root.0.clone());

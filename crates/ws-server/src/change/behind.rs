@@ -295,6 +295,8 @@ loops = [
             .replace(first, &format!("{first}lights = \"scene-01\"\n"))
             .replace(second, &format!("{second}lights = \"scene-06\"\n"));
         assert_eq!(written, expected);
+        let none = backgrounds(&written, &[snow(0.5), neon(3)]).unwrap();
+        assert_eq!(none, SONG, "nothing is left of it");
         // Another one, together with other loops, and none any more.
         let other = backgrounds(&written, &[with(snow(0.35), "scene-02"), neon(3)]).unwrap();
         assert!(
