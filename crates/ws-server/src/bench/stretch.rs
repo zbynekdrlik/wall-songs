@@ -3,17 +3,20 @@
 
 use super::{Bench, Cards, Cut, Film, RATE, Sheet, band, on_wall, parse, with_card};
 use crate::backcloth::{Backcloth, Band, Hung, seen};
+use crate::behind::BEGINS;
 use crate::cues::Cues;
 use crate::hearing::Sounds;
 use crate::library::{Index, Library, Prepared};
 use crate::show;
 use crate::takes::Playback;
 use crate::tempo::Tempo;
+use std::borrow::Cow;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::info;
 use ws_api::prepare::STRETCH;
-use ws_model::{Course, Flow, Light, Song};
+use ws_loops::is_photo;
+use ws_model::{Calm, Course, Flow, Light, Song, Step};
 
 /// No song is longer, in beats.
 const LAST: f64 = 10_000.0;
@@ -135,7 +138,7 @@ impl Bench {
         let seconds: Vec<f64> = seconds.collect();
         let index = Index::only(&led, library.theme());
         let fade = index.background_fade * 60.0 / going.bpm;
-        let hung = hung(&led, &going, fade, &seconds);
+        let hung = hung(&led, &going, (fade, index.calm), &seconds);
         let band = Band {
             bpm: going.bpm,
             ..band(&library, song)
@@ -199,24 +202,64 @@ impl Bench {
 }
 
 /// The backgrounds that can be seen at these times. On the wall a loop goes on from where it was
-/// left; here it goes by the second of the song, so a place looks the same at every look.
-fn hung<'a>(song: &'a Song, going: &Going, fade: f64, seconds: &[f64]) -> Vec<Hung<'a>> {
+/// left; here it goes by the second of the song, so a place looks the same at every look. That is
+/// why one that is calm is not slower here.
+///
+/// The first one is there after a moment, as on the wall.
+fn hung<'a>(
+    song: &'a Song,
+    going: &Going,
+    (fade, calm): (f64, Calm),
+    seconds: &[f64],
+) -> Vec<Hung<'a>> {
     let Course { background, .. } = &song.course;
-    let mut hung: Vec<Hung> = Vec::new();
-    for step in background {
+    let lights = |number: u16| {
         let mut all = song.background.iter();
-        let found = all.find(|one| one.number == step.number);
+        let found = all.find(|one| one.number == number);
         // One that the song does not have is dark.
-        let lights: &[Light] = found.map_or(&[], |one| &one.loops);
+        found.map_or(&[][..], |one| &one.loops)
+    };
+    let first = song.course.first_background(&song.background);
+    let first = first.filter(|_| !background.is_empty());
+    let mut on = first.map_or(&[][..], lights);
+    // It is there also where the course begins something only later.
+    let first = first.map(|number| Step { beat: 0.0, number });
+    let mut hung: Vec<Hung> = Vec::new();
+    for step in first.iter().chain(background) {
+        let is_calm = step.number == 0;
+        if !is_calm {
+            on = lights(step.number);
+        }
+        let lights: Cow<[Light]> = match is_calm {
+            true => calm.lights(on, |file| is_photo(file.as_ref())).into(),
+            false => on.into(),
+        };
         // As on the wall, what is on goes on.
-        if hung.last().map_or(&[][..], |last| last.lights) == lights {
+        let last = hung.last();
+        if last.map_or(lights.is_empty(), |last| {
+            last.lights == lights && last.calm == is_calm
+        }) {
             continue;
         }
         let comes = going.second(step.beat);
+        // And so does a drawing when it gets calm.
+        let its = |last: &&Hung| {
+            let mut its = last.lights.iter();
+            its.any(|one| lights.iter().any(|light| light.what == one.what))
+        };
+        let same = last.filter(|last| last.calm != is_calm).filter(its);
+        let since = same.map_or(comes, |last| last.since);
         hung.push(Hung {
-            fade,
+            lights,
+            calm: is_calm,
+            fade: match (is_calm, hung.is_empty()) {
+                (true, _) => calm.seconds,
+                (false, true) => fade.min(BEGINS.as_secs_f64()),
+                (false, false) => fade,
+            },
             comes,
-            ..Hung::alone(lights)
+            since,
+            ..Hung::alone(&[])
         });
     }
     let [Some(first), Some(last)] = [seconds.first(), seconds.last()] else {
@@ -225,10 +268,11 @@ fn hung<'a>(song: &'a Song, going: &Going, fade: f64, seconds: &[f64]) -> Vec<Hu
     let range = seen(&hung, *first).start..seen(&hung, *last).end;
     let mut hung = hung.drain(range).collect::<Vec<_>>();
     for one in &mut hung {
+        let from = one.comes.max(*first);
         if one.lights.iter().any(|light| light.file().is_none()) {
-            one.flow = going.flow(one.comes, *first);
+            one.flow = going.flow(one.since, from);
         }
-        one.since = one.comes.max(*first);
+        one.since = from;
     }
     hung
 }

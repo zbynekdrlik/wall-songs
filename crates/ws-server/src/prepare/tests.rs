@@ -70,6 +70,7 @@ pub(super) fn draft(version: &str, changes: Vec<Change>) -> Draft {
         before: false,
         changes,
         backgrounds: None,
+        parts: None,
         course: None,
         look: None,
         seen: None,

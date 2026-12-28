@@ -482,6 +482,66 @@ fn a_whole_song_is_heard_once_for_all_its_places() {
 }
 
 #[test]
+fn the_passages_are_told_with_how_loud_they_were_and_how_often_the_drums_hit() {
+    let site = Site::new("passages");
+    site.folder.write("logs/notes.2026-12-22.txt", PLAYED);
+    // From the second second on that is the song: four seconds soft, four loud, then soft and loud.
+    let strong = |second: usize| match second {
+        2..=5 | 10 | 11 => 0.05,
+        _ => 0.2,
+    };
+    let hiss = |second: usize| {
+        let tone = move |i: usize| (i as f32 * 0.13).sin() * strong(second);
+        (0..48_000).map(tone)
+    };
+    let hall: Vec<f32> = (0..20).flat_map(hiss).collect();
+    site.sound("22T18-00-00.000000Z.wav", &hall);
+    // The bass drum on each beat of the second passage and of the half of the third one, nearly in
+    // time, and nothing else: a deep tone, a knock and a click.
+    let mut drums = vec![0.0_f32; 20 * 48_000];
+    for beat in 8..20 {
+        let from = 96_000 + beat * 24_000 + beat * 523 % 1_920;
+        for (i, sample) in drums[from..from + 9_600].iter_mut().enumerate() {
+            let i = i as f32;
+            let tone = |hertz: f32, long: f32| {
+                (-i / long).exp() * (i * hertz * std::f32::consts::TAU / 48_000.0).sin()
+            };
+            *sample =
+                0.4 * tone(60.0, 2_400.0) + 0.3 * tone(180.0, 1_200.0) + 0.2 * tone(3_000.0, 150.0);
+        }
+    }
+    site.sound("22T18-00-00.000000Z.motions.wav", &drums);
+    let begins = [0.0, 8.0, 16.0, 24.0, 34.0];
+    let takes = site.bench.takes();
+    let heard = takes.passages(&site.song(), &begins).unwrap();
+    // The band did not play the fourth one to its end, and what stands after it not at all.
+    assert_eq!((heard.len(), heard[4]), (5, None));
+    let heard: Vec<Passage> = heard.into_iter().flatten().collect();
+    let ends: Vec<_> = heard.iter().map(|one| (one.from, one.to)).collect();
+    assert_eq!(ends, [(0.4, 8.0), (8.0, 16.0), (16.0, 24.0), (24.0, 30.0)]);
+    let loud = [[-12.0, -12.0], [0.0, 0.0], [-12.0, 0.0], [0.0, 0.0]];
+    for (one, loud) in heard.iter().zip(loud) {
+        let far = [0, 1].map(|half| (one.loud[half] - loud[half]).abs());
+        assert!(far.iter().all(|far| *far < 1.5), "{one:?}");
+    }
+    let hits: Vec<f64> = heard.iter().map(|one| one.hits.unwrap()).collect();
+    assert_eq!(hits, [0.0, 1.0, 0.5, 0.0]);
+    // Two that begin at the same beat: nothing was played in the first one.
+    let twice = takes.passages(&site.song(), &[8.0, 8.0, 16.0]).unwrap();
+    let there: Vec<bool> = twice.iter().map(Option::is_some).collect();
+    assert_eq!(there, [false, true, true]);
+    // Of this one three beats of thirteen were played.
+    let cut = takes.passages(&site.song(), &[27.0, 40.0]).unwrap();
+    assert_eq!(cut, [None, None]);
+    // Nobody can say it of a song that was not played.
+    let other = Song {
+        number: 901,
+        ..site.song()
+    };
+    assert_eq!(takes.passages(&other, &begins).err(), Some(Lack::Song));
+}
+
+#[test]
 fn a_song_without_a_recording_has_its_course_and_no_sound() {
     let site = Site::new("playback-notes");
     site.note("0 at 900 0 120\n5 14 0 100\n20 at -");

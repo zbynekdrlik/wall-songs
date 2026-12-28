@@ -52,6 +52,70 @@ struct InFile {
     pulse: f32,
 }
 
+/// What becomes of a background when its song gets quiet or is over: only its lowest light stays,
+/// with one that moves when that is a photo, and it goes slowly. The theme says it once for all songs.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Calm {
+    /// So much of its light stays, from 0 to 1.
+    pub strength: f32,
+    /// How fast it goes on, from 0, where it stands, to 1, as before.
+    pub speed: f64,
+    /// So many seconds it takes.
+    pub seconds: f64,
+}
+
+impl Default for Calm {
+    fn default() -> Calm {
+        Calm {
+            strength: 1.0,
+            speed: 0.25,
+            seconds: 4.0,
+        }
+    }
+}
+
+impl Calm {
+    /// What stays of these lights: the lowest one, and with a photo the first one that moves.
+    /// `is_photo` says it of a file.
+    pub fn lights(&self, lights: &[Light], is_photo: impl Fn(&str) -> bool) -> Vec<Light> {
+        let stays = |light: &Light| Light {
+            strength: light.strength * self.strength,
+            pulse: 0.0,
+            ..light.clone()
+        };
+        let moves = |light: &&Light| light.file().is_none_or(|file| !is_photo(file));
+        let Some(lowest) = lights.first() else {
+            return Vec::new();
+        };
+        match lights.iter().find(moves) {
+            // It looks the same the other way round, and only what lies on black can go over from
+            // picture to picture as evenly as a slow loop has to.
+            Some(moving) if moving != lowest => {
+                let photo = Light {
+                    over: moving.over,
+                    ..stays(lowest)
+                };
+                vec![stays(moving), photo]
+            }
+            _ => vec![stays(lowest)],
+        }
+    }
+
+    /// What is wrong with it.
+    pub(crate) fn problem(&self) -> Option<&'static str> {
+        if !(0.0..=1.0).contains(&self.strength) {
+            Some("`strength` is from 0 to 1")
+        } else if !(0.0..=1.0).contains(&self.speed) {
+            Some("`speed` is from 0 to 1")
+        } else if !(0.0..=60.0).contains(&self.seconds) {
+            Some("`seconds` is from 0 to 60")
+        } else {
+            None
+        }
+    }
+}
+
 impl TryFrom<InFile> for Light {
     type Error = &'static str;
 
@@ -150,4 +214,57 @@ pub(crate) fn problem(all: &[Background]) -> Option<String> {
         };
         problem.map(|problem| format!("background {}: {problem}", one.number))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_calm_is_the_lowest_light_alone_and_darker() {
+        let light = |file: &str, strength| Light {
+            what: What::File(file.into()),
+            over: Over::Screen,
+            strength,
+            pulse: 0.1,
+        };
+        let calm = Calm {
+            strength: 0.5,
+            ..Calm::default()
+        };
+        let lowest = Light {
+            strength: 0.4,
+            pulse: 0.0,
+            ..light("a", 0.0)
+        };
+        let moves = |_: &str| false;
+        let all = [light("a", 0.8), light("b", 1.0)];
+        assert_eq!(calm.lights(&all, moves), [lowest]);
+        assert_eq!(calm.lights(&[], moves), []);
+    }
+
+    /// Calm is slow, it does not stand (owner, 27.12.2026).
+    #[test]
+    fn with_a_photo_something_still_moves_when_it_is_calm() {
+        let light = |what, over, strength| Light {
+            what,
+            over,
+            strength,
+            pulse: 0.0,
+        };
+        let file = |name: &str, over, strength| light(What::File(name.into()), over, strength);
+        let photo = |over| file("photo 1", over, 0.8);
+        let other = file("photo 2", Over::Add, 0.3);
+        let stays = |all: &[Light]| Calm::default().lights(all, |name| name.starts_with("photo"));
+        for over in [Over::Add, Over::Screen] {
+            let rain = file("rain", over, 0.5);
+            let all = [photo(Over::Add), other.clone(), rain.clone(), rain.clone()];
+            assert_eq!(stays(&all), [rain, photo(over)]);
+            let waves = light(What::Live(Drawing::Waves), over, 0.4);
+            let all = [photo(Over::Screen), waves.clone()];
+            assert_eq!(stays(&all), [waves, photo(over)]);
+        }
+        let photos = [photo(Over::Add), other];
+        assert_eq!(stays(&photos), photos[..1], "nothing of it moves");
+    }
 }

@@ -15,7 +15,7 @@ pub mod song;
 pub mod sound;
 pub mod style;
 
-pub use background::{Background, Light, Over, What};
+pub use background::{Background, Calm, Light, Over, What};
 pub use course::{Course, Step, begun};
 pub use live::{Colours, Drawing, Flow};
 pub use look::{Glitch, Look, Paint, Place};

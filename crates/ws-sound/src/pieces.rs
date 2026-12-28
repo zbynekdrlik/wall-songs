@@ -1,6 +1,7 @@
 //! Samples out of sound files, a whole one or pieces read without the rest: a recording has
 //! gigabytes, and a person waits for the few seconds of one phrase.
 
+use crate::filter;
 use hound::{SampleFormat, WavIntoSamples, WavReader};
 use std::fs::File;
 use std::io::{BufReader, Read};
@@ -118,6 +119,30 @@ pub fn loudness(cuts: &[Cut], parts: usize) -> Result<Vec<f32>, String> {
     Ok(loud)
 }
 
+/// How loud these pieces are to the ear, in so many equal parts: the mean square of each, of all
+/// channels together, weighted as a loudness meter does it.
+pub fn power(cuts: &[Cut], parts: usize) -> Result<Vec<f64>, String> {
+    let sound = join(cuts)?;
+    let seconds: f64 = cuts.iter().map(|cut| cut.to - cut.from).sum();
+    let rate = f64::from(sound.rate);
+    let each = seconds * rate / parts as f64;
+    let mut ears = vec![filter::loudness(rate); sound.channels];
+    let mut power = vec![(0.0_f64, 0_u32); parts];
+    for (number, sample) in sound.samples.enumerate() {
+        let sample = f64::from(sample.map_err(|e| e.to_string())?);
+        let channel = number % sound.channels;
+        let heard = ears[channel].iter_mut().fold(sample, |s, f| f.pass(s));
+        let frame = number / sound.channels;
+        // The files are cut at whole samples, so the last one can be just behind the end.
+        if let Some((sum, count)) = power.get_mut((frame as f64 / each) as usize) {
+            *sum += heard * heard;
+            *count += u32::from(channel == 0);
+        }
+    }
+    let mean = |(sum, count): (f64, u32)| sum / f64::from(count.max(1));
+    Ok(power.into_iter().map(mean).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +188,60 @@ mod tests {
         for file in [first, second] {
             std::fs::remove_file(file).unwrap();
         }
+    }
+    #[test]
+    fn the_power_is_what_the_ear_hears_of_all_channels() {
+        // Two seconds of a tone, twice as strong in the second one, on both channels.
+        let wav = |channels: u16| {
+            let name = format!("wall-songs-{}-power-{channels}.wav", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            let spec = WavSpec {
+                channels,
+                sample_rate: 48_000,
+                bits_per_sample: 32,
+                sample_format: SampleFormat::Float,
+            };
+            let mut wav = WavWriter::create(&path, spec).unwrap();
+            for number in 0..96_000_u32 {
+                let strong = if number < 48_000 { 0.1 } else { 0.2 };
+                let tone = (f64::from(number) * 1_000.0 * std::f64::consts::TAU / 48_000.0).sin();
+                for _ in 0..channels {
+                    wav.write_sample((strong * tone) as f32).unwrap();
+                }
+            }
+            wav.finalize().unwrap();
+            path
+        };
+        let path = wav(2);
+        let cut = |from, to| Cut {
+            file: path.clone(),
+            from,
+            to,
+        };
+        let decibels = |power: &f64| 10.0 * power.log10();
+        // A sine of 0.1 has -23 dB, two of them -20, and at this pitch the ear adds 0.7.
+        let two = power(&[cut(0.0, 2.0)], 2).unwrap();
+        let [first, second] = [decibels(&two[0]), decibels(&two[1])];
+        assert!((first + 19.3).abs() < 0.3, "{first}");
+        assert!((second - first - 6.02).abs() < 0.1, "{second}");
+        // In two pieces it is the same sound.
+        let pieces = power(&[cut(0.0, 1.0), cut(1.0, 2.0)], 2).unwrap();
+        for (whole, piece) in two.iter().zip(&pieces) {
+            let far = decibels(piece) - decibels(whole);
+            assert!(far.abs() < 0.1, "{far}");
+        }
+        assert_eq!(pieces.len(), 2);
+        // One channel alone is half of it.
+        let file = wav(1);
+        let alone = Cut {
+            file: file.clone(),
+            ..cut(0.0, 2.0)
+        };
+        let alone = decibels(&power(&[alone], 2).unwrap()[0]);
+        assert!((first - alone - 3.01).abs() < 0.1, "{alone}");
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(power(&[cut(0.0, 1.0)], 0).unwrap(), []);
+        assert!(power(&[], 2).is_err());
+        std::fs::remove_file(path).unwrap();
     }
 }

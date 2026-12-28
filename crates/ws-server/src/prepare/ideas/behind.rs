@@ -18,11 +18,11 @@ const RULES: &str = include_str!("behind.md");
 const LIGHTS: usize = 3;
 
 /// What a background can be made of, by the name that the AI is told, in small letters.
-type Lights = BTreeMap<String, (What, LoopFile)>;
+pub type Lights = BTreeMap<String, (What, LoopFile)>;
 
 /// The files that can be used. One of them in two sizes is one loop, and the smaller one is enough
 /// for the wall.
-fn files(page: &Page) -> Lights {
+pub fn files(page: &Page) -> Lights {
     let mut files = Lights::new();
     let all = page.bench.films().loops().files.into_iter();
     for file in all.filter(|file| file.version.is_some() && file.trouble.is_none()) {
@@ -60,7 +60,7 @@ fn pace(pace: Option<Pace>) -> &'static str {
 }
 
 /// What the AI calls a light.
-fn called(what: &What) -> &str {
+pub fn called(what: &What) -> &str {
     match what {
         What::File(file) => short(file),
         What::Live(name) => name,
@@ -68,12 +68,43 @@ fn called(what: &What) -> &str {
 }
 
 /// A light as the AI writes it.
-fn written(lit: &Lit) -> Value {
+pub fn written(lit: &Lit) -> Value {
     let over = match lit.over {
         Over::Add => "add",
         Over::Screen => "screen",
     };
     json!({ "light": called(&lit.what), "over": over, "strength": lit.strength })
+}
+
+/// The drawings, a line for each.
+pub fn drawings() -> String {
+    let line = |one: &Drawing| format!("- `{}`: {}\n", one.name(), one.about());
+    Drawing::ALL.iter().map(line).collect()
+}
+
+/// These files by their colour and their pace.
+pub fn loops(files: impl Iterator<Item = (What, LoopFile)>) -> String {
+    let mut kinds: BTreeMap<_, Vec<String>> = BTreeMap::new();
+    for (_, file) in files {
+        let names = kinds.entry((file.shade, file.pace)).or_default();
+        names.push(short(&file.name).into());
+    }
+    let mut text = String::new();
+    if !kinds.is_empty() {
+        text += "\nLoops by the colour of most of their light and by their pace:\n";
+    }
+    for ((of, with), names) in kinds {
+        let (of, with) = (shade(of), pace(with));
+        let _ = writeln!(text, "- {of}, {with}: {}", names.join("; "));
+    }
+    text
+}
+
+/// What the AI means by the name of a light.
+pub fn known(files: &Lights, name: &str) -> Option<What> {
+    let name = name.trim().to_lowercase();
+    let drawing = Drawing::named(&name).map(|one| What::Live(one.name().into()));
+    drawing.or_else(|| files.get(&name).map(|(what, _)| what.clone()))
 }
 
 pub fn told(page: &Page, number: Option<u16>) -> Result<Told, Refused> {
@@ -88,24 +119,11 @@ pub fn told(page: &Page, number: Option<u16>) -> Result<Told, Refused> {
         ..
     } = style::own(page.theme(), &page.now).look;
     let mut text = format!(
-        "Its words: {}\n\nIts letters are {colour}, the light around them is {glow}, and the second colour is {accent}.\n\nDrawings that move with the band, in the colours of the song:\n",
-        page.words()
+        "Its words: {}\n\nIts letters are {colour}, the light around them is {glow}, and the second colour is {accent}.\n\nDrawings that move with the band, in the colours of the song:\n{}{}",
+        page.words(),
+        drawings(),
+        loops(files(page).into_values())
     );
-    for drawing in Drawing::ALL {
-        let _ = writeln!(text, "- `{}`: {}", drawing.name(), drawing.about());
-    }
-    let mut kinds: BTreeMap<_, Vec<String>> = BTreeMap::new();
-    for (_, file) in files(page).into_values() {
-        let names = kinds.entry((file.shade, file.pace)).or_default();
-        names.push(short(&file.name).into());
-    }
-    if !kinds.is_empty() {
-        text += "\nLoops by the colour of most of their light and by their pace:\n";
-    }
-    for ((of, with), names) in kinds {
-        let (of, with) = (shade(of), pace(with));
-        let _ = writeln!(text, "- {of}, {with}: {}", names.join("; "));
-    }
     if !has.is_empty() {
         text += "\nThe backgrounds of the song now:\n";
     }
@@ -134,11 +152,12 @@ struct Written {
     lights: Vec<Wanted>,
 }
 
+/// A light that the AI has chosen.
 #[derive(Deserialize)]
-struct Wanted {
-    light: String,
-    over: Over,
-    strength: f64,
+pub struct Wanted {
+    pub light: String,
+    pub over: Over,
+    pub strength: f64,
 }
 
 pub fn made(page: &Page, number: Option<u16>, parts: Value) -> Result<Option<Made>, Refused> {
@@ -146,13 +165,8 @@ pub fn made(page: &Page, number: Option<u16>, parts: Value) -> Result<Option<Mad
     let files = files(page);
     let mut loops: Vec<Lit> = Vec::new();
     for wanted in lights {
-        let name = wanted.light.trim().to_lowercase();
-        let what = match Drawing::named(&name) {
-            Some(drawing) => What::Live(drawing.name().into()),
-            None => match files.get(&name) {
-                Some((what, _)) => what.clone(),
-                None => continue,
-            },
+        let Some(what) = known(&files, &wanted.light) else {
+            continue;
         };
         if loops.len() < LIGHTS && loops.iter().all(|one| one.what != what) {
             loops.push(Lit {

@@ -403,14 +403,14 @@ mod tests {
     #[test]
     fn ableset_says_where_in_the_song_it_was_also_a_moment_later() {
         let lines = "0 deck 6\n0 at 900 8 60\n2 main 1\n9 main 3\n9.4 at 900 100.4 60\n\
-                     30 at 901 4 60\n31 main 3\n40 at -\n41 main 1";
+                     30 at 903 4 60\n31 main 3\n40 at -\n41 main 1";
         let starts = starts_of(SONG, lines, 100.0);
         let places = starts.iter().map(|start| {
             let round = |seconds: f64| (seconds * 1000.0).round() / 1000.0;
             (start.beat.map(round), round(start.second))
         });
-        // The third began while AbleSet played another song: the deck was that one's then. At
-        // the last one it did not play.
+        // The third began while AbleSet played a song that is not here: the deck was that one's
+        // then. At the last one it did not play.
         let expected = [(Some(10.0), 10.0), (Some(100.0), 100.0), (None, 41.0)];
         assert_eq!(places.collect::<Vec<_>>(), expected);
         // Without a tempo a beat has no length.

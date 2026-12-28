@@ -65,16 +65,21 @@ mod tests {
     #[test]
     fn the_ports_before_ours_are_busy_while_it_lives() {
         let is_free = |port| TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).is_ok();
-        let somebody = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
-        let busy = somebody.local_addr().unwrap().port();
-        // The last ones that a computer deals out by itself may be in use by another test.
-        let ports = busy - 3..busy + 1;
-        let free: Vec<u16> = ports.clone().filter(|port| is_free(*port)).collect();
-        assert!(!free.is_empty() && !free.contains(&busy));
+        // No computer deals these out by itself, so no other test gets one of them meanwhile.
+        let mut places = (30_000..32_000).step_by(4).map(|first| first..first + 4);
+        let ports = places.find(|ports| ports.clone().all(is_free)).unwrap();
+        let busy = ports.end - 1;
+        let _somebody = TcpListener::bind((Ipv4Addr::UNSPECIFIED, busy)).unwrap();
+        let free = ports.start..busy;
         let apart = Apart::of(ports, None);
-        assert!(free.iter().all(|port| !is_free(*port)));
+        assert_eq!(
+            apart._held.len(),
+            free.len(),
+            "the one of somebody else is left out"
+        );
+        assert!(!free.clone().any(is_free));
         drop(apart);
-        assert!(free.iter().all(|port| is_free(*port)));
+        assert!(free.clone().all(is_free));
         assert!(Apart::before(FIRST)._held.is_empty());
     }
 

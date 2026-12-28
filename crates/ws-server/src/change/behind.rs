@@ -130,7 +130,7 @@ fn written(lights: &[Light], end: &str) -> String {
 
 /// From the line of the head of a table to the one after its last value, and an empty one after
 /// that.
-fn lines(text: &str, table: &Table) -> Option<(usize, usize)> {
+pub fn lines(text: &str, table: &Table) -> Option<(usize, usize)> {
     let head = table.span()?.start;
     let from = text[..head].rfind('\n').map_or(0, |at| at + 1);
     let ends = table

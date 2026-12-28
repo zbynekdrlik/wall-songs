@@ -46,6 +46,8 @@ pub struct Laid<'a> {
     /// How far its drawings have come, [`ws_model::Flow::way`]. The shader has it with fewer
     /// digits: after some ten thousand beats they would go on in jerks.
     pub way: f64,
+    /// The drums do nothing to its drawings.
+    pub calm: bool,
 }
 
 /// The same as the shader reads it.
@@ -83,7 +85,10 @@ fn live(size: [u32; 2], drawing: Drawing, laid: &Laid, sound: &Sound) -> Live {
             })
         })
     };
-    let (kick, snare) = (hits(kick), hits(snare));
+    let (kick, snare) = match laid.calm {
+        true => Default::default(),
+        false => (hits(kick), hits(snare)),
+    };
     Live {
         size: size.map(|side| side as f32),
         which: match drawing {
@@ -528,6 +533,7 @@ mod tests {
             there,
             colours: COLOURS,
             way: 0.0,
+            calm: false,
         }
     }
 

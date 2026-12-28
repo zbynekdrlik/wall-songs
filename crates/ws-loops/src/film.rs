@@ -76,7 +76,16 @@ impl Facts {
 
     /// The picture that is on so long after the start; they go on counting when it begins again.
     pub fn number(&self, seconds: f64) -> u64 {
-        (seconds.max(0.0) * self.count as f64 / self.seconds) as u64
+        self.along(seconds) as u64
+    }
+
+    /// How much of the time of a picture has passed, from 0 to 1.
+    pub(crate) fn passed(&self, number: u64, seconds: f64) -> f64 {
+        (self.along(seconds) - number as f64).clamp(0.0, 1.0)
+    }
+
+    fn along(&self, seconds: f64) -> f64 {
+        seconds.max(0.0) * self.count as f64 / self.seconds
     }
 }
 
@@ -124,7 +133,7 @@ impl Film {
 }
 
 /// Whether the name says that a file is a photo.
-fn is_photo(path: &Path) -> bool {
+pub fn is_photo(path: &Path) -> bool {
     let end = path.extension().unwrap_or_default().to_ascii_lowercase();
     ["jpg", "jpeg", "png"].iter().any(|photo| end == *photo)
 }

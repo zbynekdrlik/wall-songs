@@ -50,6 +50,15 @@ pub enum Item {
     Phrase(Track, u16),
     /// The text that is on goes, and none comes.
     End,
+    /// The background that is on gets slow and calm.
+    Calm,
+}
+
+impl Item {
+    /// Nothing new begins there.
+    pub fn is_rest(self) -> bool {
+        matches!(self, Item::End | Item::Calm)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -126,7 +135,7 @@ fn list_of(steps: &[Step], track: Track, first: Track) -> Vec<Listed> {
                 number
             }
             Item::End => 0,
-            Item::Background(_) => return None,
+            Item::Background(_) | Item::Calm => return None,
         };
         (last == track).then_some((step.from, number))
     });
@@ -227,7 +236,10 @@ impl Work {
                 let list = course.background.iter();
                 let step = |(from, number): &Listed| Step {
                     from: *from,
-                    item: Item::Background(*number),
+                    item: match number {
+                        0 => Item::Calm,
+                        _ => Item::Background(*number),
+                    },
                 };
                 list.map(step).collect()
             }
@@ -245,7 +257,7 @@ impl Work {
         if !is_led {
             // What was played then need not be there any more.
             let items = self.items(row);
-            steps.retain(|step| step.item == Item::End || items.contains(&step.item));
+            steps.retain(|step| step.item.is_rest() || items.contains(&step.item));
         }
         steps
     }
@@ -263,6 +275,7 @@ impl Work {
         if row == Row::Background {
             let list = steps.iter().filter_map(|step| match step.item {
                 Item::Background(number) => Some((step.from, number)),
+                Item::Calm => Some((step.from, 0)),
                 Item::Phrase(..) | Item::End => None,
             });
             course.background = list.collect();
@@ -277,7 +290,7 @@ impl Work {
         }
     }
 
-    /// What can begin in a row, beside the end of a text: by the number, the main track first.
+    /// What can begin in a row, beside the end of a text and the calm: by the number, the main track first.
     pub fn items(&self, row: Row) -> Vec<Item> {
         if row == Row::Background {
             let numbers = self.backgrounds.iter().map(|one| one.number);
@@ -437,11 +450,16 @@ impl Work {
         }
     }
 
-    /// A background that has gone cannot begin anywhere.
+    /// A background that has gone cannot begin anywhere, and without any nothing gets calm.
     pub(super) fn tidy(&mut self) {
         let backgrounds = &self.backgrounds;
         let steps = &mut self.course.background;
-        steps.retain(|(_, number)| backgrounds.iter().any(|one| one.number == *number));
+        steps.retain(|(_, number)| {
+            *number == 0 || backgrounds.iter().any(|one| one.number == *number)
+        });
+        if steps.iter().all(|(_, number)| *number == 0) {
+            steps.clear();
+        }
     }
 }
 
@@ -480,11 +498,11 @@ pub fn next_of(
 /// What is sung after these steps: what followed the last of them another time, else the next
 /// one by its number.
 fn follows(steps: &[Step], items: &[Item]) -> Option<Item> {
-    let mut texts = steps.iter().rev().filter(|step| step.item != Item::End);
-    let last = texts.next()?.item;
+    let mut begun = steps.iter().rev().filter(|step| !step.item.is_rest());
+    let last = begun.next()?.item;
     let again = steps
         .windows(2)
-        .rfind(|two| two[0].item == last && two[1].item != Item::End);
+        .rfind(|two| two[0].item == last && !two[1].item.is_rest());
     let next = || {
         let place = items.iter().position(|item| *item == last)?;
         items.get(place + 1).copied()

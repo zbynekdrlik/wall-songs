@@ -70,12 +70,12 @@ main = [[0, 1], [15.5, 2], [32, 1], [48, 0]]    # at beat 0 phrase 1, at beat 15
 background = [[0, 1]]
 ```
 
-- The beats are those of the line in AbleSet, as in a passage below, and go up in each of the three lists, `main`, `second` and `background`. The number 0 takes away the text of that track; a background is only followed by another one.
+- The beats are those of the line in AbleSet, as in a passage below, and go up in each of the three lists, `main`, `second` and `background`. The number 0 takes away the text of that track. In `background` it lets the one that is on get [calm](#after-the-song).
 - The place in AbleSet leads such a song. When the band goes back to the chorus, what stands there in the course is on again. Notes of Ableton for its phrases do nothing then. When AbleSet does not say where it is, the notes lead as without a course, so leave them in Ableton.
 - AbleSet is asked four times a second, so wall-songs knows of a start, a stop or a jump up to a third of a second late. What the course began only because of that goes back at a stop. At a jump the text that would have come next can be seen for that moment, and at the start of the song the one that a note begins.
 - When a song is saved while it plays, its new course counts at once. After 20 seconds without a text a slide of another song in Presenter takes the wall, as with notes, and the next text of the course brings the song back.
 - The texts, `main` and `second` together, and the backgrounds are led one apart from the other: a course with only `main` leaves the backgrounds to the notes.
-- A song led by the slides (`led_by = "presenter"`) can have a course too. Where it has texts and AbleSet plays the song, the course starts them and the slides of the song do nothing. When AbleSet does not say where it is, or no note of Ableton has named the song, the slides start them as without a course. A course with only `background` leaves the texts to the slides all the time.
+- A song led by the slides (`led_by = "presenter"`) can have a course too. Where it has texts and AbleSet plays the song, the course starts them and the slides of the song do nothing. When AbleSet does not say where it is, the slides start them as without a course. AbleSet names the song as well, so it needs no note of Ableton. A course with only `background` leaves the texts to the slides all the time.
 - A person sets it by ear on the side [`Priebeh`](prepare.md#the-course-of-the-whole-song) of the page.
 
 ### The same phrase in a loud and in a quiet part
@@ -306,6 +306,21 @@ loops = [{ live = "waves" }, { live = "stars", over = "screen", strength = 0.6 }
 - `pulse` lets a loop jump with the bass drum: `{ file = "Dots.mov", pulse = 0.06 }` is 6 % larger at every hit and settles before the next one, at most 0.5. The words can then stay still, with only their light following the sound. A `live` drawing answers the drums by itself.
 - One song is one design. The same loop goes on through the whole song, and a strong passage only gets more light over it in the same colours. A loop of another style or colour in the middle of a song looks like a mistake.
 - One background goes over to the next one within the beats that `background_fade` in the theme says; 0 is a cut. A loop that two of them have goes on without a break.
-- A background stays until the next one, also over a new song that has none of its own. A song that Presenter leads (`led_by`) begins with its first one.
+- A background stays until the next one, also over a new song that has none of its own, but not as it was: see [after the song](#after-the-song). A song begins with the first one in its course, also when that stands at a later beat, else with the one that has the lowest number, within a third of a second after Ableton, AbleSet or Presenter has named it. Only where the notes of Ableton lead the backgrounds of a song it waits for the first of those.
+
+### After the song
+
+Between two songs the background must not flash on with nobody playing, and the wall must not be dark either. It gets calm: only its lowest loop stays, as bright as it was, slower and without the jumps with the drums. When the lowest one is a photo, the first loop or drawing over it stays as well, so that something moves. A drawing that is calm does not answer the drums either. That happens where the course has the number 0, for example `background = [[0, 1], [312, 0]]`, best where the band gets quiet at the end. Without one it happens by itself two seconds after AbleSet has stopped; a shorter stop or a jump shows nothing. When AbleSet only does not answer, the background goes on, because the band can be playing.
+
+The next background wakes it, and so does AbleSet when it plays on. When the song goes on by hand after a stop, a note of a phrase wakes it as well, and so does a slide with words that the wall shows; a last click in Presenter after a song whose texts come from its file does not. It gets calm again with an empty slide, when the text is turned off, and when another song comes. The theme says for all songs how calm it gets; these are the values it has without the lines:
+
+```toml
+[calm]
+strength = 1.0    # so much of its light stays, 0.5 is half of it
+speed = 0.25      # a quarter of its pace, 0 stands still
+seconds = 4.0     # so long it takes
+```
+
+On the page a calm loop is as bright as on the wall, but goes on at its own pace.
 
 The texts have to be read over it. White letters need a background that is dark or calm where they stand, so take a loop of the pace of the passage and lower the `strength` of bright ones before you change the text.

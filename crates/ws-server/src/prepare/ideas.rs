@@ -4,11 +4,14 @@
 //! nothing is saved.
 
 mod behind;
+mod dynamics;
 mod look;
 mod motions;
 
 use super::{Refused, Shared, changed, saved, work};
 use crate::bench::{Bench, parse};
+use crate::change;
+use crate::event::Desk;
 use crate::library::Library;
 use axum::extract::{Path, State};
 use axum::response::Json;
@@ -21,6 +24,7 @@ use ws_ai::{Question, Silence, ask};
 use ws_api::prepare::Draft;
 use ws_api::prepare::ideas::{About, Idea, Ideas, Silent, WORDS, Wish};
 use ws_model::{Song, Theme};
+use ws_rig::ableset::Passage;
 
 /// What counts for every draft. What it is made of has rules of its own.
 const RULES: &str = include_str!("ideas/rules.md");
@@ -40,11 +44,14 @@ pub async fn ideas(
         return Err(Refused::Silent(Silent::Busy));
     };
     let wish = Arc::new(wish);
+    // Only a draft of the whole song asks where its passages are.
+    let passages = |desk: &mut Desk| desk.passages(number).map(<[_]>::to_vec);
+    let passages: Arc<[_]> = shared.board.event(passages).unwrap_or_default().into();
     let (model, key, question) = {
-        let wish = wish.clone();
+        let (wish, passages) = (wish.clone(), passages.clone());
         work(shared.bench.clone(), move |bench| {
             let (model, key) = bench.ai().ok_or(Refused::Silent(Silent::Key))?;
-            Ok((model, key, asked(bench, number, &wish)?))
+            Ok((model, key, asked(bench, number, &wish, &passages)?))
         })
         .await?
     };
@@ -61,7 +68,7 @@ pub async fn ideas(
         })
     })?;
     let ideas = work(shared.bench, move |bench| {
-        drafts(bench, number, &wish, answer)
+        drafts(bench, number, &wish, &passages, answer)
     });
     Ok(Json(ideas.await?))
 }
@@ -77,10 +84,17 @@ struct Page<'a> {
     saved: Song,
     /// With the changes.
     now: Song,
+    /// What AbleSet calls its passages, and where they are.
+    passages: &'a [Passage],
 }
 
 impl Page<'_> {
-    fn open<'a>(bench: &'a Bench, number: u16, draft: &'a Draft) -> Result<Page<'a>, Refused> {
+    fn open<'a>(
+        bench: &'a Bench,
+        number: u16,
+        draft: &'a Draft,
+        passages: &'a [Passage],
+    ) -> Result<Page<'a>, Refused> {
         let library = bench.open()?.1;
         let now = parse(&changed(bench, &library, number, draft)?)?;
         let text = match draft.before {
@@ -94,6 +108,7 @@ impl Page<'_> {
             draft,
             saved: parse(&text)?,
             now,
+            passages,
         })
     }
 
@@ -118,6 +133,7 @@ impl Page<'_> {
 
 /// What a kind of drafts tells the AI.
 struct Told {
+    /// Beside those that count for all three drafts.
     rules: String,
     /// The song and what there is to choose from.
     text: String,
@@ -128,14 +144,20 @@ struct Told {
 }
 
 /// What the AI is asked.
-fn asked(bench: &Bench, number: u16, wish: &Wish) -> Result<Question, Refused> {
+fn asked(
+    bench: &Bench,
+    number: u16,
+    wish: &Wish,
+    passages: &[Passage],
+) -> Result<Question, Refused> {
     let words = wish.words.trim();
     let length = words.chars().count();
     if !(1..=WORDS).contains(&length) {
         return Err(format!("a wish has 1 to {WORDS} letters, not {length}").into());
     }
-    let page = Page::open(bench, number, &wish.draft)?;
+    let page = Page::open(bench, number, &wish.draft, passages)?;
     let told = match &wish.about {
+        About::Dynamics => dynamics::told(&page)?,
         About::Phrases(phrases) => motions::told(&page, phrases)?,
         About::Look => look::told(&page)?,
         About::Background(number) => behind::told(&page, *number)?,
@@ -148,11 +170,14 @@ fn asked(bench: &Bench, number: u16, wish: &Wish) -> Result<Question, Refused> {
     } = told;
     let Song { title, bpm, .. } = &page.now;
     Ok(Question {
-        rules: format!("{RULES}\n{rules}"),
+        rules: match wish.about {
+            About::Dynamics => rules,
+            _ => format!("{RULES}\n{rules}"),
+        },
         text: format!(
             "The song {title:?}, {bpm} beats a minute.\n\n{text}\nThe wish is about {about}. The wish: {words:?}"
         ),
-        form: form(parts),
+        form: form(names(&wish.about), parts),
     })
 }
 
@@ -182,11 +207,19 @@ fn a(kind: &str) -> Value {
     json!({ "type": kind })
 }
 
+/// The drafts of an answer: of the whole song one is enough (owner, 27.12.2026).
+fn names(about: &About) -> &'static [&'static str] {
+    match about {
+        About::Dynamics => &DRAFTS[..1],
+        _ => &DRAFTS,
+    }
+}
+
 /// The JSON schema of an answer.
-fn form(parts: Vec<(&'static str, Value)>) -> Value {
+fn form(names: &[&'static str], parts: Vec<(&'static str, Value)>) -> Value {
     let words = [("name", a("string")), ("why", a("string"))];
     let draft = object(words.into_iter().chain(parts));
-    object(DRAFTS.map(|name| (name, draft.clone())))
+    object(names.iter().map(|name| (*name, draft.clone())))
 }
 
 #[derive(Deserialize)]
@@ -199,16 +232,24 @@ struct Written {
 }
 
 /// What the song can use of an answer.
-fn drafts(bench: &Bench, number: u16, wish: &Wish, answer: Value) -> Result<Ideas, Refused> {
+fn drafts(
+    bench: &Bench,
+    number: u16,
+    wish: &Wish,
+    passages: &[Passage],
+    answer: Value,
+) -> Result<Ideas, Refused> {
     let nothing = || Refused::Silent(Silent::Nothing);
     let answer: BTreeMap<String, Written> = serde_json::from_value(answer).map_err(|e| {
         warn!(error = %e, "the drafts of the AI cannot be read");
         nothing()
     })?;
-    let page = Page::open(bench, number, &wish.draft)?;
+    let page = Page::open(bench, number, &wish.draft, passages)?;
     let mut ideas = Vec::new();
+    let mut in_the_way = None;
     for Written { name, why, parts } in answer.into_values() {
         let made = match &wish.about {
+            About::Dynamics => dynamics::made(&page, parts),
             About::Phrases(phrases) => motions::made(&page, phrases, parts),
             About::Look => look::made(&page, parts),
             About::Background(number) => behind::made(&page, *number, parts),
@@ -221,12 +262,20 @@ fn drafts(bench: &Bench, number: u16, wish: &Wish, answer: Value) -> Result<Idea
             }),
             Ok(None) => warn!(draft = name, "a draft of the AI changes nothing"),
             Err(Refused::Stale) => return Err(Refused::Stale),
-            Err(why) => warn!(draft = name, ?why, "a draft of the AI is not possible"),
+            Err(why) => {
+                warn!(draft = name, ?why, "a draft of the AI is not possible");
+                // Another wish does not help where the file itself is in the way.
+                if let Refused::Change(refused) = &why
+                    && !matches!(refused, change::Refused::Wrong(_))
+                {
+                    in_the_way = Some(why);
+                }
+            }
         }
     }
     info!(song = number, count = ideas.len(), "drafts by an AI");
     match ideas.is_empty() {
-        true => Err(nothing()),
+        true => Err(in_the_way.unwrap_or_else(nothing)),
         false => Ok(Ideas { ideas }),
     }
 }

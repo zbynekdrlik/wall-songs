@@ -95,6 +95,7 @@ fn input(written: &str, texts: &mut Vec<Presentation>) -> Result<Input, String> 
     Ok(match word(written) {
         ("text", text) => Input::Slide(slide(text, texts)?),
         ("tap", what) => Input::Tap(tap(what, texts)?),
+        ("at", "?") => Input::Away,
         ("at", place) => Input::Place(self::place(place)?),
         _ => Input::Note(note(written)?),
     })
@@ -381,6 +382,7 @@ pub fn line(time: &str, input: &Input) -> Option<String> {
         }
         Input::Slide(slide) => format!("{time} {}", text_line(slide)),
         Input::Place(None) => format!("{time} at -"),
+        Input::Away => format!("{time} at ?"),
         Input::Place(Some(Place { song, beat, bpm })) => {
             format!("{time} at {song} {beat:.2} {bpm}")
         }
@@ -711,6 +713,10 @@ mod tests {
         assert_eq!(read, expected.map(Input::Place));
         assert_eq!(line("7", &read[0]).unwrap(), "7 at 143 452.50 127\n");
         assert_eq!(line("7", &read[1]).unwrap(), "7 at -\n");
+        // Nobody knows it.
+        let away = Recording::parse("7 at ?").unwrap().list;
+        assert_eq!(away[0].1, Input::Away);
+        assert_eq!(line("7", &away[0].1).unwrap(), "7 at ?\n");
         for wrong in [
             "",
             "143",

@@ -22,8 +22,10 @@ pub enum Input {
     /// The presentations of the songs to come: all of them, every time. They are kept ready.
     Ahead(Vec<Arc<Presentation>>),
     /// Where in a song AbleSet is; it goes on from there until the next one of these. `None` when
-    /// nothing plays or nobody knows.
+    /// nothing plays.
     Place(Option<Place>),
+    /// AbleSet does not answer, so nobody knows whether a song plays and where in it.
+    Away,
     /// The operator did something on the page `/live`.
     Tap(Tap),
 }

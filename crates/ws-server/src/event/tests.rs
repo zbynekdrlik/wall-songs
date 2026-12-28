@@ -361,7 +361,7 @@ struct Followed {
     site: Shared,
     board: Arc<Board>,
     ahead: UnboundedReceiver<Vec<Arc<Presentation>>>,
-    place: UnboundedReceiver<Option<Place>>,
+    place: UnboundedReceiver<Input>,
 }
 
 impl Followed {
@@ -573,7 +573,7 @@ async fn the_place_in_a_song_goes_to_the_drawing_and_not_to_the_event() {
     // Before that it may be told that nothing plays.
     let place = async {
         loop {
-            if let Some(place) = followed.place.recv().await.unwrap() {
+            if let Input::Place(Some(place)) = followed.place.recv().await.unwrap() {
                 break place;
             }
         }

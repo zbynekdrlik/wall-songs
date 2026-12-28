@@ -1,7 +1,7 @@
 //! A song with a course is led by its place in AbleSet: what stands in the course at a beat begins
 //! when the place gets there. Where the band jumps, what stands there in the course is on at once.
 
-use super::{Begun, Cue, Cues, LATE, Named, place_at};
+use super::{Begun, Cue, Cues, Due, LATE, Named, place_at};
 use crate::behind::Behind;
 use crate::library::Index;
 use crate::tempo::Tempo;
@@ -64,6 +64,27 @@ impl Cues {
         if self.place.is_none() && led.is_some_and(|song| !index.has_phrases(song)) {
             self.led = None;
         }
+    }
+
+    /// Ableton plays the note with the name of a song only at its beginning. AbleSet knows the song
+    /// everywhere, so where one begins in its middle it is named here. The same song is named once:
+    /// what Ableton says after that counts.
+    pub(super) fn name_by_place(
+        &mut self,
+        place: &Place,
+        at: Instant,
+        index: &Index,
+    ) -> Option<Due> {
+        let is_new = self.place.is_none_or(|(known, _)| known.song != place.song);
+        let named = self.deck.and_then(|deck| index.song_in(deck));
+        if !is_new || named == Some(place.song) || !index.songs.contains_key(&place.song) {
+            return None;
+        }
+        let deck = Cue::Deck(index.decks.deck(place.song)?);
+        self.take(deck, at, index);
+        // The notes of its beginning were not heard either.
+        self.begin_behind(&Named::Deck(self.deck?), false, index);
+        Some(Due::Step(at, deck))
     }
 
     /// AbleSet tells a place. Is it another one than where the song would be by now, everything
@@ -197,12 +218,23 @@ impl Cues {
                         continue;
                     }
                 }
+                Cue::Background(_) if !is_last => continue,
                 Cue::Background(number) => {
-                    if is_last && self.behind != Some(Behind { song, number }) {
-                        self.behind = Some(Behind { song, number });
-                    } else {
+                    // What gets calm is the one before.
+                    let mut to_here = steps[..=place_in].iter().rev();
+                    let on = to_here.find_map(|(.., cue)| match *cue {
+                        Cue::Background(number) if number > 0 => Some(Behind { song, number }),
+                        _ => None,
+                    });
+                    let (on, calm) = (on.or(self.behind), number == 0);
+                    self.stands = None;
+                    let is_new = on.is_some_and(|on| self.hang(on));
+                    if !is_new && calm == self.calm {
                         continue;
                     }
+                    self.calm = calm;
+                    // The band begins here, or has jumped here.
+                    self.at_once = before.is_none() || is_new && self.at_once;
                 }
                 Cue::Deck(_) => {}
             }
@@ -247,7 +279,7 @@ fn moment(beat: f64, place: Place, told: Instant) -> Instant {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cues::{Due, Effect, Want, What};
+    use crate::cues::{Effect, Want, What};
     use crate::decks::Decks;
     use crate::input::{Arrived, Input, Tap};
     use crate::library::{InFile, Key};
@@ -408,8 +440,8 @@ mod tests {
         let mut run = Run::new(COURSE);
         assert_eq!(run.steps(10), [], "nobody knows where AbleSet is");
         run.place(1_000, 900, 0.0);
-        assert_eq!(run.steps(1_990), [(1_000, Cue::Background(1))]);
-        assert_eq!(run.on(1_990), [None, None]);
+        assert_eq!(run.steps(1_990), [], "its first background is on already");
+        assert_eq!((run.behind(), run.on(1_990)), (Some(1), [None, None]));
         assert_eq!(run.steps(2_100), [(2_000, main(1))]);
         assert_eq!(run.on(2_500), [Some(("a", 500)), None]);
         assert_eq!(run.steps(3_999), []);
@@ -425,6 +457,135 @@ mod tests {
         assert_eq!(run.steps(10_100), [(10_000, main(0))]);
         assert_eq!(run.on(20_000), [None, None], "0 takes it away");
         assert_eq!(run.steps(21_000), [(21_000, main(1))]);
+    }
+
+    /// Background 1 from the beginning, calm from beat 20 on; two beats are a second.
+    const CALM: &str = "[course]\nmain = [[2, 1]]\nbackground = [[0, 1], [20, 0]]\n";
+
+    impl Run {
+        fn is_calm(&mut self, at: u64) -> bool {
+            self.steps(at);
+            self.cues.is_calm(self.start + MS(at))
+        }
+    }
+
+    #[test]
+    fn the_background_gets_calm_where_the_course_says_so() {
+        let mut run = Run::new(CALM);
+        run.place(1_000, 900, 0.0);
+        assert!(!run.is_calm(10_990));
+        assert_eq!(run.steps(11_010), [(11_000, Cue::Background(0))]);
+        assert_eq!((run.is_calm(11_010), run.behind()), (true, Some(1)));
+        assert_eq!(run.steps(12_000), [], "once");
+        // Back to the chorus, and from there to the end again.
+        run.place(13_000, 900, 4.0);
+        let back = [(11_000, Cue::Background(1)), (12_000, main(1))];
+        assert_eq!(run.steps(13_010), back);
+        assert!(!run.is_calm(13_010));
+        assert!(run.is_calm(21_010));
+        // Nobody has seen the background that is calm there, because the service began just now.
+        let mut run = Run::new(CALM);
+        run.place(1_000, 900, 30.0);
+        assert!(run.is_calm(1_010));
+        assert_eq!(run.behind(), Some(1));
+    }
+
+    #[test]
+    fn a_calm_background_wakes_with_the_next_one() {
+        let mut run = Run::new(CALM);
+        run.place(1_000, 900, 20.0);
+        assert!(run.is_calm(1_010));
+        // The next song has none in its course, so the notes lead.
+        run.note(2_000, Cue::Deck(7));
+        run.place(2_000, 901, 0.0);
+        assert!(run.is_calm(2_010), "it has not asked for one yet");
+        run.note(3_000, Cue::Background(1));
+        assert!(!run.is_calm(3_010));
+        // This one has, so it is there from the first beat on.
+        run.push(9_000, Input::Place(None));
+        assert!(run.is_calm(20_000));
+        run.note(20_000, Cue::Deck(6));
+        run.place(20_000, 900, 0.0);
+        assert!(!run.is_calm(20_010));
+        assert_eq!(run.behind(), Some(1));
+    }
+
+    /// The owner on 27.12.2026: up to two seconds after the start of a song is late.
+    #[test]
+    fn a_song_begins_with_the_first_background_of_its_course_at_once() {
+        let mut run = Run::new(COURSE);
+        run.steps(0);
+        assert_eq!(run.behind(), Some(1), "with the note of its name");
+        assert!(run.cues.comes_at_once());
+        run.place(200, 900, 0.4);
+        run.steps(4_900);
+        assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
+        run.steps(5_100);
+        assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(2), false));
+        // It jumps within that one.
+        run.place(5_200, 900, 12.0);
+        run.steps(5_200);
+        assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(2), false));
+        // The band begins the song anew.
+        run.place(6_000, 900, 0.0);
+        run.steps(6_000);
+        assert_eq!((run.behind(), run.cues.comes_at_once()), (Some(1), true));
+
+        // These say nothing about their first beats. What was behind the song before is not theirs.
+        for (course, its) in [("[[4, 2]]", 2), ("[[0, 0], [4, 2]]", 2), ("[[12, 0]]", 1)] {
+            let mut run = Run::new(&format!("[course]\nbackground = {course}\n"));
+            run.steps(0);
+            let on = (run.behind(), run.cues.comes_at_once());
+            assert_eq!(on, (Some(its), true), "{course}");
+            run.place(100, 900, 0.0);
+            assert_eq!(run.is_calm(200), course.starts_with("[[0, 0]"), "{course}");
+            assert_eq!(run.behind(), Some(its), "{course}");
+        }
+    }
+
+    #[test]
+    fn what_was_calm_within_a_song_comes_back_slowly() {
+        let mut run = Run::new("[course]\nbackground = [[0, 1], [4, 0], [8, 1]]\n");
+        run.place(0, 900, 0.0);
+        assert!(!run.is_calm(1_900) && run.cues.comes_at_once());
+        assert!(run.is_calm(2_100));
+        assert!(!run.is_calm(4_100) && !run.cues.comes_at_once());
+        // The band jumps out of it.
+        run.place(5_000, 900, 5.0);
+        assert!(run.is_calm(5_000));
+        run.place(5_100, 900, 0.0);
+        assert!(!run.is_calm(5_100) && run.cues.comes_at_once());
+    }
+
+    /// Ableton plays the note with the name of a song at its beginning only. Who begins in the
+    /// middle, at a rehearsal or after wall-songs has started, hears none.
+    #[test]
+    fn a_song_that_begins_in_its_middle_is_named_by_its_place() {
+        let course =
+            "[course]\nmain = [[2, 1], [10, 3]]\nbackground = [[0, 1], [10, 2], [20, 0]]\n";
+        let mut run = Run::new(course);
+        run.cues = Cues::default();
+        run.place(0, 900, 12.0);
+        assert_eq!(run.on(100), [Some(("b", 1_100)), None]);
+        assert_eq!(run.behind(), Some(2));
+        assert!(run.is_calm(4_100), "at beat 20");
+
+        // Another song was on before.
+        let mut run = Run::new(course);
+        run.note(0, Cue::Deck(7));
+        run.place(1_000, 901, 0.0);
+        assert_eq!(run.behind(), None);
+        run.push(5_000, Input::Place(None));
+        run.place(6_000, 900, 12.0);
+        assert_eq!(run.source(6_100), (Some(Source::Notes), Some(900)));
+        assert_eq!(run.behind(), Some(2));
+        // What Ableton names after that counts.
+        run.note(7_000, Cue::Deck(7));
+        run.place(7_100, 900, 14.2);
+        assert_eq!(run.source(7_200), (Some(Source::Notes), Some(901)));
+        // A song that no note can ask for is not named.
+        run.place(8_000, 903, 0.0);
+        assert_eq!(run.source(8_100), (Some(Source::Notes), Some(901)));
     }
 
     #[test]
@@ -457,10 +618,10 @@ mod tests {
         assert_eq!(run.effects(1_200), [InCourse, InCourse, InCourse]);
         assert_eq!(run.on(1_200), [Some(("a", 700)), None]);
         assert_eq!(run.behind(), Some(1));
-        // AbleSet cannot be asked any more, or plays another song.
+        // AbleSet cannot be asked any more, or plays a song that is not here.
         run.push(2_000, Input::Place(None));
         run.note(2_100, main(3));
-        run.place(3_000, 901, 3.0);
+        run.place(3_000, 903, 3.0);
         run.note(3_100, main(1));
         assert_eq!(run.effects(3_200), [Taken, Taken]);
         assert_eq!(run.on(3_200), [Some(("a", 100)), None]);
@@ -538,7 +699,7 @@ mod tests {
         assert_eq!(run.source(5_100), SLIDES);
         assert_eq!(run.behind(), Some(2), "its backgrounds go by the place");
         let mut run = Run::by_slides(COURSE);
-        run.place(0, 901, 4.0);
+        run.place(0, 903, 4.0);
         assert_eq!(run.source(100), SLIDES);
     }
 

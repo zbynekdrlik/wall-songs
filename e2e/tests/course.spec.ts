@@ -173,7 +173,17 @@ test("the course of a song is seen and heard, and changed by hand", async ({
   await page.getByTestId("line").fill("33");
   await page.getByTestId("new-behind").click();
   await expect(page.getByTestId("step-from")).toHaveText("Pozadie od 0:16,5");
-  await page.getByTestId("step-behind").getByRole("button", { name: "Pozadie 2" }).click();
+  const kinds = page.getByTestId("step-behind").getByRole("button");
+  await expect(kinds).toHaveText(["pozadie 1", "pozadie 2", "pokoj"]);
+  await kinds.nth(1).click();
+  await expect(kinds.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("work-on")).toBeEnabled();
+  // At the end of the song it gets calm, and there is nothing to change on that.
+  await kinds.nth(2).click();
+  await expect(kinds.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("work-on")).toBeDisabled();
+  await expect(behind(page).last()).toHaveText("pokoj");
+  expect((await told(page, "steps-behind")).at(-1)).toBe("pokoj od 0:16,5");
   await page.getByTestId("line").fill("35");
   await page.getByTestId("new-text").click();
   await page.getByTestId("step-text").selectOption({ label: "Bez textu" });
@@ -200,7 +210,7 @@ test("the course of a song is seen and heard, and changed by hand", async ({
     true,
   );
   expect(file).toMatch(/\nsecond = \[\n    \[(1[6-9]|2\d)(\.\d+)?, 1\],\n\]\n/);
-  expect(file).toContain("background = [\n    [0.5, 1], [20, 2], [33, 2],\n]\n");
+  expect(file).toContain("background = [\n    [0.5, 1], [20, 2], [33, 0],\n]\n");
   await page.reload();
   await page.getByTestId("halves").getByRole("button", { name: "Priebeh" }).click();
   await expect(texts(page)).toHaveCount(4);

@@ -120,6 +120,7 @@ pub fn song(number: u16) {
                 Spot::Backgrounds => work.restore_backgrounds(),
                 Spot::Look => work.restore_look(),
                 Spot::Course => work.restore_course(),
+                Spot::Parts => work.restore_parts(),
             });
             desk.settle();
         }

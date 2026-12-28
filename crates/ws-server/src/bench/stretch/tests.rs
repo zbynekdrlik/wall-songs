@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::bench::tests::{BAND, Root, close, corner, difference, light, picture_of, with_loops};
+use crate::library::SAMPLE_THEME;
 use crate::testing::{sound, tone};
 use ws_engine::Still;
 
@@ -63,9 +64,10 @@ fn at(bench: &Bench, song: &str, beat: f64) -> Still {
 fn a_place_of_a_song_has_the_background_that_the_course_has_there() {
     let (_root, bench) = with_loops("stretch-behind");
     let seen = |beat| corner(&at(&bench, SONG, beat));
-    // It comes out of the dark for two beats, and the loop goes by the second of the song.
+    // It is there after a third of a second, and the loop goes by the second of the song.
     close(seen(0.0), [0, 0, 0]);
-    close(seen(1.2), [153, 0, 0]);
+    close(seen(0.2), [153, 0, 0]);
+    close(seen(0.4), [255, 0, 0]);
     close(seen(2.2), [255, 0, 0]);
     close(seen(2.7), [0, 255, 0]);
     // The next one comes over it.
@@ -78,7 +80,86 @@ fn a_place_of_a_song_has_the_background_that_the_course_has_there() {
     close(seen(11.2), [0, 255, 0]);
     // In another tempo the beat is another second of the song.
     let twice = SONG.replace("bpm = 60", "bpm = 120");
-    close(corner(&at(&bench, &twice, 1.2)), [0, 153, 0]);
+    close(corner(&at(&bench, &twice, 1.2)), [0, 255, 0]);
+    // A song that cuts from one to the next begins with a cut.
+    let cut = SONG.replace("bpm = 60", "bpm = 6000");
+    close(corner(&at(&bench, &cut, 2.0)), [255, 0, 0]);
+}
+
+#[test]
+fn a_background_that_gets_calm_keeps_its_lowest_light() {
+    let (_root, bench) = with_loops("stretch-calm");
+    let song = SONG.replace(
+        "[[0, 2], [4, 3], [5, 3], [8, 5], [9, 2]]",
+        "[[0, 2], [4, 0], [12, 2]]",
+    );
+    let song = song.replace(
+        "[{ file = \"red.mov\" }]",
+        "[{ file = \"red.mov\" }, { file = \"Blue.mov\" }]",
+    );
+    let seen = |beat| corner(&at(&bench, &song, beat));
+    // The loop is green in these seconds. The blue one over it goes away in four seconds.
+    close(seen(3.8), [0, 255, 255]);
+    close(seen(5.9), [0, 255, 134]);
+    close(seen(8.2), [0, 255, 0]);
+    close(seen(11.2), [0, 255, 0]);
+    // It comes back over two beats.
+    close(seen(13.1), [0, 255, 140]);
+    close(seen(15.1), [0, 255, 255]);
+}
+
+#[test]
+fn a_calm_drawing_does_not_jump_with_the_drums() {
+    let root = Root::new("stretch-calm-drawing");
+    let bench = root.bench();
+    let drawn = "[[background]]\nnumber = 2\nloops = [{ live = \"waves\" }]\n\
+                 [[background]]\nnumber = 5\nloops = [{ live = \"rays\" }]\n";
+    // How much more light there is with a hit than shortly before the next one.
+    let seen = |course: &str, beat| {
+        let course = format!("[course]\nbackground = {course}");
+        at(&bench, &(dark().replace("[course]", &course) + drawn), beat)
+    };
+    let jump = |course: &str| {
+        let [hit, later] = [20.0, 20.9].map(|beat| {
+            let still = seen(course, beat);
+            let parts = still.rgba.iter().map(|part| f64::from(*part));
+            parts.sum::<f64>()
+        });
+        hit / later
+    };
+    let (loud, calm) = (jump("[[0, 2]]"), jump("[[0, 2], [2, 0]]"));
+    assert!(loud > 1.08 && (calm - 1.0).abs() < 0.03, "{loud} {calm}");
+    // It goes on from where it was, and from there it wakes.
+    let on = seen("[[0, 2]]", 20.9);
+    let far = |course| difference(&seen(course, 20.9), &on);
+    let (calm, awake) = (far("[[0, 2], [2, 0]]"), far("[[0, 2], [2, 0], [9, 2]]"));
+    assert!(calm < 1.5 && awake < 0.1, "{calm} {awake}");
+    let anew = far("[[0, 5], [9, 2]]");
+    assert!(anew > 3.0, "{anew}");
+}
+
+#[test]
+fn a_song_begins_with_the_first_background_of_its_course() {
+    let (_root, bench) = with_loops("stretch-begins");
+    let from_the_course = "[[0, 2], [4, 3], [5, 3], [8, 5], [9, 2]]";
+    let seen = |course, beat| corner(&at(&bench, &SONG.replace(from_the_course, course), beat));
+    // The same on the wall, where the one of the song before would be seen otherwise.
+    close(seen("[[6, 3]]", 0.2), [0, 0, 153]);
+    close(seen("[[6, 3]]", 2.0), [0, 0, 255]);
+    close(seen("[[6, 0]]", 0.4), [255, 0, 0]);
+    close(seen("[[0, 0], [6, 3]]", 5.0), [0, 0, 255]);
+}
+
+#[test]
+fn how_calm_it_gets_is_in_the_theme() {
+    let (root, bench) = with_loops("stretch-calm-theme");
+    let calm = "[calm]\nstrength = 0.2\nseconds = 1\n";
+    root.write("themes/event.toml", &format!("{SAMPLE_THEME}\n{calm}"));
+    let song = SONG.replace(
+        "[[0, 2], [4, 3], [5, 3], [8, 5], [9, 2]]",
+        "[[0, 2], [4, 0]]",
+    );
+    close(corner(&at(&bench, &song, 8.2)), [0, 51, 0]);
 }
 
 #[test]

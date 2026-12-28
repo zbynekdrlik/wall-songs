@@ -3,6 +3,7 @@
 //! A song that has a course is led by its place in AbleSet. When the band goes back to the chorus,
 //! the place goes back too, and what stands there in the course is on again.
 
+use crate::background::Background;
 use crate::song::Track;
 use serde::Deserialize;
 
@@ -10,7 +11,8 @@ use serde::Deserialize;
 const MOST: f64 = 10_000.0;
 
 /// `main = [[0, 1], [12.5, 3]]`: at beat 0 begins phrase 1, at beat 12.5 phrase 3. Each list goes
-/// up. The number 0 takes away what is on in that track.
+/// up. The number 0 takes away what is on in that track, and lets the background that is on get
+/// [calm](crate::Calm).
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Course {
@@ -45,6 +47,14 @@ impl Course {
         self.background.is_empty() && !self.has_texts()
     }
 
+    /// The background with which a song begins that has these: the first one in its course, from
+    /// the first beat on, or else the one with the lowest number.
+    pub fn first_background(&self, has: &[Background]) -> Option<u16> {
+        let mut named = self.background.iter().map(|step| step.number);
+        let first = named.find(|number| *number > 0);
+        first.or_else(|| has.iter().map(|one| one.number).min())
+    }
+
     /// Whether it leads the phrases. Those of both tracks go together.
     pub fn has_texts(&self) -> bool {
         !(self.main.is_empty() && self.second.is_empty())
@@ -67,9 +77,7 @@ impl Course {
                 if before.replace(*beat).is_some_and(|before| before >= *beat) {
                     return Some(format!("{place}: the beats have to go up"));
                 }
-                // A background cannot be taken away: the wall is never without one.
-                let is_end = *number == 0 && track.is_some();
-                if !is_end && !has(track, *number) {
+                if *number != 0 && !has(track, *number) {
                     return Some(format!("{place}: the song has no number {number} there"));
                 }
                 None
@@ -95,6 +103,27 @@ mod tests {
     fn course(lines: &str) -> Result<Course, String> {
         let song = Song::from_toml(&format!("{SONG}{lines}"));
         song.map(|song| song.course).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_song_begins_with_the_first_background_of_its_course_or_the_lowest_it_has() {
+        let has = [4, 3, 7].map(|number| Background {
+            number,
+            loops: Vec::new(),
+        });
+        let first = |steps: &[(f64, u16)]| {
+            let background = steps.iter().copied().map(Step::from).collect();
+            let course = Course {
+                background,
+                ..Course::default()
+            };
+            course.first_background(&has)
+        };
+        assert_eq!(first(&[(0.0, 7), (8.0, 3)]), Some(7));
+        assert_eq!(first(&[(0.0, 0), (8.0, 4), (16.0, 3)]), Some(4), "calm");
+        assert_eq!(first(&[(312.0, 0)]), Some(3));
+        assert_eq!(first(&[]), Some(3));
+        assert_eq!(Course::default().first_background(&[]), None);
     }
 
     #[test]
@@ -129,6 +158,13 @@ mod tests {
         let has_texts = |lines| course(lines).unwrap().has_texts();
         assert!(has_texts("main = [[0, 1]]") && has_texts("second = [[0, 2]]"));
         assert!(!has_texts("background = [[0, 4]]"));
+    }
+
+    #[test]
+    fn a_background_gets_calm_and_comes_back() {
+        let steps = course("background = [[0, 4], [40.5, 0], [48, 4]]").unwrap();
+        let expected = [(0.0, 4), (40.5, 0), (48.0, 4)].map(Step::from);
+        assert_eq!(steps.background, expected);
     }
 
     #[test]
@@ -173,8 +209,8 @@ mod tests {
                 "song 900: the course, second at beat 1.5: the song has no number 1 there",
             ),
             (
-                "background = [[0, 0]]",
-                "song 900: the course, background at beat 0: the song has no number 0 there",
+                "background = [[0, 4], [8, 1]]",
+                "song 900: the course, background at beat 8: the song has no number 1 there",
             ),
             (
                 "main = [[-1, 1]]",

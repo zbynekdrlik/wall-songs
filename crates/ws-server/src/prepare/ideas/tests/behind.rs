@@ -179,7 +179,7 @@ async fn a_background_that_only_the_file_can_get_is_no_offer() {
     answers(&root, 200, &answer(&[draft])).await;
     // The remark would go with what is there; a new one takes nothing away.
     let refused = ask_for(&shared, wish(&text, Some(2))).await.unwrap_err();
-    assert_eq!(refused, Refused::Silent(Silent::Nothing));
+    assert_eq!(refused, Refused::Change(change::Refused::Backgrounds));
     let ideas = ask_for(&shared, wish(&text, None)).await.unwrap();
     assert_eq!(lights(&ideas[0]).len(), 1);
 }

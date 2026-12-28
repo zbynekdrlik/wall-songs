@@ -4,7 +4,7 @@
 use super::words::Trouble;
 use super::work::{Side, Work};
 use ws_api::prepare::Change;
-use ws_api::prepare::ideas::{About, Idea, Ideas, Made, Silent, Wish};
+use ws_api::prepare::ideas::{About, Dynamics, Idea, Ideas, Made, Silent, Wish};
 
 /// The wishes that need no words, with what is asked for: one tap is enough.
 pub const TAPS: [(&str, &str); 4] = [
@@ -13,6 +13,12 @@ pub const TAPS: [(&str, &str); 4] = [
     ("Silnejšie", "silnejšie, s celou kapelou"),
     ("Tvrdšie", "tvrdšie, nech to udrie"),
 ];
+
+/// The first of these for the whole song: what was heard of the band says enough.
+pub const HEARD: (&str, &str) = (
+    "Podľa nahrávky",
+    "podľa nahrávky a slov, s jasným oblúkom od začiatku po koniec",
+);
 
 /// What is chosen on the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,8 +41,8 @@ pub fn about(work: &Work, seen: Seen, wide: bool) -> Option<About> {
             let number = work.background(seen.number).map(|one| one.number);
             About::Background(number.filter(|_| !wide))
         }
-        // An AI does not hear when something is sung.
-        Side::Course => return None,
+        // When something is sung an AI does not hear, but it can say how strong each passage is.
+        Side::Course => About::Dynamics,
     })
 }
 
@@ -144,7 +150,7 @@ impl Offer {
                 number: self.number,
                 ..seen
             },
-            Some(Made::Look(_)) | None => seen,
+            Some(Made::Look(_) | Made::Dynamics(_)) | None => seen,
         }
     }
 
@@ -174,6 +180,7 @@ fn there(work: &Work, made: &Made, number: u16) -> Made {
             let there = work.background(number).map(|one| one.loops.clone());
             Made::Background(there.unwrap_or_default())
         }
+        Made::Dynamics(_) => Made::Dynamics(work.dynamics()),
     }
 }
 
@@ -182,6 +189,7 @@ fn put(work: &mut Work, made: &Made, number: u16) {
         Made::Motions(changes) => work.moves(changes.iter()),
         Made::Look(look) => work.wear(look.clone()),
         Made::Background(lights) => work.light(number, lights.clone()),
+        Made::Dynamics(dynamics) => work.go(dynamics.clone()),
     }
 }
 
@@ -195,7 +203,7 @@ fn has(changes: &[Change], change: &Change) -> bool {
 fn changes(idea: &Idea) -> &[Change] {
     match &idea.made {
         Made::Motions(changes) => changes,
-        Made::Look(_) | Made::Background(_) => &[],
+        Made::Look(_) | Made::Background(_) | Made::Dynamics(_) => &[],
     }
 }
 
@@ -221,6 +229,17 @@ pub fn reach(idea: &Idea) -> String {
     format!("Mení {count} {name}.")
 }
 
+/// How much a draft of the whole song changes on the wall.
+pub fn turns(dynamics: &Dynamics) -> String {
+    let count = dynamics.steps.len().saturating_sub(1);
+    let behind = format!("Pozadie sa v skladbe zmení {count}-krát.");
+    match dynamics.parts.len() {
+        0 => behind,
+        1 => format!("{behind} V jednej časti prídu texty inak."),
+        count => format!("{behind} V {count} častiach prídu texty inak."),
+    }
+}
+
 /// Why there are no drafts.
 pub fn silent(trouble: &Trouble) -> String {
     let why = match trouble {
@@ -244,7 +263,7 @@ pub fn silent(trouble: &Trouble) -> String {
 mod tests {
     use super::*;
     use ws_api::prepare::{
-        Background, Lit, Look, OwnLook, Phrase, Property, Song, Track, Used, What,
+        Background, Lit, Look, OwnLook, Part, Phrase, Property, Song, Track, Used, What,
     };
 
     fn used(was: Option<usize>, name: &str) -> Used {
@@ -485,6 +504,72 @@ mod tests {
     }
 
     #[test]
+    fn the_draft_of_the_whole_song_is_put_on_and_taken_off() {
+        let mut work = work();
+        let part = |from| Part {
+            from,
+            to: from + 8.0,
+            motion: vec![used(Some(0), "slam")],
+        };
+        let behind = |number, name: &str| Background {
+            number,
+            loops: vec![lit(name)],
+        };
+        let before = Dynamics {
+            backgrounds: vec![behind(2, "rays")],
+            ..Dynamics::default()
+        };
+        assert_eq!(work.dynamics(), before);
+        let arc = Dynamics {
+            backgrounds: vec![behind(1, "rays"), behind(2, "waves")],
+            steps: vec![(0.0, 1), (16.0, 2), (40.0, 0)],
+            parts: vec![part(14.0), part(30.0)],
+        };
+        let told = |count: usize| {
+            turns(&Dynamics {
+                parts: vec![part(1.0); count],
+                ..arc.clone()
+            })
+        };
+        let behind = "Pozadie sa v skladbe zmení 2-krát.";
+        assert_eq!(told(0), behind);
+        assert_eq!(
+            told(1),
+            format!("{behind} V jednej časti prídu texty inak.")
+        );
+        assert_eq!(told(2), format!("{behind} V 2 častiach prídu texty inak."));
+        let seen = on(Side::Course);
+        let mut offer = offer(&work, seen, false, vec![made(Made::Dynamics(arc.clone()))]);
+        assert_eq!(offer.about, About::Dynamics);
+        assert!(offer.is_for(&work, seen) && !offer.is_for(&work, at(0)));
+        assert!(!offer.is_wide());
+        assert_eq!(offer.take(&mut work, Some(0), seen), seen);
+        assert_eq!(work.dynamics(), arc);
+        assert!(work.unsaved());
+        offer.take(&mut work, None, seen);
+        assert_eq!(work.dynamics(), before);
+        assert!(!work.unsaved());
+        // What was changed by hand after the draft is still there when it is taken again.
+        offer.take(&mut work, Some(0), seen);
+        let tuned = Dynamics {
+            steps: vec![(0.0, 1), (18.0, 2), (40.0, 0)],
+            ..arc
+        };
+        work.go(tuned.clone());
+        offer.take(&mut work, None, seen);
+        offer.take(&mut work, Some(0), seen);
+        assert_eq!(work.dynamics(), tuned);
+        // In one passage the texts move as before all.
+        work.drop_part(2);
+        assert_eq!(work.parts(), tuned.parts);
+        work.drop_part(0);
+        assert_eq!(work.parts(), &tuned.parts[1..]);
+        assert_eq!(work.draft().parts.unwrap(), &tuned.parts[1..]);
+        work.restore_parts();
+        assert_eq!((work.parts(), work.draft().parts), (&[][..], None));
+    }
+
+    #[test]
     fn a_wish_is_about_what_is_chosen() {
         let work = work();
         assert_eq!(wish(&work, at(1), false, "  "), None);
@@ -507,6 +592,7 @@ mod tests {
             (on(Side::Backgrounds), true, About::Background(None)),
             // The song has no background yet, or not that one.
             (elsewhere, false, About::Background(None)),
+            (on(Side::Course), false, About::Dynamics),
         ] {
             assert_eq!(about(&work, seen, wide), Some(expected), "{seen:?} {wide}");
         }

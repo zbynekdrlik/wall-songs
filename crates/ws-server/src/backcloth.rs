@@ -2,6 +2,7 @@
 
 use crate::films::Known;
 use crate::show;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, sync_channel};
 use ws_engine::{GpuError, Laid, Lit, Mixer, Sheet, Source, Still};
@@ -21,7 +22,8 @@ pub struct Band {
 /// A background, and when it comes over the one before. The seconds are those of the pictures.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hung<'a> {
-    pub lights: &'a [Light],
+    pub lights: Cow<'a, [Light]>,
+    pub calm: bool,
     pub comes: f64,
     /// So many seconds later it is all there.
     pub fade: f64,
@@ -34,7 +36,8 @@ impl<'a> Hung<'a> {
     /// One that is there from the start.
     pub fn alone(lights: &'a [Light]) -> Hung<'a> {
         Hung {
-            lights,
+            lights: lights.into(),
+            calm: false,
             comes: 0.0,
             fade: 0.0,
             flow: Flow::default(),
@@ -76,7 +79,7 @@ pub struct Backcloth<'a> {
     band: Band,
     hung: Vec<Hung<'a>>,
     /// By the names that the backgrounds have for them.
-    loops: BTreeMap<&'a str, Loop>,
+    loops: BTreeMap<String, Loop>,
     /// The times that are still to come.
     seconds: std::slice::Iter<'a, f64>,
     before: f64,
@@ -95,16 +98,16 @@ impl<'a> Backcloth<'a> {
         band: Band,
     ) -> std::io::Result<Backcloth<'a>> {
         // Two backgrounds that are seen at once can have the same loop.
-        let mut wanted: BTreeMap<&str, BTreeMap<usize, f64>> = BTreeMap::new();
+        let mut wanted: BTreeMap<String, BTreeMap<usize, f64>> = BTreeMap::new();
         for (place, at) in seconds.iter().enumerate() {
-            let lights = hung[seen(&hung, *at)].iter().flat_map(|one| one.lights);
+            let lights = hung[seen(&hung, *at)].iter().flat_map(|one| &*one.lights);
             for name in lights.filter_map(Light::file) {
-                wanted.entry(name).or_default().insert(place, *at);
+                wanted.entry(name.into()).or_default().insert(place, *at);
             }
         }
         let (mut loops, mut notes) = (BTreeMap::new(), Vec::new());
         for (name, times) in wanted {
-            let film = match known.find(name) {
+            let film = match known.find(&name) {
                 Some(path) => Film::open(path),
                 None => Err(format!("{name}: it is not in the folders")),
             };
@@ -141,7 +144,7 @@ impl<'a> Backcloth<'a> {
         let at = self.seconds.next().copied().unwrap_or(self.before);
         self.before = at;
         let seen = seen(&self.hung, at);
-        let lights = self.hung[seen.clone()].iter().flat_map(|one| one.lights);
+        let lights = self.hung[seen.clone()].iter().flat_map(|one| &*one.lights);
         let mut names: Vec<&str> = lights.filter_map(Light::file).collect();
         names.sort_unstable();
         names.dedup();
@@ -182,6 +185,7 @@ impl<'a> Backcloth<'a> {
                 there: one.there(at) as f32,
                 colours: self.band.colours,
                 way: one.flow.way(),
+                calm: one.calm,
             }
         });
         let laid = laid.collect::<Vec<_>>();

@@ -54,6 +54,9 @@ pub struct Passage {
     pub name: String,
     /// Where it begins, in beats since the start of the song.
     pub beat: f64,
+    /// Where it ends: at the next one, the last one with the song. `None` when AbleSet does not
+    /// say it.
+    pub to: Option<f64>,
 }
 
 /// What is new.
@@ -62,9 +65,10 @@ pub enum Told {
     Event(Event),
     /// Nobody knows what the event is now, and why. It is asked for again.
     Lost(String),
-    /// It is here now and goes on with this tempo until the next news. `None` when nothing plays,
-    /// or when nobody knows.
+    /// It is here now and goes on with this tempo until the next news. `None` when nothing plays.
     Place(Option<Place>),
+    /// It has not answered for a while, so nobody knows whether it plays.
+    Away,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -130,7 +134,7 @@ async fn follow_with(address: &str, patience: Patience, told: impl FnMut(Told)) 
     let place = async {
         loop {
             if let Some(news) = playing.news().await {
-                tell(Told::Place(news));
+                tell(news);
             }
             sleep(patience.look).await;
         }
@@ -148,37 +152,42 @@ struct Playing<'a> {
     patience: Duration,
     /// The last answer from which one can tell.
     answered: Instant,
-    told: Option<Option<(Place, Instant)>>,
+    told: Option<(Told, Instant)>,
     starts: &'a Known,
 }
 
 impl Playing<'_> {
     /// The place when it is not where it has to be by now.
-    async fn news(&mut self) -> Option<Option<Place>> {
+    async fn news(&mut self) -> Option<Told> {
         let asked = Instant::now();
         let answer = self.place().await;
         let now = Instant::now();
-        let (place, trouble) = match answer {
+        let (news, trouble) = match answer {
             // It was there in the middle between the question and the answer.
             Ok(place) => {
                 self.answered = now;
                 let since = (now - asked).as_secs_f64() / 2.0;
-                (place.map(|place| place.after(since)), None)
+                (Told::Place(place.map(|place| place.after(since))), None)
             }
             Err(_) if (..self.patience).contains(&(now - self.answered)) => return None,
-            Err(why) => (None, Some(why)),
+            Err(why) => (Told::Away, Some(why)),
         };
-        let told = self
-            .told
-            .map(|told| told.map(|(told, at)| (told, (now - at).as_secs_f64())));
-        if told.is_some_and(|told| !is_news(told, place)) {
+        let is_known = match (&self.told, &news) {
+            (Some((Told::Place(told), at)), Told::Place(place)) => {
+                let told = told.map(|told| (told, (now - *at).as_secs_f64()));
+                !is_news(told, *place)
+            }
+            (Some((Told::Away, _)), Told::Away) => true,
+            _ => false,
+        };
+        if is_known {
             return None;
         }
         if let Some(why) = trouble {
             warn!(why, "nobody knows where in the song AbleSet is");
         }
-        self.told = Some(place.map(|place| (place, now)));
-        Some(place)
+        self.told = Some((news.clone(), now));
+        Some(news)
     }
 
     async fn place(&self) -> Result<Option<Place>, String> {
@@ -240,6 +249,7 @@ struct Entry {
     internal_meta: Flags,
     /// Where it begins, in beats from the start of everything. The event is known without it.
     time: Option<f64>,
+    end_time: Option<f64>,
     #[serde(default)]
     children: Vec<Child>,
 }
@@ -271,10 +281,13 @@ struct Flags {
 impl Entry {
     fn passages(&self) -> Vec<Passage> {
         let start = self.time.into_iter();
+        let ends = self.children.iter().skip(1).map(|next| Some(next.time));
+        let its = self.children.iter().zip(ends.chain([self.end_time]));
         let passages = start.flat_map(|start| {
-            self.children.iter().map(move |child| Passage {
+            its.clone().map(move |(child, end)| Passage {
                 name: child.meta.name.trim().into(),
                 beat: child.time - start,
+                to: end.map(|end| end - start),
             })
         });
         passages.collect()
@@ -412,13 +425,24 @@ mod tests {
         let child = |name: &str, time: f64| json!({ "type": "cue", "meta": { "name": name, "isChild": true }, "time": time });
         list["songs"][1]["time"] = json!(80864.5);
         list["songs"][1]["children"] = json!([child("Verse 1", 80866.5), child("Chorus", 80882.5)]);
-        let list: Setlist = serde_json::from_value(list).unwrap();
-        let passage = |name: &str, beat| Passage {
+        let passage = |name: &str, beat, to| Passage {
             name: name.into(),
             beat,
+            to,
         };
-        let expected = [passage("Verse 1", 2.0), passage("Chorus", 18.0)];
-        assert_eq!(list.event().unwrap().songs[0].passages, expected);
+        let expected = |end| {
+            [
+                passage("Verse 1", 2.0, Some(18.0)),
+                passage("Chorus", 18.0, end),
+            ]
+        };
+        for end in [None, Some(34.0)] {
+            if let Some(end) = end {
+                list["songs"][1]["endTime"] = json!(80864.5 + end);
+            }
+            let list: Setlist = serde_json::from_value(list.clone()).unwrap();
+            assert_eq!(list.event().unwrap().songs[0].passages, expected(end));
+        }
     }
 
     #[test]
@@ -611,11 +635,11 @@ mod tests {
         news.expect("nothing is told").unwrap()
     }
 
-    /// News of the setlist. Where these small ones have no answer about the place, nothing plays.
+    /// News of the setlist. Where these small ones have no answer about the place, nobody knows it.
     async fn of_setlist(told: &mut UnboundedReceiver<Told>) -> Told {
         loop {
             match next(told).await {
-                Told::Place(None) => {}
+                Told::Away => {}
                 news => return news,
             }
         }
@@ -624,7 +648,7 @@ mod tests {
     /// Nothing is told about the setlist.
     fn is_quiet(told: &mut UnboundedReceiver<Told>) -> bool {
         let mut news = std::iter::from_fn(|| told.try_recv().ok());
-        news.all(|news| news == Told::Place(None))
+        news.all(|news| news == Told::Away)
     }
 
     async fn numbers(told: &mut UnboundedReceiver<Told>) -> Vec<u16> {
@@ -689,13 +713,21 @@ mod tests {
         assert!(told.try_recv().is_err(), "it goes on over a gap");
         // No answer for longer: nobody knows. The last one counts, not when this test gets its turn.
         ableset.set(|desk| desk.transport = None);
-        assert_eq!(place(&mut told).await, None);
+        assert_eq!(next(&mut told).await, Told::Away);
         let answered = ableset.0.lock().unwrap().answered.unwrap();
         assert!(answered.elapsed() >= Duration::from_millis(150));
+        let asked = ableset.0.lock().unwrap().asked;
+        ableset.until(|desk| desk.asked >= asked + 3).await;
+        assert!(told.try_recv().is_err(), "it is told once");
         ableset.set(|desk| desk.transport = Some((80964.5, slow, true)));
         assert!(place(&mut told).await.is_some());
         ableset.set(|desk| desk.transport = Some((1300.0, slow, true)));
         assert_eq!(place(&mut told).await, None, "no song");
+        // It does not answer and has stopped meanwhile: that is told as well.
+        ableset.set(|desk| desk.transport = None);
+        assert_eq!(next(&mut told).await, Told::Away);
+        ableset.set(|desk| desk.transport = Some((1300.0, slow, false)));
+        assert_eq!(place(&mut told).await, None);
     }
 
     /// The answer is as old as its way back.
