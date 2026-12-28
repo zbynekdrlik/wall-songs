@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=wall-songs
+Comment=How wall-songs is, and the way to its page
+Exec=/opt/wall-songs/app/current/wall-songs-tray

@@ -1,0 +1,17 @@
+[Unit]
+Description=wall-songs: the band, from the Dante network
+Wants=network-online.target
+After=network-online.target
+# It is started again for ever, however often it ends.
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+ExecStart=/opt/wall-songs/ears/wall-songs-ears --root /var/lib/wall-songs
+Restart=always
+RestartSec=1
+# Port 319 for the clock of the network.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

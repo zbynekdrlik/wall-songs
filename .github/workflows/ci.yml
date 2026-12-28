@@ -35,7 +35,9 @@ jobs:
         with: { toolchain: "${{ env.RUST }}", components: rustfmt }
       - run: cargo fmt --all --check
       - name: The scripts
-        run: python3 -m unittest discover scripts
+        run: |
+          python3 -m unittest discover scripts
+          shellcheck -x -P installer/linux installer/linux/*install.sh installer/linux/tests/*.sh
 
   version:
     if: github.event_name == 'pull_request'
@@ -101,8 +103,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: cargo-nextest }
-      - name: Software graphics card (lavapipe), the runner has none, and ALSA for the MIDI input
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
+      - name: Software graphics card (lavapipe), the runner has none, ALSA for the MIDI input, GTK for the icon
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: scripts/crashed.sh watch
       - run: ulimit -c unlimited && cargo nextest run --workspace
@@ -123,8 +125,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-llvm-cov" }
-      - name: Software graphics card (lavapipe) and ALSA
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
+      - name: Software graphics card (lavapipe), ALSA and GTK
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev
       - run: scripts/crashed.sh watch
       - name: Lines covered, not under the floor
         run: ulimit -c unlimited && cargo llvm-cov nextest --workspace --fail-under-lines "$(cat .github/coverage-floor)"
@@ -155,8 +157,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with: { tool: "cargo-nextest,cargo-mutants" }
-      - name: Software graphics card (lavapipe) and ALSA
-        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev
+      - name: Software graphics card (lavapipe), ALSA and GTK
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev
       - name: Mutants of the diff
         env:
           NEXTEST_PROFILE: mutants
@@ -230,13 +232,43 @@ jobs:
           if ($version -ne $want) { throw "the exe says $version, Cargo.toml $want" }
           New-Item -ItemType Directory bundle/licenses | Out-Null
           Copy-Item $programs bundle
-          Copy-Item installer/*.ps1, installer/*.psm1 bundle
+          Copy-Item installer/*.ps1, installer/*.psm1, installer/config.default.toml bundle
           Copy-Item assets/fonts/*-OFL.txt bundle/licenses
       - name: Install the bundle, let the watchdog work, remove it
         shell: powershell
         run: ./installer/tests/real-install.ps1 -Bundle bundle
       - uses: actions/upload-artifact@v7
         with: { name: wall-songs-windows, path: bundle, if-no-files-found: error }
+
+  linux:
+    needs: [ui]
+    # What is built here runs with this glibc and every newer one.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: page, path: crates/ws-ui/dist }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: "${{ env.RUST }}" }
+      - uses: Swatinem/rust-cache@v2
+      - name: Software graphics card (lavapipe), ALSA and GTK, and a screen for the icon
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers libasound2-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev xvfb
+      - run: cargo build --release -p ws-server -p ws-ears -p ws-switch -p ws-tray
+      - name: Bundle
+        run: |
+          mkdir -p bundle/licenses
+          cp target/release/wall-songs{,-ears,-switch,-tray} bundle
+          cp installer/linux/*.{sh,service,desktop} installer/config.default.toml bundle
+          cp assets/fonts/*-OFL.txt bundle/licenses
+          want=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "$(bundle/wall-songs --version)" = "$want" ]
+      - name: Install the bundle, let it come back, break a version, remove it
+        run: installer/linux/tests/real-install.sh bundle
+      # An artefact does not keep which files are programs.
+      - run: tar -C bundle --owner=0 --group=0 -czf wall-songs-linux.tar.gz .
+      - uses: actions/upload-artifact@v7
+        with: { name: wall-songs-linux, path: wall-songs-linux.tar.gz, if-no-files-found: error }
 
   installer:
     runs-on: windows-latest
@@ -253,7 +285,7 @@ jobs:
 
   all-pass:
     if: always()
-    needs: [fmt, version, ui, test, coverage, mutants, e2e, windows, installer]
+    needs: [fmt, version, ui, test, coverage, mutants, e2e, windows, linux, installer]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

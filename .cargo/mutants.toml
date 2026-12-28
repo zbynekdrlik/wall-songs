@@ -2,8 +2,10 @@
 profile = "mutants"
 test_tool = "nextest"
 exclude_globs = [
-  # Windows and the browser: their checks are the installer test on Windows and Playwright.
+  # Windows, a desktop of Linux and the browser: their checks are the tests of the two installers and
+  # Playwright.
   "crates/ws-tray/src/main.rs",
+  "crates/ws-tray/src/linux.rs",
   "crates/ws-ui/src/browser.rs",
   "crates/ws-ui/src/browser/**",
   "crates/ws-ui/src/live.rs",
