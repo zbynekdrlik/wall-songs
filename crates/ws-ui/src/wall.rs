@@ -36,7 +36,8 @@ fn beside_ours(wall: &Wall) -> &'static str {
              keď ho netreba."
         }
         (_, _, Start::Now) => {
-            "Resolume sa spúšťa, trvá to asi pol minúty. Dovtedy je na stene wall-songs."
+            "Resolume sa spúšťa, trvá to asi pol minúty a dovtedy je na stene wall-songs. Obraz \
+             ukáže až od začiatku ďalšej piesne."
         }
         (_, Show::Resolume, Start::ByTap) => {
             "Na stene je wall-songs, lebo Resolume je vypnutý. Ďalším ťuknutím sa spustí."
@@ -252,6 +253,10 @@ mod tests {
             }
             let starts = said(Some(false), wish, Start::Now);
             assert!(starts.starts_with("Resolume sa spúšťa"), "{starts}");
+            assert!(
+                starts.ends_with("až od začiatku ďalšej piesne."),
+                "{starts}"
+            );
         }
         for (wish, start, end) in [
             (Show::Resolume, Start::ByTap, "Ďalším ťuknutím sa spustí."),
