@@ -307,6 +307,9 @@ impl Outside {
                         Effect::SameSong => info!(%cue, "this song is on already"),
                         Effect::SameBackground => info!(%cue, "this background is on already"),
                         Effect::NoSong => warn!(%cue, "a phrase, but its song is not known"),
+                        Effect::NoBackground => {
+                            warn!(%cue, "the song has no such background, what is on stays")
+                        }
                         Effect::InCourse => debug!(%cue, "the course of the song leads"),
                     }
                     board.cue(heard, cue);
