@@ -15,6 +15,8 @@ use axum::extract::{ConnectInfo, State as Shared};
 use axum::middleware::from_fn;
 use axum::response::Json;
 use axum::routing::{get, put};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use std::convert::Infallible;
 use std::future::pending;
 use std::io::ErrorKind;
@@ -41,6 +43,8 @@ const PATIENCE: Patience = Patience {
 };
 
 const FILE: &str = "lights.json";
+/// The scenes that the lights told last: a song is prepared while the lights are off.
+const SCENES: &str = "lights-scenes.json";
 
 #[derive(Debug, Clone, Copy)]
 struct Patience {
@@ -135,6 +139,7 @@ struct State {
     /// The configuration has an address of the lights.
     is_there: bool,
     now: Option<Now>,
+    closed: bool,
     error: Option<String>,
     scenes: Vec<Scene>,
 }
@@ -173,6 +178,7 @@ impl Lights {
                 allowed: now.map(|now| now.enabled),
                 scene: now.and_then(|now| now.name.clone().or_else(|| now.id.clone())),
                 ours: now.is_some_and(|now| now.id.is_some() && now.by == By::WallSongs),
+                closed: state.closed,
                 error: state.error.clone(),
             }
         });
@@ -194,7 +200,7 @@ impl Lights {
         self.page.subscribe()
     }
 
-    /// All that a background can name; none while nobody has told them.
+    /// All that a background can name, as the lights told them last.
     pub fn scenes(&self) -> Vec<Scene> {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.scenes.clone()
@@ -202,15 +208,27 @@ impl Lights {
 }
 
 /// Follows the lights and starts their scenes until this is dropped.
-pub async fn follow(config: &LightsConfig, board: &Board) -> Infallible {
-    follow_with(config, PATIENCE, board).await
+pub async fn follow(config: &LightsConfig, root: &Path, board: &Board) -> Infallible {
+    follow_with(config, PATIENCE, root, board).await
 }
 
-async fn follow_with(config: &LightsConfig, patience: Patience, board: &Board) -> Infallible {
+async fn follow_with(
+    config: &LightsConfig,
+    patience: Patience,
+    root: &Path,
+    board: &Board,
+) -> Infallible {
     let client = config.url.as_deref().map(Client::new);
-    board
-        .lights
-        .change(|state| state.is_there = client.is_some());
+    if client.is_some() {
+        let scenes = known(root).unwrap_or_else(|e| {
+            warn!(error = e, "nobody knows the scenes until the lights answer");
+            Vec::new()
+        });
+        board.lights.change(|state| {
+            state.is_there = true;
+            state.scenes = scenes;
+        });
+    }
     match client {
         None => pending().await,
         Some(Err(error)) => {
@@ -222,7 +240,7 @@ async fn follow_with(config: &LightsConfig, patience: Patience, board: &Board) -
             let news = Notify::new();
             let (start, look) = (
                 start(&client, board, &news),
-                look(&client, patience, board, &news),
+                look(&client, patience, root, board, &news),
             );
             tokio::select! {
                 never = start => never,
@@ -298,16 +316,22 @@ async fn go_over(client: &Client, begin: &Begin) {
 }
 
 /// Reads which scene is on and which ones there are.
-async fn look(client: &Client, patience: Patience, board: &Board, news: &Notify) -> Infallible {
+async fn look(
+    client: &Client,
+    patience: Patience,
+    root: &Path,
+    board: &Board,
+    news: &Notify,
+) -> Infallible {
     let mut answered = Instant::now();
     let mut list: Option<Instant> = None;
     loop {
         let is_old = list.is_none_or(|at| at.elapsed() >= patience.list);
         let told = async {
             let now = client.now().await?;
-            let scenes = match is_old {
-                true => Some(client.scenes().await?),
-                false => None,
+            let scenes = match &now {
+                Some(_) if is_old => client.scenes().await?,
+                _ => None,
             };
             Ok::<_, String>((now, scenes))
         };
@@ -318,18 +342,25 @@ async fn look(client: &Client, patience: Patience, board: &Board, news: &Notify)
                     if state.error.take().is_some() {
                         info!("the lights answer again");
                     }
-                    state.now = Some(now);
-                    if let Some(scenes) = scenes {
-                        list = Some(answered);
-                        state.scenes = scenes.into_iter().map(scene).collect();
-                    }
+                    (state.closed, state.now) = (now.is_none(), now);
                 });
+                if let Some(scenes) = scenes {
+                    list = Some(answered);
+                    let scenes: Vec<Scene> = scenes.into_iter().map(scene).collect();
+                    if scenes != board.lights.scenes() {
+                        info!(count = scenes.len(), "the scenes of the lights");
+                        if let Err(error) = remember(root, &scenes) {
+                            warn!(error, "the scenes are known only until the next start");
+                        }
+                        board.lights.change(|state| state.scenes = scenes);
+                    }
+                }
             }
             Err(why) if answered.elapsed() >= patience.silence => board.lights.change(|state| {
                 if state.error.is_none() {
                     warn!(why, "the lights do not answer");
                 }
-                (state.now, state.error) = (None, Some(why));
+                (state.closed, state.now, state.error) = (false, None, Some(why));
             }),
             Err(_) => {}
         }
@@ -357,19 +388,34 @@ fn scene(scene: ws_rig::lights::Scene) -> Scene {
 
 /// Without a file nobody has turned it off.
 fn left(root: &Path) -> Result<bool, String> {
-    match std::fs::read_to_string(root.join(FILE)) {
-        Ok(text) => {
-            let wish: Result<LightsWish, _> = serde_json::from_str(&text);
-            wish.map(|wish| wish.on).map_err(|e| format!("{FILE}: {e}"))
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(true),
-        Err(e) => Err(format!("{FILE}: {e}")),
-    }
+    let wish: Option<LightsWish> = read(root, FILE)?;
+    Ok(wish.is_none_or(|wish| wish.on))
 }
 
 fn keep(root: &Path, on: bool) -> Result<(), String> {
-    let text = serde_json::to_string(&LightsWish { on }).map_err(|e| e.to_string())?;
-    replace(&root.join(FILE), &text).map_err(|e| format!("{FILE}: {e}"))
+    write(root, FILE, &LightsWish { on })
+}
+
+fn known(root: &Path) -> Result<Vec<Scene>, String> {
+    Ok(read(root, SCENES)?.unwrap_or_default())
+}
+
+fn remember(root: &Path, scenes: &[Scene]) -> Result<(), String> {
+    write(root, SCENES, scenes)
+}
+
+/// `None` without the file.
+fn read<T: DeserializeOwned>(root: &Path, name: &str) -> Result<Option<T>, String> {
+    match std::fs::read_to_string(root.join(name)) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{name}: {e}")),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{name}: {e}")),
+    }
+}
+
+fn write(root: &Path, name: &str, what: &(impl Serialize + ?Sized)) -> Result<(), String> {
+    let text = serde_json::to_string(what).map_err(|e| e.to_string())?;
+    replace(&root.join(name), &text).map_err(|e| format!("{name}: {e}"))
 }
 
 #[derive(Clone)]

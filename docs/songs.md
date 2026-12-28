@@ -332,6 +332,7 @@ lights = "scene-06"
 - A background without `lights` leaves the lights as they are, and so does the calm between two songs.
 - When no scene fits, tell the people at the lights which two colours are missing, and take the nearest one until they have made it.
 - The lights are found by `url` of `[lights]` in `config.toml`, for example `http://127.0.0.1:42011`: the small service beside BlinderKitten, on the same computer. Without it none of this happens and no page speaks of them.
+- BlinderKitten is open only when the hall needs its lights. While it is closed nothing is changed and no page calls it a trouble; the scenes it told last stay in `lights-scenes.json`, so a song can be prepared without it.
 - On the first page and on `/live` one tap stops the songs from changing the lights. The people at the lights have a switch of their own. While the wall has Resolume, nothing is sent either.
 
 ### After the song

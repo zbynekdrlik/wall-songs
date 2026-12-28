@@ -3,6 +3,7 @@
 use super::*;
 use crate::library::{InFile, Index, Key};
 use crate::testing::Folder;
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use tokio::net::TcpListener;
@@ -96,6 +97,8 @@ fn what_was_on_before_a_start_is_left_to_the_lights() {
 /// A service that says what it is told to, one answer after the other and then the last one again.
 #[derive(Clone, Default)]
 struct Desk {
+    /// The service answers, the program behind it is closed.
+    is_closed: Arc<Mutex<bool>>,
     /// The names of the scenes.
     scenes: Arc<Mutex<Vec<&'static str>>>,
     answers: Arc<Mutex<VecDeque<Value>>>,
@@ -116,11 +119,11 @@ impl Desk {
         let (list, look, start) = (desk.clone(), desk.clone(), desk.clone());
         let scenes = async move || {
             let scenes: Vec<Value> = list.scenes.lock().unwrap().iter().map(scene).collect();
-            Json(json!({ "scenes": scenes }))
+            list.unless_closed(json!({ "scenes": scenes }))
         };
         let router = Router::new().route("/api/scenes", get(scenes)).route(
             "/api/scene",
-            get(async move || Json(look.now.lock().unwrap().clone())).post(
+            get(async move || look.unless_closed(look.now.lock().unwrap().clone())).post(
                 async move |Json(asked): Json<Value>| {
                     let scene = asked["id"].as_str().unwrap().to_string();
                     start.asked.lock().unwrap().push(scene);
@@ -137,6 +140,14 @@ impl Desk {
         let address = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async { axum::serve(listener, router).await });
         (desk, address)
+    }
+
+    fn unless_closed(&self, answer: Value) -> (StatusCode, Json<Value>) {
+        if *self.is_closed.lock().unwrap() {
+            let error = json!({ "error": "blinderkitten not ready" });
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(error));
+        }
+        (StatusCode::OK, Json(answer))
     }
 
     fn asked(&self) -> Vec<String> {
@@ -171,9 +182,15 @@ fn followed(url: String) -> Arc<Board> {
 
 fn followed_with(url: String, patience: Patience) -> Arc<Board> {
     let board = Arc::new(Board::default());
-    let (desk, config) = (board.clone(), LightsConfig { url: Some(url) });
-    tokio::spawn(async move { match follow_with(&config, patience, &desk).await {} });
+    // It does not exist, so nothing is kept.
+    let root = std::env::temp_dir().join(format!("ws-lights-follow-{}", std::process::id()));
+    follows(url, patience, root, &board);
     board
+}
+
+fn follows(url: String, patience: Patience, root: PathBuf, board: &Arc<Board>) {
+    let (desk, config) = (board.clone(), LightsConfig { url: Some(url) });
+    tokio::spawn(async move { match follow_with(&config, patience, &root, &desk).await {} });
 }
 
 /// Waits until it is so, at most ten seconds.
@@ -239,6 +256,42 @@ async fn a_scene_that_somebody_makes_is_there_after_a_while() {
     };
     let Json(asked) = scenes(Shared(ways)).await;
     assert_eq!(asked, board.lights.scenes());
+}
+
+#[tokio::test]
+async fn a_song_is_prepared_while_the_program_of_the_lights_is_closed() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let patience = Patience {
+        look: Duration::from_millis(50),
+        silence: Duration::from_millis(200),
+        list: Duration::ZERO,
+    };
+    let root = Folder::new("lights-closed");
+    let names = |board: &Board| {
+        let scenes = board.lights.scenes().into_iter();
+        scenes.map(|scene| scene.name).collect::<Vec<_>>()
+    };
+    // They are kept as soon as the lights tell them.
+    let board = Arc::new(Board::default());
+    follows(url.clone(), patience, root.0.clone(), &board);
+    until("the scenes", || names(&board) == ["Zlatá"]).await;
+    assert_eq!(known(&root.0), Ok(board.lights.scenes()));
+    // Closed for longer than a silence may last: that is no trouble.
+    *desk.is_closed.lock().unwrap() = true;
+    until("the end", || page(&board).closed).await;
+    sleep(patience.silence * 2).await;
+    let now = page(&board);
+    assert_eq!((now.closed, now.error, now.allowed), (true, None, None));
+    assert_eq!(names(&board), ["Zlatá"]);
+    // The next start knows them as well.
+    let next = Arc::new(Board::default());
+    follows(url, patience, root.0.clone(), &next);
+    until("the scenes of before", || names(&next) == ["Zlatá"]).await;
+    until("the closed program", || page(&next).closed).await;
+    // It is opened again.
+    *desk.is_closed.lock().unwrap() = false;
+    until("the lights", || page(&next).allowed == Some(true)).await;
+    assert!(!page(&next).closed);
 }
 
 #[tokio::test]

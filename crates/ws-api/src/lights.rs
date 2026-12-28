@@ -25,6 +25,10 @@ pub struct Lights {
     pub scene: Option<String>,
     /// A song started it, and nobody has changed it by hand since.
     pub ours: bool,
+    /// The program of the lights is closed, so there is nothing to change. That is no trouble:
+    /// it is open only when the hall needs its lights.
+    #[serde(default)]
+    pub closed: bool,
     /// Why the lights cannot be reached.
     pub error: Option<String>,
 }

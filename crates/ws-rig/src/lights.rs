@@ -3,7 +3,7 @@
 //! else of the lights can be reached there: no brightness, no strobe, nobody's own light.
 
 use crate::http::{client, reason};
-use reqwest::{RequestBuilder, Response};
+use reqwest::{RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -90,13 +90,14 @@ impl Lights {
         })
     }
 
-    /// In the order of the people at the lights.
-    pub async fn scenes(&self) -> Result<Vec<Scene>, String> {
-        let List { scenes } = self.ask("/api/scenes").await?;
-        Ok(scenes)
+    /// In the order of the people at the lights. `None` while BlinderKitten is closed.
+    pub async fn scenes(&self) -> Result<Option<Vec<Scene>>, String> {
+        let list: Option<List> = self.ask("/api/scenes").await?;
+        Ok(list.map(|list| list.scenes))
     }
 
-    pub async fn now(&self) -> Result<Now, String> {
+    /// `None` while BlinderKitten is closed.
+    pub async fn now(&self) -> Result<Option<Now>, String> {
         self.ask("/api/scene").await
     }
 
@@ -108,7 +109,8 @@ impl Lights {
             fade_s: fade.min(LONGEST).as_secs_f64(),
         };
         let url = format!("{}/api/scene", self.address);
-        let Told { taken, reason } = told(self.client.post(url).json(&start)).await?;
+        let answer = answered(self.client.post(url).json(&start)).await?;
+        let Told { taken, reason } = read(answer).await?;
         Ok(match (taken, reason.as_str()) {
             (true, _) => Answer::Taken,
             (false, "off") => Answer::Off,
@@ -117,15 +119,21 @@ impl Lights {
         })
     }
 
-    async fn ask<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
-        told(self.client.get(format!("{}{path}", self.address))).await
+    async fn ask<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, String> {
+        let answer = answered(self.client.get(format!("{}{path}", self.address))).await?;
+        if answer.status() == StatusCode::SERVICE_UNAVAILABLE {
+            return Ok(None);
+        }
+        read(answer).await.map(Some)
     }
 }
 
-async fn told<T: DeserializeOwned>(question: RequestBuilder) -> Result<T, String> {
-    let answer = question.send().await;
-    let answer = answer.and_then(Response::error_for_status);
-    let answer = answer.map_err(|e| reason(&e))?;
+async fn answered(question: RequestBuilder) -> Result<Response, String> {
+    question.send().await.map_err(|e| reason(&e))
+}
+
+async fn read<T: DeserializeOwned>(answer: Response) -> Result<T, String> {
+    let answer = answer.error_for_status().map_err(|e| reason(&e))?;
     answer.json().await.map_err(|e| reason(&e))
 }
 
@@ -134,7 +142,6 @@ mod tests {
     use super::*;
     use axum::Router;
     use axum::extract::Json;
-    use axum::http::StatusCode;
     use axum::routing::get;
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
@@ -181,14 +188,14 @@ mod tests {
             base: [1.0, 0.42, 0.0],
             effect: [1.0; 3],
         };
-        assert_eq!(lights.scenes().await, Ok(vec![scene]));
+        assert_eq!(lights.scenes().await, Ok(Some(vec![scene])));
         let now = Now {
             id: None,
             name: None,
             by: By::Hand,
             enabled: false,
         };
-        assert_eq!(lights.now().await, Ok(now));
+        assert_eq!(lights.now().await, Ok(Some(now)));
         let by = |by: &str| serde_json::from_value::<By>(json!(by)).unwrap();
         assert_eq!(by("wall-songs"), By::WallSongs);
         assert_eq!(by("somebody new"), By::Hand);
@@ -209,6 +216,20 @@ mod tests {
         assert_eq!(start("scene-99", 1.0).await, Ok(never));
         let error = start("broken", 1.0).await.unwrap_err();
         assert!(error.contains("500"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_closed_program_is_no_error() {
+        let closed = async || (StatusCode::SERVICE_UNAVAILABLE, "{}");
+        let router = Router::new()
+            .route("/api/scenes", get(closed))
+            .route("/api/scene", get(async || StatusCode::NOT_FOUND));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, router).await });
+        let lights = Lights::new(&address).unwrap();
+        assert_eq!(lights.scenes().await, Ok(None));
+        assert!(lights.now().await.unwrap_err().contains("404"));
     }
 
     #[tokio::test]

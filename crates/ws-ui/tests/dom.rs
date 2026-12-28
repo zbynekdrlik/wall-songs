@@ -168,6 +168,7 @@ async fn the_page_follows_the_state() {
             allowed: Some(allowed),
             scene: Some("Zlatá".into()),
             ours: true,
+            closed: false,
             error: None,
         };
         set_status.update(|status| status.as_mut().unwrap().lights = Some(lights));

@@ -31,7 +31,7 @@ While it is off, there is none: somebody wanted that.
 | `warn` | a song of the nearest event would have no text |
 | `warn` | the sound that drives the motions cannot come ([`sound.md`](sound.md)) |
 | `warn` | somebody wants the real sound of the songs recorded, and it is not |
-| `warn` | the songs should change the colours of the lights, and the lights do not answer |
+| `warn` | the songs should change the colours of the lights, and their service does not answer (BlinderKitten closed is no trouble, `lights.closed` says it) |
 
 What a receiver of the stream loses on its side is not known here; NDI tells it only to the receiver.
 

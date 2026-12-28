@@ -8,6 +8,9 @@ pub fn said(lights: &Lights) -> String {
     if lights.error.is_some() {
         return "Svetlá neodpovedajú, ostáva na nich to, čo tam je.".into();
     }
+    if lights.closed {
+        return "Program svetiel nebeží, farby sa teraz nemenia.".into();
+    }
     if lights.allowed.is_none() {
         return "Zisťuje sa, čo svieti.".into();
     }
@@ -71,6 +74,7 @@ mod tests {
             allowed: Some(allowed),
             scene: scene.map(String::from),
             ours,
+            closed: false,
             error: None,
         };
         let gold = Some("Zlatá");
@@ -97,6 +101,13 @@ mod tests {
                 "Svieti Zlatá, skladba ju nespustila.",
             ),
             (Lights::default(), "Zisťuje sa, čo svieti."),
+            (
+                Lights {
+                    closed: true,
+                    ..Lights::default()
+                },
+                "Program svetiel nebeží, farby sa teraz nemenia.",
+            ),
             (
                 Lights {
                     error: Some("refused".into()),

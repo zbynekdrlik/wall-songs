@@ -92,7 +92,7 @@ impl Work {
         // What is played from a file comes from there alone.
         let inlet = files.is_none().then(|| notes.inlet());
         Ok(Work {
-            followers: follow(&config, board, inlet),
+            followers: follow(root, &config, board, inlet),
             config,
             notes,
             running,
@@ -135,7 +135,7 @@ impl Work {
 }
 
 /// Without an inlet only the event is followed, for the page.
-fn follow(config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<()> {
+fn follow(root: &Path, config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<()> {
     let mut followers = JoinSet::new();
     let (event, desk, inlet_of_event) = (config.clone(), board.clone(), inlet.clone());
     followers.spawn(async move {
@@ -151,8 +151,8 @@ fn follow(config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<
     if let Some(inlet) = inlet {
         let (from, board_of_link) = (config.midi.from.clone(), board.clone());
         followers.spawn(async move { match link::follow(from.as_ref(), &board_of_link).await {} });
-        let (of_lights, board_of_lights) = (config.lights.clone(), board.clone());
-        followers.spawn(async move { match lights::follow(&of_lights, &board_of_lights).await {} });
+        let (of_lights, root, desk) = (config.lights.clone(), root.to_path_buf(), board.clone());
+        followers.spawn(async move { match lights::follow(&of_lights, &root, &desk).await {} });
         let (config, board) = (config.presenter.clone(), board.clone());
         followers.spawn(async move { match presenter::follow(&config, &inlet, &board).await {} });
     }
