@@ -6,7 +6,7 @@
 //! ones for 67 seconds (28.12.2026). So an answer counts only when it can be true.
 
 use super::place::Starts;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The name of the track, without `+LYRICS`.
@@ -15,7 +15,7 @@ pub(super) const TRACK: &str = "Slova";
 const TOUCHING: f64 = 0.001;
 
 /// A word of a song.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Word {
     pub text: String,
     /// When it is sung, in beats since the start of the song.

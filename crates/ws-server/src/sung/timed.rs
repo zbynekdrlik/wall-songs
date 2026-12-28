@@ -22,14 +22,17 @@ const OFF: f64 = 2.0;
 /// Fewer texts do not say yet what is usual in a song.
 const USUAL: usize = 5;
 /// So many seconds before its first word a text begins, for whoever wants to sing with it.
-const BEFORE: f64 = 0.25;
+pub(super) const BEFORE: f64 = 0.25;
 /// Two texts have at least so many beats between them.
 const APART: f64 = 0.25;
 
 /// A text of the course: its track, and its place in the list of that track.
 pub type Place = (Track, usize);
 
-fn list(course: &Course, track: Track) -> &[Step] {
+/// The texts that were found: the beat where each begins, and its words in beats from there.
+pub(super) type Found = BTreeMap<Place, (f64, Vec<f64>)>;
+
+pub(super) fn list(course: &Course, track: Track) -> &[Step] {
     match track {
         Track::Main => &course.main,
         Track::Second => &course.second,
@@ -93,15 +96,22 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
         }
         _ => (*beat, *number),
     };
+    let found = sung.iter().filter_map(|(place, sung)| {
+        let begins = begins(*place)?;
+        let words = sung.words.iter().map(|word| sounding.beat(*word) - begins);
+        Some((*place, (begins, words.collect())))
+    });
+    Ok(course_by(course, guess, &found.collect()))
+}
+
+/// The course with the texts that were found where they are now, and the others where `guess` has
+/// them.
+pub(super) fn course_by(course: &Course, guess: impl Fn(&Step) -> Step, found: &Found) -> Timed {
     // Each time that a phrase is sung, its words in beats from where it begins then.
     let mut times: BTreeMap<(Track, u16), Vec<Vec<f64>>> = BTreeMap::new();
-    for (place, sung) in sung {
-        if let Some(begins) = begins(*place) {
-            let (track, i) = *place;
-            let words = sung.words.iter().map(|word| sounding.beat(*word) - begins);
-            let times = times.entry((track, list(course, track)[i].1));
-            times.or_default().push(words.collect());
-        }
+    for ((track, i), (_, words)) in found {
+        let times = times.entry((*track, list(course, *track)[*i].1));
+        times.or_default().push(words.clone());
     }
     let words = times.into_iter().map(|((track, number), times)| Words {
         track,
@@ -114,8 +124,9 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
         words: words.collect(),
     };
     for track in [Track::Main, Track::Second] {
-        let steps: Vec<Step> = list(course, track).iter().map(guess).collect();
-        let sung: Vec<Option<f64>> = (0..steps.len()).map(|i| begins((track, i))).collect();
+        let steps: Vec<Step> = list(course, track).iter().map(&guess).collect();
+        let begins = |i| found.get(&(track, i)).map(|(begins, _)| *begins);
+        let sung: Vec<Option<f64>> = (0..steps.len()).map(begins).collect();
         let (steps, unsure) = moved(&steps, &sung);
         timed
             .unsure
@@ -125,7 +136,7 @@ pub fn timed(course: &Course, sung: &[(Place, Sung)], sounding: &Sounding) -> Re
             Track::Second => timed.course.second = steps,
         }
     }
-    Ok(timed)
+    timed
 }
 
 /// How late the texts of a song are, the middle of all.
@@ -135,7 +146,7 @@ fn usual(mut late: Vec<f64>) -> Option<f64> {
 }
 
 /// Beats as they are written into the file.
-fn rounded(beat: f64) -> f64 {
+pub(super) fn rounded(beat: f64) -> f64 {
     (beat.max(0.0) * 100.0).round() / 100.0
 }
 

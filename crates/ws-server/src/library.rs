@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::cues::Want;
 use crate::decks::Decks;
 use crate::event::{File as Said, Files};
+use crate::sung::{kept, over};
 use crate::texts::{Texts, key_of, song_of};
 use crate::times::milliseconds;
 use serde::Serialize;
@@ -21,6 +22,7 @@ use ws_api::{ChosenBy, Songs};
 use ws_engine::{Content, Fonts};
 use ws_model::motion::Uses;
 use ws_model::{Background, Calm, Colours, Course, LedBy, Phrase, Score, Song, Theme, Wall};
+use ws_rig::ableset::Words;
 use ws_rig::presenter::Presentation;
 
 pub(crate) const SAMPLE_SONG: &str = include_str!("../../../assets/sample/song.toml");
@@ -309,6 +311,9 @@ pub struct Library {
     decks_file: Watched,
     decks: Decks,
     decks_problem: Option<String>,
+    sung_file: Watched,
+    /// When each word is sung, as the band's set has it. That counts before what a song file says.
+    sung: Words,
     fonts: Fonts,
     font_problems: Vec<String>,
 }
@@ -346,6 +351,8 @@ impl Library {
             decks_file: Watched::new(root.join(Decks::FILE)),
             decks: Decks::default(),
             decks_problem: None,
+            sung_file: Watched::new(root.join(kept::FILE)),
+            sung: Words::new(),
             fonts,
             font_problems,
         };
@@ -360,6 +367,7 @@ impl Library {
     pub fn look(&mut self) -> bool {
         let theme = self.look_at_theme();
         let decks = self.look_at_decks();
+        self.look_at_sung();
         let songs = self.look_at_songs();
         if songs || theme {
             self.renew_texts();
@@ -508,6 +516,28 @@ impl Library {
         true
     }
 
+    /// The songs whose words are at other places now are read again.
+    fn look_at_sung(&mut self) {
+        let sung = match self.sung_file.news() {
+            None => return,
+            Some(Err(e)) if e.kind() == ErrorKind::NotFound => Words::new(),
+            Some(news) => match news
+                .map_err(|e| e.to_string())
+                .and_then(|t| kept::parse(&t))
+            {
+                Ok(sung) => sung,
+                Err(why) => return warn!(file = kept::FILE, why, "it cannot be read"),
+            },
+        };
+        for file in self.files.values_mut() {
+            let of = |sung: &Words| file.number.and_then(|number| sung.get(&number).cloned());
+            if of(&sung) != of(&self.sung) {
+                file.file.seen = None;
+            }
+        }
+        self.sung = sung;
+    }
+
     fn look_at_songs(&mut self) -> bool {
         let folder = self.root.join("songs");
         let mut paths = match songs_in(&folder) {
@@ -542,7 +572,10 @@ impl Library {
             file.number = song.as_ref().map(|song| song.number).ok().or(file.number);
             let item = &mut file.item;
             (item.next, item.problem) = match song {
-                Ok(song) => (Some(song), None),
+                Ok(song) => match self.sung.get(&song.number) {
+                    Some(words) => (Some(over(song, words)), None),
+                    None => (Some(song), None),
+                },
                 Err(e) => (None, Some(e)),
             };
             if let Some(problem) = &item.problem {
@@ -1122,6 +1155,47 @@ pub(crate) mod tests {
         root.write("songs/900.toml", "number = 900");
         library.look();
         broken(&library.files()[&900], "900.toml: ", "title");
+    }
+
+    #[test]
+    fn the_words_of_the_set_count_before_the_file() {
+        let root = Root::with_songs("sung");
+        let timed = |number| song(number, "Haleluja amen") + "\n[course]\nmain = [[4, 1]]";
+        root.write("songs/900.toml", &timed(900));
+        root.write("songs/901.toml", &timed(901));
+        let mut library = root.open(&Config::default());
+        all(&mut library);
+        let begins = |library: &Library, song: u16| {
+            let song = library.written(song).unwrap();
+            (song.course.main[0].beat, song.main[0].sung.clone())
+        };
+        let by_file = (4.0, vec![]);
+        assert_eq!(begins(&library, 900), by_file);
+
+        let word = |text, beat| format!(r#"{{"text":"{text}","beat":{beat},"to":9}}"#);
+        let sung = |beat: f64| {
+            let words = [word("haleluja", beat), word("amen", beat + 2.0)];
+            format!(r#"{{"900":[{}]}}"#, words.join(","))
+        };
+        root.write("sung.json", &sung(5.0));
+        assert!(library.look());
+        let songs = library.state();
+        assert!(songs.preparing && songs.broken.is_empty());
+        assert_eq!(begins(&library, 900), (4.75, vec![0.25, 2.25]));
+        assert_eq!(library.index().songs[&900].course.main[0].beat, 4.75);
+        assert_eq!(begins(&library, 901), by_file, "it has no words there");
+        assert!(!all(&mut library).preparing);
+        assert!(!library.look(), "nothing changed");
+
+        // A new start has them at once.
+        assert_eq!(begins(&root.open(&Config::default()), 900).0, 4.75);
+        // One that cannot be read changes nothing.
+        root.write("sung.json", "{");
+        assert!(!library.look());
+        assert_eq!(begins(&library, 900).0, 4.75);
+        root.remove("sung.json");
+        assert!(library.look());
+        assert_eq!(begins(&library, 900), by_file);
     }
 
     #[test]

@@ -389,7 +389,7 @@ impl Followed {
             let every = Duration::from_millis(20);
             let tell = |texts| tell.send(texts).unwrap();
             let place = |place| tell_place.send(place).unwrap();
-            follow_both(&url, &settings, every, &told, tell, place).await
+            follow_both(&url, &settings, every, &told, tell, place, |_| {}).await
         });
         Followed {
             site,

@@ -4,9 +4,12 @@
 //! input, and what is known goes out line by line, each one a [`News`].
 
 mod job;
+pub mod kept;
+mod laid;
 mod timed;
 
 pub use job::Singing;
+pub use laid::{laid, over};
 pub use timed::{Place, lines, timed};
 
 use serde::{Deserialize, Serialize};
