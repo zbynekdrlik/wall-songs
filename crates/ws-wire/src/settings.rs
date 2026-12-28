@@ -18,8 +18,12 @@ pub struct Settings {
     /// The names of its receiving channels. What they receive is patched in Dante Controller.
     #[serde(default = "channels")]
     pub channels: Vec<String>,
-    /// How much earlier these channels come than the band is heard, in milliseconds. The motions
-    /// wait for so long. Without it they come together.
+    /// The names of the receiving channels for the band's own track. Where it has a sound the
+    /// motions follow it, and else the channels above.
+    #[serde(default)]
+    pub own: Vec<String>,
+    /// How much earlier that track comes than the band is heard, in milliseconds. The motions wait
+    /// for so long. Without it they come together.
     #[serde(default)]
     pub early_ms: Option<u16>,
     /// The names of more receiving channels, for the real sound of the songs. Nothing moves by them;
@@ -55,6 +59,7 @@ mod tests {
             device: "wall".into(),
             interface: "Dante".into(),
             channels: vec!["L".into(), "R".into()],
+            own: Vec::new(),
             early_ms: None,
             record: Vec::new(),
             rate: 96_000,
@@ -62,14 +67,15 @@ mod tests {
         };
         assert_eq!(settings, expected);
         let all = format!(
-            "{least}\nchannels = [\"a\"]\nrecord = [\"b\"]\nrate = 48000\nslot = 3\nearly_ms = 177"
+            "{least}\nchannels = [\"a\"]\nrecord = [\"b\"]\nrate = 48000\nslot = 3\nown = [\"c\"]\n\
+             early_ms = 177"
         );
         let settings: Settings = toml::from_str(&all).unwrap();
         assert_eq!((settings.rate, settings.slot), (48_000, Some(3)));
         assert_eq!(settings.early_ms, Some(177));
         assert_eq!(
-            (settings.channels, settings.record),
-            (vec!["a".into()], vec!["b".into()])
+            [settings.channels, settings.record, settings.own],
+            ["a", "b", "c"].map(|name| vec![name.to_string()])
         );
         for wrong in [
             "device = \"wall\"",

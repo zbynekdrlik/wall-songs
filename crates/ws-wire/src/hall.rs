@@ -40,6 +40,7 @@ mod tests {
             device: None,
             sound: None,
             tape: None,
+            own: None,
         };
         assert_eq!(read(&message.write()), None);
         assert_eq!(read(&[]), None);

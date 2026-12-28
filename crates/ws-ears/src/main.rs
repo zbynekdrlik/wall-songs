@@ -4,6 +4,7 @@
 //! It stays at one path when wall-songs is updated: the Dante network lets it in by that path.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod choice;
 mod device;
 mod early;
 mod feed;
@@ -18,6 +19,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant, SystemTime};
 use tracing::{error, info, warn};
+use ws_wire::own::{self, Own, Playing};
 use ws_wire::power::{self, PowerState};
 use ws_wire::{EVERY, Message, Settings, State, Tape, file, hall as wire, program, recording};
 
@@ -85,23 +87,30 @@ fn listen(root: &Path) -> Result<(), String> {
         device: None,
         state: State::Unset,
         tape: None,
+        own: None,
         trouble: None,
         switch: PowerState::On,
         unread: None,
     };
     let (mut look, mut say) = (Instant::now(), Instant::now());
-    // When a page wanted to hear the hall.
-    let mut wished = None;
+    // When a page wanted to hear the hall, and which song it was when somebody said so.
+    let (mut wished, mut played) = (None, None);
     loop {
         let now = Instant::now();
         if due(&mut look, LOOK, now) {
             ears.look();
         }
-        if is_wished(&socket) {
-            wished = Some(now);
+        for answer in answers(&socket) {
+            match answer {
+                Answer::Wish => wished = Some(now),
+                Answer::Plays(playing) => played = Some((now, playing)),
+            }
         }
         if let Some(device) = &ears.device {
-            device.listen(wished.is_some_and(|at| now - at < wire::OVER));
+            device.listen(wished.is_some_and(|at| is_new(at, wire::OVER, now)));
+            let playing = played.filter(|(at, _)| is_new(*at, own::OVER, now));
+            device.plays(playing.map_or_else(Playing::default, |(_, playing)| playing));
+            ears.own = device.own();
         }
         // When the service does not run, nobody hears it. That is no trouble of ours.
         let to = (Ipv4Addr::LOCALHOST, ears.file.port);
@@ -114,6 +123,7 @@ fn listen(root: &Path) -> Result<(), String> {
             let message = Message {
                 state: ears.state.clone(),
                 tape: ears.tape.clone(),
+                own: ears.own,
                 device: ears.file.sound.as_ref().map(|sound| sound.device.clone()),
                 sound,
             };
@@ -124,16 +134,31 @@ fn listen(root: &Path) -> Result<(), String> {
     }
 }
 
-/// Whether the service has asked for the sound of the hall since the last look.
-fn is_wished(socket: &UdpSocket) -> bool {
+/// What the service says.
+#[derive(Debug, PartialEq)]
+enum Answer {
+    /// Somebody listens to the hall.
+    Wish,
+    Plays(Playing),
+}
+
+/// What it has said since the last look.
+fn answers(socket: &UdpSocket) -> Vec<Answer> {
     let mut bytes = [0; 64];
-    let mut wished = false;
-    for _ in 0..ANSWERS {
-        if let Ok(length) = socket.recv(&mut bytes) {
-            wished |= bytes[..length] == *wire::WISH;
+    let all = (0..ANSWERS).filter_map(|_| {
+        let length = socket.recv(&mut bytes).ok()?;
+        let bytes = &bytes[..length];
+        if bytes == wire::WISH {
+            return Some(Answer::Wish);
         }
-    }
-    wished
+        Playing::read(bytes).map(Answer::Plays)
+    });
+    all.collect()
+}
+
+/// Whether something that was said at that moment still counts.
+fn is_new(at: Instant, over: Duration, now: Instant) -> bool {
+    now.saturating_duration_since(at) < over
 }
 
 /// Whether the moment `next` has come; then the next one is `every` later.
@@ -155,6 +180,7 @@ struct Ears {
     device: Option<Device>,
     state: State,
     tape: Option<Tape>,
+    own: Option<Own>,
     /// Why the configuration cannot be taken over, or why there is no device for it.
     trouble: Option<String>,
     /// Whether wall-songs is on, as it could be read the last time.
@@ -175,12 +201,15 @@ impl Ears {
             self.trouble.clone_from(&trouble);
         }
         // A device that runs goes on with what it was told before the file was broken.
-        let (state, tape) = match (&self.device, trouble) {
+        let (state, tape, own) = match (&self.device, trouble) {
             (Some(device), _) => device.state(),
-            (None, Some(why)) => (State::Failed(why), None),
-            (None, None) => (State::Unset, None),
+            (None, Some(why)) => (State::Failed(why), None, None),
+            (None, None) => (State::Unset, None, None),
         };
-        self.tape = tape;
+        if own.map(|own| own.connected) != self.own.map(|own| own.connected) {
+            info!(?own, "the band's own track");
+        }
+        (self.tape, self.own) = (tape, own);
         if state != self.state {
             info!(?state, "now");
             self.state = state;
@@ -236,6 +265,14 @@ impl Ears {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_said_counts_for_its_time() {
+        let at = Instant::now();
+        let is = |ms| is_new(at, LOOK, at + Duration::from_millis(ms));
+        assert!(is(0) && is(999));
+        assert!(!is(1_000) && !is(1_001));
+    }
 
     #[test]
     fn something_that_is_due_is_due_again_after_its_time() {

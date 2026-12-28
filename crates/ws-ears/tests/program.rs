@@ -5,6 +5,7 @@ use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant, SystemTime};
+use ws_wire::own::{self, Own, Playing};
 use ws_wire::power::{self, PowerState};
 use ws_wire::{Message, State, Tape, clock, hall, recording};
 
@@ -220,10 +221,12 @@ fn the_real_sound_is_recorded_until_its_time_is_over() {
     let sound = "[sound]\ndevice = \"wall-tape\"\ninterface = \"127.0.0.1\"";
     ears.configure(sound);
     let without = ears.until(|message| message.state == State::Unconnected);
-    assert_eq!(without.tape, None);
-    ears.configure(&format!("{sound}\nrecord = [\"PA L\", \"PA R\"]"));
+    assert_eq!((without.tape, without.own), (None, None));
+    let more = "record = [\"PA L\", \"PA R\"]\nown = [\"FFT L\", \"FFT R\"]\nearly_ms = 177";
+    ears.configure(&format!("{sound}\n{more}"));
     let waiting = ears.until(|message| message.tape.is_some());
     assert_eq!(waiting.tape, Some(Tape::default()));
+    assert_eq!(waiting.own, Some(Own::default()));
     let until = SystemTime::now() + Duration::from_secs(4);
     recording::write(&ears.root, until).unwrap();
     let file = |message: &Message| message.tape.clone().and_then(|tape| tape.file);
@@ -235,10 +238,31 @@ fn the_real_sound_is_recorded_until_its_time_is_over() {
     ears.until(|message| message.tape == Some(Tape::default()));
     assert!(SystemTime::now() > until);
     ears.log_with("the recording is over");
-    let file = hound::WavReader::open(ears.root.join("recordings").join(name)).unwrap();
-    let spec = file.spec();
-    assert_eq!((spec.channels, spec.sample_rate), (2, 96_000));
-    assert!(file.duration() > 96_000, "{}", file.duration());
+    let moment = name.strip_suffix(".wav").unwrap();
+    for (ending, channels) in [(".wav", 2), (".motions.wav", 2), (".drums.wav", 1)] {
+        let file = ears.root.join(format!("recordings/{moment}{ending}"));
+        let file = hound::WavReader::open(file).unwrap();
+        let spec = file.spec();
+        assert_eq!((spec.channels, spec.sample_rate), (channels, 96_000));
+        assert!(file.duration() > 96_000, "{}", file.duration());
+    }
+}
+
+#[test]
+fn the_song_is_known_as_long_as_the_service_says_it() {
+    let ears = Ears::start("song");
+    ears.configure("[sound]\ndevice = \"wall-song\"\ninterface = \"127.0.0.1\"\nown = [\"FFT L\"]");
+    ears.until(|message| message.state == State::Unconnected);
+    let from = ears.service.recv_from(&mut [0; 2_000]).unwrap().1;
+    let playing = Playing {
+        song: Some(143),
+        own: true,
+    };
+    let begin = Instant::now();
+    ears.service.send_to(&playing.write(), from).unwrap();
+    ears.log_with("what is played song=143 own=true");
+    ears.log_with("what is played own=false");
+    assert!(begin.elapsed() >= own::OVER);
 }
 
 #[test]

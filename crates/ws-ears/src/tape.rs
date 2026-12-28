@@ -83,9 +83,10 @@ impl Tape {
         Ok(feed)
     }
 
-    /// Those of the device: every one of them is in a file.
+    /// Those of the device up to the last one that is in a file.
     fn channels(&self) -> usize {
-        self.parts.iter().map(|part| part.channels.len()).sum()
+        let ends = self.parts.iter().map(|part| part.channels.end);
+        ends.max().unwrap_or(0)
     }
 
     /// The wish of [`Tape::want`], in seconds since 1970.
