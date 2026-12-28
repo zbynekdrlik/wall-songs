@@ -122,6 +122,13 @@ pub fn remarks(event: &Event) -> Vec<String> {
         let why = why(&event.slides_error);
         remarks.push(format!("Presenter nedal všetky slajdy: {why}"));
     }
+    if event.words_error.is_some() {
+        let why = why(&event.words_error);
+        remarks.push(format!(
+            "Spievané slová v Abletone teraz nesedia, platia posledné dobré. Pomôže znova spustiť \
+             AbleSet: {why}"
+        ));
+    }
     if !event.unknown.is_empty() {
         let names = event.unknown.join(", ");
         remarks.push(format!(
@@ -217,6 +224,7 @@ mod tests {
             state: EventState::Known,
             error: None,
             slides_error: None,
+            words_error: None,
             songs,
             unknown: vec![],
         }
@@ -332,10 +340,13 @@ mod tests {
         assert_eq!(nothing, [why]);
         let others = with(&|event| {
             event.slides_error = Some("vypnutý".into());
+            event.words_error = Some("jedno na druhom".into());
             event.unknown = vec!["Nová".into(), "Iná".into()];
         });
         let expected = [
             "Presenter nedal všetky slajdy: vypnutý",
+            "Spievané slová v Abletone teraz nesedia, platia posledné dobré. Pomôže znova spustiť \
+             AbleSet: jedno na druhom",
             "V zozname sú aj položky bez čísla skladby: Nová, Iná",
         ];
         assert_eq!(others, expected);

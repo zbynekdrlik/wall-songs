@@ -457,8 +457,8 @@ fn Begin(board: Board) -> impl IntoView {
     let its = desk.seen_as(move |work, known| {
         let (row, place) = line.step.get()?;
         let steps = work.steps(known, row);
-        let item = steps.get(place)?.item;
-        Some((row, place, called(work, item), steps.len()))
+        let step = steps.get(place).filter(|step| !work.is_by_set(step))?;
+        Some((row, place, called(work, step.item), steps.len()))
     });
     let begin = move |_| {
         let Some((row, mut place, _, count)) = its.get_untracked() else {
@@ -487,6 +487,11 @@ fn Begin(board: Board) -> impl IntoView {
             {name}
         </button>
     }
+}
+
+/// Whether the band's set says when a text is sung; then it cannot be moved here.
+fn by_set(desk: Desk, step: impl Fn() -> Option<Step> + Send + Sync + 'static) -> Memo<bool> {
+    desk.part(move |work| step().is_some_and(|step| work.is_by_set(&step)))
 }
 
 /// What a person calls that which begins with a step.
@@ -710,10 +715,17 @@ fn Begins(
         let text = desk.part(move |work| said(work, item.get()));
         view! { <span>{move || text.get()}</span> }.into_any()
     };
-    let is_doubtful = Memo::new(move |_| {
-        let step = its.get().map(|(step, _)| step);
-        step.is_some_and(|step| line.unsure.with(|unsure| is_unsure(&step, unsure)))
+    let is_doubtful = desk.part(move |work| {
+        let Some((step, _)) = its.get() else {
+            return false;
+        };
+        match &work.song().by_set {
+            Some(missing) => is_unsure(&step, missing),
+            None => line.unsure.with(|unsure| is_unsure(&step, unsure)),
+        }
     });
+    let is_by_set = by_set(desk, move || its.get().map(|(step, _)| step));
+    let is_missing = desk.part(|work| work.song().by_set.is_some());
     let name = move || {
         let from = its.get().map(|(step, _)| board.time(step.from));
         let what = match item.get() {
@@ -723,10 +735,10 @@ fn Begins(
             Item::Phrase(Track::Main, number) => format!("fráza {number}"),
             Item::Phrase(Track::Second, number) => format!("druhá fráza {number}"),
         };
-        let doubt = if is_doubtful.get() {
-            ", nebolo dobre počuť"
-        } else {
-            ""
+        let doubt = match (is_doubtful.get(), is_missing.get()) {
+            (true, true) => ", v Abletone nie je",
+            (true, false) => ", nebolo dobre počuť",
+            (false, _) => "",
         };
         format!("{what} od {}{doubt}", from.unwrap_or_default())
     };
@@ -761,7 +773,7 @@ fn Begins(
             >
                 {inside}
             </button>
-            <Show when=move || is_chosen.get()>{grip}</Show>
+            <Show when=move || is_chosen.get() && !is_by_set.get()>{grip}</Show>
         </div>
     }
 }
@@ -784,6 +796,7 @@ fn One(board: Board, row: Row) -> impl IntoView {
     });
     let step = Memo::new(move |_| steps.with(|steps| steps.get(place.get()?).copied()));
     let there = Memo::new(move |_| step.get().is_some());
+    let is_by_set = by_set(desk, move || step.get());
     let item = Memo::new(move |_| step.get().map_or(Item::End, |step| step.item));
     let title = move || {
         let from = step.get().map(|step| board.time(step.from));
@@ -863,12 +876,31 @@ fn One(board: Board, row: Row) -> impl IntoView {
                     <output data-testid="step-from">{title}</output>
                     {walk(1, "Ďalší", "›", "step-after")}
                 </div>
-                {choice}
+                <Show
+                    when=move || !is_by_set.get()
+                    fallback=|| {
+                        view! {
+                            <p class="remark" data-testid="by-set">
+                                "Kedy sa tento text spieva, hovoria slová v Abletone. Zmeň to tam."
+                            </p>
+                        }
+                    }
+                >
+                    {choice}
+                </Show>
                 <div class="switches">
-                    <button data-testid="earlier-step" on:click=nudge(-row.grain())>
+                    <button
+                        data-testid="earlier-step"
+                        disabled=is_by_set
+                        on:click=nudge(-row.grain())
+                    >
                         "◂ Skôr"
                     </button>
-                    <button data-testid="later-step" on:click=nudge(row.grain())>
+                    <button
+                        data-testid="later-step"
+                        disabled=is_by_set
+                        on:click=nudge(row.grain())
+                    >
                         "Neskôr ▸"
                     </button>
                     <button
@@ -881,7 +913,11 @@ fn One(board: Board, row: Row) -> impl IntoView {
                             Row::Texts | Row::Below => "Upraviť text",
                         }}
                     </button>
-                    <button data-testid="drop-step" disabled=is_last on:click=away>
+                    <button
+                        data-testid="drop-step"
+                        disabled=move || is_last.get() || is_by_set.get()
+                        on:click=away
+                    >
                         "Odobrať"
                     </button>
                 </div>

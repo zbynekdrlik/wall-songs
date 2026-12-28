@@ -45,7 +45,8 @@ impl Stretch {
 
 /// The last song that was looked at. Its letters are drawn once for all its stretches.
 pub(super) struct Known {
-    text: String,
+    /// As its file and the band's set have it.
+    written: Song,
     theme: Arc<str>,
     song: Arc<Prepared>,
 }
@@ -186,14 +187,17 @@ impl Bench {
 
     /// The song with its letters, ready to be drawn.
     fn known(&self, library: &Library, text: &str) -> Result<Arc<Prepared>, String> {
+        let mut written = parse(text)?;
+        library.time(&mut written);
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-        let is_it = |known: &&Known| known.text == text && *known.theme == *library.theme_text();
+        let is_it =
+            |known: &&Known| known.written == written && *known.theme == *library.theme_text();
         if let Some(known) = known.as_ref().filter(is_it) {
             return Ok(known.song.clone());
         }
-        let song = Arc::new(library.check(parse(text)?)?);
+        let song = Arc::new(library.check(written.clone())?);
         *known = Some(Known {
-            text: text.into(),
+            written,
             theme: library.theme_text().into(),
             song: song.clone(),
         });

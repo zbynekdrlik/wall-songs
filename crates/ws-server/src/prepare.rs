@@ -21,6 +21,7 @@ use crate::first::{self, First};
 use crate::input::{Arrived, Inlet, Input, Tap};
 use crate::library::{Library, Listed};
 use crate::show;
+use crate::sung::{Clips, clips};
 use crate::takes::{self, Played};
 use crate::texts::{BPM, key_of};
 use axum::Router;
@@ -137,6 +138,7 @@ pub fn router(board: Arc<Board>, bench: Arc<Bench>, inlet: Inlet) -> Router {
         .route("/api/prepare/songs/{number}/sound", post(sound))
         .route("/api/prepare/songs/{number}/course", get(course))
         .route("/api/prepare/songs/{number}/heard", get(heard::heard))
+        .route("/api/prepare/songs/{number}/words", get(words))
         .route("/api/prepare/songs/{number}/stretch", post(stretch))
         .route(
             "/api/prepare/songs/{number}/sung",
@@ -301,6 +303,20 @@ async fn course(
         heard,
         listens,
     }))
+}
+
+/// The sung words of the saved song, for the band's set.
+async fn words(
+    State(shared): State<Shared>,
+    Path(number): Path<u16>,
+) -> Result<Json<Clips>, Refused> {
+    let clips = work(shared.bench, move |bench| {
+        let library = bench.open()?.1;
+        let mut song = parse(&saved(bench, &library, number)?)?;
+        library.time(&mut song);
+        Ok(clips(&song))
+    });
+    clips.await.map(Json)
 }
 
 /// Whoever asked is still there. Somebody who goes to another place of a song leaves a question
@@ -600,6 +616,11 @@ fn changed(
         text = change::backgrounds(&text, backgrounds)?;
     }
     if let Some(parts) = &draft.parts {
+        // The page has their places by the band's set, so the file gets the others like that too.
+        let mut song = parse(&text)?;
+        if draft.course.is_none() && library.time(&mut song).is_some() {
+            text = change::course(&text, &takes::steps(&song.course))?;
+        }
         text = change::parts(&text, parts)?;
     }
     if let Some(course) = &draft.course {
@@ -630,7 +651,8 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
     let version = version(&text);
     let older = bench.read_of(&library, number, 1);
     let has_before = older.is_ok();
-    let song = parse(&if before { older? } else { text })?;
+    let mut song = parse(&if before { older? } else { text })?;
+    let by_set = library.time(&mut song);
     let theme = library.theme();
     let mut phrases = Vec::new();
     for (of, named) in [
@@ -676,6 +698,7 @@ fn told(bench: &Bench, number: u16, before: bool) -> Result<api::Song, Refused> 
         motions: motions.collect(),
         backgrounds: backgrounds(&song),
         course: takes::steps(&song.course),
+        by_set,
         parts: change::parts_of(&song),
         by_slides: song.led_by == LedBy::Presenter,
         second_below: song.second_place == SecondPlace::Below,

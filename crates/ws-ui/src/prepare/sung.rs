@@ -50,6 +50,17 @@ impl State {
     }
 }
 
+/// The band's set says when the texts are sung, and so many of them are not there.
+pub fn by_set(missing: usize) -> String {
+    let texts = match missing {
+        0 => return "Časy textov sú zo slov v Abletone a menia sa tam.".into(),
+        1 => "Jeden text tam nie je, na osi je označený a ide podľa ostatných.".to_string(),
+        2..=4 => format!("{missing} texty tam nie sú, na osi sú označené a idú podľa ostatných."),
+        _ => format!("{missing} textov tam nie je, na osi sú označené a idú podľa ostatných."),
+    };
+    format!("{} {texts}", by_set(0))
+}
+
 fn failed(why: Why) -> &'static str {
     match why {
         Why::Network => "Na tomto počítači chýba model, ktorý počuje slová.",
@@ -88,6 +99,26 @@ mod tests {
             assert!(State::Timed(unsure).text().contains(words), "{unsure}");
         }
         assert!(!State::Timed(0).text().contains("nebolo"));
+        for (missing, words) in [
+            (
+                1,
+                "Jeden text tam nie je, na osi je označený a ide podľa ostatných.",
+            ),
+            (
+                2,
+                "2 texty tam nie sú, na osi sú označené a idú podľa ostatných.",
+            ),
+            (4, "4 texty tam"),
+            (
+                5,
+                "5 textov tam nie je, na osi sú označené a idú podľa ostatných.",
+            ),
+        ] {
+            let all = "Časy textov sú zo slov v Abletone a menia sa tam.";
+            assert_eq!(by_set(0), all);
+            let told = by_set(missing);
+            assert!(told.starts_with(&format!("{all} {words}")), "{told}");
+        }
     }
 
     #[test]

@@ -541,3 +541,59 @@ test("the sound of a song is the band, never what the hall heard instead", async
   await expect(time(page)).not.toHaveText("0:00,0");
   expect(heard).toEqual([]);
 });
+
+test("the texts go by the sung words of the band's set, and there they are changed", async ({
+  page,
+  idle,
+  site,
+}) => {
+  const heard = complaints(page);
+  await start(idle, site, `${SONG}[course]\nmain = [[4, 1], [12, 3], [20, 1]]\nsecond = [[28, 1]]\n`);
+  const words = (list: [string, number][]) =>
+    idle.write(
+      "sung.json",
+      JSON.stringify({ 900: list.map(([text, beat]) => ({ text, beat, to: beat + 0.5 })) }),
+    );
+  const line = (from: number): [string, number][] =>
+    ["Narodil", "sa", "Kristus", "Pán"].map((text, i) => [text, from + i]);
+  words([...line(6), ...line(22), ["Radujme", 30], ["sa!", 31]]);
+  await open(page, idle);
+  // Each begins a quarter of a second before its first word, and the one that is not there goes
+  // with the others.
+  const expected = [
+    "fráza 1 od 0:02,8",
+    "fráza 3 od 0:06,0, v Abletone nie je",
+    "fráza 1 od 0:10,8",
+    "druhá fráza 1 od 0:14,8",
+  ];
+  await expect.poll(() => told(page, "steps-texts")).toEqual(expected);
+  const part = page.getByTestId("by-singing");
+  await expect(part).toContainText("Časy textov sú zo slov v Abletone a menia sa tam. Jeden text tam nie je");
+  await expect(page.getByTestId("time-by-singing")).toHaveCount(0);
+
+  // What is in the set is not moved here.
+  await texts(page).nth(0).click();
+  await expect(page.getByTestId("by-set")).toContainText("Zmeň to tam.");
+  for (const id of ["earlier-step", "later-step", "drop-step", "begin-here"])
+    await expect(page.getByTestId(id)).toBeDisabled();
+  await expect(page.getByTestId("grip")).toHaveCount(0);
+  await expect(page.getByTestId("step-text")).toHaveCount(0);
+  await expect(page.getByTestId("work-on")).toBeEnabled();
+
+  // The other one is.
+  await page.getByTestId("next-unsure").click();
+  await expect(page.locator(".step.unsure.chosen")).toHaveCount(1);
+  await expect(page.getByTestId("grip")).toHaveCount(1);
+  await page.getByTestId("line").fill("16");
+  await page.getByTestId("begin-here").click();
+  await page.getByTestId("save").click();
+  await expect.poll(() => idle.read("songs/900.toml")).toContain("[16, 3]");
+  expected[1] = "fráza 3 od 0:08,0, v Abletone nie je";
+  await expect.poll(() => told(page, "steps-texts")).toEqual(expected);
+
+  // Somebody moves a word in Ableton: the wall has it at once, the page when it is opened.
+  words([...line(8), ...line(22), ["Radujme", 30], ["sa!", 31]]);
+  await open(page, idle);
+  await expect.poll(async () => (await told(page, "steps-texts"))[0]).toBe("fráza 1 od 0:03,8");
+  expect(heard).toEqual([]);
+});

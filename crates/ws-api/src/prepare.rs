@@ -93,6 +93,10 @@ pub struct Song {
     pub backgrounds: Vec<Background>,
     #[serde(default)]
     pub course: Course,
+    /// The band's set in Ableton says when the texts of the course are sung. These are the ones
+    /// that it does not have, by their beats. `None` when it has nothing of the song.
+    #[serde(default)]
+    pub by_set: Option<Vec<(Track, f64)>>,
     /// Where its texts move otherwise.
     #[serde(default)]
     pub parts: Vec<Part>,

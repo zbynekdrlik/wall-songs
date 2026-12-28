@@ -116,6 +116,8 @@ The band stops and jumps while it tries a song. So the sound is that of the newe
 
 `Časovať texty podľa spevu` lets the texts begin where they are sung in the recording. It takes a few minutes, needs a recording with singing and the network of [words](words.md) on the computer, and does not run while the band plays. The backgrounds stay. Each phrase learns when its words are sung as well, so that [motions](songs.md#with-the-singing) can go with them. The new times are a change like any other, so listen to the song and save it. The texts that were not heard well, or only more than four seconds away, are yellow. So is one that was heard more than two seconds from where the others of the song say it should be: a line that is sung again and again is easily found one time too early. From five texts that were heard on, the yellow ones go with the others, as early or late as those are; with fewer they stay where they were. `Ďalší označený` goes from one to the next.
 
+When the band's set has [the sung words](words.md#the-words-in-the-bands-set), the texts go by them and cannot be moved here, because that would not last: the page says so instead of the button. The texts that are not in the set are yellow, and those can be moved.
+
 A phrase or background that is taken out of the song goes out of its course as well. Without a recording of the song the line goes in its tempo, silently. When the song was not played in the last 30 days and has no course, the rows are empty and are filled by hand.
 
 ### The draft of the whole song
@@ -147,7 +149,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | Address | |
 |---|---|
 | `GET /api/prepare/songs` | The event, and all song files with their readiness |
-| `GET /api/prepare/songs/<number>` | One song: its phrases with their blocks, the motions there are, and the `version` of the file. `?before=true` gives the version before |
+| `GET /api/prepare/songs/<number>` | One song: its phrases with their blocks, the motions there are, and the `version` of the file. With `by_set` the times are those of the words in the band's set, and it lists the texts that are not there, `[["main",12.0]]`. `?before=true` gives the version before |
 | `POST /api/prepare/songs/<number>` | Begins a song of the event with its slides, `{"from":"slides"}`; the answer is the song. 409 when it has phrases already |
 | `POST /api/prepare/songs/<number>/look` | The blocks of one phrase with changes that are not saved, and what is done differently than they ask |
 | `POST /api/prepare/songs/<number>/film` | The film of it: one JPEG with all pictures in reading order; the headers `x-film-…` say how many there are and how large |
@@ -155,6 +157,7 @@ After every change the film is drawn again, but only `Uložiť` writes the file,
 | `GET /api/prepare/songs/<number>/takes` | The places of every phrase of the saved song in the newest recording: the moment `at` in microseconds since 1970, the `second` of the song, how much `faster` than the file it was played, and whether it lies in a `passage`; or the `lack`. With `?before=true` for the version before |
 | `GET /api/prepare/songs/<number>/course` | What is known of the whole song: its `passages` from AbleSet, and as `heard` the newest time it was played, with the `zero` that names it, the `course` its notes gave, the `parts` of the song of which the notes are known and the `wave` of its loudness |
 | `GET /api/prepare/songs/<number>/heard?zero=…` | What the hall heard that time, the whole song as one WAV file. A player can ask for any part of it (`Range`) |
+| `GET /api/prepare/songs/<number>/words` | The `lines` and the single `words` of a song that was timed by its singing, each with its `text`, from its `beat` `to` its end, in beats of the song. fohmixer makes the clips of the band's set from them |
 | `POST /api/prepare/songs/<number>/sung` | Finds when the texts of the `course` in the question are sung in the recording `zero`. The answer says how far it is, `{"heard":0.4}`, and so does `GET` at the same address, until it is `{"timed":{"course":…,"unsure":[["main",14.0]],"words":[{"track":"main","number":1,"sung":[0.25,1.0]}]}}` or `{"failed":"silent"}`. One song at a time; `DELETE` ends it |
 | `POST /api/prepare/songs/<number>/sound` | What the hall heard in the seconds of the film, as a WAV file: 16 bits, 48 000 samples a second, two channels, 2 MB at most. The question is that of the film and has to name a place |
 | `POST /api/prepare/songs/<number>/ideas` | Drafts by an AI: `words` with the wish, what it is `about`, and the changes that are not saved. `about` is `{"phrases":[["main",3]]}` with none for the whole song, `"look"`, `{"background":2}` with `null` for a new one, or `"dynamics"` for how the backgrounds go with the whole song (one draft, [above](#the-draft-of-the-whole-song)). Each of the `ideas` has a `name`, a sentence `why`, and what is `made`: `motions` as changes, a `look`, a `background` as its loops, or the `dynamics`: all `backgrounds` of the song the `steps` at which they begin, and the `parts` in which the texts move otherwise |
