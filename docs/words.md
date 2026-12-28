@@ -4,7 +4,7 @@ The texts of a song are known, only their time is not. `Časovať texty podľa s
 
 ## The words in the band's set
 
-The band can have the sung words in Ableton, where everybody sees and moves them: the track `Slova +LYRICS` has a clip for each word, exactly as long as it is sung, and `Texty +LYRICS` one for each line, for people. AbleSet gives the clips of a track with `+LYRICS` in its name at `/api/lyrics`, and wall-songs asks every 5 seconds. Nothing is asked for while a text comes on: what counts is in `sung.json` in the root folder, also when AbleSet is off.
+The band can have the sung words in Ableton, where everybody sees and moves them: the track `Slova +LYRICS` has a clip for each word, exactly as long as it is sung, and `Texty +LYRICS` one for each line, for people. AbleSet gives the clips of a track with `+LYRICS` in its name at `/api/lyrics`, and wall-songs asks every 5 seconds. The last answer that can be true is kept in `sung.json` in the root folder, so the texts have the same times when AbleSet is off.
 
 - **They count before the song file.** Each text of the course begins a quarter of a second before its first word there, and its words have the times of the clips. A text is there when all its words follow each other and at least half of them are the same, so a word that is written differently in Ableton does no harm: the wall shows the text of the song.
 - A text that is not there goes with the others by as many beats, and is yellow on the page. A song without words in the set goes by its file, and one that has no course by the notes.

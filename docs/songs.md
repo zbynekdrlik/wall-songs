@@ -21,7 +21,7 @@ motion = ["slam", { use = "wave", strength = 0.5 }, "blow"]
 lock = { colour = "#ffd166" }           # a style of this phrase alone
 ```
 
-`sung = [0.25, 1, 1.5, 3]` in a phrase says when each of its words is sung, in beats from its start; [motions can go by it](#with-the-singing). Nobody writes that by hand: `Časovať texty podľa spevu` [on the page](prepare.md#the-course-of-the-whole-song) does. [Words in the band's set](words.md#the-words-in-the-band-s-set) count before it. When the text gets another number of words the list says nothing any more, and the song goes on without it.
+`sung = [0.25, 1, 1.5, 3]` in a phrase says when each of its words is sung, in beats from its start; [motions can go by it](#with-the-singing). Nobody writes that by hand: `Časovať texty podľa spevu` [on the page](prepare.md#the-course-of-the-whole-song) does. [Words in the band's set](words.md#the-words-in-the-bands-set) count before it. When the text gets another number of words the list says nothing any more, and the song goes on without it.
 
 The phrases of `[[second]]` stand in the same place and size as those of `[[main]]` and take turns with them. With `second_place = "below"` in the head of the song they are small, in a strip under the main text, and both can be on at once.
 
