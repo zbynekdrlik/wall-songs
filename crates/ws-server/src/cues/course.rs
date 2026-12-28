@@ -77,7 +77,7 @@ impl Cues {
     ) -> Option<Due> {
         let is_new = self.place.is_none_or(|(known, _)| known.song != place.song);
         let named = self.deck.and_then(|deck| index.song_in(deck));
-        if !is_new || named == Some(place.song) || !index.songs.contains_key(&place.song) {
+        if !is_new || named == Some(place.song) {
             return None;
         }
         let deck = Cue::Deck(index.decks.deck(place.song)?);
@@ -331,7 +331,7 @@ mod tests {
             };
             let songs = [file(900, song.course.clone()), file(901, Course::default())];
             let index = Index {
-                decks: Decks::parse("6 = 900\n7 = 901").unwrap(),
+                decks: Decks::parse("6 = 900\n7 = 901\n8 = 12").unwrap(),
                 songs: songs.into(),
                 ..Index::default()
             };
@@ -583,6 +583,10 @@ mod tests {
         run.note(7_000, Cue::Deck(7));
         run.place(7_100, 900, 14.2);
         assert_eq!(run.source(7_200), (Some(Source::Notes), Some(901)));
+        // One without a file is another song as well: its texts are in Presenter.
+        run.place(7_500, 12, 30.0);
+        assert_eq!(run.source(7_600), (Some(Source::Presenter), Some(12)));
+        run.note(7_700, Cue::Deck(7));
         // A song that no note can ask for is not named.
         run.place(8_000, 903, 0.0);
         assert_eq!(run.source(8_100), (Some(Source::Notes), Some(901)));

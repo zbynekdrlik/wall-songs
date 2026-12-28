@@ -45,6 +45,8 @@ pub struct Behind {
 pub struct Asked {
     /// Nothing until somebody asks for a background.
     on: Option<Behind>,
+    /// The one that was asked for last, when its song does not have it.
+    lacks: Option<Behind>,
     /// All those of the song, to be ready.
     song: Arc<[Background]>,
     /// Those of its drawings.
@@ -63,6 +65,7 @@ impl Asked {
         let beats = index.background_fade * 60.0 / bpm;
         Asked {
             on,
+            lacks: None,
             song: song
                 .map(|song| song.backgrounds.clone())
                 .unwrap_or_default(),
@@ -75,6 +78,10 @@ impl Asked {
 
     pub fn black(self, black: bool) -> Asked {
         Asked { black, ..self }
+    }
+
+    pub fn lacks(self, lacks: Option<Behind>) -> Asked {
+        Asked { lacks, ..self }
     }
 
     /// The same background when it begins its song: the beats of the usual change are a time in
@@ -549,9 +556,8 @@ impl Stage {
     /// What the operator has to know, for all the backgrounds of the song.
     fn notes(&mut self, asked: &Asked, known: Option<&Known>) -> Vec<String> {
         let mut notes = known.map_or(Vec::new(), |known| known.errors.clone());
-        if let Some(Behind { song, number }) = asked.on
-            && asked.background().is_none()
-        {
+        let gone = asked.on.filter(|_| asked.background().is_none());
+        if let Some(Behind { song, number }) = asked.lacks.or(gone) {
             notes.push(format!("skladba {song} nemá pozadie {number}"));
         }
         for (name, one) in &mut self.loops {
@@ -647,6 +653,7 @@ mod tests {
         fn asked(&self, number: u16) -> Asked {
             Asked {
                 on: Some(Behind { song: 900, number }),
+                lacks: None,
                 song: self.song.as_slice().into(),
                 colours: COLOURS,
                 fade: 5 * STEP,
@@ -707,7 +714,16 @@ mod tests {
             hall.step(&red);
         }
         assert_eq!((hall.seen(), hall.stage.layers.len()), ([10, 0, 0], 1));
-        // The song has no such one: it gets dark.
+        // One that is asked for and not there is told, and what is on stays.
+        let lacks = red.clone().lacks(Some(Behind {
+            song: 900,
+            number: 8,
+        }));
+        hall.step(&lacks);
+        assert_eq!(hall.seen(), [10, 0, 0]);
+        let notes = hall.stage.notes(&lacks, Some(&hall.known));
+        assert_eq!(notes, ["skladba 900 nemá pozadie 8"]);
+        // Somebody takes it out of the song while it is on: it gets dark.
         let none = hall.asked(9);
         for _ in 0..6 {
             hall.step(&none);

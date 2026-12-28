@@ -55,3 +55,7 @@ One line a ticket and pull request, the newest at the end.
 | 28.12.2026 | #64 the draft of the dynamics | #66 | 1.4.0 | Tried on songs-snv with song 54: one draft in 21 s, taken and given back, nothing changed by itself |
 | 28.12.2026 | #67 ears on dstack 1.4.0 | #66 | 1.4.0 | Read live on songs-snv, hears the drums; no packet lost since |
 | 28.12.2026 | #68 Resolume songs off by default | #69 | 1.5.0 | Resolume songs ended on songs-snv: the wall stayed with wall-songs, 60 pictures a second; the PC went from about 40 to 20 % of its processor and from 32 to 10 % of its graphics card |
+| 28.12.2026 | #76 the pages use the whole window | #77 | 1.5.1 | Seen in the real window on songs-snv: `/live` goes from edge to edge; tablet and phone as before |
+| 28.12.2026 | #78 surer times by the singing | #77 | 1.5.1 | Song 158 timed again on songs-snv: the text that had landed one repetition too early is yellow and stands half a beat from where the voices begin |
+| 28.12.2026 | #79 ears on dstack 1.5.0 | #77 | 1.5.1 | The same ports on songs-snv before the install, after it and after a restart of the program |
+| 28.12.2026 | #80 the lock for work in Ableton | #77 | 1.5.1 | wall-songs only reads AbleSet, so the program needs none; the rule for sessions is in `CLAUDE.md` |

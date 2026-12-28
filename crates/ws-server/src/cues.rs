@@ -107,6 +107,8 @@ pub enum Effect {
     SameBackground,
     /// A phrase or a background, but nobody said of which song.
     NoSong,
+    /// The song has no such background: what is on stays.
+    NoBackground,
     /// The course of the song says when it begins, and not the note.
     InCourse,
 }
@@ -247,6 +249,8 @@ pub struct Cues {
     /// What was asked for behind the texts. It stays over a change of the song until another one
     /// is asked for.
     behind: Option<Behind>,
+    /// See [`Cues::lacks`].
+    lacks: Option<Behind>,
     /// It begins its song, or the band begins there after a stop or a jump.
     at_once: bool,
     /// The course lets it be calm from here on.
@@ -339,7 +343,7 @@ impl Cues {
                 if self.deck != Some(deck) {
                     self.deck = Some(deck);
                     self.taps.another_song(at);
-                    self.tempo = None;
+                    (self.tempo, self.lacks) = (None, None);
                 }
                 (self.noted, self.claim) = (Some(at), None);
                 self.name(Named::Deck(deck), index)
@@ -365,15 +369,23 @@ impl Cues {
                 Effect::Taken
             }
             Cue::Background(number) => {
-                let song = self.deck.map(Named::Deck).or_else(|| self.song.clone());
-                let Some(song) = song.and_then(|song| song.number(index)) else {
+                let on = self.deck.map(Named::Deck).or_else(|| self.song.clone());
+                let song = on.as_ref().and_then(|song| song.number(index));
+                let (Some(on), Some(song)) = (on, song) else {
                     return Effect::NoSong;
                 };
                 if self.is_in_course(cue, index) {
                     return Effect::InCourse;
                 }
+                let asked = Behind { song, number };
+                if !index.has_background(asked) {
+                    // A song that has others does not go on with what was behind the one before.
+                    self.begin_behind(&on, false, index);
+                    self.lacks = Some(asked);
+                    return Effect::NoBackground;
+                }
                 self.wake();
-                match self.hang(Behind { song, number }) {
+                match self.hang(asked) {
                     true => Effect::Taken,
                     false => Effect::SameBackground,
                 }
@@ -384,6 +396,11 @@ impl Cues {
     /// What is asked for behind the texts.
     pub fn behind(&self) -> Option<Behind> {
         self.behind
+    }
+
+    /// The background that was asked for last, when its song does not have it.
+    pub fn lacks(&self) -> Option<Behind> {
+        self.lacks
     }
 
     /// Whether that is to be there without the slow change from one to the next.
@@ -401,6 +418,7 @@ impl Cues {
 
     /// This is behind the texts now. `false` when it was already.
     fn hang(&mut self, behind: Behind) -> bool {
+        self.lacks = None;
         let is_new = self.behind != Some(behind);
         if is_new {
             self.at_once = !is_behind(self.behind, behind.song);
@@ -1370,6 +1388,38 @@ mod tests {
         assert!(!calm(&mut run, 70_000));
         run.push_input(70_000, Input::Place(None));
         assert!(calm(&mut run, 72_000));
+    }
+
+    #[test]
+    fn a_background_that_a_song_does_not_have_changes_nothing() {
+        let on = |song, number| Some(Behind { song, number });
+        let mut run = Run::new(&[(0, Cue::Background(4))]);
+        run.advance(0);
+        let ask = |run: &mut Run, at, number| {
+            run.push(at, Cue::Background(number));
+            let [(_, effect)] = run.advance(at)[..] else {
+                panic!("one note, one effect");
+            };
+            (effect, run.cues.behind(), run.cues.lacks())
+        };
+        let missed = |song, number| (Effect::NoBackground, on(900, 4), on(song, number));
+        assert_eq!(ask(&mut run, 100, 3), missed(900, 3));
+        // It is told until another one comes.
+        assert_eq!(ask(&mut run, 200, 2), (Effect::Taken, on(900, 2), None));
+        assert_eq!(ask(&mut run, 300, 4), (Effect::Taken, on(900, 4), None));
+        // A song without a file leaves what was there, and it does not get lively again.
+        run.cues.calm = true;
+        run.push(400, Cue::Deck(8));
+        run.advance(400);
+        assert_eq!(ask(&mut run, 500, 1), missed(12, 1));
+        assert!(run.cues.is_calm(run.start));
+        // One that has others begins with its first one. What the song before missed is over.
+        run.push(600, Cue::Deck(7));
+        run.advance(600);
+        assert_eq!((run.cues.behind(), run.cues.lacks()), (on(900, 4), None));
+        let begun = (Effect::NoBackground, on(901, 2), on(901, 9));
+        assert_eq!(ask(&mut run, 700, 9), begun);
+        assert!(run.cues.comes_at_once() && !run.cues.is_calm(run.start));
     }
 
     #[test]

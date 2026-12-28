@@ -172,7 +172,8 @@ fn run(
             let tempo = show.tempo(cues);
             let tempo = tempo.and_then(|tempo| tempo::of_song(tempo.file, tempo.tapped));
             let bpm = tempo.unwrap_or(UNKNOWN_TEMPO);
-            let asked = Asked::new(cues.behind(), show.index(), bpm).black(cues.black());
+            let asked = Asked::new(cues.behind(), show.index(), bpm);
+            let asked = asked.black(cues.black()).lacks(cues.lacks());
             let asked = match (cues.is_calm(due.instant), cues.comes_at_once()) {
                 (true, _) => asked.calm(show.index().calm),
                 (false, true) => asked.at_once(),
@@ -307,6 +308,9 @@ impl Outside {
                         Effect::SameSong => info!(%cue, "this song is on already"),
                         Effect::SameBackground => info!(%cue, "this background is on already"),
                         Effect::NoSong => warn!(%cue, "a phrase, but its song is not known"),
+                        Effect::NoBackground => {
+                            warn!(%cue, "the song has no such background, what is on stays")
+                        }
                         Effect::InCourse => debug!(%cue, "the course of the song leads"),
                     }
                     board.cue(heard, cue);
