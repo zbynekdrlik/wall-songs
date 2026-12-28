@@ -3,7 +3,7 @@
 use super::*;
 use crate::bench::{Bench, parse};
 use crate::recording::START;
-use crate::testing::{Folder, tone};
+use crate::testing::{Folder, struck, tone};
 
 /// Half a second a beat. The third passage of eight beats has motions of its own.
 const SONG: &str = r#"
@@ -551,6 +551,68 @@ fn a_song_without_a_recording_has_its_course_and_no_sound() {
     let playback = takes.playback(&song, zero, (0.0, 1.0)).unwrap();
     assert_eq!(steps(&playback.course).main, [(10.0, 1)]);
     assert!(playback.sounds(5.0).is_none());
+}
+
+impl Site {
+    /// The song as [`PLAYED`] has it on a day of December, while the hall heard `hall`.
+    fn play(&self, day: u8, hall: &[f64]) {
+        let notes = PLAYED.replace("12-22T", &format!("12-{day}T"));
+        let file = format!("logs/notes.2026-12-{day}.txt");
+        self.folder.write(&file, &notes);
+        let name = format!("{day}T18-00-00.000000Z");
+        self.sound(&format!("{name}.wav"), &struck(20, hall));
+        self.sound(&format!("{name}.motions.wav"), &struck(20, &drums()));
+    }
+}
+
+/// When the drums hit: never twice after the same pause.
+fn drums() -> Vec<f64> {
+    let hit = |n: u32| 2.2 + f64::from(n) * 0.4 + f64::from(n * n % 7) * 0.03;
+    (0..36).map(hit).collect()
+}
+
+/// The same for music that has nothing to do with it.
+fn other() -> Vec<f64> {
+    let hit = |n: u32| 2.0 + f64::from(n) * 0.47 + f64::from(n * 5 % 11) * 0.023;
+    (0..36).map(hit).collect()
+}
+
+#[test]
+fn a_recording_with_other_music_is_not_taken_for_the_song() {
+    let site = Site::new("foreign");
+    // The hall is a little behind the drums.
+    let late: Vec<f64> = drums().into_iter().map(|hit| hit + 0.04).collect();
+    site.play(22, &late);
+    site.play(23, &other());
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(
+        heard.zero,
+        micros(at(2.0)),
+        "the newest one is not the band"
+    );
+    assert!(!heard.wave.is_empty());
+    assert_eq!(site.list()[0], Ok(vec![4.0]));
+    // The band again: that is the newest one now.
+    site.play(24, &late);
+    let day = 48.0 * 3600.0;
+    let heard = site.bench.takes().course(&site.song()).unwrap();
+    assert_eq!(heard.zero, micros(at(day + 2.0)));
+    assert_eq!(site.list()[0], Ok(vec![day + 4.0]));
+}
+
+#[test]
+fn of_a_song_with_other_music_there_is_no_sound_but_it_moves_by_its_drums() {
+    let site = Site::new("foreign-alone");
+    site.play(22, &other());
+    let (song, takes) = (site.song(), site.bench.takes());
+    let heard = takes.course(&song).unwrap();
+    assert_eq!((heard.from, heard.to), (0.4, 30.0));
+    assert!(heard.wave.is_empty());
+    assert!(takes.heard(&song, heard.zero).is_err());
+    assert!(takes.passages(&song, &[0.0, 8.0]).is_err());
+    let playback = takes.playback(&song, heard.zero, (0.0, 4.0)).unwrap();
+    assert!(playback.sounds(1.0).unwrap()[0].high > 0.0);
+    assert!(site.list().iter().all(Result::is_err));
 }
 
 impl Site {

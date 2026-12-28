@@ -74,6 +74,20 @@ pub fn tone(from: f64, to: f64) -> Vec<f32> {
     samples.map(sample).collect()
 }
 
+/// Something is hit at these seconds and hisses for a moment, over a hum: a band to the ear.
+pub fn struck(seconds: usize, moments: &[f64]) -> Vec<f32> {
+    let hum = |i| 0.05 * (f64::from(i) * 0.014).sin();
+    let mut sound: Vec<f64> = (0..seconds as u32 * 48_000).map(hum).collect();
+    for moment in moments {
+        let from = (moment * 48_000.0) as usize;
+        for (i, sample) in sound[from..].iter_mut().take(4_800).enumerate() {
+            let i = i as f64;
+            *sample += 0.4 * (-i / 800.0).exp() * (i * i * 0.7).sin();
+        }
+    }
+    sound.into_iter().map(|sample| sample as f32).collect()
+}
+
 /// Waits for something that another thread does, but not for ever.
 pub fn soon<T>(mut look: impl FnMut() -> Option<T>) -> T {
     for _ in 0..2000 {

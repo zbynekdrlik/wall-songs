@@ -411,6 +411,31 @@ mod tests {
     }
 
     #[test]
+    fn a_song_goes_on_while_ableset_does_not_answer() {
+        let of = |lines: &str| {
+            let all = runs_of(lines, 100.0);
+            let told = |run: &Run| (run.from, run.to, steps(&run.course.main));
+            all.iter().map(told).collect::<Vec<_>>()
+        };
+        // Beat 28 is where the song has to be after four seconds without an answer.
+        let lines = "0 at 900 0 120\n2 main 1\n10 at ?\n12 main 3\n14 at 900 28.2 120\n\
+                     15 main 1\n20 at -";
+        let whole = (0.0, 38.8, vec![(4.0, 1), (24.0, 3), (30.0, 1)]);
+        assert_eq!(of(lines), [whole]);
+        // It was stopped or went somewhere else meanwhile: nobody knows when.
+        let before = (0.0, 18.8, vec![(4.0, 1)]);
+        for next in ["at -", "at 901 28 120", "at 900 28 100"] {
+            let lines = format!("0 at 900 0 120\n2 main 1\n10 at ?\n12 main 3\n14 {next}");
+            assert_eq!(of(&lines)[0], before, "{next}");
+        }
+        let lines = "0 at 900 0 120\n2 main 1\n10 at ?\n12 main 3\n14 at 900 8 120\n20 at -";
+        assert_eq!(of(lines), [before.clone(), (8.0, 18.8, vec![])]);
+        // Nothing was heard of it any more.
+        let lines = "0 at 900 0 120\n2 main 1\n10 at ?\n12 main 3";
+        assert_eq!(of(lines), [before]);
+    }
+
+    #[test]
     fn a_note_at_the_very_end_belongs_to_what_comes_next() {
         // The band goes back to beat 40, and the note there comes before AbleSet says so.
         let lines = "0 at 900 0 120\n9.8 main 3\n10 at 900 40.3 120\n20 at -";
