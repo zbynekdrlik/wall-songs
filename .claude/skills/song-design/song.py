@@ -4,10 +4,12 @@
 song.py sheet <address> <song.toml> <picture.png> [second] [background]
 song.py check <address> <song.toml>
 song.py slides <song.toml> <notes.txt>
+song.py quick <song.toml> <new.toml> <colour of the sung word>
 
 The address is that of wall-songs, http://<computer>:8940. Nothing is saved there: the file goes
 as a draft with every question. Needs Pillow. The notes are the record of a day in which the song
-was played whole, `logs/notes.<date>.txt` of wall-songs (docs/notes.md).
+was played whole, `logs/notes.<date>.txt` of wall-songs (docs/notes.md). `quick` writes the
+motions of a fast song: rows that fly in, and a colour that goes with the singing.
 """
 
 import base64
@@ -254,6 +256,74 @@ def slides(file, notes):
     return 1 if found else 0
 
 
+# The motions of a fast song that no phrase has to say for itself.
+QUICK = '''[motions.sing]
+label = "Slovo zozlatne, keď sa spieva"
+says = "Každé slovo v okamihu, keď zaznie, na chvíľu zmení farbu. Neskáče."
+feel = "joyful"
+about = "Every word takes the second colour for a moment when it is sung. It stays in its place, so that no word touches the next one."
+[[motions.sing.words]]
+set = "accent"
+each = "sung"
+keys = [{ second = -0.05, to = 0 }, { second = 0.04, to = 1 }, { second = 0.3, to = 1 }, { second = 0.7, to = 0, ease = "smooth" }]
+
+[motions.call]
+label = "Slovo vyskočí"
+says = "Jedno slovo vyskočí v strede steny presne vtedy, keď zaznie."
+feel = "joyful"
+about = "For a text of one word: it pops up in the middle in the moment in which it is sung."
+[[motions.call.words]]
+set = "opacity"
+keys = [{ second = 0, to = 0 }, { second = 0.06, to = 1 }]
+[[motions.call.words]]
+set = "scale"
+each = "sung"
+keys = [{ second = -0.25, to = 0.75 }, { second = 0.02, to = 1.2, ease = "in" }, { second = 0.2, to = 1, ease = "smooth" }]
+
+'''
+# So far a row flies, in heights of a capital letter: from inside of the wall.
+FAR = 3.2
+
+
+def rows_fly_in(track, rows):
+    """The first row comes from the left, the second one half a beat later from the right."""
+    lanes, before = [], 0
+    for count, side, start, end in zip(rows, (-FAR, FAR), (0.0, 0.42), (0.42, 0.92)):
+        only = list(range(before + 1, before + count + 1))
+        before += count
+        for lane, keys in (
+            ("x", f'{{ beat = {start}, to = {side} }}, {{ beat = {end}, to = 0, ease = "out" }}'),
+            ("opacity", f"{{ beat = {start}, to = 0 }}, {{ beat = {start + 0.25:.2f}, to = 1 }}"),
+        ):
+            lanes.append(f'[[{track}.words]]\nset = "{lane}"\nonly = {only}\nkeys = [{keys}]')
+    return "\n".join(lanes)
+
+
+def quick(file, new, colour):
+    text = open(file, encoding="utf-8").read()
+    song = tomllib.loads(text)
+    if any("motion" in one for _, one in phrases(song)):
+        raise SystemExit("some phrases have motions of their own: they are changed by hand")
+    text, found = re.subn(r'(?m)^accent = "#\w+"', f'accent = "{colour}"', text, count=1)
+    if not found:
+        raise SystemExit("[style] has no `accent`")
+    first = min(text.index(f"[[{track}]]") for track in ("main", "second") if song.get(track))
+    text = text[:first] + QUICK + text[first:]
+    for track, one in phrases(song):
+        rows = [len(row.split()) for row in one["text"].split("\n")]
+        if len(rows) > 2 or (sum(rows) > 1 and not one.get("sung")):
+            raise SystemExit(f"{track} {one['number']}: more than two rows, or no times of the words")
+        own = ['motion = ["call", "light", "leave"]']
+        if sum(rows) > 1:
+            own = ['motion = ["sing", "light", { use = "drift", strength = 0.4 }, "leave"]']
+            own.append(rows_fly_in(track, rows if len(rows) == 2 else [1, rows[0] - 1]))
+        head = re.search(rf"(?m)^\[\[{track}\]\]\nnumber = {one['number']}\n", text)
+        end = text.index("\n\n", head.start())
+        text = "\n".join([text[:end], *own]) + text[end:]
+    tomllib.loads(text)
+    open(new, "w", encoding="utf-8").write(text)
+
+
 if __name__ == "__main__":
     match sys.argv[1:]:
         case ["sheet", address, file, picture, *rest]:
@@ -262,5 +332,7 @@ if __name__ == "__main__":
             sys.exit(check(address, file))
         case ["slides", file, notes]:
             sys.exit(slides(file, notes))
+        case ["quick", file, new, colour]:
+            quick(file, new, colour)
         case _:
             sys.exit(__doc__)

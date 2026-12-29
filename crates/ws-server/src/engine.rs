@@ -171,15 +171,14 @@ fn run(
         }
         let seconds = due.at.as_secs_f64();
         let sounds = outside.hearing.at(due.instant);
-        let tempo = show.tempo(cues);
-        let bpm = tempo.and_then(|tempo| tempo::of_song(tempo.file, tempo.tapped));
-        let tapped = bpm.filter(|_| cues.tempo().is_some());
-        let beat = cues.beat(due.instant, show.index(), tapped);
-        if let Some(beat) = outside.beat.step(beat, due.instant) {
+        let band = cues.band(due.instant, show.index());
+        if let Some(beat) = outside.beat.step(band, due.instant) {
             board.lights.go_by(beat);
         }
         if let Some(behind) = behind {
-            let bpm = bpm.unwrap_or(UNKNOWN_TEMPO);
+            let tempo = show.tempo(cues);
+            let tempo = tempo.and_then(|tempo| tempo::of_song(tempo.file, tempo.tapped));
+            let bpm = tempo.unwrap_or(UNKNOWN_TEMPO);
             let asked = Asked::new(cues.behind(), show.index(), bpm);
             let asked = asked.black(cues.black()).lacks(cues.lacks());
             let asked = match (cues.is_calm(due.instant), cues.comes_at_once()) {
@@ -284,13 +283,10 @@ impl Outside {
     /// Goes on with what was on before this start, before anything new is looked at. It is no news:
     /// nobody counts or logs it again.
     fn go_on(&mut self, index: &Index) {
-        let Some(last) = self.before.last().map(|last| last.at) else {
+        if self.before.is_empty() {
             return;
-        };
-        for arrived in self.before.drain(..) {
-            self.cues.push(arrived);
         }
-        self.cues.advance(last, index);
+        self.cues.go_on(std::mem::take(&mut self.before), index);
         info!(song = ?self.cues.want(index), "goes on with what was on before the start");
     }
 

@@ -82,8 +82,7 @@ struct Start<'a> {
 #[derive(Serialize)]
 struct Pace {
     bpm: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    beat_in_s: Option<f64>,
+    beat_in_s: f64,
 }
 
 #[derive(Deserialize)]
@@ -136,10 +135,9 @@ impl Lights {
     }
 
     /// The lights go by this tempo, in beats a minute, and take the beat that comes after `one` as
-    /// the first of a bar. Without it the beat stays where it is. `None` from a service that is too
-    /// old for it.
-    pub async fn tempo(&self, bpm: f64, one: Option<Duration>) -> Result<Option<Answer>, String> {
-        let beat_in_s = one.map(|one| one.as_secs_f64());
+    /// the first of a bar. `None` from a service that is too old for it.
+    pub async fn tempo(&self, bpm: f64, one: Duration) -> Result<Option<Answer>, String> {
+        let beat_in_s = one.as_secs_f64();
         let url = format!("{}/api/tempo", self.address);
         let question = self.client.post(url).json(&Pace { bpm, beat_in_s });
         let answer = answered(question).await?;
@@ -265,7 +263,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_tempo_goes_with_the_next_one_or_without_it() {
+    async fn a_tempo_goes_with_the_next_bar() {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let desk = asked.clone();
         let take = async move |Json(tempo): Json<Value>| {
@@ -283,16 +281,12 @@ mod tests {
             .route("/api/tempo", post(take))
             .route("/api/scene", get(async || Json(now)));
         let lights = at(router).await;
-        let one = Some(Duration::from_millis(310));
+        let one = Duration::from_millis(310);
         assert_eq!(lights.tempo(128.0, one).await, Ok(Some(Answer::Taken)));
-        assert_eq!(lights.tempo(83.0, None).await, Ok(Some(Answer::Off)));
+        assert_eq!(lights.tempo(83.0, one).await, Ok(Some(Answer::Off)));
         let later = Answer::NotNow("blinderkitten not ready".into());
-        assert_eq!(lights.tempo(70.5, None).await, Ok(Some(later)));
-        let sent = [
-            json!({ "bpm": 128.0, "beat_in_s": 0.31 }),
-            json!({ "bpm": 83.0 }),
-            json!({ "bpm": 70.5 }),
-        ];
+        assert_eq!(lights.tempo(70.5, one).await, Ok(Some(later)));
+        let sent = [128.0, 83.0, 70.5].map(|bpm| json!({ "bpm": bpm, "beat_in_s": 0.31 }));
         assert_eq!(*asked.lock().unwrap(), sent);
         let tempo = lights.now().await.unwrap().unwrap().tempo;
         let by = By::WallSongs;
