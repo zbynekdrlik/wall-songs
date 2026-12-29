@@ -68,4 +68,4 @@ One line a ticket and pull request, the newest at the end.
 | 29.12.2026 | #89 a bundle and an install for Linux | #91 | 1.8.0 | The CI installs it on a real Ubuntu with systemd: every program is back by itself after a kill, a version that does not draw gives way to the one before, an uninstall keeps the songs. Not tried yet with a graphics card, NDI and notes |
 | 29.12.2026 | #93 a renamed channel of the Dante device gets its new name | #94 | 1.8.1 | The device announces dstack 1.5.3 on songs-snv, with its six names and patches; with 1.5.0 the test fails as the device did in the night |
 | 29.12.2026 | #95 an event that nobody knows is told as a trouble | #96 | 1.8.2 | – |
-| 29.12.2026 | #97 a letter is measured with a third of the work | – | 1.8.3 | – |
+| 29.12.2026 | #97 a letter is measured with a third of the work | #98 | 1.8.3 | The field of 1194 letters is the same bit for bit; on a slow machine of GitHub the longest test takes 28 s with counted lines, 111 s before, and the whole job 10.4 minutes |
