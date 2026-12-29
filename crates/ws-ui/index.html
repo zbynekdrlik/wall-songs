@@ -14,5 +14,12 @@
 <link data-trunk rel="copy-file" href="public/icon.svg">
 <link data-trunk rel="copy-file" href="public/manifest.webmanifest">
 </head>
-<body></body>
+<body>
+<!-- The loader takes both away when the page is there. -->
+<p id="loading" class="remark">Stránka sa načítava…</p>
+<div id="failed" hidden>
+<p>Stránka sa nenačítala.</p>
+<button onclick="location.reload()">Skúsiť znova</button>
+</div>
+</body>
 </html>

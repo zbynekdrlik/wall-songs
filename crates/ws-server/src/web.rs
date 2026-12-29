@@ -14,7 +14,7 @@ use crate::prepare;
 use crate::report::Service;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Request, State};
+use axum::extract::{Request, State};
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn};
@@ -22,6 +22,7 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use rust_embed::RustEmbed;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -35,7 +36,11 @@ const EVERY: Duration = Duration::from_secs(1);
 /// The page as Trunk built it.
 #[derive(RustEmbed)]
 #[folder = "../ws-ui/dist"]
-struct Page;
+struct Built;
+
+fn files(name: &str) -> Option<Cow<'static, [u8]>> {
+    Built::get(name).map(|file| file.data)
+}
 
 #[derive(Clone)]
 struct Shared {
@@ -45,7 +50,6 @@ struct Shared {
 }
 
 pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc<Bench>) -> Router {
-    let page = || async { file("index.html") };
     // The bench is the same for both, so that a change by hand and one by an AI are written one
     // after another and the version before is kept each time.
     let prepare = prepare::router(board.clone(), bench.clone(), inlet.clone());
@@ -62,14 +66,11 @@ pub fn router(board: Arc<Board>, service: Arc<Service>, inlet: Inlet, bench: Arc
         .merge(told)
         .route("/api/status", get(status))
         .route("/api/live/tap", post(tap))
-        .route("/", get(page))
+        .route("/", get(file))
         .route("/live", get(page))
         .route("/prepare", get(page))
         .route("/prepare/{number}", get(page))
-        .route(
-            "/{*path}",
-            get(|Path(path): Path<String>| async move { file(&path) }),
-        )
+        .route("/{*path}", get(file))
         .with_state(Shared {
             board,
             service,
@@ -286,19 +287,17 @@ async fn say(socket: &mut WebSocket, what: Option<&impl Serialize>) -> bool {
     sent.is_ok()
 }
 
-fn file(path: &str) -> Response {
-    match Page::get(path) {
-        // A new version has to be seen at once after an update, so the browser asks each time.
-        Some(file) => (
-            [
-                (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
-                (header::CACHE_CONTROL, "no-cache".to_string()),
-            ],
-            file.data,
-        )
-            .into_response(),
-        None => (StatusCode::NOT_FOUND, "nič tu nie je").into_response(),
-    }
+/// The addresses that only the page itself knows.
+async fn page(request: Request) -> Response {
+    or_nothing(wstack_page::file(files, "index.html", &request))
+}
+
+async fn file(request: Request) -> Response {
+    or_nothing(wstack_page::answer(files, &request))
+}
+
+fn or_nothing(file: Option<Response>) -> Response {
+    file.unwrap_or_else(|| (StatusCode::NOT_FOUND, "nič tu nie je").into_response())
 }
 
 #[cfg(test)]
