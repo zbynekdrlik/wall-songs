@@ -263,6 +263,11 @@ jobs:
           cp assets/fonts/*-OFL.txt bundle/licenses
           want=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           [ "$(bundle/wall-songs --version)" = "$want" ]
+      # The kernel of the runner has them in a package of their own.
+      - name: The sequencer of ALSA, for the notes
+        run: |
+          sudo apt-get install -qy alsa-utils "linux-modules-extra-$(uname -r)"
+          sudo modprobe --all snd-seq snd-seq-dummy
       - name: Install the bundle, let it come back, break a version, remove it
         run: installer/linux/tests/real-install.sh bundle
       # An artefact does not keep which files are programs.
