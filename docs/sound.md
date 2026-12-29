@@ -43,6 +43,11 @@ Controller tells the device is kept in `<root>\ears\state` and survives an updat
 kept there too, in the file that ends with `.slot`: whichever Dante device of the computer starts
 first, each gets its own again.
 
+A receiving channel that gets another name in `config.toml` has it from then on and keeps its patch. A
+name that somebody gave it in Dante Controller stays as long as `config.toml` does not change its own.
+Before 1.8.1 a changed name was not followed (zbynekdrlik/dstack#718): the first start of 1.8.1 only
+notes the names.
+
 While wall-songs is off ([`settings.md`](settings.md)), the ears give the device back: it is not in the
 Dante network, and nothing of the network card is held. They themselves go on running and make it
 again, with the same patch, when wall-songs is turned on.
