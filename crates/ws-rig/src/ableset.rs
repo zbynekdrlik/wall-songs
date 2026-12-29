@@ -414,7 +414,10 @@ impl Setlist {
     fn event(&self) -> Result<Event, String> {
         let is = |name: &'static str| move |entry: &Entry| entry.meta.name.trim() == name;
         let begin = self.songs.iter().position(is(BEGIN));
-        let begin = begin.ok_or_else(|| format!("the setlist has no entry {BEGIN:?}"))?;
+        let begin = begin.ok_or_else(|| match self.songs[..] {
+            [] => "the setlist has no songs".into(),
+            _ => format!("the setlist has no entry {BEGIN:?}"),
+        })?;
         let rest = &self.songs[begin..];
         // Without the entry at the end the event goes to the end of the list: what does not
         // belong to it is switched off there.
