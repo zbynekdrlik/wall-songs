@@ -2,8 +2,8 @@
 //! rig before an event, which reads it from `GET /api/status`.
 
 use crate::{
-    EngineState, EventSong, LinkState, MidiState, OutputState, PresenterState, Readiness, Show,
-    Status, Wall,
+    EngineState, EventSong, EventState, LinkState, MidiState, OutputState, PresenterState,
+    Readiness, Show, Status, Wall,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -90,6 +90,7 @@ impl Status {
             self.of_presenter(),
             // A text that is missing is worse than one that moves without the band.
             self.of_the_event(),
+            self.of_the_setlist(),
             self.of_the_words(),
             self.of_the_sound(),
             self.of_the_recording(),
@@ -270,6 +271,19 @@ impl Status {
             what: "Skladba akcie nie je pripravená",
             why: Some(songs.join(", ")),
         })
+    }
+
+    /// Nobody knows the nearest event, and with an empty setlist not where in a song it is either:
+    /// then only the notes lead the texts.
+    fn of_the_setlist(&self) -> Option<Trouble> {
+        let link = self.midi.link.as_ref();
+        // AbleSet is on that computer, so this is told already.
+        let is_away = link.is_some_and(|link| link.state == LinkState::Down);
+        if self.event.state != EventState::Lost || is_away {
+            return None;
+        }
+        let why = self.event.error.clone();
+        Some(Trouble::warn("AbleSet nedáva skladby akcie", why))
     }
 
     /// The texts go by the words that were read last, and those can be at other places now.

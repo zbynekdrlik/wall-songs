@@ -218,6 +218,8 @@ test("the page says how ready every song of the next event is", async ({ page, i
   site.setlist = [];
   await expect(page.getByTestId("event")).toContainText("AbleSet teraz nepovie, čo sa bude hrať");
   await expect(songs).toHaveCount(5);
+  const problems = async () => (await idle.status()).problems.join("\n");
+  await expect.poll(problems).toContain("AbleSet nedáva skladby akcie: the setlist has no songs");
   expect(heard).toEqual([]);
 });
 

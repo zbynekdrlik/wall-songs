@@ -29,6 +29,7 @@ While it is off, there is none: somebody wanted that.
 | `warn` | nobody can say whether that computer is connected: somebody is, over that port, but the name cannot be looked up |
 | `warn` | Presenter does not answer |
 | `warn` | a song of the nearest event would have no text |
+| `warn` | AbleSet does not say which songs the nearest event has, for example `the setlist has no songs` after it was started again. Without any song nobody knows where in a song it is, and the notes lead the texts. Not told while its computer is not connected |
 | `warn` | the sung words that AbleSet gives have not been possible for two minutes ([`words.md`](words.md#the-words-in-the-bands-set)) |
 | `warn` | the sound that drives the motions cannot come ([`sound.md`](sound.md)) |
 | `warn` | somebody wants the real sound of the songs recorded, and it is not |
