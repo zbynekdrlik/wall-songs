@@ -25,9 +25,7 @@ while [ $# -gt 0 ]; do
 done
 [ "$(id -u)" = 0 ] || { echo "it has to be root: sudo $0" >&2; exit 1; }
 case $user in '' | root) echo "say for whom, with --user" >&2; exit 1 ;; esac
-group=$(id -gn "$user")
-
-own() { install -d -o "$user" -g "$group" "$@"; }
+own() { install -d -o "$user" -g "$(id -gn "$user")" "$@"; }
 
 # Every version has a folder of its own, so the one before stays whole for a way back.
 copy() {
@@ -57,7 +55,9 @@ start() {
 # knows whether the ears run; while it is off it does not draw or listen. Else it says what is
 # missing.
 works() {
-    curl -fsS -m 3 "$(address)/api/status" | python3 -c '
+    local status
+    status=$(curl -fsS -m 3 "$(address)/api/status") || return 1
+    python3 -c '
 import json, sys
 status = json.load(sys.stdin)
 wall, sound, engine = status["wall"], status["sound"], status["engine"]
@@ -73,10 +73,12 @@ if status["state"] != "off":
         waits.append("no word of the ears")
 if waits:
     sys.exit(", ".join(waits))
-print("off, as it was before" if status["state"] == "off" else "draws on " + str(engine["adapter"]))
-print("NDI:", status["output"]["state"], status["output"]["error"] or "")
+if status["state"] == "off":
+    sys.exit(print("is off, as it was before"))
+print("draws on", engine["adapter"])
+print("NDI:", status["output"]["state"], (status["output"]["error"] or "").split(" (")[0])
 print("sound:", sound["state"], sound["error"] or "")
-' "$1"
+' "$1" <<< "$status"
 }
 
 wait_for() {
@@ -131,11 +133,11 @@ own "$root" "$root"/{logs,songs,themes,fonts}
 own -m 700 "$root/tls"
 say "installing $version for $user, before it: '$before'"
 if [ ! -e "$root/config.toml" ]; then
-    install -o "$user" -g "$group" -m 644 "$here/config.default.toml" "$root/config.toml"
+    install -o "$user" -g "$(id -gn "$user")" -m 644 "$here/config.default.toml" "$root/config.toml"
 fi
-# Whoever draws needs the graphics card, also when nobody has logged on.
-for cards in video render; do
-    if getent group "$cards" > /dev/null; then usermod --append --groups "$cards" "$user"; fi
+# The graphics card and the notes of Ableton (ALSA), also when nobody has logged on.
+for group in video render audio; do
+    if getent group "$group" > /dev/null; then usermod --append --groups "$group" "$user"; fi
 done
 [ -e /usr/lib/ndi/libndi.so.6 ] || say "there is no NDI in /usr/lib/ndi (https://ndi.video): nothing will be sent"
 

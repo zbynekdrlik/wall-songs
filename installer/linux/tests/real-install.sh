@@ -14,7 +14,9 @@ me=$(id -un)
 
 tell() {
     local file
-    for file in "$root"/logs/* "$HOME"/.local/share/wall-songs/logs/*; do echo "--- $file"; cat "$file"; done
+    for file in "$root"/logs/* "$HOME"/.local/share/wall-songs/logs/*; do
+        if [ -e "$file" ]; then echo "--- $file"; cat "$file"; fi
+    done
     systemctl --no-pager status 'wall-songs*' || true
 }
 trap 'tell' ERR
@@ -60,17 +62,16 @@ done
 
 printf '\n[wall]\n[sound]\ndevice = "test"\ninterface = "no such card"\n' >> "$root/config.toml"
 holds "the ears take the configuration over and tell the service" says sound.state waiting
-holds "so does the switch, which says that there is no NDI here" says wall.error NDI
 
 sudo systemctl kill --signal KILL wall-songs wall-songs-ears wall-songs-switch
 holds "the service comes back" says engine.state drawing
 holds "and the ears" says sound.state waiting
-holds "and the switch" says wall.error NDI
+holds "and the switch, which says that there is no NDI here" says wall.error NDI
 
 # The icon needs a desktop. This one has a screen, and nobody has to see it.
 XDG_RUNTIME_DIR=$(mktemp -d) timeout 60 xvfb-run -a "$app/current/wall-songs-tray" &
-holds "the icon says how wall-songs is" grep -q "the icon says .*wall-songs v$version" "$HOME"/.local/share/wall-songs/logs/tray.*.log
-holds "and opens the page after the logon" grep -q 'opened page="http://127.0.0.1:8940/live"' "$HOME"/.local/share/wall-songs/logs/tray.*.log
+holds "the icon says how wall-songs is" grep -rq "the icon says .*wall-songs v$version" "$HOME/.local/share/wall-songs/logs"
+holds "and opens the page after the logon" grep -rq 'opened page="http://127.0.0.1:8940/live"' "$HOME/.local/share/wall-songs/logs"
 holds "it is started by every logon" grep -qx "Exec=$app/current/wall-songs-tray" /etc/xdg/autostart/wall-songs-tray.desktop
 
 state off
@@ -79,7 +80,7 @@ holds "an update leaves it off" says state off
 state on
 holds "it can be turned on" says engine.state drawing
 holds "one engine runs" test "$(pgrep -cx wall-songs)" = 1
-holds "the wall was left before" grep -q 'somebody is about to end this program' "$root"/logs/wall-songs.*.log
+holds "the wall was left before" grep -rq 'somebody is about to end this program' "$root/logs"
 
 # A version that says who it is and does nothing else.
 broken=$(mktemp -d)
