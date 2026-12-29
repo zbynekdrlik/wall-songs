@@ -11,7 +11,7 @@ use ws_server::input::Input;
 use ws_server::recording::Recording;
 
 const GUIDE: &str = include_str!("../../../docs/notes.md");
-const INSTALLER: &str = include_str!("../../../installer/WallSongs.Install.psm1");
+const INSTALLED: &str = include_str!("../../../installer/config.default.toml");
 
 fn examples(language: &str) -> Vec<&'static str> {
     let begin = format!("```{language}\n");
@@ -109,10 +109,8 @@ fn the_table_of_the_channels_is_the_map() {
 
 #[test]
 fn the_configuration_of_the_installer_shows_the_defaults() {
-    let text = INSTALLER.split("@'").nth(1).unwrap();
-    let text = text.split("'@").next().unwrap();
     // Every line that is a key or a part, without its #.
-    let keys: String = text
+    let keys: String = INSTALLED
         .lines()
         .filter_map(|line| line.strip_prefix("# "))
         .filter(|line| line.starts_with('[') || line.split(' ').nth(1) == Some("="))
@@ -130,6 +128,6 @@ fn the_configuration_of_the_installer_shows_the_defaults() {
     assert!(shown.midi.from.take().is_some() && shown.machine.take().is_some());
     assert!(shown.tls.take().is_some());
     assert_eq!(shown, Config::default());
-    let written: Config = toml::from_str(text).unwrap();
+    let written: Config = toml::from_str(INSTALLED).unwrap();
     assert_eq!(written, Config::default(), "all of it is a remark");
 }
