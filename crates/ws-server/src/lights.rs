@@ -312,7 +312,7 @@ async fn start(client: &Client, board: &Board, news: &Notify) -> Infallible {
 async fn go_over(client: &Client, board: &Board, begin: &Begin) {
     let Begin { scene, fade, at } = begin;
     let answer = || async { client.start(scene, *fade).await.map(Some) };
-    match insist(answer).await {
+    match insist(&board.lights, answer).await {
         Said::Taken => {
             let after_ms = at.elapsed().as_millis();
             info!(scene, ?fade, after_ms, "the lights go over");
@@ -320,9 +320,7 @@ async fn go_over(client: &Client, board: &Board, begin: &Begin) {
         Said::Off => info!(scene, "the people at the lights keep them"),
         Said::Unknown => warn!(scene, "the lights do not take scenes"),
         Said::Never(why) => warn!(scene, why, "the lights stay as they are"),
-        Said::TooLate(why) if board.lights.are_closed() => {
-            debug!(scene, why, "the program of the lights is closed");
-        }
+        Said::Closed => debug!(scene, "the program of the lights is closed"),
         Said::TooLate(why) => {
             warn!(
                 scene,
@@ -372,13 +370,11 @@ async fn turned_off(wanted: &mut watch::Receiver<Wanted>) {
 async fn go_by(client: &Client, board: &Board, beat: &Beat) {
     let Beat { song, bpm, .. } = *beat;
     let answer = || client.tempo(bpm, beat.next_one(Instant::now()));
-    match insist(answer).await {
+    match insist(&board.lights, answer).await {
         Said::Taken => info!(song, bpm, "the lights have the tempo"),
         Said::Off => info!(song, "the people at the lights keep their tempo"),
         Said::Unknown => info!(song, "the lights do not take a tempo yet"),
-        Said::TooLate(why) if board.lights.are_closed() => {
-            debug!(song, why, "the program of the lights is closed");
-        }
+        Said::Closed => debug!(song, "the program of the lights is closed"),
         Said::Never(why) | Said::TooLate(why) => {
             warn!(song, bpm, why, "the lights do not have the tempo");
         }
@@ -392,11 +388,13 @@ enum Said {
     /// Their service is too old to know what was asked for.
     Unknown,
     Never(String),
+    /// It is known that their program is closed, so nobody has to be warned.
+    Closed,
     TooLate(String),
 }
 
 /// Asks for something until the lights say yes or no, as long as it is not too late for it.
-async fn insist<F>(answer: impl Fn() -> F) -> Said
+async fn insist<F>(lights: &Lights, answer: impl Fn() -> F) -> Said
 where
     F: Future<Output = Result<Option<Answer>, String>>,
 {
@@ -413,8 +411,11 @@ where
             sleep(AGAIN).await;
         }
     };
-    let said = timeout(LATE, tries).await;
-    said.unwrap_or(Said::TooLate(why))
+    match timeout(LATE, tries).await {
+        Ok(said) => said,
+        Err(_) if lights.are_closed() => Said::Closed,
+        Err(_) => Said::TooLate(why),
+    }
 }
 
 /// Reads which scene is on and which ones there are.

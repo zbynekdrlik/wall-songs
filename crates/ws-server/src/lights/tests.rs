@@ -522,6 +522,20 @@ async fn a_tempo_that_nobody_wants_any_more_is_not_tried_again() {
 }
 
 #[tokio::test]
+async fn nobody_is_warned_of_what_a_closed_program_does_not_do() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed.is_some()).await;
+    let no_answer = || async { Err("no answer".to_owned()) };
+    let said = insist(&board.lights, no_answer).await;
+    assert!(matches!(said, Said::TooLate(why) if why == "no answer"));
+    *desk.is_closed.lock().unwrap() = true;
+    until("the end", || page(&board).closed).await;
+    let said = insist(&board.lights, no_answer).await;
+    assert!(matches!(said, Said::Closed));
+}
+
+#[tokio::test]
 async fn lights_that_do_not_answer_are_told_after_a_while() {
     let nobody = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", nobody.local_addr().unwrap());
