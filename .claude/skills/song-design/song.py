@@ -25,6 +25,8 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw
 
+from jumps import jumps
+
 # The part of the picture of 1920 x 1080 that a wall of 2560 x 380 shows.
 WALL = 1920 * 380 / 2560
 LIVELY = {"slam", "land", "pop", "drop", "cascade", "rise", "crack", "ripple", "twitch", "glitch", "punch",
@@ -92,10 +94,12 @@ def is_plain(text):
     return not (accents or text.isupper() or set(text) & set(",;"))
 
 
-def measure(address, draft, song, track, one):
+def measure(address, draft, song, track, one, second=None):
     """How far the text is from the middle, how high its letters are and how much room is free."""
     lasts = one.get("beats", 8) * 60 / song["bpm"]
-    image = draw(address, draft, song["number"], track, one["number"], min(2.0, max(min(0.7, lasts * 0.8), lasts * 0.5))).convert("L")
+    if second is None:
+        second = min(2.0, max(min(0.7, lasts * 0.8), lasts * 0.5))
+    image = draw(address, draft, song["number"], track, one["number"], second).convert("L")
     points = 1080 / image.height
     most = image.getextrema()[1]
     if most < 60:
@@ -171,6 +175,12 @@ def check(address, file):
             found.append(f"{name}: is on for more than {LONG:.0f} s and has a light around it: {sorted(used & LIGHTS)}")
     with ThreadPoolExecutor(4) as pool:
         measured = list(pool.map(lambda one: measure(address, draft, song, *one), phrases(song)))
+        largest = [(track, one, second) for track, one in phrases(song) for second in jumps(song, one)]
+        grown = list(pool.map(lambda one: measure(address, draft, song, *one), largest))
+    for (track, one, second), got in zip(largest, grown):
+        # The light around a large word needs its room as well.
+        if got and got["free"] < 10:
+            found.append(f"{track} {one['number']}: only {got['free']:.0f} points from the edge of the wall while a word is large, {second:.2f} s after the phrase begins")
     seen = [(f"{track} {one['number']}", got) for (track, one), got in zip(phrases(song), measured) if got]
     if len(seen) < len(measured):
         found.append(f"{len(measured) - len(seen)} phrases could not be measured, look at the sheet")

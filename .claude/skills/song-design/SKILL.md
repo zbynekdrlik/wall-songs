@@ -35,6 +35,7 @@ The owner and the designer said all of this while they went through the songs of
 - Good so far: Cairo Bold, Nexa Heavy, Big Shoulders 800, Advent Pro Plain I. Refused: Dancing Script, Gabriela, Amerika.
 
 **Size and place**
+- When the size of a song changes, a word that jumps out changes with it: `check` draws it in its largest moment and wants 10 points of room to the edge.
 - All texts of a song have about the same size, of one row or two (`size` in `[style]`, 0.40 to 0.45 was right). Only a really important phrase may be larger.
 - Every text stands in the middle, up and down and sideways: as much room above its letters as below them. The accents of capitals and commas do not count. Small letters without a p, j or y in the last row stand lower than those with one; one line for all of them looked too high on the wall. Never cut by the edge of the wall, also while it comes.
 
