@@ -460,6 +460,7 @@ impl Process for Listener {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dstack::device::DeviceState;
     use std::sync::mpsc::sync_channel;
     use std::time::{Duration, Instant};
 
@@ -578,6 +579,30 @@ mod tests {
         // About 15 ms, so a hit is old already when it is noticed.
         let path = config.split().unwrap().rx_path_ns;
         assert!((5_000_000..20_000_000).contains(&path), "{path}");
+    }
+
+    #[test]
+    fn a_channel_gets_the_name_of_the_settings_and_keeps_its_patch() {
+        let file = std::env::temp_dir().join(format!("ws-names-{}.toml", std::process::id()));
+        // As a version before dstack 1.5.3 left it.
+        let kept = "name = \"wall\"\nconfig_name = \"wall\"\nrx = [\"track\", \"hall\"]\ntx = []\n\
+                    [[subscriptions]]\nrx = 1\ntx_channel = \"drums\"\ntx_device = \"band\"\n";
+        std::fs::write(&file, kept).unwrap();
+        let names = |more: &str| {
+            let config = config(&settings(more), &file, (None, None));
+            let state = DeviceState::load_or_default(&config.device().unwrap()).unwrap();
+            let patch = state.subscription(0).map(|patch| patch.tx_channel.clone());
+            (state.rx, patch)
+        };
+        let drums = Some("drums".to_string());
+        // The old name of the first channel goes to a new one.
+        let more = "channels = [\"drums\"]\nrecord = [\"hall\"]\nown = [\"track\"]";
+        let expected = ["drums", "hall", "track"].map(String::from).to_vec();
+        assert_eq!(names(more), (expected, drums.clone()));
+        let more = "channels = [\"all drums\"]\nrecord = [\"hall\"]\nown = [\"track\"]";
+        let expected = ["all drums", "hall", "track"].map(String::from).to_vec();
+        assert_eq!(names(more), (expected, drums));
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]
