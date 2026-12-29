@@ -268,7 +268,9 @@ impl Told {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::Folder;
     use ws_wire::Tape;
+    use ws_wire::own::Playing;
 
     fn message(state: State) -> Message {
         Message {
@@ -431,5 +433,52 @@ mod tests {
         assert_eq!(until(SoundState::Hearing).source.as_deref(), Some("wall"));
         drop(ears);
         assert!(news.recv().is_err(), "it has stopped");
+    }
+
+    #[test]
+    fn the_ears_are_told_which_song_it_is() {
+        let folder = Folder::new("ears-song");
+        let board = Arc::new(Board::default());
+        board.place(|at| (at.song, at.plays) = (Some(143), true));
+        let other = UdpSocket::bind("127.0.0.1:0").unwrap();
+        other.set_read_timeout(Some(EVERY)).unwrap();
+        // The system knows a port nobody uses.
+        let free = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let (_ears, _news) = start(port, &folder.0, &board).unwrap();
+        let answer = |own: ws_wire::own::Own| {
+            let end = Instant::now() + Duration::from_secs(30);
+            loop {
+                assert!(Instant::now() < end, "nobody answers");
+                let message = Message {
+                    own: Some(own),
+                    ..message(State::Hearing)
+                };
+                let to = ("127.0.0.1", port);
+                other.send_to(&message.write(), to).unwrap();
+                let mut bytes = [0; 100];
+                // Until the port is open, and when it was told a moment ago, there is no answer.
+                if let Ok((length, _)) = other.recv_from(&mut bytes) {
+                    return Playing::read(&bytes[..length]);
+                }
+            }
+        };
+        let playing = |own| {
+            Some(Playing {
+                song: Some(143),
+                own,
+            })
+        };
+        let silent = ws_wire::own::Own {
+            connected: true,
+            ..Default::default()
+        };
+        assert_eq!(answer(silent), playing(false));
+        let sounded = ws_wire::own::Own {
+            sounded: Some(143),
+            ..silent
+        };
+        assert_eq!(answer(sounded), playing(true));
     }
 }
