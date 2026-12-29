@@ -15,7 +15,7 @@ pub struct Scene {
     pub effect: [f32; 3],
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Lights {
     /// The songs may change the lights. Somebody turns it off here, and that lasts over a restart.
     pub on: bool,
@@ -25,12 +25,24 @@ pub struct Lights {
     pub scene: Option<String>,
     /// A song started it, and nobody has changed it by hand since.
     pub ours: bool,
+    /// `None` until somebody gave the lights one, or while nobody knows.
+    #[serde(default)]
+    pub tempo: Option<LightsTempo>,
     /// The program of the lights is closed, so there is nothing to change. That is no trouble:
     /// it is open only when the hall needs its lights.
     #[serde(default)]
     pub closed: bool,
     /// Why the lights cannot be reached.
     pub error: Option<String>,
+}
+
+/// The tempo that the lights go by.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LightsTempo {
+    /// Beats a minute.
+    pub bpm: f64,
+    /// A song gave it, and nobody has tapped another one since.
+    pub ours: bool,
 }
 
 /// What somebody wants on the page.

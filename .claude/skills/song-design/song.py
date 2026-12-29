@@ -93,7 +93,7 @@ def is_plain(text):
 def measure(address, draft, song, track, one):
     """How far the text is from the middle, how high its letters are and how much room is free."""
     lasts = one.get("beats", 8) * 60 / song["bpm"]
-    image = draw(address, draft, song["number"], track, one["number"], min(2.0, max(0.7, lasts * 0.5))).convert("L")
+    image = draw(address, draft, song["number"], track, one["number"], min(2.0, max(min(0.7, lasts * 0.8), lasts * 0.5))).convert("L")
     points = 1080 / image.height
     most = image.getextrema()[1]
     if most < 60:

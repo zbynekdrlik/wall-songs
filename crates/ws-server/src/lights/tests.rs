@@ -4,6 +4,7 @@ use super::*;
 use crate::library::{InFile, Index, Key};
 use crate::testing::Folder;
 use axum::http::StatusCode;
+use axum::routing::post;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -108,6 +109,9 @@ struct Desk {
     answers: Arc<Mutex<VecDeque<Value>>>,
     asked: Arc<Mutex<Vec<String>>>,
     now: Arc<Mutex<Value>>,
+    /// The tempos it was given, and its answers to them.
+    tempos: Arc<Mutex<Vec<Value>>>,
+    told: Arc<Mutex<VecDeque<Value>>>,
 }
 
 impl Desk {
@@ -126,7 +130,15 @@ impl Desk {
             let scenes: Vec<Value> = list.scenes.lock().unwrap().iter().map(scene).collect();
             list.unless_closed(json!({ "scenes": scenes }))
         };
-        let router = Router::new().route("/api/scenes", get(scenes)).route(
+        let given = desk.clone();
+        let tempo = async move |Json(tempo): Json<Value>| {
+            given.tempos.lock().unwrap().push(tempo);
+            // Without an answer it is a service that takes no tempo.
+            let answer = given.told.lock().unwrap().pop_front();
+            answer.map(Json).ok_or(StatusCode::NOT_FOUND)
+        };
+        let router = Router::new().route("/api/tempo", post(tempo));
+        let router = router.route("/api/scenes", get(scenes)).route(
             "/api/scene",
             get(async move || {
                 look.looks.fetch_add(1, Ordering::Relaxed);
@@ -159,6 +171,15 @@ impl Desk {
 
     fn asked(&self) -> Vec<String> {
         self.asked.lock().unwrap().clone()
+    }
+
+    /// The numbers of the tempos it was given.
+    fn tempos(&self) -> Vec<f64> {
+        let tempos = self.tempos.lock().unwrap();
+        tempos
+            .iter()
+            .map(|one| one["bpm"].as_f64().unwrap())
+            .collect()
     }
 }
 
@@ -390,6 +411,79 @@ async fn while_the_wall_has_resolume_the_lights_stay() {
     board.lights.begin(begin("gold"));
     sleep(AGAIN).await;
     assert_eq!(desk.asked(), [""; 0]);
+}
+
+fn plays(bpm: f64, one: Option<Instant>) -> Beat {
+    let song = Some(900);
+    Beat { song, bpm, one }
+}
+
+#[tokio::test]
+async fn the_lights_get_the_tempo_and_the_page_says_so() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed.is_some()).await;
+    assert_eq!(page(&board).tempo, None);
+    *desk.told.lock().unwrap() = [refused("blinderkitten not ready"), taken()].into();
+    let mut now = on(None, "hand", true);
+    now["tempo"] = json!({ "bpm": 120.0, "by": "wall-songs" });
+    *desk.now.lock().unwrap() = now;
+    // A bar takes two seconds.
+    let one = Instant::now() + Duration::from_secs(1);
+    board.lights.go_by(plays(120.0, Some(one)));
+    until("the second try", || desk.tempos().len() == 2).await;
+    let waits = desk.tempos.lock().unwrap().clone();
+    let waits: Vec<_> = waits
+        .iter()
+        .map(|one| one["beat_in_s"].as_f64().unwrap())
+        .collect();
+    assert!(waits[0] <= 1.0 && waits[0] > waits[1], "{waits:?}");
+    let shorter = waits[0] - waits[1];
+    assert!(
+        shorter >= AGAIN.as_secs_f64(),
+        "the bar came nearer: {waits:?}"
+    );
+    until("the page", || {
+        page(&board).tempo.is_some_and(|tempo| tempo.ours)
+    })
+    .await;
+    assert_eq!(page(&board).tempo.map(|tempo| tempo.bpm), Some(120.0));
+    // It was taken. A scene that begins does not give it again.
+    board.lights.begin(begin("gold"));
+    until("the scene", || desk.asked() == ["gold"]).await;
+    sleep(AGAIN * 2).await;
+    assert_eq!(desk.tempos(), [120.0, 120.0]);
+    // A service without it is asked once for every tempo.
+    board.lights.go_by(plays(83.0, None));
+    until("the next one", || desk.tempos().len() == 3).await;
+    sleep(AGAIN * 2).await;
+    assert_eq!(desk.tempos.lock().unwrap()[2..], [json!({ "bpm": 83.0 })]);
+    assert_eq!(page(&board).error, None);
+}
+
+#[tokio::test]
+async fn the_tempo_keeps_to_the_switches_too() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    *desk.told.lock().unwrap() = [refused("off"), taken(), taken()].into();
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed.is_some()).await;
+    board.lights.turn(false);
+    board.lights.go_by(plays(120.0, None));
+    sleep(AGAIN).await;
+    assert_eq!(desk.tempos(), [0.0; 0]);
+    board.lights.turn(true);
+    until("the tempo", || desk.tempos() == [120.0]).await;
+    sleep(AGAIN * 2).await;
+    assert_eq!(
+        desk.tempos(),
+        [120.0],
+        "the people at the lights keep theirs"
+    );
+    let names = ws_wire::wall::Sources::default().names("PC (TXT)".into(), None, None);
+    board.wall.sources(Some(names), Vec::new());
+    board.lights.go_by(plays(83.0, None));
+    sleep(AGAIN).await;
+    assert_eq!(desk.tempos(), [120.0], "the wall has Resolume");
 }
 
 #[tokio::test]

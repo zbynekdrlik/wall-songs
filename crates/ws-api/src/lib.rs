@@ -10,7 +10,7 @@ pub mod prepare;
 mod troubles;
 mod wall;
 
-pub use lights::{Lights, LightsWish, Scene};
+pub use lights::{Lights, LightsTempo, LightsWish, Scene};
 pub use live::{ChosenBy, Line, Live, Place, Source, Tap};
 pub use rig_service::PowerState;
 use serde::{Deserialize, Serialize};

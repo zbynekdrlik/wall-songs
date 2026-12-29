@@ -68,6 +68,16 @@ test("a scene is chosen for a background, and the lights go over to it with the 
     await expect(lights).toContainText("Svieti Jantárová, spustila ju skladba.");
     expect(desk.begun).toEqual([{ id: "scene-06", fade_s: expect.closeTo(1 / 3, 2) }]);
 
+    // They have its tempo as well, and where a bar begins. What somebody taps after that stays.
+    await expect(lights).toContainText("Tempo 120 majú zo skladby.");
+    expect(desk.tempos.length).toBe(1);
+    expect(desk.tempos[0].bpm).toBe(120);
+    expect(desk.tempos[0].beat_in_s).toBeLessThan(2);
+    desk.tap(100);
+    await expect(lights).toContainText("Tempo 100 im dal osvetľovač.");
+    await page.waitForTimeout(1_500);
+    expect(desk.tempos.length).toBe(1);
+
     // Another background of the song has another scene, and comes slowly.
     site.play(1, 62);
     await expect(lights).toContainText("Svieti Modrá, spustila ju skladba.");
