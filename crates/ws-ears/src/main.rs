@@ -206,9 +206,6 @@ impl Ears {
             (None, Some(why)) => (State::Failed(why), None, None),
             (None, None) => (State::Unset, None, None),
         };
-        if own.map(|own| own.connected) != self.own.map(|own| own.connected) {
-            info!(?own, "the band's own track");
-        }
         (self.tape, self.own) = (tape, own);
         if state != self.state {
             info!(?state, "now");

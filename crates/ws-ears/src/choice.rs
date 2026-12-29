@@ -13,6 +13,7 @@ use dlink::Block;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use tracing::info;
 use ws_wire::own::{Own, Playing};
 
 /// A sample of the track is a sound from 60 dB under full scale on.
@@ -49,7 +50,9 @@ impl Talk {
 
     /// Whether anybody sends the track.
     pub fn is_connected(&self, connected: bool) {
-        self.connected.store(connected, Ordering::Relaxed);
+        if self.connected.swap(connected, Ordering::Relaxed) != connected {
+            info!(connected, "the band's own track");
+        }
     }
 
     pub fn told(&self) -> Own {
