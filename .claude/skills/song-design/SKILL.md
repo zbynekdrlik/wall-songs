@@ -45,7 +45,7 @@ The owner and the designer said all of this while they went through the songs of
 - Fast song (from about 110 beats a minute): the texts are quick too (owner, 29.12.2026, song 153). The whole text is there within half a second, before it is sung, because the hall reads ahead: the upper row flies in from the left, the lower one half a beat later from the right; one row by its words. They start inside of the wall, about three letters aside, never outside of it.
 - The word that is sung turns to a soft gold for a moment (`accent` with `each = "sung"`). It does not grow then: words that grow touch the next one, and what jumps does not blink.
 - A short call (the title, up to four words) may go further: each word flies in only as it is sung, and the key word then stands alone in the middle, large and golden. While one word is not there yet, the others still stand in the middle.
-- A key word at the end of a longer text of a fast song may do the same (song 153): the whole text stands there to be read, and when that word is sung the others go, and it leaves its row and stands alone in the middle, large and golden. Its hooks and accents stay inside of the wall at its largest too. One or two such words in a song, not in every text.
+- In a longer text no word leaves its row to stand alone, also not a strong last one: tried in song 153 and refused by the owner. The text stays whole and the word only turns golden.
 - `song.py quick <song.toml> <new.toml> <colour>` writes the rows and the colour of the sung word into a song; texts that go further are written by hand after it.
 - A text that is on for many seconds, above all the last one, is sharp: no strong light around it.
 - Few effects. When in doubt, leave it out.
