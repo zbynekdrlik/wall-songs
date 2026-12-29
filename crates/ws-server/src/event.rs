@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use tokio::time::sleep;
 use tracing::{info, warn};
 use ws_api::{Event, EventSong, EventState, Readiness};
-use ws_rig::ableset::{self, Passage, Told};
+use ws_rig::ableset::{self, Passage, Told, Words};
 use ws_rig::presenter::{Presentation, Reader};
 
 /// How often the slides are looked at: one of them may have been corrected. Each time Presenter
@@ -164,6 +164,8 @@ impl Desk {
             Told::Lost(why) => {
                 (self.told.state, self.told.error) = (EventState::Lost, Some(why));
             }
+            Told::Untrue(why) => self.told.words_error = Some(why.into()),
+            Told::Words(_) => self.told.words_error = None,
             // It is for the drawing.
             Told::Place(_) | Told::Away => {}
         }
@@ -234,15 +236,17 @@ impl Desk {
 }
 
 /// Follows the event and the slides of its songs until it is dropped. `ahead` gets the
-/// presentations to keep ready each time they change, `place` where AbleSet is.
+/// presentations to keep ready each time they change, `place` where AbleSet is, and `sung` the words
+/// that the band's set has.
 pub async fn follow(
     config: &Config,
     board: &Board,
     ahead: impl FnMut(Vec<Arc<Presentation>>),
     place: impl FnMut(Input),
+    sung: impl FnMut(&Words),
 ) -> Infallible {
     if let Some(ableset) = &config.ableset.url {
-        follow_both(ableset, &config.presenter, LOOK, board, ahead, place).await
+        follow_both(ableset, &config.presenter, LOOK, board, ahead, place, sung).await
     } else {
         info!("config.toml has no address of AbleSet, nobody looks at the next event");
         std::future::pending().await
@@ -256,6 +260,7 @@ async fn follow_both(
     board: &Board,
     ahead: impl FnMut(Vec<Arc<Presentation>>),
     mut place: impl FnMut(Input),
+    mut sung: impl FnMut(&Words),
 ) -> Infallible {
     board.event(Desk::asking);
     let (changed, event) = watch::channel(());
@@ -273,6 +278,14 @@ async fn follow_both(
             Told::Away => {
                 board.singing.plays(false);
                 return place(Input::Away);
+            }
+            Told::Words(words) => {
+                sung(words);
+                return board.event(|event| event.setlist(news));
+            }
+            Told::Untrue(why) => {
+                warn!(why, "AbleSet has to be started again for the sung words");
+                return board.event(|event| event.setlist(news));
             }
         }
         board.event(|event| event.setlist(news));

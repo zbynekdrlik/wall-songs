@@ -3,10 +3,15 @@
 //! it works in a process of its own, `wall-songs words`: one question comes in on the standard
 //! input, and what is known goes out line by line, each one a [`News`].
 
+mod clips;
 mod job;
+pub mod kept;
+mod laid;
 mod timed;
 
+pub use clips::{Clips, clips};
 pub use job::Singing;
+pub use laid::over;
 pub use timed::{Place, lines, timed};
 
 use serde::{Deserialize, Serialize};

@@ -96,7 +96,8 @@ impl Page<'_> {
         passages: &'a [Passage],
     ) -> Result<Page<'a>, Refused> {
         let library = bench.open()?.1;
-        let now = parse(&changed(bench, &library, number, draft)?)?;
+        let mut now = parse(&changed(bench, &library, number, draft)?)?;
+        library.time(&mut now);
         let text = match draft.before {
             true => bench.read_of(&library, number, 1)?,
             false => saved(bench, &library, number)?,

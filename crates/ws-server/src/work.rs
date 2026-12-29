@@ -14,6 +14,7 @@ use crate::input::{Arrived, Inlet, Input};
 use crate::notes::{self, Notes, Source};
 use crate::recording::Recording;
 use crate::resume::{self, Before};
+use crate::sung::kept;
 use crate::texts::Texts;
 use crate::{event, lights, link, presenter};
 use std::path::{Path, PathBuf};
@@ -21,6 +22,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime};
 use tokio::task::JoinSet;
 use tracing::error;
+use ws_rig::ableset::Words;
 use ws_sound::Recorded;
 
 /// What is played instead of the band.
@@ -138,6 +140,7 @@ impl Work {
 fn follow(root: &Path, config: &Config, board: &Arc<Board>, inlet: Option<Inlet>) -> JoinSet<()> {
     let mut followers = JoinSet::new();
     let (event, desk, inlet_of_event) = (config.clone(), board.clone(), inlet.clone());
+    let folder = root.to_path_buf();
     followers.spawn(async move {
         let take = |input| {
             if let Some(inlet) = &inlet_of_event {
@@ -146,7 +149,8 @@ fn follow(root: &Path, config: &Config, board: &Arc<Board>, inlet: Option<Inlet>
             }
         };
         let ahead = |texts| take(Input::Ahead(texts));
-        match event::follow(&event, &desk, ahead, take).await {}
+        let sung = |words: &Words| kept::keep(&folder, words);
+        match event::follow(&event, &desk, ahead, take, sung).await {}
     });
     if let Some(inlet) = inlet {
         let (from, board_of_link) = (config.midi.from.clone(), board.clone());

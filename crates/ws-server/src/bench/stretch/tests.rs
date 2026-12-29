@@ -226,6 +226,13 @@ fn the_texts_come_and_go_with_the_course() {
     let still = at(&bench, &other, 2.0);
     assert!(light(&still, [0, 0, still.width, still.height]) < first);
     assert!(!Arc::ptr_eq(&before, &known()));
+    // And until the band's set has other times for its words.
+    assert!(seen(1.9) > 0);
+    let word = |text, beat| format!(r#"{{"text":"{text}","beat":{beat},"to":9.9}}"#);
+    let words = [word("Radujme", 2.25), word("sa", 2.5)].join(",");
+    root.write("sung.json", &format!(r#"{{"900":[{words}]}}"#));
+    assert_eq!(seen(1.9), 0);
+    assert!(seen(2.9) > 0);
     // And until the event has another style.
     let theme = crate::library::SAMPLE_THEME.replace("#fff4dc", "#ff0000");
     root.write("themes/event.toml", &theme);

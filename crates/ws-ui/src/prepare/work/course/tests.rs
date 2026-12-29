@@ -566,3 +566,50 @@ fn a_text_that_was_not_heard_is_marked_until_somebody_moves_it() {
     work.drag(&known, BELOW, 0, 21.0);
     assert_eq!(next(&work, 0.0), None);
 }
+
+#[test]
+fn a_text_whose_time_is_in_the_band_s_set_stays_where_it_is() {
+    let known = known();
+    let mut song = song();
+    song.course = Course {
+        main: vec![(4.0, 1), (5.0, 2), (12.0, 0), (30.0, 2)],
+        second: vec![(20.0, 1)],
+        background: vec![(4.0, 1)],
+    };
+    song.by_set = Some(vec![(Track::Main, 5.0)]);
+    let mut work = Work::new(song.clone());
+    let by_set = |work: &Work, row| {
+        let steps = work.steps(&known, row).into_iter();
+        steps.map(|step| work.is_by_set(&step)).collect::<Vec<_>>()
+    };
+    assert_eq!(by_set(&work, TEXTS), [true, false, false, true, true]);
+    assert_eq!(by_set(&work, BEHIND), [false], "only texts are sung");
+
+    work.drag(&known, TEXTS, 0, 2.0);
+    work.turn_into(&known, TEXTS, 4, Item::End);
+    work.drop_step(&known, TEXTS, 3);
+    // The one before it has no room to make.
+    assert_eq!(work.begin_at(&known, TEXTS, 2, 20.0), 2);
+    assert_eq!(work.begin_at(&known, TEXTS, 1, 20.0), 1);
+    assert!(!work.unsaved());
+
+    // The others move, and what is new belongs to nobody yet.
+    assert_eq!(work.begin_at(&known, TEXTS, 1, 6.0), 1);
+    assert_eq!(work.begin_at(&known, TEXTS, 2, 19.5), 2);
+    work.drag(&known, BEHIND, 0, 0.0);
+    assert_eq!(work.put(&known, TEXTS, 40.0), Some(5));
+    let now = "4 m1, 6 m2, 19.5 end, 20 s1, 30 m2, 40 m5";
+    assert_eq!(row(&work, TEXTS), now);
+    assert_eq!(row(&work, BEHIND), "0 b1");
+    assert_eq!(
+        by_set(&work, TEXTS),
+        [true, false, false, true, true, false]
+    );
+
+    // Without the course the notes lead the song, and nothing goes by the set.
+    work.leave(TEXTS);
+    song.course.main = known.heard.as_ref().unwrap().course.main.clone();
+    assert!(!by_set(&work, TEXTS).contains(&true));
+    song.by_set = None;
+    assert!(!by_set(&Work::new(song), TEXTS).contains(&true));
+}

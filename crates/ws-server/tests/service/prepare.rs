@@ -643,3 +643,26 @@ fn the_pages_for_preparation_are_there() {
         assert!(body.contains("<!doctype html>"), "{path}");
     }
 }
+
+#[test]
+fn the_sung_words_of_a_song_are_given_for_the_set_of_the_band() {
+    let root = root("words");
+    let timed = WORKED.replace("beats = 2\n", "beats = 2\nsung = [0.25, 1]\n");
+    root.write(
+        "songs/902.toml",
+        &format!("{timed}\n[course]\nmain = [[4, 1], [8, 2]]\n"),
+    );
+    let mut service = root.start();
+    service.until(|s| s.songs.ready.len() == 3 && !s.songs.preparing);
+    let words: serde_json::Value = get(&service, "/902/words").read();
+    // Nobody knows when the second text is sung.
+    let expected = serde_json::json!({
+        "lines": [{ "text": "Radujme sa!", "beat": 4.25, "to": 7.0 }],
+        "words": [
+            { "text": "Radujme", "beat": 4.25, "to": 5.0 },
+            { "text": "sa!", "beat": 5.0, "to": 7.0 },
+        ],
+    });
+    assert_eq!(words, expected);
+    assert!(get(&service, "/999/words").is(404));
+}
