@@ -802,7 +802,7 @@ impl Cues {
 
     /// How the band plays now, for whoever goes by it.
     pub fn band(&self, now: Instant, index: &Index) -> Band {
-        let place = self.place_at(now);
+        let place = self.place_at(now).filter(|place| place.bpm > 0.0);
         let Some(Place { song, beat, bpm }) = place else {
             return if self.answers {
                 Band::Stands

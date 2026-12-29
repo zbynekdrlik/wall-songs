@@ -344,8 +344,12 @@ async fn keep_time(client: &Client, board: &Board, news: &Notify) -> Infallible 
         if now != before {
             before = now;
             if let Some(now) = now.filter(|_| board.wall.is_for_us()) {
-                go_by(client, board, &now).await;
-                news.notify_one();
+                tokio::select! {
+                    () = go_by(client, board, &now) => news.notify_one(),
+                    // Something else is played, or somebody has just turned it off.
+                    _ = beat.changed() => beat.mark_changed(),
+                    () = turned_off(&mut wanted) => wanted.mark_changed(),
+                }
             }
         }
         let is_there = tokio::select! {
@@ -358,6 +362,11 @@ async fn keep_time(client: &Client, board: &Board, news: &Notify) -> Infallible 
     }
     // The board is gone, and so is everybody else.
     pending().await
+}
+
+async fn turned_off(wanted: &mut watch::Receiver<Wanted>) {
+    // Without a board there is nobody who could still turn it off.
+    let _ = wanted.wait_for(|wanted| !wanted.on).await;
 }
 
 async fn go_by(client: &Client, board: &Board, beat: &Beat) {

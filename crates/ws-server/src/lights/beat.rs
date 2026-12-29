@@ -12,6 +12,9 @@ const OFF: f64 = 0.25;
 /// Within a song another tempo has to stand for so long: while the band slows down, every moment
 /// has one of its own.
 const SETTLED: Duration = Duration::from_secs(1);
+/// After so long without a song the next one begins, also when it is the same. The band stops for
+/// a moment to go on somewhere else in the song, and that is no beginning.
+const OVER: Duration = Duration::from_secs(2);
 /// Beats in a bar.
 const BAR: f64 = 4.0;
 
@@ -35,7 +38,7 @@ impl Beat {
 
     /// Whether lights that go by this are still right, when `now` is how the band plays.
     fn holds(&self, now: &Beat) -> bool {
-        let beats = since(self.one, now.one) * now.bpm / 60.0;
+        let beats = since(self.one, now.one) * self.bpm / 60.0;
         let beside = (beats - beats.round()).abs();
         self.song == now.song && (self.bpm - now.bpm).abs() <= OTHER && beside <= OFF
     }
@@ -104,6 +107,10 @@ impl Follower {
         };
         self.stands = None;
         match &self.told {
+            Told::Unheard => {
+                self.told = Told::Beat(now);
+                return None;
+            }
             Told::Beat(told) if told.holds(&now) => {
                 self.other = None;
                 return None;
@@ -115,7 +122,7 @@ impl Follower {
                     return None;
                 }
             }
-            Told::Unheard | Told::Nothing | Told::Beat(_) => {}
+            Told::Nothing | Told::Beat(_) => {}
         }
         (self.told, self.other) = (Told::Beat(now), None);
         Some(Some(now))
@@ -123,11 +130,15 @@ impl Follower {
 
     fn stand(&mut self, at: Instant) -> Option<Option<Beat>> {
         self.other = None;
-        self.stands.get_or_insert(at);
+        let since = *self.stands.get_or_insert(at);
         match self.told {
             Told::Unheard => {
                 self.told = Told::Nothing;
                 None
+            }
+            Told::Beat(_) if at.saturating_duration_since(since) >= OVER => {
+                self.told = Told::Nothing;
+                Some(None)
             }
             Told::Nothing | Told::Beat(_) => None,
         }
