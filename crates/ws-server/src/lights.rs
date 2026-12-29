@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{Notify, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use ws_api::{LightsWish, Scene};
 use ws_rig::lights::{Answer, By, Lights as Client, Now};
 use ws_wire::file::replace;
@@ -164,14 +164,20 @@ impl Lights {
         self.wanted.send_modify(|wanted| wanted.begin = begin);
     }
 
-    /// The lights are to go by this, also said by the engine.
-    pub fn go_by(&self, beat: Beat) {
-        self.beat.send_replace(Some(beat));
+    /// The lights are to go by this, or by nothing any more: also said by the engine.
+    pub fn go_by(&self, beat: Option<Beat>) {
+        self.beat.send_replace(beat);
     }
 
     /// Whether the songs change the lights.
     pub fn is_on(&self) -> bool {
         self.wanted.borrow().on
+    }
+
+    /// Their program is closed, so nothing of them can change.
+    fn are_closed(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.closed
     }
 
     fn turn(&self, on: bool) {
@@ -209,7 +215,7 @@ impl Lights {
     /// Nobody follows the lights any more.
     pub fn clear(&self) {
         self.begin(None);
-        self.beat.send_replace(None);
+        self.go_by(None);
         self.change(|state| *state = State::default());
     }
 
@@ -291,7 +297,7 @@ async fn start(client: &Client, board: &Board, news: &Notify) -> Infallible {
             continue;
         }
         tokio::select! {
-            () = go_over(client, &begin) => news.notify_one(),
+            () = go_over(client, board, &begin) => news.notify_one(),
             // It may be over, or something else has to begin. Is it still the same, it is tried on.
             _ = wanted.changed() => {
                 wanted.mark_changed();
@@ -303,7 +309,7 @@ async fn start(client: &Client, board: &Board, news: &Notify) -> Infallible {
     pending().await
 }
 
-async fn go_over(client: &Client, begin: &Begin) {
+async fn go_over(client: &Client, board: &Board, begin: &Begin) {
     let Begin { scene, fade, at } = begin;
     let answer = || async { client.start(scene, *fade).await.map(Some) };
     match insist(answer).await {
@@ -314,6 +320,9 @@ async fn go_over(client: &Client, begin: &Begin) {
         Said::Off => info!(scene, "the people at the lights keep them"),
         Said::Unknown => warn!(scene, "the lights do not take scenes"),
         Said::Never(why) => warn!(scene, why, "the lights stay as they are"),
+        Said::TooLate(why) if board.lights.are_closed() => {
+            debug!(scene, why, "the program of the lights is closed");
+        }
         Said::TooLate(why) => {
             warn!(
                 scene,
@@ -324,18 +333,18 @@ async fn go_over(client: &Client, begin: &Begin) {
 }
 
 /// Gives the lights the tempo that the engine says last. When somebody lets the songs change them
-/// again, they get it then.
+/// again in the middle of a song, they get it then.
 async fn keep_time(client: &Client, board: &Board, news: &Notify) -> Infallible {
     let mut beat = board.lights.beat.subscribe();
     let mut wanted = board.lights.wanted.subscribe();
     let mut before = None;
     loop {
-        let now = *beat.borrow_and_update();
-        let now = now.filter(|_| wanted.borrow_and_update().on);
+        let on = wanted.borrow_and_update().on;
+        let now = beat.borrow_and_update().filter(|_| on);
         if now != before {
             before = now;
-            if let Some(beat) = now.filter(|_| board.wall.is_for_us()) {
-                go_by(client, &beat).await;
+            if let Some(now) = now.filter(|_| board.wall.is_for_us()) {
+                go_by(client, board, &now).await;
                 news.notify_one();
             }
         }
@@ -351,13 +360,16 @@ async fn keep_time(client: &Client, board: &Board, news: &Notify) -> Infallible 
     pending().await
 }
 
-async fn go_by(client: &Client, beat: &Beat) {
+async fn go_by(client: &Client, board: &Board, beat: &Beat) {
     let Beat { song, bpm, .. } = *beat;
     let answer = || client.tempo(bpm, beat.next_one(Instant::now()));
     match insist(answer).await {
         Said::Taken => info!(song, bpm, "the lights have the tempo"),
         Said::Off => info!(song, "the people at the lights keep their tempo"),
         Said::Unknown => info!(song, "the lights do not take a tempo yet"),
+        Said::TooLate(why) if board.lights.are_closed() => {
+            debug!(song, why, "the program of the lights is closed");
+        }
         Said::Never(why) | Said::TooLate(why) => {
             warn!(song, bpm, why, "the lights do not have the tempo");
         }

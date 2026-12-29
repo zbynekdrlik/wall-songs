@@ -1,6 +1,6 @@
 //! The lights take the tempo of a song at its beginning, so that nobody has to tap it there
-//! (zbynekdrlik/wall-songs#103). What somebody taps at the lights after it stays: they are told
-//! again only when what they were told is not true any more.
+//! (zbynekdrlik/wall-songs#103). What somebody taps at the lights after it stays: within a song
+//! they are told again only when what they were told is not true any more.
 
 use std::time::{Duration, Instant};
 use ws_model::Step;
@@ -11,41 +11,44 @@ const OTHER: f64 = 0.5;
 const OFF: f64 = 0.25;
 /// Within a song another tempo has to stand for so long: while the band slows down, every moment
 /// has one of its own.
-const STANDS: Duration = Duration::from_secs(1);
+const SETTLED: Duration = Duration::from_secs(1);
 /// Beats in a bar.
 const BAR: f64 = 4.0;
 
-/// How the band plays.
+/// How the band plays a song.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Beat {
-    /// The number of the song, when anybody named one.
-    pub song: Option<u16>,
+    /// Its number.
+    pub song: u16,
     /// Beats a minute.
     pub bpm: f64,
-    /// A moment in which a bar begins. `None` when only the tempo is known.
-    pub one: Option<Instant>,
+    /// A moment in which a bar begins.
+    pub one: Instant,
 }
 
 impl Beat {
     /// How long after `now` the next bar begins, or this one in that moment.
-    pub fn next_one(&self, now: Instant) -> Option<Duration> {
+    pub fn next_one(&self, now: Instant) -> Duration {
         let bar = BAR * 60.0 / self.bpm;
-        let seconds = -since(self.one?, now);
-        Some(Duration::from_secs_f64(seconds.rem_euclid(bar)))
+        Duration::from_secs_f64((-since(self.one, now)).rem_euclid(bar))
     }
 
-    /// Whether this still says how the band plays, when `now` is what it does.
+    /// Whether lights that go by this are still right, when `now` is how the band plays.
     fn holds(&self, now: &Beat) -> bool {
-        let beside = match (self.one, now.one) {
-            (Some(told), Some(one)) => {
-                let beats = since(told, one) * now.bpm / 60.0;
-                (beats - beats.round()).abs() > OFF
-            }
-            (None, Some(_)) => true,
-            (_, None) => false,
-        };
-        self.song == now.song && (self.bpm - now.bpm).abs() <= OTHER && !beside
+        let beats = since(self.one, now.one) * now.bpm / 60.0;
+        let beside = (beats - beats.round()).abs();
+        self.song == now.song && (self.bpm - now.bpm).abs() <= OTHER && beside <= OFF
     }
+}
+
+/// What AbleSet knows of the band.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Band {
+    Plays(Beat),
+    /// No song is played.
+    Stands,
+    /// AbleSet does not answer, so the band can be playing on.
+    Unknown,
 }
 
 /// Seconds from one moment to another, which can be the earlier one.
@@ -65,31 +68,69 @@ pub fn to_one(backgrounds: &[Step], beat: f64) -> f64 {
     (from - beat).rem_euclid(every)
 }
 
+/// What the lights have to go by.
+#[derive(Debug, Default)]
+enum Told {
+    /// This program has just started. What plays now began before, and the lights have its tempo
+    /// or somebody has tapped another one since.
+    #[default]
+    Unheard,
+    /// Nothing: the next song begins.
+    Nothing,
+    Beat(Beat),
+}
+
 /// Finds the moments in which the lights have to be told.
 #[derive(Debug, Default)]
 pub struct Follower {
-    told: Option<Beat>,
+    told: Told,
     /// It is played like this, but not for long yet.
     other: Option<(Beat, Instant)>,
+    /// Since when no song is played.
+    stands: Option<Instant>,
 }
 
 impl Follower {
-    /// `now` is how the band plays at this picture, `None` while nobody knows of any.
-    pub fn step(&mut self, now: Option<Beat>, at: Instant) -> Option<Beat> {
-        let new = now.filter(|now| !self.told.is_some_and(|told| told.holds(now)));
-        let Some(new) = new else {
-            self.other = None;
-            return None;
-        };
-        if self.told.is_some_and(|told| told.song == new.song) {
-            let same = self.other.filter(|(other, _)| other.holds(&new));
-            let (_, from) = *self.other.insert(same.unwrap_or((new, at)));
-            if at.saturating_duration_since(from) < STANDS {
+    /// `Some` when the lights are to go by something else than at the picture before: by this
+    /// beat, or by nothing any more.
+    pub fn step(&mut self, band: Band, at: Instant) -> Option<Option<Beat>> {
+        let now = match band {
+            Band::Unknown => {
+                self.other = None;
                 return None;
             }
+            Band::Stands => return self.stand(at),
+            Band::Plays(now) => now,
+        };
+        self.stands = None;
+        match &self.told {
+            Told::Beat(told) if told.holds(&now) => {
+                self.other = None;
+                return None;
+            }
+            Told::Beat(told) if told.song == now.song => {
+                let same = self.other.filter(|(other, _)| other.holds(&now));
+                let (_, from) = *self.other.insert(same.unwrap_or((now, at)));
+                if at.saturating_duration_since(from) < SETTLED {
+                    return None;
+                }
+            }
+            Told::Unheard | Told::Nothing | Told::Beat(_) => {}
         }
-        (self.told, self.other) = (Some(new), None);
-        self.told
+        (self.told, self.other) = (Told::Beat(now), None);
+        Some(Some(now))
+    }
+
+    fn stand(&mut self, at: Instant) -> Option<Option<Beat>> {
+        self.other = None;
+        self.stands.get_or_insert(at);
+        match self.told {
+            Told::Unheard => {
+                self.told = Told::Nothing;
+                None
+            }
+            Told::Nothing | Told::Beat(_) => None,
+        }
     }
 }
 
@@ -97,40 +138,79 @@ impl Follower {
 mod tests {
     use super::*;
 
-    /// The band plays this song from `zero` on, a bar begins there.
-    fn beat(song: u16, bpm: f64, zero: Instant) -> Option<Beat> {
-        Some(Beat {
-            song: Some(song),
-            bpm,
-            one: Some(zero),
-        })
+    /// The band plays this song, and a bar begins at `one`.
+    fn beat(song: u16, bpm: f64, one: Instant) -> Beat {
+        Beat { song, bpm, one }
     }
 
     fn after(from: Instant, seconds: f64) -> Instant {
         from + Duration::from_secs_f64(seconds)
     }
 
+    /// Nothing has been played yet at `zero`.
+    fn follower(zero: Instant) -> Follower {
+        let mut follower = Follower::default();
+        assert_eq!(follower.step(Band::Stands, zero), None);
+        follower
+    }
+
     #[test]
     fn a_song_is_told_once_and_the_next_one_at_once() {
-        let mut follower = Follower::default();
         let zero = Instant::now();
+        let mut follower = follower(zero);
+        let mut plays = |beat, seconds| follower.step(Band::Plays(beat), after(zero, seconds));
         let first = beat(900, 120.0, zero);
-        assert_eq!(follower.step(None, zero), None);
-        assert_eq!(follower.step(first, zero), first);
+        assert_eq!(plays(first, 0.0), Some(Some(first)));
         // The same beat, said of a later bar and a little beside.
-        let later = beat(900, 120.4, after(zero, 8.05));
-        assert_eq!(follower.step(later, after(zero, 8.0)), None);
-        assert_eq!(follower.step(None, after(zero, 9.0)), None, "a stop");
-        assert_eq!(follower.step(later, after(zero, 20.0)), None);
+        assert_eq!(plays(beat(900, 120.4, after(zero, 8.05)), 8.0), None);
         let next = beat(901, 120.0, zero);
-        assert_eq!(follower.step(next, after(zero, 21.0)), next);
+        assert_eq!(plays(next, 21.0), Some(Some(next)), "without a stop");
+        assert_eq!(plays(next, 22.0), None);
+    }
+
+    #[test]
+    fn the_same_song_after_a_stop_begins_again() {
+        let zero = Instant::now();
+        let at = |seconds| after(zero, seconds);
+        let mut follower = follower(zero);
+        let song = beat(900, 120.0, zero);
+        let plays = Band::Plays(song);
+        assert_eq!(follower.step(plays, zero), Some(Some(song)));
+        // The band goes on after a moment, and AbleSet does not answer for a while.
+        assert_eq!(follower.step(Band::Stands, at(10.0)), None);
+        assert_eq!(follower.step(Band::Stands, at(11.9)), None);
+        assert_eq!(follower.step(plays, at(12.0)), None);
+        assert_eq!(follower.step(Band::Unknown, at(20.0)), None);
+        assert_eq!(follower.step(Band::Unknown, at(60.0)), None);
+        assert_eq!(follower.step(plays, at(61.0)), None);
+        // It is over, also when AbleSet did not answer in between, and nobody goes by it now.
+        assert_eq!(follower.step(Band::Stands, at(70.0)), None);
+        assert_eq!(follower.step(Band::Unknown, at(71.0)), None);
+        assert_eq!(follower.step(Band::Stands, at(72.0)), Some(None));
+        assert_eq!(follower.step(Band::Stands, at(73.0)), None);
+        assert_eq!(follower.step(plays, at(80.0)), Some(Some(song)), "at once");
+    }
+
+    #[test]
+    fn what_played_before_a_start_is_left_to_the_lights() {
+        let zero = Instant::now();
+        let mut follower = Follower::default();
+        assert_eq!(follower.step(Band::Unknown, zero), None);
+        let song = beat(900, 120.0, zero);
+        for seconds in [0.3, 1.3, 9.0] {
+            let step = follower.step(Band::Plays(song), after(zero, seconds));
+            assert_eq!(step, None, "{seconds}");
+        }
+        let next = beat(901, 90.0, zero);
+        let step = follower.step(Band::Plays(next), after(zero, 10.0));
+        assert_eq!(step, Some(Some(next)));
     }
 
     #[test]
     fn a_little_beside_is_still_the_same() {
         let zero = Instant::now();
-        let told = beat(900, 120.0, zero).unwrap();
-        let holds = |bpm, seconds| told.holds(&beat(900, bpm, after(zero, seconds)).unwrap());
+        let told = beat(900, 120.0, zero);
+        let holds = |bpm, seconds| told.holds(&beat(900, bpm, after(zero, seconds)));
         // A quarter of a beat takes an eighth of a second.
         assert!(holds(120.5, 0.0) && holds(119.5, 0.0) && holds(120.0, 0.125));
         assert!(!holds(120.6, 0.0) && !holds(119.4, 0.0) && !holds(120.0, 0.13));
@@ -138,40 +218,38 @@ mod tests {
     }
 
     #[test]
-    fn in_a_song_another_tempo_or_beat_has_to_stand() {
-        let mut follower = Follower::default();
+    fn the_lights_run_at_the_tempo_that_they_were_told() {
         let zero = Instant::now();
-        let at = |seconds| after(zero, seconds);
-        assert!(follower.step(beat(900, 83.0, zero), zero).is_some());
-        // The band slows down.
-        for (seconds, bpm) in [(10.0, 82.0), (10.6, 80.0), (11.2, 76.0), (11.8, 72.0)] {
-            let slower = beat(900, bpm, zero);
-            assert_eq!(follower.step(slower, at(seconds)), None, "{bpm}");
-        }
-        let slow = beat(900, 72.0, zero);
-        assert_eq!(follower.step(slow, at(12.7)), None);
-        assert_eq!(follower.step(slow, at(12.8)), slow);
-        // It begins again, a third of a beat beside.
-        let again = beat(900, 72.0, at(20.0 / 72.0));
-        assert_eq!(follower.step(again, at(14.0)), None);
-        assert_eq!(follower.step(slow, at(14.5)), None, "only for a moment");
-        assert_eq!(follower.step(again, at(15.0)), None);
-        assert_eq!(follower.step(again, at(16.0)), again);
+        let told = beat(900, 72.3, zero);
+        // The bars of the band, from the same moment on.
+        let bar = |count: f64| after(zero, count * 4.0 * 60.0 / 72.0);
+        assert!(told.holds(&beat(900, 72.0, bar(10.0))));
+        assert!(
+            !told.holds(&beat(900, 72.0, bar(20.0))),
+            "a third of a beat"
+        );
     }
 
     #[test]
-    fn a_tempo_without_the_beat_is_told_and_then_the_beat() {
-        let mut follower = Follower::default();
+    fn in_a_song_another_tempo_or_beat_has_to_stand() {
         let zero = Instant::now();
-        let tapped = Some(Beat {
-            one: None,
-            ..beat(900, 120.2, zero).unwrap()
-        });
-        assert_eq!(follower.step(tapped, zero), tapped);
-        let known = beat(900, 120.0, zero);
-        assert_eq!(follower.step(known, zero), None);
-        assert_eq!(follower.step(known, after(zero, 1.0)), known);
-        assert_eq!(follower.step(tapped, after(zero, 2.0)), None);
+        let at = |seconds| after(zero, seconds);
+        let mut follower = follower(zero);
+        let mut plays = |beat, seconds| follower.step(Band::Plays(beat), at(seconds));
+        assert!(plays(beat(900, 83.0, zero), 0.0).is_some());
+        // The band slows down.
+        for (seconds, bpm) in [(10.0, 82.0), (10.6, 80.0), (11.2, 76.0), (11.8, 72.0)] {
+            assert_eq!(plays(beat(900, bpm, zero), seconds), None, "{bpm}");
+        }
+        let slow = beat(900, 72.0, zero);
+        assert_eq!(plays(slow, 12.7), None);
+        assert_eq!(plays(slow, 12.8), Some(Some(slow)));
+        // It jumps a third of a beat beside.
+        let beside = beat(900, 72.0, at(20.0 / 72.0));
+        assert_eq!(plays(beside, 14.0), None);
+        assert_eq!(plays(slow, 14.5), None, "only for a moment");
+        assert_eq!(plays(beside, 15.0), None);
+        assert_eq!(plays(beside, 16.0), Some(Some(beside)));
     }
 
     #[test]
@@ -200,12 +278,10 @@ mod tests {
     fn the_next_bar_is_counted_from_any_moment() {
         let zero = Instant::now();
         // A bar takes two seconds.
-        let beat = beat(900, 120.0, after(zero, 10.0)).unwrap();
-        let next = |seconds| beat.next_one(after(zero, seconds)).unwrap().as_secs_f64();
+        let beat = beat(900, 120.0, after(zero, 10.0));
+        let next = |seconds| beat.next_one(after(zero, seconds)).as_secs_f64();
         for (seconds, wait) in [(9.5, 0.5), (0.5, 1.5), (10.5, 1.5), (31.0, 1.0)] {
             assert!((next(seconds) - wait).abs() < 1e-6, "{seconds}");
         }
-        let unknown = Beat { one: None, ..beat };
-        assert_eq!(unknown.next_one(zero), None);
     }
 }

@@ -413,9 +413,9 @@ async fn while_the_wall_has_resolume_the_lights_stay() {
     assert_eq!(desk.asked(), [""; 0]);
 }
 
-fn plays(bpm: f64, one: Option<Instant>) -> Beat {
-    let song = Some(900);
-    Beat { song, bpm, one }
+fn plays(bpm: f64, one: Instant) -> Option<Beat> {
+    let song = 900;
+    Some(Beat { song, bpm, one })
 }
 
 #[tokio::test]
@@ -430,7 +430,7 @@ async fn the_lights_get_the_tempo_and_the_page_says_so() {
     *desk.now.lock().unwrap() = now;
     // A bar takes two seconds.
     let one = Instant::now() + Duration::from_secs(1);
-    board.lights.go_by(plays(120.0, Some(one)));
+    board.lights.go_by(plays(120.0, one));
     until("the second try", || desk.tempos().len() == 2).await;
     let waits = desk.tempos.lock().unwrap().clone();
     let waits: Vec<_> = waits
@@ -454,10 +454,10 @@ async fn the_lights_get_the_tempo_and_the_page_says_so() {
     sleep(AGAIN * 2).await;
     assert_eq!(desk.tempos(), [120.0, 120.0]);
     // A service without it is asked once for every tempo.
-    board.lights.go_by(plays(83.0, None));
+    board.lights.go_by(plays(83.0, one));
     until("the next one", || desk.tempos().len() == 3).await;
     sleep(AGAIN * 2).await;
-    assert_eq!(desk.tempos.lock().unwrap()[2..], [json!({ "bpm": 83.0 })]);
+    assert_eq!(desk.tempos(), [120.0, 120.0, 83.0]);
     assert_eq!(page(&board).error, None);
 }
 
@@ -467,23 +467,58 @@ async fn the_tempo_keeps_to_the_switches_too() {
     *desk.told.lock().unwrap() = [refused("off"), taken(), taken()].into();
     let board = followed(url);
     until("the lights answer", || page(&board).allowed.is_some()).await;
+    let now = Instant::now();
     board.lights.turn(false);
-    board.lights.go_by(plays(120.0, None));
+    board.lights.go_by(plays(120.0, now));
     sleep(AGAIN).await;
     assert_eq!(desk.tempos(), [0.0; 0]);
     board.lights.turn(true);
     until("the tempo", || desk.tempos() == [120.0]).await;
     sleep(AGAIN * 2).await;
-    assert_eq!(
-        desk.tempos(),
-        [120.0],
-        "the people at the lights keep theirs"
-    );
+    let only = "the people at the lights keep theirs";
+    assert_eq!(desk.tempos(), [120.0], "{only}");
+    // The song is over: whoever turns it on now gives nothing.
+    board.lights.go_by(None);
+    board.lights.turn(false);
+    sleep(AGAIN).await;
+    board.lights.turn(true);
+    sleep(AGAIN).await;
+    assert_eq!(desk.tempos(), [120.0], "nothing is played");
     let names = ws_wire::wall::Sources::default().names("PC (TXT)".into(), None, None);
     board.wall.sources(Some(names), Vec::new());
-    board.lights.go_by(plays(83.0, None));
+    board.lights.go_by(plays(83.0, now));
     sleep(AGAIN).await;
     assert_eq!(desk.tempos(), [120.0], "the wall has Resolume");
+}
+
+#[tokio::test]
+async fn a_tempo_that_nobody_wants_any_more_is_not_tried_again() {
+    let (desk, url) = Desk::open(&[taken()]).await;
+    let not_ready = || refused("blinderkitten not ready");
+    let answers = |answers: &[Value]| {
+        *desk.told.lock().unwrap() = answers.iter().cloned().collect();
+        desk.tempos.lock().unwrap().clear();
+    };
+    let board = followed(url);
+    until("the lights answer", || page(&board).allowed.is_some()).await;
+    let now = Instant::now();
+    // Another song.
+    answers(&[not_ready(), taken()]);
+    board.lights.go_by(plays(120.0, now));
+    until("the first try", || desk.tempos().len() == 1).await;
+    board.lights.go_by(plays(83.0, now));
+    until("the newer one", || desk.tempos().len() == 2).await;
+    sleep(AGAIN * 2).await;
+    assert_eq!(desk.tempos(), [120.0, 83.0]);
+    // Turned off, and on again in the same song.
+    answers(&[not_ready(), taken()]);
+    board.lights.go_by(plays(90.0, now));
+    until("the first try", || desk.tempos().len() == 1).await;
+    board.lights.turn(false);
+    sleep(AGAIN * 2).await;
+    assert_eq!(desk.tempos(), [90.0]);
+    board.lights.turn(true);
+    until("the tempo", || desk.tempos() == [90.0, 90.0]).await;
 }
 
 #[tokio::test]

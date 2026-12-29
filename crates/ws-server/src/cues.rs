@@ -10,7 +10,7 @@ mod course;
 use crate::behind::Behind;
 use crate::input::{Arrived, Input, Tap};
 use crate::library::Index;
-use crate::lights::beat::{Beat, to_one};
+use crate::lights::beat::{Band, Beat, to_one};
 use crate::tempo::{Taps, Tempo};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -258,6 +258,8 @@ pub struct Cues {
     calm: bool,
     /// AbleSet played when it was heard of last.
     plays: bool,
+    /// AbleSet says where it is, or that it plays no song.
+    answers: bool,
     /// Since when the song of that background is over: AbleSet stopped then. `None` while it plays.
     stands: Option<Instant>,
     /// It is not over, because somebody goes on by hand.
@@ -320,11 +322,14 @@ impl Cues {
                         // A song without a background can stop after it.
                         self.stands = self.stands.or(self.plays.then_some(at));
                     }
-                    self.plays = place.is_some();
+                    (self.plays, self.answers) = (place.is_some(), true);
                     self.move_to(place, at);
                 }
                 // The band can be playing on: only a stop lets the background be calm.
-                Input::Away => self.move_to(None, at),
+                Input::Away => {
+                    self.answers = false;
+                    self.move_to(None, at);
+                }
                 Input::Live(_) | Input::Ahead(_) => {}
             }
         }
@@ -795,22 +800,21 @@ impl Cues {
         self.tempo.filter(|_| self.in_tempo || self.song.is_none())
     }
 
-    /// How the band plays now, for whoever goes by it: from AbleSet, and while that says nothing
-    /// from the taps of Ableton with their `tapped` tempo. After a stop that is still the same.
-    pub fn beat(&self, now: Instant, index: &Index, tapped: Option<f64>) -> Option<Beat> {
-        let Some(place) = self.place_at(now) else {
-            let song = self.deck.and_then(|deck| index.song_in(deck));
-            let one = None;
-            return tapped.map(|bpm| Beat { song, bpm, one });
+    /// How the band plays now, for whoever goes by it.
+    pub fn band(&self, now: Instant, index: &Index) -> Band {
+        let place = self.place_at(now);
+        let Some(Place { song, beat, bpm }) = place else {
+            return if self.answers {
+                Band::Stands
+            } else {
+                Band::Unknown
+            };
         };
-        let song = index.songs.get(&place.song);
-        let backgrounds = song.map_or(&[][..], |song| &song.course.background);
-        let wait = to_one(backgrounds, place.beat) * 60.0 / place.bpm;
-        Some(Beat {
-            song: Some(place.song),
-            bpm: place.bpm,
-            one: Some(now + Duration::from_secs_f64(wait)),
-        })
+        let file = index.songs.get(&song);
+        let backgrounds = file.map_or(&[][..], |file| &file.course.background);
+        let wait = to_one(backgrounds, beat) * 60.0 / bpm;
+        let one = now + Duration::from_secs_f64(wait);
+        Band::Plays(Beat { song, bpm, one })
     }
 
     /// Seconds of `song` as it is written: the band may play it faster or slower than its file
@@ -1754,40 +1758,44 @@ mod tests {
     }
 
     #[test]
-    fn the_beat_is_that_of_ableset_or_else_of_the_taps() {
+    fn the_band_plays_what_ableset_says_and_nothing_else() {
         let mut index = index();
-        let beat = |run: &mut Run, at, tapped| {
+        let band = |run: &mut Run, at, index: &Index| {
             run.advance(at);
-            let now = run.start + MS(at);
-            let beat = run.cues.beat(now, &index, tapped)?;
-            let wait = beat.one.map(|one| (one - now).as_millis());
-            Some((beat.song, beat.bpm, wait))
+            run.cues.band(run.start + MS(at), index)
         };
         let mut run = Run::new(&[]);
-        assert_eq!(beat(&mut run, 50, None), None);
-        let tapped = beat(&mut run, 60, Some(119.0));
-        assert_eq!(tapped, Some((Some(900), 119.0, None)));
-        run.place(100, 900, 0.5);
-        let place = beat(&mut run, 350, Some(119.0));
-        assert_eq!(place, Some((Some(900), 120.0, Some(0))), "the next beat");
+        let zero = run.start;
+        let plays = |song, at| {
+            let (bpm, one) = (120.0, zero + MS(at));
+            Band::Plays(Beat { song, bpm, one })
+        };
+        // The taps of Ableton alone say nothing: they are old after a while.
+        run.count_in(0, 700, 8);
+        assert_eq!(band(&mut run, 5_000, &index), Band::Unknown);
+        assert!(run.cues.tempo().is_some());
+        run.place(5_100, 900, 0.5);
+        assert_eq!(band(&mut run, 5_350, &index), plays(900, 5_350));
         // A song that wall-songs has nothing of, and no note of it.
-        run.place(400, 77, 0.5);
-        let other = beat(&mut run, 550, None);
-        assert_eq!(other, Some((Some(77), 120.0, Some(100))));
-        run.push_input(600, Input::Place(None));
-        assert_eq!(beat(&mut run, 600, None), None);
-        // Its backgrounds say where the bars begin.
+        run.place(5_400, 77, 0.5);
+        assert_eq!(band(&mut run, 5_550, &index), plays(77, 5_650));
+        run.push_input(5_600, Input::Place(None));
+        assert_eq!(band(&mut run, 5_600, &index), Band::Stands);
+        run.push_input(5_700, Input::Away);
+        assert_eq!(band(&mut run, 5_700, &index), Band::Unknown);
+        // Somebody wrote it by hand.
+        let (song, beat, bpm) = (900, 0.0, 0.0);
+        run.push_input(5_800, Input::Place(Some(Place { song, beat, bpm })));
+        assert_eq!(band(&mut run, 5_800, &index), Band::Stands);
+        // The backgrounds of a song say where the bars begin.
         let song = index.songs.get_mut(&900).unwrap();
         let background = vec![(0.0, 2).into(), (17.0, 4).into()];
         song.course = Arc::new(Course {
             background,
             ..Course::default()
         });
-        run.place(700, 900, 0.0);
-        run.advance(700);
-        let now = run.start + MS(700);
-        let one = run.cues.beat(now, &index, None).unwrap().one;
-        assert_eq!(one, Some(now + MS(500)));
+        run.place(6_000, 900, 0.0);
+        assert_eq!(band(&mut run, 6_000, &index), plays(900, 6_500));
     }
 
     #[test]
