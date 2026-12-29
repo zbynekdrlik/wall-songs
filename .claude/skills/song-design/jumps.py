@@ -1,7 +1,7 @@
 """When a word of a phrase is largest."""
 
 # A word that grows less than this stays where the whole text has its room.
-LARGER = 1.2
+LARGER = 1.12
 
 
 def lanes(song, one):
