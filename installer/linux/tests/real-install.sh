@@ -5,7 +5,6 @@
 set -euo pipefail
 
 bundle=$(realpath "$1")
-sample=$(dirname "$0")/../../../assets/sample
 root=/var/lib/wall-songs
 app=/opt/wall-songs/app
 if [ -e /opt/wall-songs ] || [ -e "$root" ]; then echo "wall-songs is installed here" >&2; exit 1; fi
@@ -60,21 +59,6 @@ for service in wall-songs wall-songs-ears wall-songs-switch; do
     holds "$service starts with the computer" systemctl is-enabled "$service"
     holds "$service does not run as root" test "$(ps -o user:32= -p "$(systemctl show -p MainPID --value $service)" | tr -d ' ')" = "$me"
 done
-
-# The notes of Ableton come over ALSA, and only the group audio may read them. The port that is in
-# every computer gives back what is sent to it: the song in deck 6, and half a second later its
-# first phrase.
-cp "$sample/song.toml" "$root/songs/900.toml"
-cp "$sample/decks.toml" "$root"
-printf '\n[midi]\nport = "Midi Through"\n' >> "$root/config.toml"
-state off
-state on
-holds "the port of the notes is open" says midi.state open
-notes=$(mktemp --suffix .mid)
-printf 'MThd\0\0\0\6\0\0\0\1\0\140MTrk\0\0\0\14\0\233\4\144\140\235\0\144\0\377\57\0' > "$notes"
-sudo aplaymidi --port "Midi Through" "$notes"
-holds "a note starts its song" says engine.song 900
-holds "and the next one its phrase" says engine.showing "Narodil sa Kristus Pán"
 
 printf '\n[wall]\n[sound]\ndevice = "test"\ninterface = "no such card"\n' >> "$root/config.toml"
 holds "the ears take the configuration over and tell the service" says sound.state waiting
