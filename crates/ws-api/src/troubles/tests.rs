@@ -1,8 +1,8 @@
 use super::*;
 use crate::SoundState;
 use crate::{
-    Backgrounds, Engine, Event, Lights, Link, Midi, Output, PowerState, Presenter, Recording, Show,
-    Sound, Wall,
+    Backgrounds, Engine, Event, EventState, Lights, Link, Midi, Output, PowerState, Presenter,
+    Recording, Show, Sound, Wall,
 };
 
 /// Everything as it should be.
@@ -270,6 +270,30 @@ fn a_song_of_the_event_without_a_text_is_told() {
     });
     let both = "Skladba akcie nie je pripravená: 054 Koleda, 007 Koleda";
     assert_eq!(two, one(Health::Warn, both));
+}
+
+#[test]
+fn an_event_that_nobody_knows_is_told() {
+    let told = |state, link: LinkState| {
+        after(|s| {
+            (s.event.state, s.event.error) = (state, Some("no songs".into()));
+            s.midi.link.as_mut().unwrap().state = link;
+        })
+    };
+    let why = "AbleSet nedáva skladby akcie: no songs";
+    assert_eq!(
+        told(EventState::Lost, LinkState::Up),
+        one(Health::Warn, why)
+    );
+    for state in [EventState::Off, EventState::Asking, EventState::Known] {
+        assert_eq!(told(state, LinkState::Up), [], "{state:?}");
+    }
+    // Then AbleSet is away with it, and that is told already.
+    let down = "Počítač s Abletonom nie je pripojený: noty z ableton:37000 neprídu";
+    assert_eq!(
+        told(EventState::Lost, LinkState::Down),
+        one(Health::Bad, down)
+    );
 }
 
 #[test]

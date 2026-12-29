@@ -576,6 +576,8 @@ mod tests {
         let songs = [("900 a", ON), ("901 b", OFF)];
         let error = event(&songs).unwrap_err();
         assert!(error.contains("MODE GO LIVE 1 !!!"), "{error}");
+        // So it was after a start of AbleSet, although the set had its songs (29.12.2026).
+        assert_eq!(event(&[]).unwrap_err(), "the setlist has no songs");
         // An end before the beginning belongs to something else, and both count also when they
         // are switched off themselves.
         let open = [
