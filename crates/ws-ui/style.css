@@ -18,6 +18,9 @@ body {
   color: var(--text);
   font: 16px/1.45 system-ui, sans-serif;
 }
+/* Before the page itself is there: `index.html` has them. */
+#loading, #failed { margin: 30vh 0 0; text-align: center; font-size: 18px; }
+#failed button { min-height: 52px; padding: 8px 28px; font-size: 18px; }
 header { display: flex; align-items: baseline; gap: 10px; }
 h1 { margin: 0; font-size: 20px; }
 .version { color: var(--quiet); }
@@ -204,6 +207,8 @@ html:has(.on-wall) { scroll-padding-top: calc(36vh + 20px); }
 .on-wall canvas { display: block; width: min(100%, var(--tall) * var(--wall)); aspect-ratio: var(--wall); margin: 0 auto; border-radius: 6px; background: #05060a; }
 /* A moment without the picture of the place is nothing to look at. */
 .on-wall canvas.old { opacity: 0.55; transition: opacity 0.2s 0.4s; }
+.on-wall .awaited { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; animation: appear 0.2s 0.6s backwards; }
+@keyframes appear { from { opacity: 0; } }
 /* On the page of the operator the phrases and the types have to be in sight as well. */
 .on-wall.hall { --tall: 15vh; margin-top: 0; }
 html:has(.hall) { scroll-padding-top: calc(15vh + 60px); }

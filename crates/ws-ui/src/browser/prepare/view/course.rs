@@ -319,6 +319,8 @@ fn Wall(board: Board) -> impl IntoView {
         let wall = wall.get();
         format!("--wall: {} / {}", wall.width, wall.height)
     };
+    // The first picture of a loop takes some seconds. In trouble nothing is drawn.
+    let is_awaited = move || line.late.get() && desk.trouble.with(Option::is_none);
     view! {
         <Show when=move || line.drawn.get()>
             <div class="on-wall">
@@ -329,6 +331,9 @@ fn Wall(board: Board) -> impl IntoView {
                     style=shape
                     class:old=move || line.late.get()
                 ></canvas>
+                <Show when=is_awaited>
+                    <p class="awaited" data-testid="wall-drawing">"Kreslí sa…"</p>
+                </Show>
             </div>
         </Show>
     }

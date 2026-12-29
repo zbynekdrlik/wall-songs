@@ -1005,8 +1005,30 @@ fn the_page_comes_with_its_files_and_nothing_else() {
     );
     assert!(head.contains("cache-control: no-cache"), "{head}");
     assert!(body.starts_with("<!doctype html>"));
+    // Each address of the page is the same file, and a browser that has it does not get it again.
+    let mark = |head: &str| {
+        let mark = head.lines().find_map(|line| line.strip_prefix("etag: "));
+        mark.expect(head).to_string()
+    };
+    let known = mark(&head);
+    for address in ["/live", "/prepare", "/prepare/900"] {
+        let (head, _) = service.get(address).unwrap();
+        assert!(head.starts_with("http/1.1 200"), "{address}: {head}");
+        assert_eq!(mark(&head), known, "{address}");
+        let again = format!("{address} HTTP/1.1\r\nIf-None-Match: {known}\r\nX-Rest:");
+        let (head, body) = service.get(&again).unwrap();
+        assert!(head.starts_with("http/1.1 304"), "{address}: {head}");
+        assert_eq!(body, "", "{address}");
+    }
     let (head, _) = service.get("/icon.svg").unwrap();
     assert!(head.contains("image/svg+xml"), "{head}");
+    // The look has a sum of its content in its name.
+    let look = body.split('"').find(|part| part.ends_with(".css"));
+    let (head, _) = service.get(look.expect("the look of the page")).unwrap();
+    assert!(
+        head.contains("text/css") && head.contains("immutable"),
+        "{head}"
+    );
     for missing in ["/nothing", "/../Cargo.toml", "/api/nothing"] {
         let (head, _) = service.get(missing).unwrap();
         assert!(head.starts_with("http/1.1 404"), "{missing}: {head}");
