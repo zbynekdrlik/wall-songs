@@ -82,7 +82,7 @@ for (const [what, files] of [
     expect(heard.filter((line) => !missing.test(line))).toEqual([]);
     await page.unroute(files);
     await page.getByRole("button", { name: "Skúsiť znova" }).click();
-    await expect(page.getByTestId("version")).toHaveText(`v${version}`);
+    await expect(page.getByRole("button", { name: "Čierny obraz" })).toBeVisible();
     await expect(failed(page)).toHaveCount(0);
   });
 }
