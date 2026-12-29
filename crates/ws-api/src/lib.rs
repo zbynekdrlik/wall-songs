@@ -329,6 +329,18 @@ pub struct Sound {
     pub level: f32,
     /// None when there are no channels for the real sound of the songs.
     pub recording: Option<Recording>,
+    /// The track that the band has for the motions. None when there are no channels for it.
+    #[serde(default)]
+    pub own: Option<Own>,
+}
+
+/// The band's own track for the motions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Own {
+    /// Whether anybody sends it.
+    pub connected: bool,
+    /// The motions follow it now, and else the drums.
+    pub drives: bool,
 }
 
 impl Sound {

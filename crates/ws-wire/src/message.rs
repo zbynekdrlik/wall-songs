@@ -1,5 +1,6 @@
 //! One message.
 
+use crate::own::Own;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use ws_model::{Hit, Hits, Sound};
@@ -53,6 +54,8 @@ pub struct Message {
     pub sound: Option<(i64, Sound)>,
     /// None when there are no channels for it.
     pub tape: Option<Tape>,
+    /// The band's own track; none when there are no channels for it.
+    pub own: Option<Own>,
 }
 
 /// As it is written: short names, 375 of them go by in a second.
@@ -66,6 +69,8 @@ struct Written {
     sound: Option<WrittenSound>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tape: Option<Tape>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own: Option<Own>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,6 +96,7 @@ impl Message {
             version: VERSION,
             state: self.state.clone(),
             tape: self.tape.clone(),
+            own: self.own,
             device: self.device.clone(),
             sound: self.sound.map(|(at, sound)| WrittenSound {
                 at,
@@ -130,6 +136,7 @@ impl Message {
             state: written.state,
             device: written.device,
             tape: written.tape,
+            own: written.own,
             sound: written.sound.map(|sound| {
                 let WrittenSound {
                     at,
@@ -176,6 +183,7 @@ mod tests {
             device: Some("wall".into()),
             sound: Some((123_456_789_012_345, sound)),
             tape: None,
+            own: None,
         }
     }
 
@@ -208,6 +216,14 @@ mod tests {
             });
             assert_eq!(Message::read(&message.write()), Ok(message.clone()));
         }
+        for part in 0..3 {
+            message.own = Some(Own {
+                connected: part == 0,
+                drives: part == 1,
+                sounded: (part == 2).then_some(143),
+            });
+            assert_eq!(Message::read(&message.write()), Ok(message.clone()));
+        }
     }
 
     /// The two programs are not always updated together, so this text must not change without a
@@ -221,6 +237,7 @@ mod tests {
             device: None,
             sound: None,
             tape: None,
+            own: None,
         };
         let written = r#"{"version":1,"state":{"failed":"x"}}"#;
         assert_eq!(String::from_utf8(failed.write()).unwrap(), written);
@@ -255,6 +272,7 @@ mod tests {
         };
         let message = Message {
             tape: Some(tape),
+            own: Some(Own::default()),
             ..message()
         };
         assert!(message.write().len() < 1_000);

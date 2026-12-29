@@ -1,4 +1,4 @@
-//! The parts of the tray icon that do not need Windows.
+//! The parts of the tray icon that are the same on every system.
 
 pub mod address;
 pub mod view;

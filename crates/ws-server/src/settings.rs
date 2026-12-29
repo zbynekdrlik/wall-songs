@@ -89,7 +89,8 @@ fn sensible(now: &Config, new: &Config) -> Result<(), String> {
     if sound.channels.is_empty() || sound.channels.iter().any(|name| blank(name)) {
         return Err("sound.channels: there is no channel, or one has no name".into());
     }
-    let mut names: Vec<_> = sound.channels.iter().chain(&sound.record).collect();
+    let names = sound.channels.iter().chain(&sound.record);
+    let mut names: Vec<_> = names.chain(&sound.own).collect();
     names.sort();
     if names.iter().any(|name| blank(name)) || names.windows(2).any(|two| two[0] == two[1]) {
         return Err("sound.record: a channel has no name, or two have the same".into());
@@ -99,6 +100,9 @@ fn sensible(now: &Config, new: &Config) -> Result<(), String> {
             "sound.rate = {} is not one of {RATES:?}",
             sound.rate
         ));
+    }
+    if sound.early_ms.is_some() && sound.own.is_empty() {
+        return Err("sound.early_ms: there is no channel in own that could be early".into());
     }
     if let Some(early) = sound.early_ms.filter(|early| *early > EARLIEST) {
         return Err(format!("sound.early_ms = {early} is over {EARLIEST}"));

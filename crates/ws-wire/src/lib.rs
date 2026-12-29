@@ -9,13 +9,14 @@
 //! one datagram to the loopback address, at the number of the service's page. Nobody waits: a
 //! message that nobody reads is gone, and the next one says everything again.
 //!
-//! The other way there is only that wish, and files: `[sound]` of `config.toml`, whether wall-songs is on
+//! The other way there are only that wish, which song is played ([`own`]), and files: `[sound]` of `config.toml`, whether wall-songs is on
 //! ([`power`]) and until when the real sound of the songs is recorded ([`recording`]).
 
 pub mod clock;
 pub mod file;
 pub mod hall;
 mod message;
+pub mod own;
 pub mod power;
 pub mod program;
 pub mod recording;

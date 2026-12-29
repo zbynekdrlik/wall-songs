@@ -36,6 +36,7 @@ pub mod map;
 pub mod mcp;
 pub mod notes;
 pub mod output;
+pub mod own;
 pub mod pace;
 pub mod prepare;
 pub mod presenter;

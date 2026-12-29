@@ -7,6 +7,7 @@ fn full() -> Config {
     let text = "fps = 50\nsong = \"songs/900.toml\"\n\
                 [midi]\nfrom = \"foh:37000\"\n\
                 [sound]\ndevice = \"wall\"\ninterface = \"Dante\"\nslot = 3\n\
+                own = [\"FFT L\"]\nearly_ms = 177\n\
                 [ableset]\nurl = \"http://ableset\"\n[presenter]\nurl = \"http://presenter\"\n\
                 [machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]\n\
                 [tls]\nname = \"songs.example.org\"\n[wall]";
@@ -244,7 +245,9 @@ fn only_a_whole_configuration_of_this_shape_is_taken() {
         ..now.clone()
     };
     let mut body = json_of(&quiet);
-    body["sound"] = json!({ "device": "wall", "interface": "Dante", "slot": 3 });
+    body["sound"] = json!({
+        "device": "wall", "interface": "Dante", "slot": 3, "own": ["FFT L"], "early_ms": 177,
+    });
     assert_eq!(asked(Path::new("/root"), &quiet, body).unwrap(), now);
 }
 
@@ -387,8 +390,24 @@ fn channels_that_are_recorded_have_names_of_their_own() {
     assert_eq!(record(&names).unwrap(), names);
     assert!(record(&[]).unwrap().is_empty());
     // The first of the others is "L".
-    for wrong in [["PA L", " "], ["PA L", "PA L"], ["PA L", "L"]] {
+    for wrong in [
+        ["PA L", " "],
+        ["PA L", "PA L"],
+        ["PA L", "L"],
+        ["PA L", "FFT L"],
+    ] {
         let refused = record(&wrong).unwrap_err();
         assert!(refused.starts_with("sound.record: "), "{wrong:?} {refused}");
     }
+}
+
+#[test]
+fn a_sound_that_comes_early_is_that_of_the_band_s_own_track() {
+    let own = |names: Value| {
+        let path = ["sound", "own"].map(String::from);
+        with(&path, names).map(|config| config.sound.unwrap().own)
+    };
+    assert_eq!(own(json!(["FFT L", "FFT R"])).unwrap(), ["FFT L", "FFT R"]);
+    let refused = own(json!([])).unwrap_err();
+    assert!(refused.starts_with("sound.early_ms: "), "{refused}");
 }

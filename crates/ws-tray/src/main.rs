@@ -1,24 +1,21 @@
-//! `wall-songs-tray.exe`: the icon next to the clock. Its Exit ends only the icon; the service
+//! `wall-songs-tray`: the icon next to the clock. Its Exit ends only the icon; the service
 //! draws on. After a logon it opens the operator's window by itself.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-#[cfg(windows)]
+#[cfg_attr(not(windows), path = "linux.rs")]
 mod desktop;
 
-#[cfg(windows)]
-fn main() -> std::process::ExitCode {
-    use std::path::PathBuf;
-    use std::process::ExitCode;
-    use std::time::Instant;
-    use tracing::{error, info, warn};
-    use ws_api::Status;
-    use ws_tray::address::{local, port_of, shared};
-    use ws_tray::view::{SIZE, colour, view};
-    use ws_tray::window::{Greeting, Step, page};
-    use wstack_tray::{Picture, Shown, Tray, ask, copy, own_address};
+use std::process::ExitCode;
+use std::time::Instant;
+use tracing::{error, info, warn};
+use ws_api::Status;
+use ws_tray::address::{local, port_of, shared};
+use ws_tray::view::{SIZE, colour, view};
+use ws_tray::window::{Greeting, Step, page};
+use wstack_tray::{Picture, Shown, Tray, ask, copy, own_address};
 
-    let folder = |name| std::env::var_os(name).map_or_else(PathBuf::new, PathBuf::from);
-    let own = folder("LOCALAPPDATA").join("wall-songs");
+fn main() -> ExitCode {
+    let [own, service] = desktop::folders();
     let logs = own.join("logs");
     let files = tracing_appender::rolling::Builder::new()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
@@ -35,7 +32,7 @@ fn main() -> std::process::ExitCode {
     }
     info!(version = env!("CARGO_PKG_VERSION"), "tray starting");
 
-    let config = folder("ProgramData").join("wall-songs").join("config.toml");
+    let config = service.join("config.toml");
     // Read each time, because it can change.
     let port = move || port_of(&std::fs::read_to_string(&config).unwrap_or_default());
     let shown = |status: Option<&Status>| {
@@ -95,10 +92,4 @@ fn main() -> std::process::ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-#[cfg(not(windows))]
-fn main() -> std::process::ExitCode {
-    eprintln!("wall-songs-tray runs only on Windows");
-    std::process::ExitCode::FAILURE
 }

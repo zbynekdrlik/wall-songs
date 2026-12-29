@@ -27,6 +27,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 use ws_tray::window::{Front, Windows, arguments, is_arena, is_ours};
 
+/// The folder of the icon and its browser, and the one of the service.
+pub fn folders() -> [PathBuf; 2] {
+    ["LOCALAPPDATA", "ProgramData"].map(|name| {
+        let folder = std::env::var_os(name).map_or_else(PathBuf::new, PathBuf::from);
+        folder.join("wall-songs")
+    })
+}
+
 /// How long ago the user of this session logged on.
 pub fn since_logon() -> io::Result<Duration> {
     let (mut told, mut bytes) = (PWSTR::null(), 0);

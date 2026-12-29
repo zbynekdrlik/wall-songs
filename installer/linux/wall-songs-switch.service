@@ -1,0 +1,16 @@
+[Unit]
+Description=wall-songs: the two sources that the LED wall takes
+Wants=network-online.target
+After=network-online.target
+# It is started again for ever, however often it ends.
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+ExecStart=/opt/wall-songs/app/current/wall-songs-switch --root /var/lib/wall-songs
+Restart=always
+RestartSec=1
+Environment=NDI_RUNTIME_DIR_V6=/usr/lib/ndi
+
+[Install]
+WantedBy=multi-user.target

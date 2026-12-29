@@ -24,6 +24,23 @@ Everything is in `C:\ProgramData\wall-songs`:
 
 What somebody writes into `config.toml` and new fonts are taken over when wall-songs starts or is turned off and on; changed songs, themes and decks are taken over while it runs. To go back a version, run `install.ps1 -Source C:\ProgramData\wall-songs\app\<version>`; a version from before the ears does not know the part `[sound]` of `config.toml`, so put a `#` before its lines first, one from before 0.1.6 does not know that wall-songs can be off ([`docs/settings.md`](docs/settings.md)), one from before 0.1.7 cannot read a song file with `led_by`, one from before 0.1.8 does not know `record` in `[sound]` and the part `[tls]`, and one from before 0.1.12 does not know `[wall]` and has no switch: give the two screens of Resolume their old names first and start it again, while the switch still runs, or the wall gets nothing from Resolume ([`docs/wall.md`](docs/wall.md)). A theme with `[wall]`, the size of the LED wall, is refused before 1.1.0, and `start` in `[wall]` of `config.toml` before 1.5.0, and `[lights]` there as well as `lights` in the song files before 1.6.0: take them away first. `uninstall.ps1` stops everything and removes the tasks; the folder stays. If the two screens of Resolume had been renamed, give them their old names before it, not after it, as `docs/wall.md` says.
 
+## Install on Linux
+
+1. The packages (names of Ubuntu and Debian): `libasound2`, `libgtk-3-0`, `libayatana-appindicator3-1`, `curl`, `python3`, and the Vulkan driver of the graphics card.
+2. The library of [NDI 6](https://ndi.video) in `/usr/lib/ndi`. Without it wall-songs draws, but sends nothing and says so.
+3. Unpack `wall-songs-linux.tar.gz` of a green CI run and run `sudo ./install.sh`. Everything runs for whoever calls `sudo`, or for the one in `--user`; the next installs keep that user. The rest is as on Windows: it waits until the engine draws, and starts the version before again when it does not.
+
+| What | Where |
+|---|---|
+| Configuration, songs, themes, fonts, logs, certificate | `/var/lib/wall-songs`, the same files as on Windows |
+| The programs of the current version and the one before it | `/opt/wall-songs/app/<version>`, `/opt/wall-songs/ears` |
+| The services | `wall-songs`, `wall-songs-ears`, `wall-songs-switch`: they start with the computer, before anybody logs on, and again whenever they end |
+| The icon, its log and what the browser of the operator's window keeps | started by each logon (`/etc/xdg/autostart`), `~/.local/share/wall-songs` |
+
+`sudo /opt/wall-songs/app/<version>/install.sh` goes back a version, and `uninstall.sh` beside it takes everything away but `/var/lib/wall-songs`. An icon that runs during an update is replaced at the next logon.
+
+To bring the folder of a Windows PC, copy it to `/var/lib/wall-songs` before the install, all but `app`, `ears`, `tls`, `ndi` and `*.ps1`, and give it to the user: `ears` has the name and the patches of the old Dante device, and what is in `tls` is sealed for the user of that PC, so the token of Cloudflare and the key of the AI are given again ([`docs/https.md`](docs/https.md)). The names in `config.toml` that belong to the PC, above all the network card of `[sound]`, are other ones on Linux.
+
 ## Songs
 
 How a song, its style and its motions are written: [`docs/songs.md`](docs/songs.md).

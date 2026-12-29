@@ -183,14 +183,14 @@ fn listening(sound: &Sound) -> String {
         Some(name) => format!("{name}, {state}"),
         None => state.into(),
     };
-    let heard = |from: &str| {
+    let heard = |from: &str, more: &str| {
         let percent = (sound.level * 100.0).round();
         let level = if percent < 1.0 {
             "teraz ticho".into()
         } else {
             format!("sila {percent} %")
         };
-        device(&format!("{from}, {level}"))
+        device(&format!("{from}, {level}{more}"))
     };
     if let Some(fault) = sound.state.fault() {
         return device(fault);
@@ -198,9 +198,19 @@ fn listening(sound: &Sound) -> String {
     match sound.state {
         SoundState::Starting => "spúšťa sa".into(),
         SoundState::MadeUp => "bez záznamu, namiesto kapely vymyslený bubon".into(),
-        SoundState::File => heard("prehráva sa záznam"),
-        SoundState::Hearing => heard("počúva kapelu"),
+        SoundState::File => heard("prehráva sa záznam", ""),
+        SoundState::Hearing => heard("počúva kapelu", drives(sound)),
         _ => "nenastavený, texty sa hýbu bez neho".into(),
+    }
+}
+
+/// Which of the two sounds of the band moves the wall, when there are two.
+fn drives(sound: &Sound) -> &'static str {
+    match sound.own {
+        None => "",
+        Some(own) if own.drives => ", pohyby riadi jej vlastná stopa",
+        Some(own) if own.connected => ", pohyby riadia bicie",
+        Some(_) => ", pohyby riadia bicie, jej vlastnú stopu nikto neposiela",
     }
 }
 
@@ -276,7 +286,7 @@ fn uptime(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ws_api::{Engine, Output, Recording};
+    use ws_api::{Engine, Output, Own, Recording};
 
     fn status() -> Status {
         Status {
@@ -545,6 +555,20 @@ mod tests {
             (status.sound.state, status.sound.level) = (state, level);
             assert_eq!(value(&status, "Zvuk"), text);
         }
+        for (connected, drives, text) in [
+            (true, true, "pohyby riadi jej vlastná stopa"),
+            (true, false, "pohyby riadia bicie"),
+            (
+                false,
+                false,
+                "pohyby riadia bicie, jej vlastnú stopu nikto neposiela",
+            ),
+        ] {
+            status.sound.own = Some(Own { connected, drives });
+            let text = format!("wall, počúva kapelu, sila 65 %, {text}");
+            assert_eq!(value(&status, "Zvuk"), text);
+        }
+        status.sound.own = None;
         status.sound.recording = Some(Recording::default());
         let text = "wall, počúva kapelu, sila 65 %";
         assert_eq!(value(&status, "Zvuk"), text, "nobody wants it");

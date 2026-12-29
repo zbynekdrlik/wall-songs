@@ -48,74 +48,8 @@ function Get-ServicePort([string]$Root) {
     $script:DefaultPort
 }
 
-function Get-DefaultConfig {
-@'
-# wall-songs. Every key is optional; these are the values used without it.
-# port = 8940
-# width = 1920
-# height = 1080
-# fps = 60
-
-# Every file in the folder songs is loaded. The note of a deck asks for the song one below it;
-# decks.toml has the decks with another song, one line a deck: 6 = 900. Changed songs, themes and
-# decks are taken over without a restart.
-
-# This song plays by itself until the first note. Without it the picture is empty until then;
-# only while the folder songs is empty, the built-in sample plays.
-# song = "songs/900.toml"
-
-# The style of the event; without it that of the sample. Paths are seen from this folder.
-# theme = "themes/sample.toml"
-
-# [ndi]
-# name = "TXT"
-
-# How the name of the MIDI port begins on which the notes of Ableton come.
-# [midi]
-# port = "Ableton-FOH"
-# The computer that sends them, and the port of its connection with this one (Bome Network has
-# 37000). With it the page and the check of the rig say when that computer is not connected.
-# from = "foh:37000"
-
-# The Dante device that receives the band for the motions: its name in the Dante network and the
-# network card, by its name in Windows or by its address. Without this part there is no sound.
-# What it receives is patched in Dante Controller. A change is taken over without a restart.
-# [sound]
-# device = "wall-songs"
-# interface = "Dante"
-# channels = ["L", "R"]
-# rate = 96000
-
-# Where AbleSet answers: the page then says how ready the songs of the nearest event are.
-# [ableset]
-# url = "http://ableset"
-
-# Where Presenter answers, and its library with the songs of the band. Its slides are shown for
-# the songs that have no animated text, and compared with the animated texts of the others.
-# [presenter]
-# url = "http://presenter"
-# library = "NEW LEVEL"
-
-# With it one tap on the page changes what the wall shows: Resolume on this PC, or wall-songs. The
-# first two are the names that the wall takes already. Resolume has to send under the other two:
-# in its Advanced Output the screens TXT and BG get the names Resolume TXT and Resolume BG.
-# [wall]
-# texts = "Arena - TXT"
-# background = "Arena - BG"
-# resolume_texts = "Arena - Resolume TXT"
-# resolume_background = "Arena - Resolume BG"
-
-# The name of this PC in the rig and its addresses there, for the check of the rig.
-# [machine]
-# name = "songs"
-# addresses = ["10.0.0.7"]
-
-# The name of the page in the internet. Under it the page is served over HTTPS too, on port 443,
-# with a certificate that renews itself. It needs a token of Cloudflare: docs/https.md.
-# [tls]
-# name = "songs.example.org"
-'@
-}
+# The same file as on Linux; it lies beside this one in the bundle.
+function Get-DefaultConfig { Get-Content (Join-Path $PSScriptRoot 'config.default.toml') -Raw }
 
 function Get-CurrentVersion([string]$Root) {
     $file = Join-Path $Root 'current.txt'
@@ -136,7 +70,7 @@ function Install-AppFiles([string]$Source, [string]$Root, [string]$Version) {
         Copy-Item (Join-Path $Source '*') $dir -Recurse -Force
     }
     $config = Join-Path $Root 'config.toml'
-    if (-not (Test-Path $config)) { Set-Content -Path $config -Value (Get-DefaultConfig) }
+    if (-not (Test-Path $config)) { Set-Content -Path $config -Value (Get-DefaultConfig) -NoNewline }
     # The settings can be changed over the network, and then the engine replaces the file.
     Set-Access $config '/grant', '*S-1-5-32-545:M'
     $dir

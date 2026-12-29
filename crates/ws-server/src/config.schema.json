@@ -137,9 +137,16 @@
           "minItems": 1,
           "default": ["L", "R"]
         },
+        "own": {
+          "title": "Kanály vlastnej stopy kapely",
+          "description": "Mená kanálov, na ktorých je stopa kapely pre pohyby. V skladbe, v ktorej na nej niečo znie, riadi pohyby ona, inde kanály vyššie.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": []
+        },
         "early_ms": {
-          "title": "Predstih zvuku",
-          "description": "O koľko skôr prichádza zvuk pre pohyby, než kapelu počuť v sále. Pohyby toľko počkajú. Keď stena ukazuje obraz neskoro, menšie číslo to vyrovná.",
+          "title": "Predstih vlastnej stopy",
+          "description": "O koľko skôr prichádza vlastná stopa kapely, než kapelu počuť v sále. Pohyby toľko počkajú. Keď stena ukazuje obraz neskoro, menšie číslo to vyrovná.",
           "type": ["integer", "null"],
           "minimum": 0,
           "maximum": 1000,
