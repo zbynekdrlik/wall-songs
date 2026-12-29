@@ -118,15 +118,14 @@ pub fn field(outline: &[PathElement]) -> Option<Field> {
 
     let filled = fill(&edges, left * fine, top * fine, width * FINE, height * FINE);
     let fine_width = width * FINE;
-    let to_outside = distances(&filled, fine_width, false);
-    let to_inside = distances(&filled, fine_width, true);
+    let to_the_other = distances(&filled, fine_width);
     let mut distance = vec![0.0f32; width * height];
-    for (i, inside) in filled.iter().enumerate() {
+    for (i, (inside, to_the_other)) in filled.iter().zip(to_the_other).enumerate() {
         // The edge lies half a cell before the nearest cell of the other kind.
         let cell = if *inside {
-            to_outside[i] - 0.5
+            to_the_other - 0.5
         } else {
-            0.5 - to_inside[i]
+            0.5 - to_the_other
         };
         distance[(i / fine_width / FINE) * width + (i % fine_width) / FINE] += cell;
     }
@@ -169,51 +168,78 @@ fn fill(edges: &[[[f32; 2]; 2]], left: f32, top: f32, width: usize, height: usiz
     filled
 }
 
-/// The distance of every cell to the nearest cell equal to `wanted` (Felzenszwalb and
-/// Huttenlocher: the lower envelope of parabolas, first by columns, then by rows).
-fn distances(filled: &[bool], width: usize, wanted: bool) -> Vec<f32> {
-    let height = filled.len() / width;
-    let mut squares: Vec<f32> = filled
-        .iter()
-        .map(|cell| if *cell == wanted { 0.0 } else { FAR })
-        .collect();
-    let mut scan = Scan::new(width.max(height));
-    let mut column = vec![0.0; height];
-    for x in 0..width {
-        for y in 0..height {
-            column[y] = squares[y * width + x];
+/// How far every cell is from the nearest one of the other kind, inside from outside and the other
+/// way round. First only up and down, where it is a number of rows: one sweep down and one up,
+/// whole rows at a time, because the memory of one column is all over the grid. Then along the
+/// rows.
+fn distances(filled: &[bool], width: usize) -> Vec<f32> {
+    let mut cells = vec![FAR.sqrt(); filled.len()];
+    let kinds: Vec<&[bool]> = filled.chunks_exact(width).collect();
+    let step = |cells: &mut [f32], from: &[f32], kinds: [&[bool]; 2]| {
+        let changes = kinds[0].iter().zip(kinds[1]).map(|(a, b)| a != b);
+        for ((cell, from), change) in cells.iter_mut().zip(from).zip(changes) {
+            *cell = cell.min(if change { 1.0 } else { from + 1.0 });
         }
-        scan.run(&mut column);
-        for y in 0..height {
-            squares[y * width + x] = column[y];
+    };
+    for row in 1..kinds.len() {
+        let (above, here) = cells.split_at_mut(row * width);
+        let above = &above[(row - 1) * width..];
+        step(&mut here[..width], above, [kinds[row - 1], kinds[row]]);
+    }
+    for row in (1..kinds.len()).rev() {
+        let (here, below) = cells.split_at_mut(row * width);
+        let here = &mut here[(row - 1) * width..];
+        step(here, &below[..width], [kinds[row - 1], kinds[row]]);
+    }
+    let mut scan = Scan::new(width);
+    for (cells, kinds) in cells.chunks_exact_mut(width).zip(kinds) {
+        for cell in &mut *cells {
+            *cell *= *cell;
+        }
+        scan.run(cells, kinds);
+        for square in cells {
+            *square = square.sqrt();
         }
     }
-    for row in squares.chunks_exact_mut(width) {
-        scan.run(row);
-    }
-    for square in &mut squares {
-        *square = square.sqrt();
-    }
-    squares
+    cells
 }
 
-/// Room for one line of the distance transform.
+/// Room for one row of the distance transform.
 struct Scan {
+    /// A piece of the row, with the cells of the other kind beside it.
+    line: Vec<f32>,
     /// The parabolas that are the lowest somewhere, and from where on each one is.
     lowest: Vec<(usize, f32)>,
-    result: Vec<f32>,
 }
 
 impl Scan {
     fn new(longest: usize) -> Scan {
         Scan {
+            line: Vec::with_capacity(longest),
             lowest: Vec::with_capacity(longest + 1),
-            result: vec![0.0; longest],
         }
     }
 
-    fn run(&mut self, line: &mut [f32]) {
-        let Scan { lowest, result } = self;
+    /// From the squares up and down to those in every direction. The cell of the other kind beside
+    /// a piece is nearer to all of it than whatever is behind, so each piece stands for itself.
+    fn run(&mut self, squares: &mut [f32], kinds: &[bool]) {
+        let mut start = 0;
+        for piece in kinds.chunk_by(|a, b| a == b) {
+            let end = start + piece.len();
+            let (before, after) = (start.min(1), (squares.len() - end).min(1));
+            self.line.clear();
+            self.line.resize(before, 0.0);
+            self.line.extend_from_slice(&squares[start..end]);
+            self.line.resize(before + piece.len() + after, 0.0);
+            self.piece(&mut squares[start..end], before);
+            start = end;
+        }
+    }
+
+    /// The lower envelope of parabolas over the line (Felzenszwalb and Huttenlocher), from its
+    /// cell `first` on.
+    fn piece(&mut self, result: &mut [f32], first: usize) {
+        let Scan { line, lowest } = self;
         // Where the parabola of `q` gets lower than the one of `p` left of it.
         let meet = |p: usize, q: usize| {
             ((line[q] + (q * q) as f32) - (line[p] + (p * p) as f32)) / (2 * (q - p)) as f32
@@ -226,15 +252,14 @@ impl Scan {
             lowest.push((q, meet(left, q)));
         }
         lowest.push((0, f32::INFINITY));
-        let cell = |x: f32| (x.ceil() as usize).min(line.len());
+        let last = first + result.len();
+        let cell = |x: f32| (x.ceil() as usize).clamp(first, last);
         for pair in lowest.windows(2) {
             let ((p, from), (_, to)) = (pair[0], pair[1]);
-            let cells = cell(from)..cell(to);
-            for (q, result) in cells.clone().zip(&mut result[cells]) {
-                *result = (q.abs_diff(p) * q.abs_diff(p)) as f32 + line[p];
+            for q in cell(from)..cell(to) {
+                result[q - first] = (q.abs_diff(p) * q.abs_diff(p)) as f32 + line[p];
             }
         }
-        line.copy_from_slice(&result[..line.len()]);
     }
 }
 
@@ -297,6 +322,32 @@ mod tests {
             REACH,
             "deep inside it stops at the reach"
         );
+    }
+
+    #[test]
+    fn every_cell_knows_the_nearest_one_of_the_other_kind() {
+        let (width, height) = (37, 23);
+        // Any pattern will do: some cells far from the others, some rows and columns empty.
+        for share in [1, 4, 50, 97] {
+            let cell = |i: usize| (i * 7919 + i / width * 104_729) % 101 < share;
+            let filled: Vec<bool> = (0..width * height).map(cell).collect();
+            let nearest = |i: usize| {
+                let others = (0..filled.len()).filter(|j| filled[*j] != filled[i]);
+                let squares = others.map(|j| {
+                    let across = (i % width).abs_diff(j % width);
+                    let down = (i / width).abs_diff(j / width);
+                    across * across + down * down
+                });
+                (squares.min().unwrap() as f32).sqrt()
+            };
+            let expected: Vec<f32> = (0..filled.len()).map(nearest).collect();
+            assert_eq!(distances(&filled, width), expected, "{share}");
+        }
+        // Where there is none, everything is over the reach.
+        for width in [1, 1100] {
+            let far = distances(&vec![false; 1100], width);
+            assert!(far.iter().all(|distance| *distance == FAR.sqrt()));
+        }
     }
 
     #[test]
