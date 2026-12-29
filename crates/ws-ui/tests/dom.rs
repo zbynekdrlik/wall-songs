@@ -5,8 +5,8 @@ use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use ws_api::{
-    Engine, EngineState, Event, EventSong, EventState, Lights, Midi, Output, OutputState,
-    PowerState, Presenter, Readiness, Show, Songs, Sound, Status, Wall,
+    Engine, EngineState, Event, EventSong, EventState, Lights, LightsTempo, Midi, Output,
+    OutputState, PowerState, Presenter, Readiness, Show, Songs, Sound, Status, Wall,
 };
 use ws_ui::{Asked, LOST, Page};
 
@@ -169,6 +169,10 @@ async fn the_page_follows_the_state() {
             allowed: Some(allowed),
             scene: Some("Zlatá".into()),
             ours: true,
+            tempo: Some(LightsTempo {
+                bpm: 128.0,
+                ours: true,
+            }),
             closed: false,
             error: None,
         };
@@ -180,7 +184,8 @@ async fn the_page_follows_the_state() {
     let button: leptos::web_sys::HtmlElement = button.dyn_into().unwrap();
     let pressed = || button.get_attribute("aria-pressed").unwrap();
     assert_eq!(pressed(), "true");
-    let told = "Svieti Zlatá, spustila ju skladba. Osvetľovač má skladby na svojom pulte vypnuté.";
+    let told = "Svieti Zlatá, spustila ju skladba. Tempo 128 majú zo skladby. \
+                Osvetľovač má skladby na svojom pulte vypnuté.";
     assert!(text("lights").ends_with(told), "{}", text("lights"));
     button.click();
     assert_eq!(followed.get_untracked(), Some(false));
