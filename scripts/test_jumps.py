@@ -31,6 +31,9 @@ class Jumps(unittest.TestCase):
         self.assertEqual(jumps(song(lane() | {"set": "opacity"}), PHRASE), [])
         self.assertEqual(jumps(song(), PHRASE), [])
 
+    def test_a_word_of_the_upper_row_that_grows_by_a_seventh_is_looked_at(self):
+        self.assertEqual(jumps(song(lane(largest=1.15, only=2)), PHRASE), [0.94])
+
     def test_the_motion_of_the_phrase_goes_before_that_of_the_song_and_its_own_lanes_count(self):
         self.assertEqual(jumps(song(lane()), PHRASE | {"motion": "arrive"}), [])
         self.assertEqual(jumps(song(), PHRASE | {"words": [lane(only=2)]}), [0.94])
