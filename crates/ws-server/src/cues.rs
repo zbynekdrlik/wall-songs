@@ -258,7 +258,8 @@ pub struct Cues {
     calm: bool,
     /// AbleSet played when it was heard of last.
     plays: bool,
-    /// AbleSet says where it is, or that it plays no song.
+    /// AbleSet itself says where it is, or that it plays no song: not only the record of before
+    /// the start.
     answers: bool,
     /// Since when the song of that background is over: AbleSet stopped then. `None` while it plays.
     stands: Option<Instant>,
@@ -809,17 +810,18 @@ impl Cues {
             self.push(arrived);
         }
         self.advance(last, index);
+        // Since then the band can have begun another song.
+        self.answers = false;
     }
 
     /// How the band plays now, for whoever goes by it.
     pub fn band(&self, now: Instant, index: &Index) -> Band {
+        if !self.answers {
+            return Band::Unknown;
+        }
         let place = self.place_at(now).filter(|place| place.bpm > 0.0);
         let Some(Place { song, beat, bpm }) = place else {
-            return if self.answers {
-                Band::Stands
-            } else {
-                Band::Unknown
-            };
+            return Band::Stands;
         };
         let file = index.songs.get(&song);
         let backgrounds = file.map_or(&[][..], |file| &file.course.background);
