@@ -42,9 +42,9 @@ The owner and the designer said all of this while they went through the songs of
 - The words do not jump with the drums. The background does (`pulse` of a loop, or a drawing), and the light around the words may follow the sound.
 - A text never jumps and blinks at once. No light that runs over the words from left to right.
 - Slow song: the whole text brightens at once and fades slowly. No shaking, no hits, no words one after another, no `rise` or `land`.
-- Fast song: the words may grow quickly in their own place. Nothing flies in from outside of the wall.
-- A short call in a fast song (the title, up to four words) may be livelier than the rest: each word flies in as it is sung (`each = "sung"`), from inside of the wall, and the key word then stands alone, large and in a soft gold. Song 153 has it, and the owner asked for it there. The other texts of the song stay calm. While one word is not there yet, the others still stand in the middle.
-- Motions that go with the singing (`sung-…`) need the times of the words in the phrase. In a slow song at most `sung-light`. The owner asked for them on 26.12.2026 and has not seen one yet: show one phrase first, not a whole song.
+- Fast song (from about 110 beats a minute): the texts are quick too (owner, 29.12.2026, song 153). The whole text is there within half a second, before it is sung, because the hall reads ahead: the upper row flies in from the left, the lower one half a beat later from the right; one row by its words. They start inside of the wall, about three letters aside, never outside of it.
+- The word that is sung turns to a soft gold for a moment (`accent` with `each = "sung"`). It does not grow then: words that grow touch the next one, and what jumps does not blink.
+- A short call (the title, up to four words) may go further: each word flies in only as it is sung, and the key word then stands alone in the middle, large and golden. While one word is not there yet, the others still stand in the middle.
 - A text that is on for many seconds, above all the last one, is sharp: no strong light around it.
 - Few effects. When in doubt, leave it out.
 
