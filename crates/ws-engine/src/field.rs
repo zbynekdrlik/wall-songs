@@ -300,6 +300,38 @@ mod tests {
     }
 
     #[test]
+    fn every_cell_knows_its_nearest_one() {
+        let (width, height) = (37, 23);
+        // Any pattern will do: some cells far from the others, some rows and columns empty.
+        let cells = |share: usize| -> Vec<bool> {
+            let cell = |i: usize| (i * 7919 + i / width * 104_729) % 101 < share;
+            (0..width * height).map(cell).collect()
+        };
+        for share in [1, 4, 50, 97] {
+            let filled = cells(share);
+            for wanted in [false, true] {
+                let near = |i: usize| {
+                    let squares = (0..filled.len()).filter(|j| filled[*j] == wanted).map(|j| {
+                        let across = (i % width).abs_diff(j % width);
+                        let down = (i / width).abs_diff(j / width);
+                        across * across + down * down
+                    });
+                    (squares.min().unwrap() as f32).sqrt()
+                };
+                let expected: Vec<f32> = (0..filled.len()).map(near).collect();
+                assert_eq!(
+                    distances(&filled, width, wanted),
+                    expected,
+                    "{share} {wanted}"
+                );
+            }
+        }
+        // Where there is none, everything is over the reach.
+        let far = distances(&vec![false; 1100], 1, true);
+        assert!(far.iter().all(|distance| *distance == FAR.sqrt()));
+    }
+
+    #[test]
     fn the_edge_is_where_the_outline_is() {
         // The left side is 24 field pixels from the origin, the right one 120.
         let field = field(&square(0.125, 0.25, 0.5, false)).unwrap();
