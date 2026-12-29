@@ -414,6 +414,23 @@ test("a picture that made room for a film is asked for again, and one of a song 
   await shown(page);
   expect(gave).toBe(2);
 
+  // A loop that nobody has used yet takes seconds: until then the wall is dark, and it is said why.
+  const drawing = page.getByTestId("wall-drawing");
+  await expect(drawing).toHaveCount(0);
+  let come = () => {};
+  const until = new Promise<void>((resolve) => (come = resolve));
+  await page.route("**/stretch", async (route) => {
+    await until;
+    await route.continue();
+  });
+  await open(page, idle);
+  await expect(drawing).toHaveText("Kreslí sa…");
+  await expect(drawing).toHaveCSS("opacity", "1");
+  come();
+  await shown(page);
+  await expect(drawing).toHaveCount(0);
+  await page.unroute("**/stretch");
+
   const turn = (state: string) =>
     fetch(`${idle.url}/api/state`, {
       method: "PUT",
@@ -425,6 +442,7 @@ test("a picture that made room for a film is asked for again, and one of a song 
   const trouble = page.getByTestId("trouble");
   await expect(trouble).toContainText("wall-songs je vypnutý");
   await expect(page.getByTestId("wall-picture")).toHaveClass(/old/);
+  await expect(drawing, "nothing is drawn while it is off").toHaveCount(0);
   await turn("on");
   await shown(page);
   await expect(trouble).toHaveCount(0);

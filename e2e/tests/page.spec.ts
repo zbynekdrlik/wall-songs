@@ -44,6 +44,49 @@ test("the page shows the version and what the engine does", async ({ page, servi
   expect(heard).toEqual([]);
 });
 
+const loading = (page: Page) => page.getByText("Stránka sa načítava…");
+const failed = (page: Page) => page.getByText("Stránka sa nenačítala.");
+
+test("the page says that it is coming", async ({ page, service }) => {
+  const heard = complaints(page);
+  let come = () => {};
+  const until = new Promise<void>((resolve) => (come = resolve));
+  await page.route("**/*.wasm", async (route) => {
+    await until;
+    await route.continue();
+  });
+  await page.goto(service.url, { waitUntil: "commit" });
+  await expect(loading(page)).toBeVisible();
+  await expect(failed(page)).toBeHidden();
+  come();
+  await expect(page.getByTestId("version")).toHaveText(`v${version}`);
+  await expect(loading(page)).toHaveCount(0);
+  await expect(failed(page)).toHaveCount(0);
+  expect(heard).toEqual([]);
+});
+
+for (const [what, files] of [
+  ["its program", "**/*.wasm"],
+  ["what loads it", "**/wstack-load.js"],
+] as const) {
+  test(`without ${what} the page says so and can be tried again`, async ({ page, service }) => {
+    const heard = complaints(page);
+    await page.route(files, (route) => route.abort());
+    // An address that only the page itself knows.
+    await page.goto(`${service.url}/live`);
+    await expect(failed(page)).toBeVisible();
+    await expect(loading(page)).toBeHidden();
+    // The browser names what did not come, and nothing else.
+    const missing = /ERR_FAILED|the page did not load/;
+    expect(heard.length).toBeGreaterThan(0);
+    expect(heard.filter((line) => !missing.test(line))).toEqual([]);
+    await page.unroute(files);
+    await page.getByRole("button", { name: "Skúsiť znova" }).click();
+    await expect(page.getByTestId("version")).toHaveText(`v${version}`);
+    await expect(failed(page)).toHaveCount(0);
+  });
+}
+
 test("the engine draws on when the page is closed", async ({ page, service }) => {
   const heard = complaints(page);
   await page.goto(service.url);
