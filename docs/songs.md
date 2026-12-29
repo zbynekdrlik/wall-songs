@@ -330,6 +330,7 @@ lights = "scene-06"
 - One song is one design, so all backgrounds of a song usually have the same scene. Another one is right where the background itself changes its colour.
 - A scene is started once, when its background begins. After that the hand at the lights counts until a background with another scene, or the next song. Two backgrounds with the same scene one after the other change nothing.
 - A background without `lights` leaves the lights as they are, and so does the calm between two songs.
+- The lights get the tempo of the song at its beginning as well, any song that AbleSet plays, so nobody has to tap it there. They hit on the first beat of a bar where a background in the course of the song shows where a bar begins, else on the next beat. What somebody taps at the lights after that stays. They are told again only when the band plays another tempo for a second, or begins again beside the beat.
 - When no scene fits, tell the people at the lights which two colours are missing, and take the nearest one until they have made it.
 - The lights are found by `url` of `[lights]` in `config.toml`, for example `http://127.0.0.1:42011`: the small service beside BlinderKitten, on the same computer. Without it none of this happens and no page speaks of them.
 - BlinderKitten is open only when the hall needs its lights. While it is closed nothing is changed and no page calls it a trouble; the scenes it told last stay in `lights-scenes.json`, so a song can be prepared without it.

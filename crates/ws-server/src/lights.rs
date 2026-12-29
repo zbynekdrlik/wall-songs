@@ -4,6 +4,10 @@
 //!
 //! The hand at the lights comes first: a scene is started once, when its background begins, and
 //! never again while that is on.
+//!
+//! The tempo of the song goes the same way ([`beat`]).
+
+pub mod beat;
 
 use crate::behind::{Asked, Behind};
 use crate::board::Board;
@@ -15,6 +19,7 @@ use axum::extract::{ConnectInfo, State as Shared};
 use axum::middleware::from_fn;
 use axum::response::Json;
 use axum::routing::{get, put};
+use beat::Beat;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::convert::Infallible;
@@ -148,6 +153,7 @@ struct State {
 #[derive(Debug, Default)]
 pub struct Lights {
     wanted: watch::Sender<Wanted>,
+    beat: watch::Sender<Option<Beat>>,
     state: Mutex<State>,
     page: watch::Sender<Option<ws_api::Lights>>,
 }
@@ -156,6 +162,11 @@ impl Lights {
     /// The engine's side: it only says it, and never waits.
     pub fn begin(&self, begin: Option<Begin>) {
         self.wanted.send_modify(|wanted| wanted.begin = begin);
+    }
+
+    /// The lights are to go by this, also said by the engine.
+    pub fn go_by(&self, beat: Beat) {
+        self.beat.send_replace(Some(beat));
     }
 
     /// Whether the songs change the lights.
@@ -178,6 +189,12 @@ impl Lights {
                 allowed: now.map(|now| now.enabled),
                 scene: now.and_then(|now| now.name.clone().or_else(|| now.id.clone())),
                 ours: now.is_some_and(|now| now.id.is_some() && now.by == By::WallSongs),
+                tempo: now
+                    .and_then(|now| now.tempo)
+                    .map(|tempo| ws_api::LightsTempo {
+                        bpm: tempo.bpm,
+                        ours: tempo.by == By::WallSongs,
+                    }),
                 closed: state.closed,
                 error: state.error.clone(),
             }
@@ -192,6 +209,7 @@ impl Lights {
     /// Nobody follows the lights any more.
     pub fn clear(&self) {
         self.begin(None);
+        self.beat.send_replace(None);
         self.change(|state| *state = State::default());
     }
 
@@ -238,12 +256,14 @@ async fn follow_with(
         }
         Some(Ok(client)) => {
             let news = Notify::new();
-            let (start, look) = (
+            let (start, keep, look) = (
                 start(&client, board, &news),
+                keep_time(&client, board, &news),
                 look(&client, patience, root, board, &news),
             );
             tokio::select! {
                 never = start => never,
+                never = keep => never,
                 never = look => never,
             }
         }
@@ -285,34 +305,95 @@ async fn start(client: &Client, board: &Board, news: &Notify) -> Infallible {
 
 async fn go_over(client: &Client, begin: &Begin) {
     let Begin { scene, fade, at } = begin;
+    let answer = || async { client.start(scene, *fade).await.map(Some) };
+    match insist(answer).await {
+        Said::Taken => {
+            let after_ms = at.elapsed().as_millis();
+            info!(scene, ?fade, after_ms, "the lights go over");
+        }
+        Said::Off => info!(scene, "the people at the lights keep them"),
+        Said::Unknown => warn!(scene, "the lights do not take scenes"),
+        Said::Never(why) => warn!(scene, why, "the lights stay as they are"),
+        Said::TooLate(why) => {
+            warn!(
+                scene,
+                why, "the lights stay as they are, it is too late now"
+            );
+        }
+    }
+}
+
+/// Gives the lights the tempo that the engine says last. When somebody lets the songs change them
+/// again, they get it then.
+async fn keep_time(client: &Client, board: &Board, news: &Notify) -> Infallible {
+    let mut beat = board.lights.beat.subscribe();
+    let mut wanted = board.lights.wanted.subscribe();
+    let mut before = None;
+    loop {
+        let now = *beat.borrow_and_update();
+        let now = now.filter(|_| wanted.borrow_and_update().on);
+        if now != before {
+            before = now;
+            if let Some(beat) = now.filter(|_| board.wall.is_for_us()) {
+                go_by(client, &beat).await;
+                news.notify_one();
+            }
+        }
+        let is_there = tokio::select! {
+            news = beat.changed() => news.is_ok(),
+            news = wanted.changed() => news.is_ok(),
+        };
+        if !is_there {
+            break;
+        }
+    }
+    // The board is gone, and so is everybody else.
+    pending().await
+}
+
+async fn go_by(client: &Client, beat: &Beat) {
+    let Beat { song, bpm, .. } = *beat;
+    let answer = || client.tempo(bpm, beat.next_one(Instant::now()));
+    match insist(answer).await {
+        Said::Taken => info!(song, bpm, "the lights have the tempo"),
+        Said::Off => info!(song, "the people at the lights keep their tempo"),
+        Said::Unknown => info!(song, "the lights do not take a tempo yet"),
+        Said::Never(why) | Said::TooLate(why) => {
+            warn!(song, bpm, why, "the lights do not have the tempo");
+        }
+    }
+}
+
+/// What the lights said in the end.
+enum Said {
+    Taken,
+    Off,
+    /// Their service is too old to know what was asked for.
+    Unknown,
+    Never(String),
+    TooLate(String),
+}
+
+/// Asks for something until the lights say yes or no, as long as it is not too late for it.
+async fn insist<F>(answer: impl Fn() -> F) -> Said
+where
+    F: Future<Output = Result<Option<Answer>, String>>,
+{
     let mut why = String::new();
     let tries = async {
         loop {
-            why = match client.start(scene, *fade).await {
-                Ok(Answer::Taken) => {
-                    let after_ms = at.elapsed().as_millis();
-                    info!(scene, ?fade, after_ms, "the lights go over");
-                    return;
-                }
-                Ok(Answer::Off) => {
-                    info!(scene, "the people at the lights keep them");
-                    return;
-                }
-                Ok(Answer::Never(why)) => {
-                    warn!(scene, why, "the lights stay as they are");
-                    return;
-                }
-                Ok(Answer::NotNow(why)) | Err(why) => why,
+            why = match answer().await {
+                Ok(Some(Answer::Taken)) => return Said::Taken,
+                Ok(Some(Answer::Off)) => return Said::Off,
+                Ok(Some(Answer::Never(why))) => return Said::Never(why),
+                Ok(None) => return Said::Unknown,
+                Ok(Some(Answer::NotNow(why))) | Err(why) => why,
             };
             sleep(AGAIN).await;
         }
     };
-    if timeout(LATE, tries).await.is_err() {
-        warn!(
-            scene,
-            why, "the lights stay as they are, it is too late now"
-        );
-    }
+    let said = timeout(LATE, tries).await;
+    said.unwrap_or(Said::TooLate(why))
 }
 
 /// Reads which scene is on and which ones there are.

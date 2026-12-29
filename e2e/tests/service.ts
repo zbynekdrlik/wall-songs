@@ -198,7 +198,7 @@ export class Site {
   }
 }
 
-/** The small service beside BlinderKitten: its colour scenes, and which one is on. */
+/** The small service beside BlinderKitten: its colour scenes, which one is on, and the tempo. */
 export class Desk {
   readonly scenes = [
     { id: "scene-01", name: "Modrá", base: [0, 0, 1], effect: [0, 0.9, 1] },
@@ -206,6 +206,9 @@ export class Desk {
   ];
   /** What was asked for, in this order. */
   readonly begun: { id: string; fade_s: number }[] = [];
+  /** The tempos that were given, too. */
+  readonly tempos: { bpm: number; beat_in_s?: number }[] = [];
+  private tempo: { bpm: number; by: string } | null = null;
   private on: { id: string | null; name: string | null; by: string } = {
     id: null,
     name: null,
@@ -236,14 +239,25 @@ export class Desk {
     this.on = { id, name: this.scenes.find((scene) => scene.id === id)!.name, by };
   }
 
+  /** Somebody at the lights taps it. */
+  tap(bpm: number, by = "hand") {
+    this.tempo = { bpm, by };
+  }
+
   private answer(method: string, path: string, body: string) {
     if (path === "/api/scenes") return { scenes: this.scenes };
+    if (path === "/api/tempo") {
+      const wish = JSON.parse(body);
+      this.tempos.push(wish);
+      this.tap(wish.bpm, "wall-songs");
+      return { taken: true };
+    }
     if (method === "POST") {
       const wish = JSON.parse(body);
       this.begun.push(wish);
       this.choose(wish.id, "wall-songs");
       return { taken: true };
     }
-    return { ...this.on, since: "2026-12-28T18:00:00Z", enabled: true };
+    return { ...this.on, since: "2026-12-28T18:00:00Z", enabled: true, tempo: this.tempo };
   }
 }

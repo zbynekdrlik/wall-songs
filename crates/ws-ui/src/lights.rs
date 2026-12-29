@@ -1,4 +1,4 @@
-//! Whether the songs change the colours of the lights, on the first page and on `/live`.
+//! Whether the songs change the colours and the tempo of the lights, on the first page and on `/live`.
 
 use leptos::prelude::*;
 use ws_api::{Lights, Status};
@@ -19,13 +19,18 @@ pub fn said(lights: &Lights) -> String {
         (Some(scene), true) => format!("Svieti {scene}, spustila ju skladba."),
         (Some(scene), false) => format!("Svieti {scene}, skladba ju nespustila."),
     };
+    let tempo = match &lights.tempo {
+        None => String::new(),
+        Some(tempo) if tempo.ours => format!(" Tempo {:.0} majú zo skladby.", tempo.bpm),
+        Some(tempo) => format!(" Tempo {:.0} im dal osvetľovač.", tempo.bpm),
+    };
     let keeps = lights.on && lights.allowed == Some(false);
     let why = if keeps {
         " Osvetľovač má skladby na svojom pulte vypnuté."
     } else {
         ""
     };
-    on + why
+    on + &tempo + why
 }
 
 /// One button and what is on now. Nothing when the service has no lights.
@@ -50,7 +55,7 @@ pub fn TheLights(
                             aria-pressed=move || if on.get() { "true" } else { "false" }
                             on:click=move |_| follow.run(!on.get_untracked())
                         >
-                            "Farby podľa skladieb"
+                            "Farby a tempo podľa skladieb"
                             <small class=move || if on.get() { "good" } else { "" }>
                                 {move || if on.get() { "zapnuté" } else { "vypnuté" }}
                             </small>
@@ -66,6 +71,7 @@ pub fn TheLights(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ws_api::LightsTempo;
 
     #[test]
     fn it_says_what_is_on_and_who_chose_it() {
@@ -74,6 +80,7 @@ mod tests {
             allowed: Some(allowed),
             scene: scene.map(String::from),
             ours,
+            tempo: None,
             closed: false,
             error: None,
         };
@@ -99,6 +106,27 @@ mod tests {
                     ..lights(gold, false, false)
                 },
                 "Svieti Zlatá, skladba ju nespustila.",
+            ),
+            (
+                Lights {
+                    tempo: Some(LightsTempo {
+                        bpm: 127.97,
+                        ours: true,
+                    }),
+                    ..lights(gold, true, true)
+                },
+                "Svieti Zlatá, spustila ju skladba. Tempo 128 majú zo skladby.",
+            ),
+            (
+                Lights {
+                    tempo: Some(LightsTempo {
+                        bpm: 83.0,
+                        ours: false,
+                    }),
+                    ..lights(gold, false, false)
+                },
+                "Svieti Zlatá, skladba ju nespustila. Tempo 83 im dal osvetľovač. \
+                 Osvetľovač má skladby na svojom pulte vypnuté.",
             ),
             (Lights::default(), "Zisťuje sa, čo svieti."),
             (

@@ -11,7 +11,7 @@
 | `health` | the weight of the worst trouble, `ok` without one |
 | `problems` | every trouble in one Slovak sentence, the worst first |
 
-The same comes every second over the websocket `/api/ws`, and at once when something changes on the wall or in the lights. All other keys are its own state (`engine`, `output`, `backgrounds`, `midi`, `sound`, `presenter`, `songs`, `event`, `https` for the page under its public name, [`https.md`](https.md), `wall` for what the wall shows, [`wall.md`](wall.md), and `lights` for the colour scene of the lights, [`songs.md`](songs.md#the-lights-of-the-hall)). How the settings are read and changed is in [`settings.md`](settings.md).
+The same comes every second over the websocket `/api/ws`, and at once when something changes on the wall or in the lights. All other keys are its own state (`engine`, `output`, `backgrounds`, `midi`, `sound`, `presenter`, `songs`, `event`, `https` for the page under its public name, [`https.md`](https.md), `wall` for what the wall shows, [`wall.md`](wall.md), and `lights` for the colour scene and the tempo of the lights, [`songs.md`](songs.md#the-lights-of-the-hall)). How the settings are read and changed is in [`settings.md`](settings.md).
 
 ## Troubles
 

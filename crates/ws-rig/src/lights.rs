@@ -1,6 +1,7 @@
 //! The colour scenes of the lights. The people at the lights make and name them in BlinderKitten;
-//! a small service beside it lists them and starts one (zbynekdrlik/blinderkitten#49). Nothing
-//! else of the lights can be reached there: no brightness, no strobe, nobody's own light.
+//! a small service beside it lists them and starts one (zbynekdrlik/blinderkitten#49), and takes
+//! the tempo of a song (zbynekdrlik/blinderkitten#56). Nothing else of the lights can be reached
+//! there: no brightness, no strobe, nobody's own light.
 
 use crate::http::{client, reason};
 use reqwest::{RequestBuilder, Response, StatusCode};
@@ -30,7 +31,7 @@ pub struct Scene {
 }
 
 /// What is on.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Now {
     /// `None` while it is no scene of the list.
     pub id: Option<String>,
@@ -39,6 +40,17 @@ pub struct Now {
     pub by: By,
     /// `false` while the people at the lights keep it for themselves.
     pub enabled: bool,
+    /// `None` until somebody gives one, and from a service that does not take any.
+    #[serde(default)]
+    pub tempo: Option<Tempo>,
+}
+
+/// The tempo that the lights go by.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Tempo {
+    pub bpm: f64,
+    #[serde(default)]
+    pub by: By,
 }
 
 /// Who started it.
@@ -65,6 +77,13 @@ pub enum Answer {
 struct Start<'a> {
     id: &'a str,
     fade_s: f64,
+}
+
+#[derive(Serialize)]
+struct Pace {
+    bpm: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    beat_in_s: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -113,13 +132,21 @@ impl Lights {
         };
         let url = format!("{}/api/scene", self.address);
         let answer = answered(self.client.post(url).json(&start)).await?;
-        let Told { taken, reason } = read(answer).await?;
-        Ok(match (taken, reason.as_str()) {
-            (true, _) => Answer::Taken,
-            (false, "off") => Answer::Off,
-            (false, "unknown scene") => Answer::Never(reason),
-            (false, _) => Answer::NotNow(reason),
-        })
+        read(answer).await.map(meant)
+    }
+
+    /// The lights go by this tempo, in beats a minute, and take the beat that comes after `one` as
+    /// the first of a bar. Without it the beat stays where it is. `None` from a service that is too
+    /// old for it.
+    pub async fn tempo(&self, bpm: f64, one: Option<Duration>) -> Result<Option<Answer>, String> {
+        let beat_in_s = one.map(|one| one.as_secs_f64());
+        let url = format!("{}/api/tempo", self.address);
+        let question = self.client.post(url).json(&Pace { bpm, beat_in_s });
+        let answer = answered(question).await?;
+        if answer.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        read(answer).await.map(|told| Some(meant(told)))
     }
 
     async fn ask<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, String> {
@@ -129,6 +156,15 @@ impl Lights {
             return Ok(None);
         }
         read(answer).await.map(Some)
+    }
+}
+
+fn meant(Told { taken, reason }: Told) -> Answer {
+    match (taken, reason.as_str()) {
+        (true, _) => Answer::Taken,
+        (false, "off") => Answer::Off,
+        (false, "unknown scene") => Answer::Never(reason),
+        (false, _) => Answer::NotNow(reason),
     }
 }
 
@@ -146,9 +182,17 @@ mod tests {
     use super::*;
     use axum::Router;
     use axum::extract::Json;
-    use axum::routing::get;
+    use axum::routing::{get, post};
     use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
     use tokio::net::TcpListener;
+
+    async fn at(router: Router) -> Lights {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, router).await });
+        Lights::new(&address).unwrap()
+    }
 
     /// Answers like the service beside BlinderKitten.
     async fn service() -> Lights {
@@ -177,10 +221,7 @@ mod tests {
         let router = Router::new()
             .route("/api/scenes", get(async || Json(scenes)))
             .route("/api/scene", get(async || Json(now)).post(start));
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}/", listener.local_addr().unwrap());
-        tokio::spawn(async { axum::serve(listener, router).await });
-        Lights::new(&address).unwrap()
+        at(router).await
     }
 
     #[tokio::test]
@@ -198,6 +239,7 @@ mod tests {
             name: None,
             by: By::Hand,
             enabled: false,
+            tempo: None,
         };
         assert_eq!(lights.now().await, Ok(Some(now)));
         let by = |by: &str| serde_json::from_value::<By>(json!(by)).unwrap();
@@ -223,15 +265,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_tempo_goes_with_the_next_one_or_without_it() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let desk = asked.clone();
+        let take = async move |Json(tempo): Json<Value>| {
+            desk.lock().unwrap().push(tempo.clone());
+            let told = match tempo["bpm"].as_f64() {
+                Some(128.0) => json!({ "taken": true }),
+                Some(83.0) => json!({ "taken": false, "reason": "off" }),
+                _ => json!({ "taken": false, "reason": "blinderkitten not ready" }),
+            };
+            Json(told)
+        };
+        let now = json!({ "id": "x", "name": "x", "by": "wall-songs", "enabled": true,
+            "tempo": { "bpm": 128.0, "by": "wall-songs" } });
+        let router = Router::new()
+            .route("/api/tempo", post(take))
+            .route("/api/scene", get(async || Json(now)));
+        let lights = at(router).await;
+        let one = Some(Duration::from_millis(310));
+        assert_eq!(lights.tempo(128.0, one).await, Ok(Some(Answer::Taken)));
+        assert_eq!(lights.tempo(83.0, None).await, Ok(Some(Answer::Off)));
+        let later = Answer::NotNow("blinderkitten not ready".into());
+        assert_eq!(lights.tempo(70.5, None).await, Ok(Some(later)));
+        let sent = [
+            json!({ "bpm": 128.0, "beat_in_s": 0.31 }),
+            json!({ "bpm": 83.0 }),
+            json!({ "bpm": 70.5 }),
+        ];
+        assert_eq!(*asked.lock().unwrap(), sent);
+        let tempo = lights.now().await.unwrap().unwrap().tempo;
+        let by = By::WallSongs;
+        assert_eq!(tempo, Some(Tempo { bpm: 128.0, by }));
+        // It takes scenes alone.
+        assert_eq!(service().await.tempo(128.0, one).await, Ok(None));
+    }
+
+    #[tokio::test]
     async fn a_closed_program_is_no_error() {
         let closed = async || (StatusCode::SERVICE_UNAVAILABLE, "{}");
         let router = Router::new()
             .route("/api/scenes", get(closed))
             .route("/api/scene", get(async || StatusCode::NOT_FOUND));
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async { axum::serve(listener, router).await });
-        let lights = Lights::new(&address).unwrap();
+        let lights = at(router).await;
         assert_eq!(lights.scenes().await, Ok(None));
         assert!(lights.now().await.unwrap_err().contains("404"));
     }
@@ -244,10 +320,7 @@ mod tests {
             (StatusCode::SERVICE_UNAVAILABLE, "{}")
         };
         let router = Router::new().route("/api/scene", get(slow).post(slow));
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async { axum::serve(listener, router).await });
-        let lights = Lights::new(&address).unwrap();
+        let lights = at(router).await;
         let start = lights.start("scene-03", Duration::ZERO);
         let (now, start) = tokio::join!(lights.now(), start);
         assert_eq!(now, Ok(None));

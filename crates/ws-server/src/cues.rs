@@ -10,6 +10,7 @@ mod course;
 use crate::behind::Behind;
 use crate::input::{Arrived, Input, Tap};
 use crate::library::Index;
+use crate::lights::beat::{Beat, to_one};
 use crate::tempo::{Taps, Tempo};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -794,6 +795,24 @@ impl Cues {
         self.tempo.filter(|_| self.in_tempo || self.song.is_none())
     }
 
+    /// How the band plays now, for whoever goes by it: from AbleSet, and while that says nothing
+    /// from the taps of Ableton with their `tapped` tempo. After a stop that is still the same.
+    pub fn beat(&self, now: Instant, index: &Index, tapped: Option<f64>) -> Option<Beat> {
+        let Some(place) = self.place_at(now) else {
+            let song = self.deck.and_then(|deck| index.song_in(deck));
+            let one = None;
+            return tapped.map(|bpm| Beat { song, bpm, one });
+        };
+        let song = index.songs.get(&place.song);
+        let backgrounds = song.map_or(&[][..], |song| &song.course.background);
+        let wait = to_one(backgrounds, place.beat) * 60.0 / place.bpm;
+        Some(Beat {
+            song: Some(place.song),
+            bpm: place.bpm,
+            one: Some(now + Duration::from_secs_f64(wait)),
+        })
+    }
+
     /// Seconds of `song` as it is written: the band may play it faster or slower than its file
     /// says, and everything in it, the beats, the motions and the lengths, goes with the band.
     fn written(&self, song: &Song, from: Instant, now: Instant) -> f64 {
@@ -902,7 +921,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use ws_model::motion::Uses;
-    use ws_model::{Background, Part};
+    use ws_model::{Background, Course, Part};
 
     const MS: fn(u64) -> Duration = Duration::from_millis;
 
@@ -1732,6 +1751,43 @@ mod tests {
             let stage = self.cues.stage(&NOTES, &song, self.start + MS(at));
             stage.map(|on| on.map(|on| on.part))
         }
+    }
+
+    #[test]
+    fn the_beat_is_that_of_ableset_or_else_of_the_taps() {
+        let mut index = index();
+        let beat = |run: &mut Run, at, tapped| {
+            run.advance(at);
+            let now = run.start + MS(at);
+            let beat = run.cues.beat(now, &index, tapped)?;
+            let wait = beat.one.map(|one| (one - now).as_millis());
+            Some((beat.song, beat.bpm, wait))
+        };
+        let mut run = Run::new(&[]);
+        assert_eq!(beat(&mut run, 50, None), None);
+        let tapped = beat(&mut run, 60, Some(119.0));
+        assert_eq!(tapped, Some((Some(900), 119.0, None)));
+        run.place(100, 900, 0.5);
+        let place = beat(&mut run, 350, Some(119.0));
+        assert_eq!(place, Some((Some(900), 120.0, Some(0))), "the next beat");
+        // A song that wall-songs has nothing of, and no note of it.
+        run.place(400, 77, 0.5);
+        let other = beat(&mut run, 550, None);
+        assert_eq!(other, Some((Some(77), 120.0, Some(100))));
+        run.push_input(600, Input::Place(None));
+        assert_eq!(beat(&mut run, 600, None), None);
+        // Its backgrounds say where the bars begin.
+        let song = index.songs.get_mut(&900).unwrap();
+        let background = vec![(0.0, 2).into(), (17.0, 4).into()];
+        song.course = Arc::new(Course {
+            background,
+            ..Course::default()
+        });
+        run.place(700, 900, 0.0);
+        run.advance(700);
+        let now = run.start + MS(700);
+        let one = run.cues.beat(now, &index, None).unwrap().one;
+        assert_eq!(one, Some(now + MS(500)));
     }
 
     #[test]

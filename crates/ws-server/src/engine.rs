@@ -8,7 +8,7 @@ use crate::cues::{Cue, Cues, Due as Taken, Effect};
 use crate::hearing::Hearing;
 use crate::input::Arrived;
 use crate::library::{Index, Library};
-use crate::lights::Follower;
+use crate::lights::{Follower, beat};
 use crate::live::shown;
 use crate::output::{self, Job};
 use crate::pace::{Due, Every, Pace};
@@ -107,6 +107,7 @@ pub struct Outside {
     texts: Texts,
     hearing: Hearing,
     lights: Follower,
+    beat: beat::Follower,
 }
 
 fn run(
@@ -170,10 +171,15 @@ fn run(
         }
         let seconds = due.at.as_secs_f64();
         let sounds = outside.hearing.at(due.instant);
+        let tempo = show.tempo(cues);
+        let bpm = tempo.and_then(|tempo| tempo::of_song(tempo.file, tempo.tapped));
+        let tapped = bpm.filter(|_| cues.tempo().is_some());
+        let beat = cues.beat(due.instant, show.index(), tapped);
+        if let Some(beat) = outside.beat.step(beat, due.instant) {
+            board.lights.go_by(beat);
+        }
         if let Some(behind) = behind {
-            let tempo = show.tempo(cues);
-            let tempo = tempo.and_then(|tempo| tempo::of_song(tempo.file, tempo.tapped));
-            let bpm = tempo.unwrap_or(UNKNOWN_TEMPO);
+            let bpm = bpm.unwrap_or(UNKNOWN_TEMPO);
             let asked = Asked::new(cues.behind(), show.index(), bpm);
             let asked = asked.black(cues.black()).lacks(cues.lacks());
             let asked = match (cues.is_calm(due.instant), cues.comes_at_once()) {
@@ -271,6 +277,7 @@ impl Outside {
             texts,
             hearing,
             lights: Follower::default(),
+            beat: beat::Follower::default(),
         }
     }
 
