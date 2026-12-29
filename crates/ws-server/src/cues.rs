@@ -800,6 +800,17 @@ impl Cues {
         self.tempo.filter(|_| self.in_tempo || self.song.is_none())
     }
 
+    /// Takes what was on before the start of this program, as it was recorded.
+    pub fn go_on(&mut self, before: Vec<Arrived>, index: &Index) {
+        let Some(last) = before.last().map(|last| last.at) else {
+            return;
+        };
+        for arrived in before {
+            self.push(arrived);
+        }
+        self.advance(last, index);
+    }
+
     /// How the band plays now, for whoever goes by it.
     pub fn band(&self, now: Instant, index: &Index) -> Band {
         let place = self.place_at(now).filter(|place| place.bpm > 0.0);
@@ -1796,6 +1807,30 @@ mod tests {
         });
         run.place(6_000, 900, 0.0);
         assert_eq!(band(&mut run, 6_000, &index), plays(900, 6_500));
+    }
+
+    #[test]
+    fn a_recording_of_before_says_nothing_of_the_band_now() {
+        let index = index();
+        let place = |song: Option<u16>| {
+            let (beat, bpm) = (0.0, 120.0);
+            Input::Place(song.map(|song| Place { song, beat, bpm }))
+        };
+        // The record ends in a song, or after it.
+        for last in [Some(900), None] {
+            let mut run = Run::new(&[]);
+            let at = |at| run.start + MS(at);
+            let before = [(0, Some(900)), (500, last)].map(|(moment, song)| Arrived {
+                at: at(moment),
+                input: place(song),
+            });
+            run.cues.go_on(before.into(), &index);
+            assert_eq!(run.cues.band(at(600), &index), Band::Unknown, "{last:?}");
+            // AbleSet itself.
+            run.push_input(700, place(None));
+            run.advance(700);
+            assert_eq!(run.cues.band(run.start + MS(700), &index), Band::Stands);
+        }
     }
 
     #[test]

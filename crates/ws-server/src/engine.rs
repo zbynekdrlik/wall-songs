@@ -283,13 +283,10 @@ impl Outside {
     /// Goes on with what was on before this start, before anything new is looked at. It is no news:
     /// nobody counts or logs it again.
     fn go_on(&mut self, index: &Index) {
-        let Some(last) = self.before.last().map(|last| last.at) else {
+        if self.before.is_empty() {
             return;
-        };
-        for arrived in self.before.drain(..) {
-            self.cues.push(arrived);
         }
-        self.cues.advance(last, index);
+        self.cues.go_on(std::mem::take(&mut self.before), index);
         info!(song = ?self.cues.want(index), "goes on with what was on before the start");
     }
 
