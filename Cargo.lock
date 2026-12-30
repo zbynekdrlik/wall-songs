@@ -1182,8 +1182,8 @@ dependencies = [
 
 [[package]]
 name = "dlink"
-version = "1.5.3"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.3#12716d3a74bc53205530770ebcc41e7e9a11d8dd"
+version = "1.6.1"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 dependencies = [
  "dstack",
  "dstack-audio-io",
@@ -1225,8 +1225,8 @@ checksum = "669a445ee724c5c69b1b06fe0b63e70a1c84bc9bb7d9696cd4f4e3ec45050408"
 
 [[package]]
 name = "dstack"
-version = "1.5.3"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.3#12716d3a74bc53205530770ebcc41e7e9a11d8dd"
+version = "1.6.1"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 dependencies = [
  "dstack-audio-io",
  "dsync-ptp",
@@ -1249,13 +1249,13 @@ dependencies = [
 
 [[package]]
 name = "dstack-audio-io"
-version = "1.5.3"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.3#12716d3a74bc53205530770ebcc41e7e9a11d8dd"
+version = "1.6.1"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 
 [[package]]
 name = "dstack-resample"
-version = "1.5.3"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.3#12716d3a74bc53205530770ebcc41e7e9a11d8dd"
+version = "1.6.1"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 dependencies = [
  "rubato",
 ]
@@ -2926,7 +2926,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 [[package]]
 name = "mdns-sd"
 version = "0.21.6"
-source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.5.3#12716d3a74bc53205530770ebcc41e7e9a11d8dd"
+source = "git+https://github.com/zbynekdrlik/dstack?tag=v1.6.1#3d240e6277590eecb5e12a0c19ca13ba805b91e8"
 dependencies = [
  "fastrand",
  "flume",
@@ -6403,7 +6403,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-ai"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "axum",
  "http-body-util",
@@ -6415,7 +6415,7 @@ dependencies = [
 
 [[package]]
 name = "ws-api"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "rig-service",
  "serde",
@@ -6425,7 +6425,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "dlink",
  "dstack",
@@ -6446,7 +6446,7 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "bytemuck",
  "glam",
@@ -6463,7 +6463,7 @@ dependencies = [
 
 [[package]]
 name = "ws-logs"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -6471,7 +6471,7 @@ dependencies = [
 
 [[package]]
 name = "ws-loops"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "image",
  "tracing",
@@ -6479,7 +6479,7 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "midir",
  "tracing",
@@ -6488,7 +6488,7 @@ dependencies = [
 
 [[package]]
 name = "ws-model"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -6500,7 +6500,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "grafton-ndi",
  "libloading 0.9.1",
@@ -6512,7 +6512,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "axum",
  "futures-util",
@@ -6528,7 +6528,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -6574,7 +6574,7 @@ dependencies = [
 
 [[package]]
 name = "ws-sound"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "hound",
  "ws-model",
@@ -6582,7 +6582,7 @@ dependencies = [
 
 [[package]]
 name = "ws-switch"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "futures-util",
  "serde",
@@ -6598,7 +6598,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "serde",
  "toml 1.2.3+spec-1.1.0",
@@ -6612,7 +6612,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -6633,7 +6633,7 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "rig-service",
  "rustix",
@@ -6648,7 +6648,7 @@ dependencies = [
 
 [[package]]
 name = "ws-words"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "candle-core",
  "candle-nn",
