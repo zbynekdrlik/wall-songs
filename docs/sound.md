@@ -159,7 +159,7 @@ Who tunes a song from home hears the hall by `Počúvať sálu` on `/live`. It i
 | `sound.state` in `GET /api/status` | Meaning |
 |---|---|
 | `unset` | no `[sound]` in the configuration |
-| `missing` | the ears do not run; the watchdog starts them within a minute |
+| `missing` | the ears do not run; their task starts them within a minute |
 | `foreign` | the ears are of another version than the service: install again |
 | `waiting` | the network card is not there, or the device is just starting |
 | `refused` | the Dante network does not let the program in: its path is not on the list (error 10013). It is tried again every 5 seconds, so it goes on by itself once the path is there |

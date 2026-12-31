@@ -16,7 +16,7 @@ Everything is in `C:\ProgramData\wall-songs`:
 |---|---|
 | Configuration, every key explained | `config.toml` |
 | Fonts for the styles (`.ttf`, `.otf`) | `fonts\` |
-| Logs of the engine, the watchdog and the installer | `logs\` |
+| Logs of the programs and the installer | `logs\` |
 | The current version and the one before it | `app\<version>\` |
 | The program that listens to the band ([`docs/sound.md`](docs/sound.md)) | `ears\` |
 | Outside of it, for each user: the log of the icon and what the browser of the operator's window keeps | `%LOCALAPPDATA%\wall-songs\` |

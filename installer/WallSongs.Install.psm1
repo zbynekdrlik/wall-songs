@@ -5,7 +5,8 @@ $ErrorActionPreference = 'Stop'
 
 $script:TaskPath = '\wall-songs\'
 $script:EngineTask = 'wall-songs engine'
-$script:WatchdogTask = 'wall-songs watchdog'
+# Up to 1.10.2 it started a script every minute that looked after the programs.
+$script:OldWatchdogTask = 'wall-songs watchdog'
 $script:TrayTask = 'wall-songs tray'
 $script:EarsTask = 'wall-songs ears'
 $script:SwitchTask = 'wall-songs switch'
@@ -151,14 +152,20 @@ function Get-Programs([string]$Root, [string]$Version) {
 # The programs that always run. In the session of the desktop user, because the graphics card belongs
 # to it. Priority 4 is the normal class: the default of a task is below normal, and high would
 # take time from Arena.
+# They recover from their own errors. For the case that the whole process is gone, the task starts
+# every minute as well, and IgnoreNew makes nothing of it while the program runs. A script that looks
+# would load PowerShell every minute, and that holds up the sound of other programs (#118).
 function Register-ProgramTask([string]$Task, [string]$Exe, [string]$Root, [string]$User) {
     $action = New-ScheduledTaskAction -Execute $Exe -Argument "--root `"$Root`"" -WorkingDirectory (Split-Path $Exe)
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
+    $triggers = @(
+        New-ScheduledTaskTrigger -AtLogOn -User $User
+        New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
+    )
     $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -Priority 4
     Register-ScheduledTask -TaskPath $script:TaskPath -TaskName $Task -Action $action `
-        -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+        -Trigger $triggers -Principal $principal -Settings $settings -Force | Out-Null
 }
 
 # No restart: Exit in the menu of the icon is a decision of the user.
@@ -172,29 +179,9 @@ function Register-TrayTask([string]$Exe, [string]$User) {
         -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 }
 
-# Every minute, as SYSTEM: starts the programs that do not run. They recover from their own errors;
-# this is for the case that the whole process is gone.
-function Register-WatchdogTask([string]$Root, [Collections.IDictionary]$Programs) {
-    $script = Join-Path $Root 'watchdog.ps1'
-    $tasks = ($Programs.Keys | ForEach-Object { "'$_' = '$($Programs[$_].Task)'" }) -join '; '
-    Set-Content -Path $script -Value @"
-`$ErrorActionPreference = 'Stop'
-`$programs = [ordered]@{ $tasks }
-foreach (`$name in `$programs.Keys) {
-    if (-not (Get-Process -Name `$name -ErrorAction SilentlyContinue)) {
-        Add-Content -Path '$Root\logs\watchdog.log' -Value ('{0:yyyy-MM-ddTHH:mm:ss} {1} does not run, starting it' -f (Get-Date), `$name)
-        Start-ScheduledTask -TaskPath '$($script:TaskPath)' -TaskName `$programs[`$name]
-    }
-}
-"@
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-        -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`""
-    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
-    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-        -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:WatchdogTask -Action $action `
-        -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+function Remove-OldWatchdog([string]$Root) {
+    Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:OldWatchdogTask -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $Root 'watchdog.ps1') -ErrorAction SilentlyContinue
 }
 
 # The page, the NDI stream and the Dante device for the local network only. A rule names the exe;
@@ -216,24 +203,23 @@ function Register-Version([string]$Root, [string]$Version, [string]$User) {
         Register-ProgramTask -Task $program.Task -Exe $program.Exe -Root $Root -User $User
     }
     Register-TrayTask -Exe (Join-Path $Root "app\$Version\wall-songs-tray.exe") -User $User
-    Register-WatchdogTask -Root $Root -Programs $programs
+    Remove-OldWatchdog $Root
 }
 
-# Everything that is registered; the watchdog comes by itself within a minute.
+# Everything that is registered.
 # Stop-WallSongs has turned the tasks off, and only those that were registered anew are on again.
 function Start-WallSongs {
     $tasks = Get-ScheduledTask -TaskPath $script:TaskPath -ErrorAction SilentlyContinue
     if (-not $tasks) { return }
     $tasks | Enable-ScheduledTask | Out-Null
-    $tasks | Where-Object { $_.TaskName -ne $script:WatchdogTask } |
-        ForEach-Object { Start-ScheduledTask -TaskPath $script:TaskPath -TaskName $_.TaskName }
+    $tasks | ForEach-Object { Start-ScheduledTask -TaskPath $script:TaskPath -TaskName $_.TaskName }
 }
 
-# Stops all programs and waits until they are gone: until then their files are locked. The
-# watchdog goes first, or it would start them again meanwhile. Before them the wall gets Resolume,
+# Stops all programs and waits until they are gone: until then their files are locked. Their tasks
+# go first, or they would start them again meanwhile. Before the programs the wall gets Resolume,
 # which stays there without the switch.
 function Stop-WallSongs([string]$Root, [int]$WaitS = 15) {
-    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:SwitchTask, $script:TrayTask) {
+    foreach ($task in $script:OldWatchdogTask, $script:EngineTask, $script:EarsTask, $script:SwitchTask, $script:TrayTask) {
         Disable-ScheduledTask -TaskPath $script:TaskPath -TaskName $task -ErrorAction SilentlyContinue | Out-Null
     }
     try {
@@ -351,7 +337,7 @@ function Install-WallSongs([string]$Source, [string]$Root, [string]$User, [int]$
 # Takes wall-songs out of the machine. The songs, the configuration and the logs stay.
 function Uninstall-WallSongs([string]$Root) {
     Stop-WallSongs $Root
-    foreach ($task in $script:WatchdogTask, $script:EngineTask, $script:EarsTask, $script:SwitchTask, $script:TrayTask) {
+    foreach ($task in $script:OldWatchdogTask, $script:EngineTask, $script:EarsTask, $script:SwitchTask, $script:TrayTask) {
         Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
     }
     Remove-NetFirewallRule -Name $script:FirewallRule, $script:EarsFirewallRule, $script:SwitchFirewallRule -ErrorAction SilentlyContinue
