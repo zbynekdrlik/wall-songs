@@ -31,7 +31,7 @@ fn run(root: &Path) -> Result<(), String> {
     switch(root).inspect_err(|e| error!(error = e, "the switch ends"))
 }
 
-/// Works until the program is stopped or has to start again, which the watchdog does.
+/// Works until the program is stopped or has to start again, which its task does.
 fn switch(root: &Path) -> Result<(), String> {
     // A second one would make sources with other names, and nobody would know which is which.
     let _alone = program::alone(NAME, &root.join("switch.running"))?;

@@ -242,7 +242,7 @@ jobs:
           # Of the very release that is linked in.
           $spout = cargo metadata --format-version 1 --locked | jq -r --arg name spout-out '.packages[] | select(.name == $name) | .manifest_path'
           Copy-Item (Join-Path (Split-Path $spout) 'vendor/spout2/LICENSE') bundle/licenses/Spout2-LICENSE.txt
-      - name: Install the bundle, let the watchdog work, remove it
+      - name: Install the bundle, let the tasks bring it back, remove it
         shell: powershell
         run: ./installer/tests/real-install.ps1 -Bundle bundle
       - uses: actions/upload-artifact@v7

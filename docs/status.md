@@ -55,4 +55,4 @@ A computer that lost its power says no goodbye: its connection counts until Wind
 
 ## A broken `config.toml`
 
-A file that cannot be read when the program starts is told as a picture that is not drawn. Once it can be read, the program ends by itself and the task `watchdog` starts it again within a minute, because only a start takes over everything that is in it, the port of the page too. A broken file cannot come from the page or from dcontroller: they are told what is wrong and nothing changes.
+A file that cannot be read when the program starts is told as a picture that is not drawn. Once it can be read, the program ends by itself and its task starts it again within a minute, because only a start takes over everything that is in it, the port of the page too. A broken file cannot come from the page or from dcontroller: they are told what is wrong and nothing changes.
