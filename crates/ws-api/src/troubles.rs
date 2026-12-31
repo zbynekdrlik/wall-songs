@@ -86,6 +86,7 @@ impl Status {
             self.of_the_backgrounds(),
             self.of_the_port(),
             self.of_the_wall(),
+            self.of_the_texts_in_resolume(),
             self.of_the_computer_with_ableton(),
             self.of_presenter(),
             // A text that is missing is worse than one that moves without the band.
@@ -168,6 +169,15 @@ impl Status {
             Some(_) => return None,
         };
         Some(Trouble::warn(what, Some(why.into())))
+    }
+
+    /// Songs whose words Resolume has from Presenter would be without them.
+    fn of_the_texts_in_resolume(&self) -> Option<Trouble> {
+        let why = self.wall.as_ref()?.textless.clone()?;
+        Some(Trouble::warn(
+            "Presenter neposiela texty do Resolume",
+            Some(why),
+        ))
     }
 
     fn slow(&self, rate: f32) -> String {

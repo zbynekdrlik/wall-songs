@@ -479,6 +479,44 @@ test("one tap changes what the wall shows, and the page says what is on it", asy
   expect(heard).toEqual([]);
 });
 
+test("Presenter writes its texts into Resolume as soon as that runs", async ({
+  page,
+  idle,
+  site,
+  context,
+}) => {
+  const heard = complaints(page);
+  const wall = (id: string, host: string) => ({ id, label: id, host, port: 8090, isEnabled: false });
+  const other = wall("bridge", "bridge-pc.lan");
+  site.walls = [other];
+  idle.configure(`[machine]\nname = "songs-pc"\naddresses = ["10.0.0.7"]\n[wall]\n`);
+  idle.start();
+  await drawing(idle);
+  await page.goto(idle.url);
+  // A second page speaks for the program that switches the wall: Resolume has just started.
+  const beside = await context.newPage();
+  await beside.goto(idle.url);
+  await beside.evaluate(() => {
+    const socket = new WebSocket(`ws://${location.host}/api/wall/ws`);
+    const told = { shows: "resolume", receivers: [1, 1], resolume: true, direct: false, error: null };
+    socket.onmessage = () => socket.send(JSON.stringify(told));
+  });
+
+  // Presenter does not know this computer: the operator is told what to do.
+  const onTheWall = page.getByTestId("wall");
+  const remark = onTheWall.getByText("Presenter doň neposiela texty.");
+  await expect(remark).toBeVisible();
+  await expect(page.getByTestId("state")).toContainText("Presenter neposiela texty do Resolume");
+
+  // As soon as it does, nobody has to do anything there.
+  const ours = wall("songs", "songs-pc.lan");
+  site.walls = [other, { ...ours }];
+  await expect.poll(() => site.walls[1], { timeout: 20_000 }).toEqual({ ...ours, isEnabled: true });
+  await expect(remark).toBeHidden();
+  expect(site.walls[0]).toEqual(wall("bridge", "bridge-pc.lan"));
+  expect(heard).toEqual([]);
+});
+
 test("two pages of the operator show the same", async ({ page, idle, context }) => {
   const heard = complaints(page);
   idle.write("songs/900.toml", CAROL);

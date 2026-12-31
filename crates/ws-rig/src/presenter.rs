@@ -10,6 +10,10 @@
 //! a moment ago comes with its new text.
 //!
 //! [`Reader`] reads presentations that are not on, to prepare them ahead.
+//!
+//! [`walls`] are the computers into whose Resolume Presenter writes its texts itself.
+
+pub mod walls;
 
 use crate::http::{client, reason};
 use futures_util::StreamExt;

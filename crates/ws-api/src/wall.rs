@@ -48,6 +48,8 @@ pub struct Wall {
     pub receivers: [u32; 2],
     /// Why there are no sources.
     pub error: Option<String>,
+    /// Resolume runs and Presenter does not write its texts into it, and why.
+    pub textless: Option<String>,
 }
 
 #[cfg(test)]

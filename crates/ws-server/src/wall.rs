@@ -1,7 +1,10 @@
 //! Which program the wall shows, Resolume or wall-songs (zbynekdrlik/wall-songs#23). Here is what
 //! somebody chose, and whether wall-songs is fit for it; `wall-songs-switch` beside the service
 //! does it. When this program ends, the wall has Resolume, if that runs. It is off most of the
-//! time, and whoever chooses it starts it (zbynekdrlik/wall-songs#68).
+//! time, and whoever chooses it starts it (zbynekdrlik/wall-songs#68). Presenter writes into it
+//! only while it runs ([`texts`]).
+
+pub mod texts;
 
 use crate::board::Board;
 use crate::switch::Refused;
@@ -21,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use texts::Place;
 use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::task::spawn_blocking;
@@ -78,6 +82,9 @@ struct State {
     /// The program that opens Resolume, and when it did so last.
     start: Vec<String>,
     started: Option<Instant>,
+    /// Who is to write into Resolume, and why it does not.
+    place: Option<Place>,
+    textless: Option<String>,
 }
 
 impl State {
@@ -125,6 +132,10 @@ impl State {
             direct: told.direct,
             receivers: told.receivers,
             error: told.error,
+            textless: self
+                .textless
+                .clone()
+                .filter(|_| told.resolume == Some(true)),
         })
     }
 }
@@ -157,6 +168,28 @@ impl Wall {
             state.names = names;
             state.start = start;
         });
+    }
+
+    /// Where Presenter is, and what this computer is called there.
+    pub fn place(&self, place: Option<Place>) {
+        self.change(Instant::now(), |state| state.place = place);
+    }
+
+    /// The same place, and whether pictures of Resolume come.
+    fn for_presenter(&self) -> (Option<Place>, Option<bool>) {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let sends = state.told.as_ref().and_then(|told| told.resolume);
+        (state.place.clone(), sends)
+    }
+
+    /// Why Presenter does not write into Resolume. Returns whether that is new.
+    fn textless(&self, why: Option<String>) -> bool {
+        let mut is_new = false;
+        self.change(Instant::now(), |state| {
+            is_new = state.textless != why;
+            state.textless = why;
+        });
+        is_new
     }
 
     /// What has to be run now so that the wall can get what somebody chose.

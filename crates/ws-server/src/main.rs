@@ -179,6 +179,7 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
         never = switch.mend() => match never {},
         never = public => match never {},
         never = wall::keep(&board, root) => match never {},
+        never = wall::texts::follow(&board.wall) => match never {},
         () = readable(root), if ends => {
             info!("config.toml can be read now, the next start takes it");
         }
