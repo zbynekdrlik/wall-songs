@@ -2,7 +2,7 @@ use super::*;
 use crate::SoundState;
 use crate::{
     Backgrounds, Engine, Event, EventState, Lights, Link, Midi, Output, PowerState, Presenter,
-    Recording, Show, Sound, Wall,
+    Recording, Show, Sound, Spout, Wall,
 };
 
 /// Everything as it should be.
@@ -173,6 +173,54 @@ fn without_a_picture_the_wall_is_dark() {
     assert_eq!(told, one(Health::Bad, "Obraz sa nekreslí"));
     let first = after(|s| s.engine.state = E::Starting);
     assert_eq!(first, one(Health::Warn, "Spúšťa sa"));
+}
+
+#[test]
+fn a_resolume_beside_it_that_gets_nothing_is_told_with_the_name() {
+    let spout = |name: &str, state| {
+        Some(Spout {
+            name: name.into(),
+            state,
+            ..Spout::default()
+        })
+    };
+    let warn = |sentence: &str| one(Health::Warn, sentence);
+    let texts = |state, rate, error: Option<&str>| {
+        after(|s| {
+            s.output.spout = spout("TXT", state);
+            let spout = s.output.spout.as_mut().unwrap();
+            (spout.rate, spout.error) = (rate, error.map(String::from));
+        })
+    };
+    assert_eq!(texts(OutputState::Starting, None, None), []);
+    assert_eq!(texts(OutputState::Sending, None, None), []);
+    assert_eq!(texts(OutputState::Sending, Some(57.0), None), []);
+    let slow = "Cez Spout sa vysiela pomaly: TXT: za sekundu odíde 56,9 obrázkov namiesto 60";
+    assert_eq!(texts(OutputState::Sending, Some(56.9), None), warn(slow));
+    let none = "Cez Spout sa nevysiela: TXT: no card";
+    let told = texts(OutputState::Unavailable, None, Some("no card"));
+    assert_eq!(told, warn(none));
+
+    let behind = after(|s| {
+        s.output.spout = spout("TXT", OutputState::Sending);
+        let mut told = Backgrounds {
+            state: EngineState::Drawing,
+            ..Backgrounds::default()
+        };
+        told.output.state = OutputState::Sending;
+        told.output.spout = spout("BG", OutputState::Unavailable);
+        s.backgrounds = Some(told);
+    });
+    assert_eq!(behind, warn("Cez Spout sa nevysiela: BG: "));
+
+    // What is slow everywhere is told once.
+    let both = after(|s| {
+        s.output.spout = spout("TXT", OutputState::Sending);
+        s.output.spout.as_mut().unwrap().rate = Some(30.0);
+        s.output.rate = Some(30.0);
+    });
+    assert_eq!(both.len(), 1, "{both:?}");
+    assert_eq!(both[0].0, Health::Bad);
 }
 
 #[test]

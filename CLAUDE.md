@@ -19,7 +19,7 @@ Owner decisions of 24.11.2026 (all on zbynekdrlik/wall-songs#1):
 
 ## What it is NOT (owner corrections, 21.11. and 24.11.2026)
 - Not another Resolume and not a feature-for-feature replacement of it: no decks / layers / clips / parameter panels, no migration of the old composition. Never frame a design question as "which Resolume mode first".
-- Output is NDI streams to resolume bridge (bridge PC), which drives the LED wall. Spout is used only on the bridge PC.
+- Output is NDI streams to resolume bridge, which drives the LED wall, and since 1.10.0 the same pictures over Spout for a Resolume on the same computer (`docs/spout.md`, off until `[spout]` is in `config.toml`).
 - Not songplayer. songplayer is only a CG player of YouTube videos.
 - Not the other Resolume ("resolume bridge") on the SNV bridge PC, which wall-bridge may replace later. Sermon visuals stay on that other Resolume.
 - wall-bridge is the sibling LED-wall project; the two stay separate projects.
@@ -70,7 +70,7 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 - Tests of the Dante device run on the loopback only: `.cargo/config.toml` sets `DSTACK_TEST_LOOPBACK`. Never start `wall-songs-ears` with a real network card on dev1; it would appear in the Dante network.
 - NDI is not in CI (its runtime may not be redistributed there). The stream itself is checked by hand with `cargo run --release -p ws-ndi --example watch -- TXT 60 picture.png`: it receives the stream, measures the gaps and saves one picture. On dev1 the runtime is in `/usr/lib/ndi` (`NDI_RUNTIME_DIR_V6`); limit NDI to 127.0.0.1 with an `ndi-config.v1.json` (`NDI_CONFIG_DIR`) so that the test stream does not appear in the network of the site.
 - The CI makes a bundle for Linux too (`wall-songs-linux`) and installs it there for real (`installer/linux/tests/real-install.sh`). Never run `install.sh` on dev1: it is a shared computer.
-- On songs-snv install the bundle of the CI's Windows job: `gh run download <run> -n wall-songs-windows`. A cross-build of dev1 (`--target x86_64-pc-windows-gnu`) is for quick tries only; start it there with `--version` first, for a day such programs crashed at their start (zbynekdrlik/airuleset#1552).
+- On songs-snv install the bundle of the CI's Windows job: `gh run download <run> -n wall-songs-windows`. dev1 cannot build the service for Windows any more: `spout-out` has C++ in it and there is no compiler for it.
 - Graphics, NDI and frame times are tried on the songs PC, also before a merge (owner, 22.12.2026, on #3); dev1 only compiles and runs the tests on the software card.
 - After every install on songs-snv: `e2e/deployed.mjs`, directly, with its own certificate and from the internet ([`docs/https.md`](docs/https.md#check-it-after-an-install)).
 - Song texts of the band never go into the repo or into tests: public-domain samples only. The real `decks.toml` stays out as well.

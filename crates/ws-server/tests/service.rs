@@ -32,6 +32,8 @@ mod https;
 mod live;
 #[path = "service/prepare.rs"]
 mod prepare;
+#[path = "service/spout.rs"]
+mod spout;
 #[path = "service/wall.rs"]
 mod wall;
 

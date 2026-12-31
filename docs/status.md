@@ -26,6 +26,7 @@ While it is off, there is none: somebody wanted that.
 | `bad` | the computer that sends the notes is not connected |
 | `warn` | it is just starting; that lasts at least the 10 seconds until the rate of the pictures is known |
 | `warn` | somebody chose wall-songs for the wall and it is not fit for it, or the switch of the wall does not work ([`wall.md`](wall.md)) |
+| `warn` | nothing goes out over Spout although `config.toml` asks for it, or fewer than 95 % of the pictures ([`spout.md`](spout.md)) |
 | `warn` | nobody can say whether that computer is connected: somebody is, over that port, but the name cannot be looked up |
 | `warn` | Presenter does not answer |
 | `warn` | a song of the nearest event would have no text |

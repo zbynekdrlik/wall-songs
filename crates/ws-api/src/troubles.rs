@@ -84,6 +84,7 @@ impl Status {
             self.of_the_picture(),
             self.of_the_stream_behind(),
             self.of_the_backgrounds(),
+            self.of_spout(),
             self.of_the_port(),
             self.of_the_wall(),
             self.of_the_texts_in_resolume(),
@@ -134,6 +135,31 @@ impl Status {
         };
         let health = Health::Warn;
         Some(Trouble { health, what, why })
+    }
+
+    /// A Resolume on this computer does not get what goes out over the network.
+    fn of_spout(&self) -> Option<Trouble> {
+        let behind = self.backgrounds.as_ref().map(|behind| &behind.output);
+        let mut outputs = [Some(&self.output), behind].into_iter().flatten();
+        outputs.find_map(|output| {
+            let spout = output.spout.as_ref()?;
+            let is_slow = |rate: Option<f32>| {
+                let least = ENOUGH * self.engine.fps as f32;
+                rate.filter(|rate| *rate < least)
+            };
+            let (what, why) = match (spout.state, is_slow(spout.rate)) {
+                (OutputState::Unavailable, _) => {
+                    let why = spout.error.clone().unwrap_or_default();
+                    ("Cez Spout sa nevysiela", why)
+                }
+                // When the network has as few, that is told already.
+                (OutputState::Sending, Some(rate)) if is_slow(output.rate).is_none() => {
+                    ("Cez Spout sa vysiela pomaly", self.slow(rate))
+                }
+                _ => return None,
+            };
+            Some(Trouble::warn(what, Some(format!("{}: {why}", spout.name))))
+        })
     }
 
     /// The song has a background that would stay dark.

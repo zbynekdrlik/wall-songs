@@ -1,8 +1,8 @@
 //! The state in words and numbers for the operator.
 
 use ws_api::{
-    Asks, Backgrounds, LastNote, Lead, Link, LinkState, Midi, MidiState, Output, Presenter,
-    PresenterState, Show, Songs, Sound, SoundState, Spread, Status, Tempo, Wall,
+    Asks, Backgrounds, LastNote, Lead, Link, LinkState, Midi, MidiState, Output, OutputState,
+    Presenter, PresenterState, Show, Songs, Sound, SoundState, Spout, Spread, Status, Tempo, Wall,
 };
 
 /// Name and value of every line of the table.
@@ -56,6 +56,9 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
         ("NDI runtime", text(&output.runtime)),
         ("Beží", uptime(status.uptime_s)),
     ];
+    if let Some(over_spout) = &output.spout {
+        rows.push(("Spout zdroj", spout(over_spout)));
+    }
     if let Some(behind) = &status.backgrounds {
         let output = &behind.output;
         let missed = format!(
@@ -71,6 +74,9 @@ pub fn rows(status: &Status) -> Vec<(&'static str, String)> {
             ("Odoslané pozadia", sent(output)),
             ("Vynechané z pozadí", missed),
         ]);
+        if let Some(over_spout) = &output.spout {
+            rows.push(("Spout zdroj pozadí", spout(over_spout)));
+        }
     }
     if let Some(wall) = &status.wall {
         rows.push(("Na stene", on_the_wall(wall)));
@@ -159,11 +165,28 @@ fn computer(link: &Link) -> String {
 }
 
 fn sent(output: &Output) -> String {
-    let all = count(output.sent);
-    match output.rate {
+    with_rate(output.sent, output.rate)
+}
+
+fn with_rate(sent: u64, rate: Option<f32>) -> String {
+    let all = count(sent);
+    match rate {
         Some(rate) => format!("{all}, teraz {} za sekundu", number(rate)),
         None => all,
     }
+}
+
+fn spout(spout: &Spout) -> String {
+    let state = match (spout.state, &spout.error) {
+        (OutputState::Sending, _) => {
+            let sent = with_rate(spout.sent, spout.rate);
+            format!("odoslané: {sent}, {}", spread(&spout.send))
+        }
+        (OutputState::Unavailable, Some(error)) => format!("nevysiela sa: {error}"),
+        (OutputState::Unavailable, None) => "nevysiela sa".into(),
+        (OutputState::Starting, _) => "spúšťa sa".into(),
+    };
+    format!("{}, {state}", spout.name)
 }
 
 /// How the listening goes, and whether the real sound of the songs is recorded.
@@ -354,6 +377,45 @@ mod tests {
         behind.loops = vec!["a.mov".into(), "b.mov".into()];
         status.backgrounds = Some(behind);
         assert_eq!(value(&status, "Pozadie"), "2 skladby 900: a.mov + b.mov");
+    }
+
+    #[test]
+    fn the_sources_of_spout_are_there_when_somebody_asked_for_them() {
+        let mut status = status();
+        status.backgrounds = Some(Backgrounds::default());
+        assert!(
+            rows(&status)
+                .iter()
+                .all(|(name, _)| !name.contains("Spout"))
+        );
+        let mut spout = Spout {
+            name: "wall-songs TXT".into(),
+            ..Spout::default()
+        };
+        let mut told = |spout: &Spout| {
+            status.output.spout = Some(spout.clone());
+            status.backgrounds.as_mut().unwrap().output.spout = Some(Spout {
+                name: "wall-songs BG".into(),
+                ..Spout::default()
+            });
+            assert_eq!(
+                value(&status, "Spout zdroj pozadí"),
+                "wall-songs BG, spúšťa sa"
+            );
+            value(&status, "Spout zdroj")
+        };
+        assert_eq!(told(&spout), "wall-songs TXT, spúšťa sa");
+        (spout.state, spout.sent) = (OutputState::Sending, 1234);
+        (spout.rate, spout.send.p50) = (Some(59.9), 1.25);
+        assert_eq!(
+            told(&spout),
+            "wall-songs TXT, odoslané: 1\u{a0}234, teraz 59,9 za sekundu, \
+             bežne 1,2 ms, 99 % do 0,0 ms, najviac 0,0 ms"
+        );
+        spout.state = OutputState::Unavailable;
+        assert_eq!(told(&spout), "wall-songs TXT, nevysiela sa");
+        spout.error = Some("no card".into());
+        assert_eq!(told(&spout), "wall-songs TXT, nevysiela sa: no card");
     }
 
     #[test]
