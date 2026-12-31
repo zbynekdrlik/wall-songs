@@ -2,3 +2,8 @@
 # never appear in the network of the site.
 [env]
 DSTACK_TEST_LOOPBACK = "1"
+
+# The C and C++ runtime goes into the programs. The library of Spout is C++, and the runtime of the
+# songs PC can be older than the compiler of the CI.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

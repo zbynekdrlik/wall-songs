@@ -230,6 +230,10 @@ jobs:
           $version = Get-ExeVersion $programs[0]
           $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           if ($version -ne $want) { throw "the exe says $version, Cargo.toml $want" }
+          foreach ($program in $programs) {
+            $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path $program)))
+            if ($text -match '(?i)(msvcp|vcruntime)140\w*\.dll') { throw "$program needs $($Matches[0]) on the PC" }
+          }
           New-Item -ItemType Directory bundle/licenses | Out-Null
           Copy-Item $programs bundle
           Copy-Item installer/*.ps1, installer/*.psm1, installer/config.default.toml bundle
