@@ -54,6 +54,14 @@ fn beside_ours(wall: &Wall) -> &'static str {
     }
 }
 
+/// What somebody has to do at Presenter, because nobody can do it from here.
+fn textless(wall: &Wall) -> Option<&'static str> {
+    wall.textless.as_ref().map(|_| {
+        "Resolume beží, ale Presenter doň neposiela texty. Zapni ho v Presenteri: Nastavenia → \
+         Resolume."
+    })
+}
+
 /// Whether there is something to see after a tap on this one, and how that looks.
 fn sends(wall: &Wall, one: Show) -> Option<(&'static str, &'static str)> {
     // Nobody misses it while the wall has wall-songs.
@@ -83,6 +91,10 @@ pub fn OnTheWall(
     let there = Memo::new(move |_| wall.with(Option::is_some));
     let wish = Memo::new(move |_| wall.with(|wall| wall.as_ref().map(|wall| wall.wish)));
     let said = move || wall.with(|wall| wall.as_ref().map(said));
+    let textless = move || {
+        let text = wall.with(|wall| textless(wall.as_ref()?));
+        text.map(|text| view! { <p class="remark">{text}</p> })
+    };
     let direct = Memo::new(move |_| wall.with(|wall| wall.as_ref().is_some_and(|w| w.direct)));
     let button = move |name: &'static str, one: Show| {
         let sends = Memo::new(move |_| wall.with(|wall| sends(wall.as_ref()?, one)));
@@ -111,6 +123,7 @@ pub fn OnTheWall(
                         {button("wall-songs", Show::WallSongs)}
                     </div>
                     <p class="remark" aria-live="polite">{said}</p>
+                    {textless}
                 </section>
             }
         })
@@ -200,6 +213,18 @@ mod tests {
             assert!(said(&wall).starts_with(begin), "{wall:?}: {}", said(&wall));
         }
     }
+
+    #[test]
+    fn whoever_goes_to_resolume_knows_when_it_has_no_words() {
+        assert_eq!(textless(&Wall::default()), None);
+        let wall = Wall {
+            textless: Some("x".into()),
+            ..Wall::default()
+        };
+        let text = textless(&wall).unwrap();
+        assert!(text.ends_with("Nastavenia → Resolume."), "{text}");
+    }
+
     #[test]
     fn each_button_says_whether_there_is_a_picture_behind_it() {
         let wall = Wall {

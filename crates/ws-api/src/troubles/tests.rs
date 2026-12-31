@@ -409,6 +409,12 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
     (off.wish, off.waits) = (Show::Resolume, true);
     let sentence = "Na stene je wall-songs: Resolume sa ukáže, keď začne vysielať";
     assert_eq!(on(off), warn(sentence));
+    let words = Wall {
+        textless: Some("x".into()),
+        shows: Some(Show::Resolume),
+        ..Wall::default()
+    };
+    assert_eq!(on(words), warn("Presenter neposiela texty do Resolume: x"));
     let hung = Wall {
         direct: true,
         resolume: Some(false),

@@ -39,6 +39,14 @@ Nobody closes it but a person: it asks whether to save, and while it runs beside
 
 What the page does with the texts (a phrase, black, a type of animation) changes only the picture of wall-songs. While the wall has Resolume, nobody sees it there, and the page says so.
 
+### The words of Presenter
+
+Some songs have their words in Resolume from Presenter, which writes them into it over the network. Presenter has this computer in `Nastavenia` > `Resolume`, where it can be switched off, and at SNV it is (31.12.2026): a Resolume that is off on purpose was a red line in Presenter and on the map of the rig. So wall-songs switches it on there as soon as pictures of Resolume come, whoever has started it and also while wall-songs is turned off, and off again when none have come for 30 seconds. The tap stays the only step.
+
+- It finds the entry by its host: the name of this computer or one of its addresses, both from `[machine]` in `config.toml`. The address of Presenter is `[presenter] url`. With one of the two missing it does nothing. Of the entry only `isEnabled` changes.
+- Presenter is told once at each change. What somebody switches there by hand afterwards stays until Resolume starts or ends again.
+- When Presenter does not take it, or has no such entry or more than one, the page says so beside the two buttons as long as Resolume runs, `GET /api/status` has the reason in `wall.textless`, and it is tried again every 5 seconds. By hand it is `Nastavenia` > `Resolume` in Presenter.
+
 ## Turn it on
 
 Once, on the songs PC. Resolume does not have to be closed for it.
@@ -90,5 +98,6 @@ Look at the bridge PC first: which program is in front there. Any window in fron
 | `direct` | `true`: Resolume has a name of the wall, so the wall takes it directly and there is nothing to switch |
 | `receivers` | how many take the texts and what is behind them from there, as NDI counts them: one on the same PC may count as two. `[0, 0]`: the wall does not use the switch |
 | `error` | why there are no sources |
+| `textless` | why Presenter does not write its texts into Resolume, while that runs |
 
 The switch itself speaks with the service over the WebSocket `/api/wall/ws`, which is only for this PC, as `/api/wall/leave` is. Its log is `logs\switch.<date>.log`.

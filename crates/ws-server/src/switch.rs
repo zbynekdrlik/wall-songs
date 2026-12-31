@@ -8,6 +8,7 @@ use crate::config::{Config, edit};
 use crate::input::Inlet;
 use crate::report::{Report, Service};
 use crate::settings;
+use crate::wall::texts::Place;
 use crate::work::{Files, Work};
 use rig_service::{etag, if_match_allows};
 use serde_json::Value;
@@ -97,6 +98,7 @@ impl Switch {
         self.service.name(config);
         let start = config.start_of_resolume();
         self.board.wall.sources(config.names(), start);
+        self.board.wall.place(Place::of(config));
     }
 
     pub fn root(&self) -> &Path {
