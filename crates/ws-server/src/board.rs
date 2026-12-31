@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use ws_api::{
     Asks, Backgrounds, Engine, EngineState, Https, LastNote, Midi, Output, OutputState, PowerState,
-    Presenter, Songs, Sound, Status,
+    Presenter, Songs, Sound, Spout, Status,
 };
 use ws_midi::Heard;
 use ws_model::Track;
@@ -94,16 +94,34 @@ const BREAK: Duration = Duration::from_millis(500);
 pub struct Outgoing {
     output: Mutex<Output>,
     rate: Mutex<Rate>,
+    /// The same for Spout, and whether anybody is in there.
+    spout_rate: Mutex<Rate>,
+    door: Mutex<Door>,
     pub copies: Copies,
+}
+
+/// The way into Spout. In one piece, so that nobody slips in while somebody closes it.
+#[derive(Default)]
+struct Door {
+    closed_until: Option<Instant>,
+    is_inside: bool,
 }
 
 impl Outgoing {
     pub fn told(&self) -> Output {
         // It is written at every picture, so it is not held while the rest is read.
-        let rate = lock(&self.rate).rate(Instant::now());
+        let now = Instant::now();
+        let rate = lock(&self.rate).rate(now);
+        let over_spout = lock(&self.spout_rate).rate(now);
+        let output = lock(&self.output).clone();
+        let spout = output.spout.map(|spout| Spout {
+            rate: over_spout,
+            ..spout
+        });
         Output {
             rate,
-            ..lock(&self.output).clone()
+            spout,
+            ..output
         }
     }
 
@@ -134,6 +152,56 @@ impl Outgoing {
         lock(&self.rate).sent(at);
     }
 
+    /// Only for who sends over Spout.
+    pub fn spout(&self, write: impl FnOnce(&mut Spout)) {
+        self.write(|output| write(output.spout.get_or_insert_default()));
+    }
+
+    /// How the sending over Spout goes from now on; returns how it went before.
+    pub fn over_spout(&self, state: OutputState, error: Option<String>) -> OutputState {
+        let mut before = state;
+        self.spout(|spout| {
+            before = std::mem::replace(&mut spout.state, state);
+            spout.error = error;
+        });
+        if state != OutputState::Sending {
+            lock(&self.spout_rate).begin(None);
+        }
+        before
+    }
+
+    /// The pictures over Spout are counted from now on.
+    pub fn spout_begins(&self, now: Instant) {
+        lock(&self.spout_rate).begin(Some(now));
+    }
+
+    pub fn spout_sent(&self, at: Instant) {
+        lock(&self.spout_rate).sent(at);
+    }
+
+    /// Nobody gets into Spout until then. Who is inside already goes at the next picture.
+    pub fn close_spout(&self, until: Instant) {
+        lock(&self.door).closed_until = Some(until);
+    }
+
+    /// Before anything is asked of Spout. `false`: it is closed.
+    pub fn enter_spout(&self, now: Instant) -> bool {
+        let mut door = lock(&self.door);
+        let is_open = door.closed_until.is_none_or(|until| now >= until);
+        door.is_inside |= is_open;
+        is_open
+    }
+
+    /// There is no sender any more.
+    pub fn left_spout(&self) {
+        lock(&self.door).is_inside = false;
+    }
+
+    /// Whether there is a sender, or one is being made.
+    pub fn is_in_spout(&self) -> bool {
+        lock(&self.door).is_inside
+    }
+
     /// Whether pictures go out now, one after another.
     fn goes_out(&self, now: Instant) -> bool {
         let last = lock(&self.rate).last();
@@ -145,12 +213,19 @@ impl Outgoing {
     pub fn starting(&self) {
         self.write(|output| *output = Output::default());
         lock(&self.rate).begin(None);
+        lock(&self.spout_rate).begin(None);
     }
 
     /// Whoever draws for it has failed.
     pub fn stopped(&self) {
-        self.write(|output| output.state = OutputState::default());
+        self.write(|output| {
+            output.state = OutputState::default();
+            if let Some(spout) = &mut output.spout {
+                spout.state = OutputState::default();
+            }
+        });
         lock(&self.rate).begin(None);
+        lock(&self.spout_rate).begin(None);
     }
 }
 
@@ -491,6 +566,56 @@ mod tests {
         open();
         board.starting();
         assert_eq!(board.status().output.rate, None);
+    }
+
+    #[test]
+    fn how_it_goes_over_spout_is_told_beside_the_network() {
+        let board = Board::default();
+        let ago = |seconds| Instant::now() - Duration::from_secs(seconds);
+        let texts = &board.texts;
+        let told = || {
+            let spout = board.status().output.spout.unwrap();
+            (spout.state, spout.rate, spout.error)
+        };
+        let open = || {
+            texts.over_spout(OutputState::Sending, None);
+            texts.spout_begins(ago(60));
+            for _ in 0..20 {
+                texts.spout_sent(ago(1));
+            }
+            assert_eq!(told(), (OutputState::Sending, Some(2.0), None));
+        };
+        assert_eq!(board.status().output.spout, None);
+        open();
+        assert_eq!(board.status().output.rate, None, "not that of the network");
+        let error = Some("no card".to_string());
+        let before = texts.over_spout(OutputState::Unavailable, error.clone());
+        assert_eq!(before, OutputState::Sending);
+        assert_eq!(told(), (OutputState::Unavailable, None, error));
+        open();
+        board.failed("no card".into());
+        assert_eq!(told(), (OutputState::Starting, None, None));
+        open();
+        board.starting();
+        assert_eq!(board.status().output.spout, None);
+        texts.over_spout(OutputState::Sending, None);
+        assert_eq!(told().1, None, "it counts anew");
+    }
+
+    #[test]
+    fn nobody_gets_into_spout_while_it_is_closed() {
+        let texts = Outgoing::default();
+        let now = Instant::now();
+        let until = now + Duration::from_secs(10);
+        assert!(!texts.is_in_spout());
+        assert!(texts.enter_spout(now) && texts.is_in_spout());
+        texts.close_spout(until);
+        assert!(!texts.enter_spout(now));
+        assert!(texts.is_in_spout(), "it was in there before");
+        texts.left_spout();
+        assert!(!texts.enter_spout(until - Duration::from_millis(1)));
+        assert!(!texts.is_in_spout());
+        assert!(texts.enter_spout(until) && texts.is_in_spout());
     }
 
     #[test]

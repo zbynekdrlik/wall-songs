@@ -138,7 +138,7 @@ fn run(
         fps = config.fps,
         "engine ready"
     );
-    let output = output::open(name, &config, &board.texts)?;
+    let output = output::open(name, config.texts_over_spout(), &config, &board.texts)?;
 
     board.engine(|engine| {
         engine.state = EngineState::Drawing;

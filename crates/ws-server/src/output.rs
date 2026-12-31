@@ -1,9 +1,11 @@
 //! The way of a picture out: an NDI stream with a thread of its own, so that who draws never waits
-//! for it. The texts have one, and so have the backgrounds.
+//! for it. The texts have one, and so have the backgrounds. The same picture goes to [`spout`]
+//! when the configuration asks for it.
 
 use crate::board::Outgoing;
 use crate::config::Config;
 use crate::pace::Every;
+use crate::spout::{self, Way};
 use crate::times::{Times, milliseconds};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -24,8 +26,14 @@ pub struct Job {
 }
 
 /// Opens the NDI stream and the thread that feeds it. Without NDI the pictures are still drawn
-/// and collected, so that the state shows what is wrong and what works.
-pub fn open(name: &str, config: &Config, board: &Arc<Outgoing>) -> Result<Outbox<Job>, String> {
+/// and collected, so that the state shows what is wrong and what works. `over_spout` is the name
+/// of the same pictures there.
+pub fn open(
+    name: &str,
+    over_spout: Option<&str>,
+    config: &Config,
+    board: &Arc<Outgoing>,
+) -> Result<Outbox<Job>, String> {
     let stream = match Stream::open(name, config.fps, config.ndi.runtime.as_deref()) {
         Ok(stream) => {
             info!(name, runtime = stream.runtime(), "NDI stream open");
@@ -39,10 +47,13 @@ pub fn open(name: &str, config: &Config, board: &Arc<Outgoing>) -> Result<Outbox
         }
     };
     board.write(|output| output.name = name.into());
+    let spout = over_spout.map(|name| spout::open(name, board));
+    let spout = spout.transpose().map_err(|e| e.to_string())?;
 
     let mut sending = Sending {
         name: name.into(),
         stream,
+        spout,
         board: board.clone(),
         sent: Sent::default(),
         ready: Times::default(),
@@ -63,6 +74,7 @@ pub fn open(name: &str, config: &Config, board: &Arc<Outgoing>) -> Result<Outbox
 struct Sending {
     name: String,
     stream: Option<Stream>,
+    spout: Option<Way>,
     board: Arc<Outgoing>,
     sent: Sent,
     ready: Times,
@@ -72,8 +84,12 @@ struct Sending {
 
 impl Sending {
     fn send(&mut self, job: Job) -> Result<(), String> {
-        let picture = job.drawn.wait().map_err(|e| e.to_string())?;
+        let picture = Arc::new(job.drawn.wait().map_err(|e| e.to_string())?);
         let handed = Instant::now();
+        if let Some(spout) = &self.spout {
+            // One that is still busy leaves this picture out.
+            let _ = spout.offer(picture.clone());
+        }
         self.ready.add(handed.saturating_duration_since(job.due));
         let frame = Frame {
             width: picture.width,

@@ -193,6 +193,24 @@ pub struct Output {
     pub longest_gap_ms: f32,
     /// How many of those times were over 50 ms (zbynekdrlik/wall-songs#2: there must be none).
     pub long_gaps: u64,
+    /// The same pictures over Spout; `None` when the configuration does not ask for it.
+    #[serde(default)]
+    pub spout: Option<Spout>,
+}
+
+/// A source of Spout, for a Resolume on the same computer.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Spout {
+    /// Resolume shows it as `SPOUT_name`.
+    pub name: String,
+    pub state: OutputState,
+    /// Why nothing is sent.
+    pub error: Option<String>,
+    pub sent: u64,
+    /// How many a second went out in the last while. `None` until that while is over.
+    pub rate: Option<f32>,
+    /// The time one picture takes until the receivers have it.
+    pub send: Spread,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

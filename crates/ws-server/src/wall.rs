@@ -7,6 +7,7 @@
 pub mod texts;
 
 use crate::board::Board;
+use crate::spout;
 use crate::switch::Refused;
 use crate::web::{at_home, only_our_pages};
 use axum::Router;
@@ -362,7 +363,7 @@ fn is_here(from: &SocketAddr) -> bool {
 }
 
 /// For whoever is about to end this program without asking it. The answer comes when the wall is
-/// gone from the streams; it stays away for [`STEADY`].
+/// gone from the streams and the sources of Spout are gone; it stays so for [`STEADY`].
 async fn leave(
     Shared(Ways { board, .. }): Shared<Ways>,
     ConnectInfo(from): ConnectInfo<SocketAddr>,
@@ -372,6 +373,7 @@ async fn leave(
     }
     info!("somebody is about to end this program, the wall leaves its streams");
     board.wall.leave().await;
+    spout::leave([&board.texts, &board.behind]).await;
     StatusCode::NO_CONTENT
 }
 

@@ -46,6 +46,7 @@ Some songs have their words in Resolume from Presenter, which writes them into i
 - It finds the entry by its host: the name of this computer or one of its addresses, both from `[machine]` in `config.toml`. The address of Presenter is `[presenter] url`. With one of the two missing it does nothing. Of the entry only `isEnabled` changes.
 - Presenter is told once at each change. What somebody switches there by hand afterwards stays until Resolume starts or ends again.
 - When Presenter does not take it, or has no such entry or more than one, the page says so beside the two buttons as long as Resolume runs, `GET /api/status` has the reason in `wall.textless`, and it is tried again every 5 seconds. By hand it is `Nastavenia` > `Resolume` in Presenter.
+- While the service itself does not run, nobody tells Presenter. The switch still gives the wall to a Resolume that runs, but its words are then switched on by hand.
 
 ## Turn it on
 

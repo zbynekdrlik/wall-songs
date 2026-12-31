@@ -361,6 +361,8 @@ async fn a_tap_goes_to_the_switch_and_what_it_shows_comes_back() {
     until(|| site.wall().shows == Some(show)).await;
     assert_eq!(site.wall().receivers, [2, 1]);
 
+    assert!(site.board.texts.enter_spout(Instant::now()));
+    site.board.texts.left_spout();
     // Somebody will end the service without asking it: the answer comes once the wall has left.
     let wall_leaves = async {
         while order(&mut switch).await.0 == show {}
@@ -370,6 +372,9 @@ async fn a_tap_goes_to_the_switch_and_what_it_shows_comes_back() {
     let asked = site.ask("POST /api/wall/leave", &ours, "");
     let (leaves, ()) = tokio::join!(asked, wall_leaves);
     assert_eq!(leaves.0, 204);
+    for stream in [&site.board.texts, &site.board.behind] {
+        assert!(!stream.enter_spout(Instant::now()), "Spout is closed too");
+    }
     let wall = site.wall();
     assert_eq!(
         (wall.shows, wall.wish, wall.waits),

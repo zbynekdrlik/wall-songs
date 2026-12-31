@@ -205,7 +205,8 @@ fn run(
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let mixer = Mixer::new(config.width, config.height).map_err(|e| e.to_string())?;
-    let output = output::open(&config.backgrounds.name, config, &board.behind)?;
+    let (name, over_spout) = (&config.backgrounds.name, config.background_over_spout());
+    let output = output::open(name, over_spout, config, &board.behind)?;
     info!(adapter = mixer.adapter(), "backgrounds ready");
     board.backgrounds(|told| {
         told.state = EngineState::Drawing;

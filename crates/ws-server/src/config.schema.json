@@ -64,6 +64,31 @@
         }
       }
     },
+    "spout": {
+      "title": "Výstup Spout",
+      "description": "Tie isté dva obrazy pre Resolume na tomto istom počítači, bez siete. NDI ide popri tom ďalej. Bez tejto časti sa cez Spout nič nevysiela.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "default": null,
+      "properties": {
+        "texts": {
+          "title": "Meno zdroja s textami",
+          "description": "Resolume ho ukáže ako SPOUT_ a toto meno. Len písmená bez diakritiky, číslice a bežné znaky.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 228,
+          "default": "wall-songs TXT"
+        },
+        "background": {
+          "title": "Meno zdroja s pozadím",
+          "description": "Iné ako meno zdroja s textami.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 228,
+          "default": "wall-songs BG"
+        }
+      }
+    },
     "backgrounds": {
       "title": "Pozadia",
       "description": "Slučky za textami, vo vlastnom výstupe NDI.",

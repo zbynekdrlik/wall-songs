@@ -18,6 +18,12 @@
 # [ndi]
 # name = "TXT"
 
+# The same two pictures over Spout, for a Resolume on this computer. Without this part they go out
+# only over the network.
+# [spout]
+# texts = "wall-songs TXT"
+# background = "wall-songs BG"
+
 # How the name of the MIDI port begins on which the notes of Ableton come.
 # [midi]
 # port = "Ableton-FOH"

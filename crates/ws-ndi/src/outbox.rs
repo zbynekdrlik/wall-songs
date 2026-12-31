@@ -25,12 +25,23 @@ impl<T: Send + 'static> Outbox<T> {
     pub fn spawn(
         name: &str,
         depth: usize,
-        mut work: impl FnMut(T) -> ControlFlow<()> + Send + 'static,
+        work: impl FnMut(T) -> ControlFlow<()> + Send + 'static,
+    ) -> std::io::Result<Outbox<T>> {
+        Outbox::begin(name, depth, move || work)
+    }
+
+    /// The same for a work that cannot leave its thread: `begin` makes it there. With a `depth` of
+    /// 0 an item is taken only while the work waits for one.
+    pub fn begin<W: FnMut(T) -> ControlFlow<()>>(
+        name: &str,
+        depth: usize,
+        begin: impl FnOnce() -> W + Send + 'static,
     ) -> std::io::Result<Outbox<T>> {
         let (queue, items) = sync_channel::<T>(depth);
         let thread = std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
+                let mut work = begin();
                 for item in items {
                     if work(item).is_break() {
                         break;
@@ -113,6 +124,31 @@ mod tests {
         for _ in 0..3 {
             release.send(()).unwrap();
         }
+    }
+
+    #[test]
+    fn a_work_that_cannot_leave_its_thread_takes_what_comes_while_it_waits() {
+        let (release, wait) = channel::<()>();
+        let (done, seen) = channel();
+        let begin = move || {
+            let mine = std::rc::Rc::new(done);
+            move |n: u32| {
+                mine.send(n).unwrap();
+                wait.recv().unwrap();
+                ControlFlow::Continue(())
+            }
+        };
+        let outbox = Outbox::begin("test", 0, begin).unwrap();
+        let start = Instant::now();
+        while outbox.offer(1).is_err() {
+            assert!(start.elapsed() < Duration::from_secs(5), "it never waits");
+            std::thread::yield_now();
+        }
+        assert_eq!(seen.recv(), Ok(1));
+        assert_eq!(outbox.offer(2), Err(Refused::Full(2)), "none is kept");
+        release.send(()).unwrap();
+        drop(outbox);
+        assert_eq!(seen.recv().ok(), None);
     }
 
     #[test]
