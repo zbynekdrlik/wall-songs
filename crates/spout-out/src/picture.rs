@@ -107,6 +107,9 @@ mod tests {
         };
         assert_eq!(rows(&rgba), [[0, 1, 2, 3], [8, 9, 10, 11]]);
         assert_eq!(rows(&rgba[..12]), [[0, 1, 2, 3], [8, 9, 10, 11]]);
+        // The usual picture has nothing between its rows.
+        let all: Vec<&[u8]> = picture(2, 2, 8, &rgba).rows().unwrap().collect();
+        assert_eq!(all, [&rgba[..8], &rgba[8..]]);
     }
 
     #[test]
