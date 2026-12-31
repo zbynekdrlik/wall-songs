@@ -2,7 +2,8 @@
 
 use super::failed;
 use crate::SpoutError;
-use crate::names::{Entry, LIST, checked, is_missing, listed, lock_of};
+use crate::name::spelled;
+use crate::names::{Entry, LIST, is_missing, listed, lock_of};
 use std::ffi::{CStr, CString};
 use std::slice::from_raw_parts;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
@@ -43,7 +44,7 @@ pub fn senders() -> Result<Vec<String>, SpoutError> {
 
 /// What Spout says about the sender `name`; `None` when there is none.
 pub fn entry(name: &str) -> Result<Option<Entry>, SpoutError> {
-    let Some(bytes) = memory(&checked(name)?)? else {
+    let Some(bytes) = memory(&spelled(name)?)? else {
         return Ok(None);
     };
     let why = "it is too short";

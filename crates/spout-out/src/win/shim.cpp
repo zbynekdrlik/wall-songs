@@ -17,6 +17,7 @@ namespace {
 
 constexpr int kDone = 0;
 constexpr int kRenamed = 1;
+constexpr int kLeftOut = 2;
 constexpr int kFailed = 3;
 constexpr int kException = 4;
 constexpr int kNotCopied = 6;
@@ -34,10 +35,9 @@ class WholePictures : public spoutDX {
             !CheckSender(desc.Width, desc.Height, static_cast<DWORD>(desc.Format))) {
             return kFailed;
         }
-        // Somebody has had the picture for 67 ms: it is left out, as the library does it. The
-        // caller sees it by the time.
+        // Somebody has had the picture for 67 ms. The library leaves the new one out and says nothing.
         if (!frame.CheckTextureAccess(m_pSharedTexture)) {
-            return kDone;
+            return kLeftOut;
         }
         m_pImmediateContext->CopyResource(m_pSharedTexture, texture);
         m_pImmediateContext->End(copied);
@@ -136,7 +136,8 @@ void spout_out_facts(Sender* sender, bool* made, bool* same_name) {
 // Puts the name back into the list, with the same entry and the same picture.
 int spout_out_list_again(Sender* sender) {
     try {
-        const char* name = sender->name.c_str();
+        // It writes into the name only when it may give another one.
+        char* name = sender->name.data();
         return sender->dx.sendernames.RegisterSenderName(name, false) ? kDone : kFailed;
     } catch (...) {
         return kException;

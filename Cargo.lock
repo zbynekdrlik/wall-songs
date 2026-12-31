@@ -6554,6 +6554,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "spout-out",
  "thiserror 2.0.21",
  "time",
  "tokio",

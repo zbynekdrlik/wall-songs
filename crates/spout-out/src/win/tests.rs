@@ -53,7 +53,10 @@ fn a_picture_arrives_and_the_name_goes_with_the_sender() {
     // Half transparent, with bytes between the rows that are no part of the picture.
     let first = Rgba::waves(64, 36, 12);
     let sent = sender.send(first.picture()).unwrap();
-    assert!(!sent.listed_again && !sent.took.is_zero(), "{sent:?}");
+    assert!(
+        !sent.listed_again && !sent.left_out && !sent.took.is_zero(),
+        "{sent:?}"
+    );
     assert_eq!(sender.registration(), Registration::Listed);
     assert_eq!(listed(name), 1);
     let entry = there(name).unwrap();

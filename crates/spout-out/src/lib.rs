@@ -34,6 +34,7 @@
 //! is dropped and opened again a little later.
 
 mod error;
+mod name;
 mod picture;
 
 // Rules that only Windows needs. They call nothing of it, so every system tests them.
@@ -55,6 +56,7 @@ mod win;
 #[cfg(not(windows))]
 pub use elsewhere::Sender;
 pub use error::SpoutError;
+pub use name::check_name;
 pub use picture::Picture;
 
 #[cfg(windows)]
@@ -72,9 +74,10 @@ use std::time::Duration;
 /// What sending one picture was like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sent {
-    /// How long Spout and the graphics card took. Over 60 ms somebody else held the picture, and
-    /// this one was not handed over.
+    /// How long Spout and the graphics card took.
     pub took: Duration,
+    /// A receiver had the picture before it for longer than 67 ms, so this one was not handed over.
+    pub left_out: bool,
     /// Another program had dropped the name from the list, and it was put back.
     pub listed_again: bool,
 }

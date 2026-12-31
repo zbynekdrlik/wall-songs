@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use ws_api::{
     Asks, Backgrounds, Engine, EngineState, Https, LastNote, Midi, Output, OutputState, PowerState,
-    Presenter, Songs, Sound, Status,
+    Presenter, Songs, Sound, Spout, Status,
 };
 use ws_midi::Heard;
 use ws_model::Track;
@@ -94,16 +94,27 @@ const BREAK: Duration = Duration::from_millis(500);
 pub struct Outgoing {
     output: Mutex<Output>,
     rate: Mutex<Rate>,
+    /// The same for Spout, and until when nothing goes out there.
+    spout_rate: Mutex<Rate>,
+    away: Mutex<Option<Instant>>,
     pub copies: Copies,
 }
 
 impl Outgoing {
     pub fn told(&self) -> Output {
         // It is written at every picture, so it is not held while the rest is read.
-        let rate = lock(&self.rate).rate(Instant::now());
+        let now = Instant::now();
+        let rate = lock(&self.rate).rate(now);
+        let over_spout = lock(&self.spout_rate).rate(now);
+        let output = lock(&self.output).clone();
+        let spout = output.spout.map(|spout| Spout {
+            rate: over_spout,
+            ..spout
+        });
         Output {
             rate,
-            ..lock(&self.output).clone()
+            spout,
+            ..output
         }
     }
 
@@ -134,6 +145,48 @@ impl Outgoing {
         lock(&self.rate).sent(at);
     }
 
+    /// Only for who sends over Spout.
+    pub fn spout(&self, write: impl FnOnce(&mut Spout)) {
+        self.write(|output| write(output.spout.get_or_insert_default()));
+    }
+
+    /// How the sending over Spout goes from now on; returns how it went before.
+    pub fn over_spout(&self, state: OutputState, error: Option<String>) -> OutputState {
+        let mut before = state;
+        self.spout(|spout| {
+            before = std::mem::replace(&mut spout.state, state);
+            spout.error = error;
+        });
+        if state != OutputState::Sending {
+            lock(&self.spout_rate).begin(None);
+        }
+        before
+    }
+
+    /// The pictures over Spout are counted from now on.
+    pub fn spout_begins(&self, now: Instant) {
+        lock(&self.spout_rate).begin(Some(now));
+    }
+
+    pub fn spout_sent(&self, at: Instant) {
+        lock(&self.spout_rate).sent(at);
+    }
+
+    pub fn is_over_spout(&self) -> bool {
+        let output = lock(&self.output);
+        let spout = output.spout.as_ref();
+        spout.is_some_and(|spout| spout.state == OutputState::Sending)
+    }
+
+    /// Nothing goes out over Spout until then.
+    pub fn stay_away(&self, until: Instant) {
+        *lock(&self.away) = Some(until);
+    }
+
+    pub fn is_away(&self, now: Instant) -> bool {
+        lock(&self.away).is_some_and(|until| now < until)
+    }
+
     /// Whether pictures go out now, one after another.
     fn goes_out(&self, now: Instant) -> bool {
         let last = lock(&self.rate).last();
@@ -145,12 +198,19 @@ impl Outgoing {
     pub fn starting(&self) {
         self.write(|output| *output = Output::default());
         lock(&self.rate).begin(None);
+        lock(&self.spout_rate).begin(None);
     }
 
     /// Whoever draws for it has failed.
     pub fn stopped(&self) {
-        self.write(|output| output.state = OutputState::default());
+        self.write(|output| {
+            output.state = OutputState::default();
+            if let Some(spout) = &mut output.spout {
+                spout.state = OutputState::default();
+            }
+        });
         lock(&self.rate).begin(None);
+        lock(&self.spout_rate).begin(None);
     }
 }
 

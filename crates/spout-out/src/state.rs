@@ -9,7 +9,6 @@
 //! What is refused stays so. A new sender has to be made.
 
 use crate::SpoutError;
-use std::time::Duration;
 
 const TAKEN: &str = "another program took the name";
 const NOT_LISTED: &str = "its list is full, or another program dropped the name from it";
@@ -18,22 +17,27 @@ pub(crate) const UNREADABLE: &str = "its list cannot be read";
 pub(crate) const KEPT: &str = "another program keeps the lock of its pictures";
 
 /// So many pictures in a row may find the list or the lock of the picture held by somebody else.
-/// Each waits up to 67 ms for it, so this is two seconds. Nobody who gives it back at all needs
-/// that long.
+/// Each waits 67 ms for it, so this is two seconds. Nobody who gives it back at all needs that long.
 pub(crate) const PATIENCE: u32 = 30;
-
-/// A picture that took so long has waited for its lock in vain, and the library left it out. A
-/// program that takes the lock just after a picture is no trouble.
-const IN_VAIN: Duration = Duration::from_millis(60);
 
 /// After so many pictures the list is looked at, about twice a second.
 pub(crate) const LOOK: u64 = 30;
 
-/// What the shim says (`win/shim.cpp`): all is done, Spout gave another name, the card did not
-/// finish the copy.
+/// What the shim says (`win/shim.cpp`): all is done, Spout gave another name, somebody has had the
+/// lock of the picture for too long, the card did not finish the copy.
 pub(crate) const DONE: i32 = 0;
 const RENAMED: i32 = 1;
+const LEFT_OUT: i32 = 2;
 pub(crate) const NOT_COPIED: i32 = 6;
+
+/// Whether a picture was left out, and what the shim said about everything else. It is no failure:
+/// the sender is as good as before.
+pub(crate) fn left_out(code: i32) -> (bool, i32) {
+    match code {
+        LEFT_OUT => (true, DONE),
+        code => (false, code),
+    }
+}
 
 /// Whether a call of the library did what it should.
 pub(crate) fn done(code: i32, call: &'static str) -> Result<(), SpoutError> {
@@ -145,15 +149,15 @@ pub(crate) fn after(
 }
 
 /// How many pictures in a row have not got their lock now, `before` was the number until this one.
-/// The error is why the sender is given up. `held` is asked only after a slow one: does another
-/// program have the lock?
+/// The error is why the sender is given up. `held` is asked only after one that was left out: does
+/// another program still have the lock?
 pub(crate) fn kept(
     before: u32,
-    took: Duration,
+    left_out: bool,
     held: impl FnOnce() -> bool,
 ) -> Result<u32, &'static str> {
     match before + 1 {
-        _ if took < IN_VAIN || !held() => Ok(0),
+        _ if !left_out || !held() => Ok(0),
         now if now < PATIENCE => Ok(now),
         _ => Err(KEPT),
     }
@@ -293,18 +297,25 @@ mod tests {
     fn a_lock_that_somebody_keeps_ends_the_sender_after_two_seconds() {
         let mut times = 0;
         for picture in 1..PATIENCE {
-            times = kept(times, IN_VAIN, || true).unwrap();
+            times = kept(times, true, || true).unwrap();
             assert_eq!(times, picture);
         }
-        assert_eq!(kept(times, IN_VAIN, || true), Err(KEPT));
-        assert_eq!(kept(times, IN_VAIN, || false), Ok(0), "it was given back");
+        assert_eq!(kept(times, true, || true), Err(KEPT));
+        assert_eq!(kept(times, true, || false), Ok(0), "it was given back");
+    }
+
+    #[test]
+    fn a_picture_that_was_left_out_is_no_failure() {
+        assert_eq!(left_out(2), (true, DONE));
+        for code in [DONE, RENAMED, 3, 4, NOT_COPIED] {
+            assert_eq!(left_out(code), (false, code));
+        }
     }
 
     #[test]
     fn a_receiver_that_has_the_lock_for_a_moment_is_no_trouble() {
-        let quick = IN_VAIN - Duration::from_millis(1);
-        assert_eq!(kept(0, quick, never), Ok(0));
-        assert_eq!(kept(PATIENCE - 1, quick, never), Ok(0));
+        assert_eq!(kept(0, false, never), Ok(0));
+        assert_eq!(kept(PATIENCE - 1, false, never), Ok(0));
     }
 
     #[test]

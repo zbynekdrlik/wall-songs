@@ -5,6 +5,7 @@ pub mod edit;
 
 use rig_service::Machine;
 use serde::{Deserialize, Serialize};
+use spout_out::check_name;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use ws_api::DEFAULT_PORT;
@@ -19,6 +20,8 @@ pub struct Config {
     pub height: u32,
     pub fps: u32,
     pub ndi: NdiConfig,
+    /// The same pictures over Spout. Without it they go out only over NDI.
+    pub spout: Option<SpoutConfig>,
     pub backgrounds: BackgroundsConfig,
     pub midi: MidiConfig,
     /// The Dante device that receives the band. It belongs to the program that listens, the
@@ -50,6 +53,14 @@ pub struct NdiConfig {
     pub name: String,
     /// The library of the NDI runtime when it is not where its installer puts it.
     pub runtime: Option<PathBuf>,
+}
+
+/// The names under which a Resolume on the same computer finds the two pictures.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SpoutConfig {
+    pub texts: String,
+    pub background: String,
 }
 
 /// What is behind the texts goes out as a stream of its own.
@@ -159,6 +170,7 @@ impl Default for Config {
             height: 1080,
             fps: 60,
             ndi: NdiConfig::default(),
+            spout: None,
             backgrounds: BackgroundsConfig::default(),
             midi: MidiConfig::default(),
             sound: None,
@@ -189,6 +201,15 @@ impl Default for NdiConfig {
         NdiConfig {
             name: "TXT".into(),
             runtime: None,
+        }
+    }
+}
+
+impl Default for SpoutConfig {
+    fn default() -> SpoutConfig {
+        SpoutConfig {
+            texts: "wall-songs TXT".into(),
+            background: "wall-songs BG".into(),
         }
     }
 }
@@ -235,6 +256,14 @@ impl Config {
         let behind = behind.then(|| self.backgrounds.name.clone());
         let wall = self.wall.clone()?;
         Some(wall.names(self.ndi.name.clone(), behind, self.ndi.runtime.clone()))
+    }
+
+    pub fn texts_over_spout(&self) -> Option<&str> {
+        self.spout.as_ref().map(|spout| spout.texts.as_str())
+    }
+
+    pub fn background_over_spout(&self) -> Option<&str> {
+        self.spout.as_ref().map(|spout| spout.background.as_str())
     }
 
     /// What opens Resolume, and what it is told; nothing when somebody has to do it by hand.
@@ -287,6 +316,17 @@ impl Config {
         }
         if self.backgrounds.name == self.ndi.name {
             return Err("backgrounds.name: the stream of the texts has this name".into());
+        }
+        if let Some(SpoutConfig { texts, background }) = &self.spout {
+            for (key, name) in [("texts", texts), ("background", background)] {
+                if name.trim().is_empty() {
+                    return Err(format!("spout.{key}: the source has no name"));
+                }
+                check_name(name).map_err(|e| format!("spout.{key}: {e}"))?;
+            }
+            if texts == background {
+                return Err("spout.background: the texts have this name".into());
+            }
         }
         if self.midi.port.trim().is_empty() {
             // Every name begins with nothing: it would listen to any port.
@@ -408,6 +448,25 @@ mod tests {
     }
 
     #[test]
+    fn nothing_goes_over_spout_until_somebody_asks_for_it() {
+        let names = |text| {
+            let config = parse(text).unwrap();
+            let names = [config.texts_over_spout(), config.background_over_spout()];
+            names.map(|name| name.map(String::from))
+        };
+        let some = |name: &str| Some(name.to_string());
+        assert_eq!(names(""), [None, None]);
+        assert_eq!(
+            names("[spout]"),
+            [some("wall-songs TXT"), some("wall-songs BG")]
+        );
+        assert_eq!(
+            names("[spout]\ntexts = \"A\"\nbackground = \"B\""),
+            [some("A"), some("B")]
+        );
+    }
+
+    #[test]
     fn paths_are_seen_from_the_root() {
         let absolute = if cfg!(windows) {
             "C:/ndi.dll"
@@ -441,6 +500,16 @@ mod tests {
             (
                 "[backgrounds]\nname = \"TXT\"",
                 "backgrounds.name: the stream of the texts",
+            ),
+            ("[spout]\ntext = \"X\"", "text"),
+            ("[spout]\ntexts = \" \"", "spout.texts: the source has no"),
+            (
+                "[spout]\nbackground = \"Pozadie č. 1\"",
+                "spout.background: Spout cannot carry the name \"Pozadie č. 1\"",
+            ),
+            (
+                "[spout]\ntexts = \"wall-songs BG\"",
+                "spout.background: the texts have this name",
             ),
             ("[midi]\nprt = \"X\"", "prt"),
             ("[midi]\nport = \" \"", "midi.port: the port has no name"),

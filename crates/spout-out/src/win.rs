@@ -12,8 +12,9 @@ pub use list::{entry, senders};
 pub use lock::{End, Sentinel, holder_of_the_list};
 
 use crate::lock::{Holder, of_the_picture};
-use crate::names::{LIST, checked, lock_of};
-use crate::state::{self, KEPT, Registration, UNREADABLE};
+use crate::name::spelled;
+use crate::names::{LIST, lock_of};
+use crate::state::{self, KEPT, Listed, Registration, UNREADABLE};
 use crate::{Picture, Sent, SpoutError, picture};
 use shim::Shim;
 use std::fmt;
@@ -74,7 +75,7 @@ impl Sender {
     /// For textures that a program has already on its own `device`. Nobody else may use the
     /// device's immediate context while the sender does.
     pub fn on(device: &ID3D11Device, name: &str) -> Result<Sender, SpoutError> {
-        let spelled = checked(name)?;
+        let spelled = spelled(name)?;
         // SAFETY: plain calls of a living device.
         let context =
             unsafe { device.GetImmediateContext() }.map_err(failed("GetImmediateContext"))?;
@@ -114,6 +115,7 @@ impl Sender {
             return Err(self.give_up(why));
         }
         let (code, took) = self.shim.send(texture, &self.copied, LIMIT_MS);
+        let (left_out, code) = state::left_out(code);
         // SAFETY: a plain question to a living device.
         unsafe { self.device.GetDeviceRemovedReason() }.map_err(|e| SpoutError::CardLost {
             call: "GetDeviceRemovedReason",
@@ -125,7 +127,7 @@ impl Sender {
             Err(why) => return Err(self.give_up(why)),
         }
         let held = || self.holder_of_the_picture().is_some();
-        match state::kept(self.kept, took, held) {
+        match state::kept(self.kept, left_out, held) {
             Ok(kept) => self.kept = kept,
             Err(why) => return Err(self.give_up(why)),
         }
@@ -134,7 +136,11 @@ impl Sender {
             code => state::done(code, "SendTexture")?,
         }
         let listed_again = was_listed && self.list_again();
-        Ok(Sent { took, listed_again })
+        Ok(Sent {
+            took,
+            left_out,
+            listed_again,
+        })
     }
 
     /// Writes the picture into the page, as Spout wants it.
@@ -176,20 +182,15 @@ impl Sender {
         if !state::is_dropped(self.pictures, held, || self.shim.listed()) {
             return false;
         }
+        let done = state::done(self.shim.list_again(), "RegisterSenderName");
+        // The library says yes also when the list is full.
+        let is_back = done.is_ok() && self.shim.listed() == Listed::Yes;
         let name = &self.name;
-        match state::done(self.shim.list_again(), "RegisterSenderName") {
-            Ok(()) => {
-                warn!(
-                    name,
-                    "another program dropped the sender from the list of Spout, it is back"
-                );
-                true
-            }
-            Err(e) => {
-                warn!(name, error = %e, "the sender is not in the list of Spout any more");
-                false
-            }
-        }
+        warn!(
+            name,
+            is_back, "another program dropped the sender from the list of Spout"
+        );
+        is_back
     }
 
     fn holder_of_the_picture(&self) -> Option<Holder> {

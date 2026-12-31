@@ -149,10 +149,10 @@ fn the_picture_of_a_dead_program_is_given_back() {
     sender.send(picture.picture()).unwrap();
     let lock = of_the_picture(name);
     let _open = left_behind(&lock);
-    sender.send(picture.picture()).unwrap();
-    assert_eq!(found_by_others(&lock), WAIT_OBJECT_0);
     let next = Rgba::waves(8, 8, 1);
-    sender.send(next.picture()).unwrap();
+    assert!(sender.send(next.picture()).unwrap().left_out);
+    assert_eq!(found_by_others(&lock), WAIT_OBJECT_0);
+    assert!(!sender.send(next.picture()).unwrap().left_out);
     assert!(
         received(name) == next.premultiplied(),
         "and the pictures go on"
@@ -203,10 +203,7 @@ fn a_list_that_somebody_reads_does_not_stop_the_pictures() {
     let other = Other::takes(&lock_of(LIST));
     for _ in 0..2 * LOOK {
         let sent = sender.send(picture.picture()).unwrap();
-        assert!(
-            !sent.listed_again && sent.took < Duration::from_millis(60),
-            "{sent:?}"
-        );
+        assert!(!sent.listed_again && !sent.left_out, "{sent:?}");
     }
     other.gives_back();
 }

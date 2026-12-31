@@ -48,6 +48,7 @@ pub mod run;
 pub mod secrets;
 pub mod settings;
 pub mod show;
+pub mod spout;
 pub mod stand;
 pub mod sung;
 pub mod switch;
