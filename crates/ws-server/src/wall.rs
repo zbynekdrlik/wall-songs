@@ -73,7 +73,9 @@ fn keep_wish(root: &Path, wish: Wish) -> Result<(), String> {
 struct State {
     /// The sources for the wall in the configuration that is at work.
     names: Option<Names>,
-    wish: Show,
+    /// The songs have no Resolume here, so what somebody chose does not count.
+    is_alone: bool,
+    chosen: Show,
     /// Since when both streams go out without a break.
     since: Option<Instant>,
     /// What the switch is told to show.
@@ -89,9 +91,17 @@ struct State {
 }
 
 impl State {
+    fn wish(&self) -> Show {
+        match self.is_alone {
+            true => Show::WallSongs,
+            false => self.chosen,
+        }
+    }
+
     fn decide(&mut self, now: Instant) {
         let steady = |since| now.saturating_duration_since(since) >= STEADY;
-        self.order = match self.wish {
+        self.order = match self.wish() {
+            _ if self.is_alone => Show::WallSongs,
             Show::WallSongs if self.since.is_some_and(steady) => Show::WallSongs,
             Show::WallSongs | Show::Resolume => Show::Resolume,
         };
@@ -107,6 +117,7 @@ impl State {
     fn start(&self, now: Instant) -> Start {
         let is_new = |at| now.saturating_duration_since(at) < START;
         match self.start.is_empty() {
+            _ if self.is_alone => Start::Never,
             true => Start::ByHand,
             false if self.started.is_some_and(is_new) => Start::Now,
             false => Start::ByTap,
@@ -115,17 +126,17 @@ impl State {
 
     /// The wall does not have what somebody chose. The switch goes to nobody who sends nothing.
     fn waits(&self) -> bool {
-        match self.wish {
+        match self.wish() {
             Show::Resolume => self.resolume_is_off(),
-            Show::WallSongs => self.order != self.wish && !self.resolume_is_off(),
+            Show::WallSongs => self.order != Show::WallSongs && !self.resolume_is_off(),
         }
     }
 
     fn page(&self, now: Instant) -> Option<ws_api::Wall> {
         let told = self.told.clone().unwrap_or_default();
         self.names.as_ref().map(|_| ws_api::Wall {
-            wish: self.wish,
-            waits: self.waits() && told.shows != Some(self.wish),
+            wish: self.wish(),
+            waits: self.waits() && told.shows != Some(self.wish()),
             shows: told.shows,
             resolume: told.resolume,
             start: self.start(now),
@@ -156,7 +167,7 @@ impl Wall {
         change(&mut state);
         state.decide(now);
         if state.order != before {
-            info!(show = ?state.order, wish = ?state.wish, "the wall");
+            info!(show = ?state.order, wish = ?state.wish(), "the wall");
         }
         let (show, names) = (state.order, state.names.clone());
         set(&self.order, Order { show, names });
@@ -169,6 +180,11 @@ impl Wall {
             state.names = names;
             state.start = start;
         });
+    }
+
+    /// Whether the songs have no Resolume on this computer.
+    pub fn alone(&self, is_alone: bool) {
+        self.change(Instant::now(), |state| state.is_alone = is_alone);
     }
 
     /// Where Presenter is, and what this computer is called there.
@@ -197,7 +213,7 @@ impl Wall {
     fn begins(&self, now: Instant) -> Option<Vec<String>> {
         let mut program = None;
         self.change(now, |state| {
-            let is_wanted = state.wish == Show::Resolume && state.resolume_is_off();
+            let is_wanted = state.wish() == Show::Resolume && state.resolume_is_off();
             if is_wanted && state.start(now) == Start::ByTap {
                 state.started = Some(now);
                 program = Some(state.start.clone());
@@ -213,11 +229,11 @@ impl Wall {
 
     fn wished(&self) -> Wish {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        Wish { show: state.wish }
+        Wish { show: state.wish() }
     }
 
     fn wish(&self, wish: Wish, now: Instant) {
-        self.change(now, |state| state.wish = wish.show);
+        self.change(now, |state| state.chosen = wish.show);
     }
 
     /// Whether the streams go out now.
@@ -247,10 +263,12 @@ impl Wall {
         self.look(false, Instant::now());
         let mut page = self.page();
         // Without Resolume it stays, and keeps the last picture until ours come again.
+        let has_another =
+            |wall: &ws_api::Wall| wall.start != Start::Never && wall.resolume != Some(false);
         let ours = |wall: &Option<ws_api::Wall>| {
             let is_ours = |wall: &ws_api::Wall| wall.shows == Some(Show::WallSongs);
             wall.as_ref()
-                .is_some_and(|wall| is_ours(wall) && wall.resolume != Some(false))
+                .is_some_and(|wall| is_ours(wall) && has_another(wall))
         };
         let left = timeout(LEAVE, page.wait_for(|wall| !ours(wall))).await;
         if left.is_err() {
@@ -314,8 +332,14 @@ async fn choose(
 ) -> Result<Response, Refused> {
     let board = ways.board.clone();
     let wall = &board.wall;
-    if wall.page().borrow().is_none() {
-        let why = "the configuration has no sources for the wall: [wall]";
+    let why = match &*wall.page().borrow() {
+        None => Some("the configuration has no sources for the wall: [wall]"),
+        Some(page) if page.start == Start::Never && wish.show == Show::Resolume => {
+            Some("the songs have no Resolume on this computer: [wall] resolume is false")
+        }
+        Some(_) => None,
+    };
+    if let Some(why) = why {
         return Err(Refused::Wrong(why.into()));
     }
     info!(show = ?wish.show, %from, "somebody chose what the wall shows");

@@ -25,6 +25,7 @@ wall-songs finds the songs of the next event in AbleSet by itself, and shows a s
 - Was a type of animation chosen for this song on `/live` while it had only slides? Take it back there: it goes before the tuned phrases.
 - `write_song` saves it, and it is on the stream within seconds. Before the stream is on the wall that disturbs nobody; afterwards only when the song is not being played.
 - Playing a song in Ableton outside an event: the rule is in `CLAUDE.md`.
+- On the songs PC the Arena of the LED wall has to be closed first, because only one runs there: ask the session `resolume` for a time without an event, and set `[wall] resolume = true` meanwhile ([`wall.md`](wall.md#when-resolume-on-this-pc-is-not-for-the-songs)).
 - Resolume songs is off by default: start it for this with the tap on the page ([`wall.md`](wall.md#the-tap-that-starts-resolume)), take the wall back to wall-songs, and save and close it afterwards.
 - Record both outputs of the songs PC at the same time, `Arena - Resolume TXT` and `TXT`, and lay them side by side at the same moments. Ours has to be at least usable against Arena's: the text is there when it is sung, it can be read, it moves with the band, nothing is cut off.
 - `GET /api/status` before and after: no late and no dropped picture.

@@ -3,7 +3,7 @@
 
 use crate::config::Config;
 use serde::Serialize;
-use ws_api::{Health, Output, PowerState, Show, Status, Trouble};
+use ws_api::{Health, Output, PowerState, Show, Start, Status, Trouble};
 use ws_ndi::in_the_network;
 use ws_wire::wall::Names;
 
@@ -137,12 +137,11 @@ impl Sources {
                 wall.of_resolume(),
             )
         };
-        vec![
-            down(0, "wall-texts"),
-            down(1, "wall-background"),
-            up(0, "resolume-texts"),
-            up(1, "resolume-background"),
-        ]
+        let mut links = vec![down(0, "wall-texts"), down(1, "wall-background")];
+        if wall.start != Start::Never {
+            links.extend([up(0, "resolume-texts"), up(1, "resolume-background")]);
+        }
+        links
     }
 }
 

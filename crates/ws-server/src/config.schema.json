@@ -338,6 +338,12 @@
           "minLength": 1,
           "default": "Arena - BG"
         },
+        "resolume": {
+          "title": "Resolume pre piesne na tomto počítači",
+          "description": "Vypnuté, keď Resolume na tomto počítači patrí niekomu inému, napríklad stene. Stena je potom len pre wall-songs: na stránke sa nevyberá a v Presenteri sa nič neprepína.",
+          "type": "boolean",
+          "default": true
+        },
         "resolume_texts": {
           "title": "Texty z Resolume",
           "description": "Meno zdroja, ako ho vysiela Resolume na tomto počítači: Arena - a meno obrazovky v Advanced Output.",

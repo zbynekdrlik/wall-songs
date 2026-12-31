@@ -470,6 +470,16 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
     };
     let sentence = "Resolume neposiela obraz: Stena má len posledný obrázok";
     assert_eq!(on(hung), warn(sentence));
+    // Nobody misses a Resolume that is not there on purpose.
+    let mut alone = Wall {
+        shows: Some(Show::Resolume),
+        resolume: Some(false),
+        start: Start::Never,
+        ..Wall::default()
+    };
+    assert_eq!(on(alone.clone()), []);
+    alone.shows = None;
+    assert_eq!(on(alone), warn("Prepínač steny nebeží"));
     let direct = Wall {
         direct: true,
         resolume: Some(true),

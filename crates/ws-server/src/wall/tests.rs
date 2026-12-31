@@ -106,6 +106,45 @@ fn the_page_knows_what_is_wished_for_and_what_is_shown() {
     assert_eq!(now(&mut page).error, None);
 }
 
+/// Another Arena has the computer.
+#[tokio::test(start_paused = true)]
+async fn without_a_resolume_of_the_songs_the_wall_is_only_for_wall_songs() {
+    let wall = Wall::default();
+    let start = Instant::now();
+    wall.sources(names("TXT"), vec!["arena".into()]);
+    wall.wish(
+        Wish {
+            show: Show::Resolume,
+        },
+        start,
+    );
+    let order = || wall.order.borrow().show;
+    let page = || wall.page().borrow().clone().unwrap();
+    assert!(order() == Show::Resolume && !wall.is_for_us());
+    wall.alone(true);
+    // Also before the streams go out steadily: there is nobody else.
+    assert_eq!(order(), Show::WallSongs);
+    for told in [None, alone(), told(Show::Resolume), told(Show::WallSongs)] {
+        wall.told(told);
+        let page = page();
+        let wanted = (Show::WallSongs, false, Start::Never);
+        assert_eq!((page.wish, page.waits, page.start), wanted);
+        assert_eq!(wall.begins(start), None);
+    }
+    assert!(wall.is_for_us(), "the songs change the lights");
+    assert_eq!(wall.wished().show, Show::WallSongs);
+    // The last one said that the wall has wall-songs and that pictures of a Resolume come.
+    let before = tokio::time::Instant::now();
+    wall.leave().await;
+    assert_eq!(before.elapsed(), Duration::ZERO, "it has nowhere to go");
+    assert_eq!(order(), Show::WallSongs);
+
+    // The configuration has it again, and so counts what somebody chose.
+    wall.alone(false);
+    assert!(order() == Show::Resolume && !wall.is_for_us());
+    assert_ne!(page().start, Start::Never);
+}
+
 #[test]
 fn whoever_waits_for_a_program_that_is_off_is_told_so() {
     let wall = Wall::default();

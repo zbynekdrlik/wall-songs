@@ -3,7 +3,7 @@
 
 use crate::{
     EngineState, EventSong, EventState, LinkState, MidiState, OutputState, PresenterState,
-    Readiness, Show, Status, Wall,
+    Readiness, Show, Start, Status, Wall,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -62,7 +62,8 @@ impl Wall {
 
     /// The wall has nothing from Resolume. While wall-songs is on it, Resolume may be off.
     pub fn of_resolume(&self) -> Option<Trouble> {
-        if self.resolume != Some(false) || self.shows == Some(Show::WallSongs) {
+        let is_missed = self.start != Start::Never && self.shows != Some(Show::WallSongs);
+        if self.resolume != Some(false) || !is_missed {
             return None;
         }
         let why = "Stena má len posledný obrázok";

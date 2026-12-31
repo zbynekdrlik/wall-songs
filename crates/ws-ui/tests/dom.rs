@@ -6,7 +6,7 @@ use leptos::wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 use ws_api::{
     Engine, EngineState, Event, EventSong, EventState, Lights, LightsTempo, Midi, Output,
-    OutputState, PowerState, Presenter, Readiness, Show, Songs, Sound, Status, Wall,
+    OutputState, PowerState, Presenter, Readiness, Show, Songs, Sound, Start, Status, Wall,
 };
 use ws_ui::{Asked, LOST, Page};
 
@@ -161,6 +161,16 @@ async fn the_page_follows_the_state() {
         .unwrap()
         .click();
     assert_eq!(chosen.get_untracked(), Some(Show::Resolume));
+    set_status.update(|status| {
+        let wall = status.as_mut().unwrap().wall.as_mut().unwrap();
+        wall.start = Start::Never;
+    });
+    leptos::task::tick().await;
+    assert_eq!(
+        text("wall"),
+        "Na steneNa stene je wall-songs. Resolume pre piesne na tomto počítači nie je.",
+        "without a button"
+    );
 
     assert!(there("lights").is_none(), "nobody follows the lights");
     let lights = |on, allowed| {

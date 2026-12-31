@@ -24,6 +24,8 @@ pub enum Start {
     ByTap,
     /// Somebody has just done so.
     Now,
+    /// The songs have none on this computer, so the wall is only for wall-songs.
+    Never,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

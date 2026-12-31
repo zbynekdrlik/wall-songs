@@ -39,7 +39,12 @@ pub struct Place {
 }
 
 impl Place {
+    /// `None` too when the songs have no Resolume here: what Presenter has under the name of this
+    /// computer is somebody else's then, like the Arena of the LED wall.
     pub fn of(config: &Config) -> Option<Place> {
+        if config.is_alone() {
+            return None;
+        }
         Some(Place {
             presenter: config.presenter.url.clone()?,
             here: config.machine.clone()?,
