@@ -18,6 +18,8 @@ use spout_out::{Sender, Sent, SpoutError};
 
 /// After a failure another sender is opened so much later.
 const AGAIN: Duration = Duration::from_secs(5);
+/// The same trouble is written into the log again after so long.
+const STILL: Duration = Duration::from_secs(600);
 /// How often the counters go to the board.
 const REPORT: Duration = Duration::from_secs(1);
 /// So long the sources stay away for whoever is about to end this program.
@@ -58,8 +60,8 @@ struct Source<S> {
     sender: Option<S>,
     /// After a failure: when the next one is opened.
     next: Option<Instant>,
-    /// What was said about it last.
-    said: Option<SpoutError>,
+    /// What was said about it last, and when.
+    said: Option<(SpoutError, Instant)>,
     sent: u64,
     send: Times,
     report: Every,
@@ -89,15 +91,23 @@ impl<S> Source<S> {
         }
     }
 
-    /// Sends a picture with the sender, when there is one or one can be opened.
+    /// Sends a picture, unless somebody has closed the way.
     fn pass(&mut self, now: Instant, send: impl FnOnce(&mut S) -> Result<Sent, SpoutError>) {
-        if self.board.is_away(now) {
+        if self.board.enter_spout(now) {
+            self.send(now, send);
+        } else {
             if self.sender.take().is_some() {
                 info!(name = self.name, "the source of Spout is gone");
             }
             self.board.over_spout(OutputState::Starting, None);
-            return;
         }
+        if self.sender.is_none() {
+            self.board.left_spout();
+        }
+    }
+
+    /// With the sender, when there is one or one can be opened.
+    fn send(&mut self, now: Instant, send: impl FnOnce(&mut S) -> Result<Sent, SpoutError>) {
         if self.sender.is_none() && self.next.is_none_or(|next| now >= next) {
             match (self.open)(&self.name) {
                 Ok(sender) => self.sender = Some(sender),
@@ -109,7 +119,7 @@ impl<S> Source<S> {
         };
         match send(sender) {
             Ok(sent) => self.passed(now, sent),
-            Err(e) if e.is_one_picture() => self.say(e),
+            Err(e) if e.is_one_picture() => self.say(now, e),
             Err(e) => {
                 self.sender = None;
                 self.failed(now, e);
@@ -118,7 +128,8 @@ impl<S> Source<S> {
     }
 
     fn passed(&mut self, now: Instant, sent: Sent) {
-        if sent.left_out {
+        // Nobody can take a picture whose source is not in the list.
+        if sent.left_out || !sent.listed {
             return;
         }
         if self.board.over_spout(OutputState::Sending, None) != OutputState::Sending {
@@ -141,15 +152,23 @@ impl<S> Source<S> {
         self.next = Some(now + AGAIN);
         let why = Some(e.to_string());
         self.board.over_spout(OutputState::Unavailable, why);
-        self.say(e);
+        self.say(now, e);
     }
 
-    /// Once, however often it comes until the pictures go out again.
-    fn say(&mut self, e: SpoutError) {
-        if self.said.as_ref() != Some(&e) {
+    /// Once, however often it comes, and again when it still does after a while.
+    fn say(&mut self, now: Instant, e: SpoutError) {
+        let is_said = |(said, at): &(SpoutError, Instant)| *said == e && now - *at < STILL;
+        if !self.said.as_ref().is_some_and(is_said) {
             warn!(name = self.name, error = %e, "Spout");
-            self.said = Some(e);
+            self.said = Some((e, now));
         }
+    }
+}
+
+impl<S> Drop for Source<S> {
+    fn drop(&mut self) {
+        self.sender = None;
+        self.board.left_spout();
     }
 }
 
@@ -159,10 +178,10 @@ impl<S> Source<S> {
 pub async fn leave(streams: [&Outgoing; 2]) {
     let until = Instant::now() + AWAY;
     for stream in streams {
-        stream.stay_away(until);
+        stream.close_spout(until);
     }
     let gone = async {
-        while streams.iter().any(|stream| stream.is_over_spout()) {
+        while streams.iter().any(|stream| stream.is_in_spout()) {
             sleep(Duration::from_millis(5)).await;
         }
     };
@@ -188,6 +207,7 @@ mod tests {
 
     const FINE: Sent = Sent {
         took: Duration::from_millis(1),
+        listed: true,
         left_out: false,
         listed_again: false,
     };
@@ -235,16 +255,50 @@ mod tests {
         let (mut source, board, at) = source();
         source.pass(at(0.0), take);
         let lost = SpoutError::NotCopied(2000);
-        source.pass(at(0.1), |_| Err(lost.clone()));
-        assert_eq!(source.said, Some(lost));
+        source.pass(at(0.5), |_| Err(lost.clone()));
         let left_out = Sent {
             left_out: true,
             ..FINE
         };
-        source.pass(at(0.2), |_| Ok(left_out));
+        source.pass(at(0.6), |_| Ok(left_out));
         assert_eq!(source.sent, 1, "neither went out");
-        source.pass(at(0.3), take);
+        source.pass(at(0.7), take);
         assert_eq!((source.sender, source.sent), (Some(2), 2));
+        assert_eq!(state(&board), (OutputState::Sending, None));
+
+        // The log has it once, and again when it comes back after ten minutes.
+        let said = |source: &Source<u32>| source.said.clone().unwrap();
+        assert_eq!(said(&source), (lost.clone(), at(0.5)));
+        source.pass(at(600.0), |_| Err(lost.clone()));
+        assert_eq!(said(&source).1, at(0.5));
+        source.pass(at(600.5), |_| Err(lost.clone()));
+        assert_eq!(said(&source), (lost.clone(), at(600.5)));
+        let other = SpoutError::NotCopied(1);
+        source.pass(at(600.75), |_| Err(other.clone()));
+        assert_eq!(said(&source), (other, at(600.75)));
+    }
+
+    #[test]
+    fn a_source_that_nobody_can_find_does_not_send() {
+        let (mut source, board, at) = source();
+        let unsure = Sent {
+            listed: false,
+            ..FINE
+        };
+        source.pass(at(0.0), |_| Ok(unsure));
+        assert_eq!(state(&board), (OutputState::Starting, None));
+        let why = SpoutError::Refused {
+            name: "TXT".into(),
+            why: "its list cannot be read",
+            holder: None,
+        };
+        let told = (OutputState::Unavailable, Some(why.to_string()));
+        source.pass(at(0.5), |_| Err(why.clone()));
+        assert_eq!(state(&board), told);
+        // The next sender does not know it either, so the reason stays.
+        source.pass(at(5.5), |_| Ok(unsure));
+        assert_eq!((state(&board), source.sent), (told, 0));
+        source.pass(at(5.6), take);
         assert_eq!(state(&board), (OutputState::Sending, None));
     }
 
@@ -253,44 +307,58 @@ mod tests {
         let (mut source, board, at) = source();
         source.pass(at(0.0), take);
         source.pass(at(0.1), take);
+        assert!(board.is_in_spout());
         let taken = SpoutError::Taken { name: "TXT".into() };
         source.pass(at(1.0), |_| Err(taken.clone()));
         let why = Some("another program sends over Spout as \"TXT\"".to_string());
         assert_eq!(state(&board), (OutputState::Unavailable, why));
         source.pass(at(5.9), |_| panic!("it is too early"));
         assert_eq!(source.sender, None);
+        assert!(!board.is_in_spout());
 
         // The next one does not open either, for another reason.
         OPENINGS.set(vec![SpoutError::NoCard]);
         source.pass(at(6.0), |_| panic!("there is none"));
         assert_eq!(state(&board).0, OutputState::Unavailable);
-        assert_eq!(source.said, Some(SpoutError::NoCard));
+        assert_eq!(source.said, Some((SpoutError::NoCard, at(6.0))));
         source.pass(at(10.9), |_| panic!("it is too early"));
 
         source.pass(at(11.0), take);
         assert_eq!(source.sender, Some(1), "a new one");
         assert_eq!(state(&board), (OutputState::Sending, None));
         assert_eq!(source.said, None, "the same trouble is news again");
+        drop(source);
+        assert!(!board.is_in_spout(), "it is gone with the engine");
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_sources_go_away_for_who_ends_the_program_and_come_again() {
+    /// The first picture is the worst moment: nothing says yet that it sends.
+    #[tokio::test]
+    async fn who_ends_the_program_waits_for_a_source_that_is_in_the_library() {
         let (mut source, board, _) = source();
         let other = Outgoing::default();
-        let now = Instant::now();
-        source.pass(now, take);
-        assert!(board.is_over_spout());
+        let (tell, inside) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            source.pass(Instant::now(), |_| {
+                tell.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(100));
+                Ok(FINE)
+            });
+            source.pass(Instant::now(), |_| panic!("it goes away"));
+            assert_eq!(source.sender, None);
+            source
+        });
+        inside.recv().unwrap();
+        assert!(board.is_in_spout());
         leave([&board, &other]).await;
-        assert!(board.is_over_spout(), "without a picture it cannot go");
-
-        let picture = Instant::now();
-        source.pass(picture, |_| panic!("it goes away"));
-        assert_eq!(source.sender, None);
+        assert!(!board.is_in_spout(), "it did not wait");
+        let mut source = thread.join().unwrap();
         assert_eq!(state(&board), (OutputState::Starting, None));
-        leave([&board, &other]).await;
-        source.pass(Instant::now(), |_| panic!("it is away"));
+
         source.pass(Instant::now() + AWAY, take);
-        assert_eq!(source.sender, Some(1));
-        assert!(board.is_over_spout());
+        assert_eq!(source.sender, Some(1), "it comes again");
+        // Without a picture it does not go, and nobody waits for it forever.
+        let start = Instant::now();
+        leave([&other, &board]).await;
+        assert!(board.is_in_spout() && start.elapsed() >= LEAVE);
     }
 }

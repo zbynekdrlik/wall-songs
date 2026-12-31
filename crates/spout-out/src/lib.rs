@@ -28,7 +28,8 @@
 //!   one.
 //! - A lock left behind by a program that died is given back. The library takes such a lock without
 //!   knowing it and keeps it, and nobody else gets in until the program ends.
-//! - A sender whose lock somebody else keeps like that is given up: only a new one gets a new lock.
+//! - A sender whose lock somebody else keeps like that is given up, and that program is named. A
+//!   new one works once the other program has closed the lock.
 //!
 //! After an error the sender may still be good, [`SpoutError::is_one_picture`] says so. If not, it
 //! is dropped and opened again a little later.
@@ -74,8 +75,11 @@ use std::time::Duration;
 /// What sending one picture was like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sent {
-    /// How long Spout and the graphics card took.
+    /// From the call until the receivers had it, with the wait for another sender of this program.
     pub took: Duration,
+    /// Whether other programs find the sender. After the first pictures that is not sure yet when
+    /// the list of Spout cannot be read.
+    pub listed: bool,
     /// A receiver had the picture before it for longer than 67 ms, so this one was not handed over.
     pub left_out: bool,
     /// Another program had dropped the name from the list, and it was put back.

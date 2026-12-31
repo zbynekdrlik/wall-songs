@@ -94,10 +94,17 @@ const BREAK: Duration = Duration::from_millis(500);
 pub struct Outgoing {
     output: Mutex<Output>,
     rate: Mutex<Rate>,
-    /// The same for Spout, and until when nothing goes out there.
+    /// The same for Spout, and whether anybody is in there.
     spout_rate: Mutex<Rate>,
-    away: Mutex<Option<Instant>>,
+    door: Mutex<Door>,
     pub copies: Copies,
+}
+
+/// The way into Spout. In one piece, so that nobody slips in while somebody closes it.
+#[derive(Default)]
+struct Door {
+    closed_until: Option<Instant>,
+    is_inside: bool,
 }
 
 impl Outgoing {
@@ -172,19 +179,27 @@ impl Outgoing {
         lock(&self.spout_rate).sent(at);
     }
 
-    pub fn is_over_spout(&self) -> bool {
-        let output = lock(&self.output);
-        let spout = output.spout.as_ref();
-        spout.is_some_and(|spout| spout.state == OutputState::Sending)
+    /// Nobody gets into Spout until then. Who is inside already goes at the next picture.
+    pub fn close_spout(&self, until: Instant) {
+        lock(&self.door).closed_until = Some(until);
     }
 
-    /// Nothing goes out over Spout until then.
-    pub fn stay_away(&self, until: Instant) {
-        *lock(&self.away) = Some(until);
+    /// Before anything is asked of Spout. `false`: it is closed.
+    pub fn enter_spout(&self, now: Instant) -> bool {
+        let mut door = lock(&self.door);
+        let is_open = door.closed_until.is_none_or(|until| now >= until);
+        door.is_inside |= is_open;
+        is_open
     }
 
-    pub fn is_away(&self, now: Instant) -> bool {
-        lock(&self.away).is_some_and(|until| now < until)
+    /// There is no sender any more.
+    pub fn left_spout(&self) {
+        lock(&self.door).is_inside = false;
+    }
+
+    /// Whether there is a sender, or one is being made.
+    pub fn is_in_spout(&self) -> bool {
+        lock(&self.door).is_inside
     }
 
     /// Whether pictures go out now, one after another.
@@ -569,17 +584,14 @@ mod tests {
                 texts.spout_sent(ago(1));
             }
             assert_eq!(told(), (OutputState::Sending, Some(2.0), None));
-            assert!(texts.is_over_spout());
         };
         assert_eq!(board.status().output.spout, None);
-        assert!(!texts.is_over_spout());
         open();
         assert_eq!(board.status().output.rate, None, "not that of the network");
         let error = Some("no card".to_string());
         let before = texts.over_spout(OutputState::Unavailable, error.clone());
         assert_eq!(before, OutputState::Sending);
         assert_eq!(told(), (OutputState::Unavailable, None, error));
-        assert!(!texts.is_over_spout());
         open();
         board.failed("no card".into());
         assert_eq!(told(), (OutputState::Starting, None, None));
@@ -591,15 +603,19 @@ mod tests {
     }
 
     #[test]
-    fn a_source_stays_away_as_long_as_somebody_asked_for() {
+    fn nobody_gets_into_spout_while_it_is_closed() {
         let texts = Outgoing::default();
         let now = Instant::now();
         let until = now + Duration::from_secs(10);
-        assert!(!texts.is_away(now));
-        texts.stay_away(until);
-        assert!(texts.is_away(now));
-        assert!(texts.is_away(until - Duration::from_millis(1)));
-        assert!(!texts.is_away(until));
+        assert!(!texts.is_in_spout());
+        assert!(texts.enter_spout(now) && texts.is_in_spout());
+        texts.close_spout(until);
+        assert!(!texts.enter_spout(now));
+        assert!(texts.is_in_spout(), "it was in there before");
+        texts.left_spout();
+        assert!(!texts.enter_spout(until - Duration::from_millis(1)));
+        assert!(!texts.is_in_spout());
+        assert!(texts.enter_spout(until) && texts.is_in_spout());
     }
 
     #[test]

@@ -8,6 +8,8 @@
 #include "SpoutDX.h"
 #pragma warning(pop)
 
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 #include <set>
@@ -78,6 +80,22 @@ HRESULT WINAPI NoWindow(const TASKDIALOGCONFIG*, int* button, int*, BOOL*) {
     return E_NOTIMPL;
 }
 
+// The runtime ends the whole program when a copy of a text has no room for it (strncpy_s). The
+// library copies names out of memory that every program can write, so one name without an end would
+// do that. While this lives the copy fails instead: it gives an empty text, where the library stops.
+class NoSuddenEnd {
+   public:
+    NoSuddenEnd() : before_(_set_thread_local_invalid_parameter_handler(&GoOn)) {}
+    ~NoSuddenEnd() { _set_thread_local_invalid_parameter_handler(before_); }
+    NoSuddenEnd(const NoSuddenEnd&) = delete;
+    NoSuddenEnd& operator=(const NoSuddenEnd&) = delete;
+
+   private:
+    static void __cdecl GoOn(const wchar_t*, const wchar_t*, const wchar_t*, unsigned int,
+                             uintptr_t) {}
+    _invalid_parameter_handler before_;
+};
+
 struct Sender {
     WholePictures dx;
     // The name that was asked for. Spout may give another one.
@@ -97,6 +115,7 @@ decltype(&TaskDialogIndirect) __imp_TaskDialogIndirect = &NoWindow;
 // the users of the device. First the senders of dead programs leave the list. NULL after an
 // exception.
 Sender* spout_out_open(ID3D11Device* device, const char* name) {
+    const NoSuddenEnd guard;
     Sender* sender = nullptr;
     try {
         sender = new Sender();
@@ -112,6 +131,7 @@ Sender* spout_out_open(ID3D11Device* device, const char* name) {
 
 // Whether the list has the name: 1 yes, 0 no, -1 it cannot be read.
 int spout_out_listed(Sender* sender) {
+    const NoSuddenEnd guard;
     try {
         std::set<std::string> names;
         if (!sender->dx.sendernames.GetSenderNames(&names)) {
@@ -124,6 +144,7 @@ int spout_out_listed(Sender* sender) {
 }
 
 int spout_out_take_name(Sender* sender) {
+    const NoSuddenEnd guard;
     try {
         sender->dx.SetSenderName(sender->name.c_str());
         return sender->name == sender->dx.GetName() ? kDone : kRenamed;
@@ -135,6 +156,7 @@ int spout_out_take_name(Sender* sender) {
 // The first picture enters the sender into the list.
 int spout_out_send(Sender* sender, ID3D11Texture2D* texture, ID3D11Query* copied,
                    unsigned long long limit_ms) {
+    const NoSuddenEnd guard;
     try {
         return sender->dx.Send(texture, copied, limit_ms);
     } catch (...) {
@@ -150,6 +172,7 @@ void spout_out_facts(Sender* sender, bool* made, bool* same_name) {
 
 // Puts the name back into the list, with the same entry and the same picture.
 int spout_out_list_again(Sender* sender) {
+    const NoSuddenEnd guard;
     try {
         // It writes into the name only when it may give another one.
         char* name = sender->name.data();
@@ -162,6 +185,7 @@ int spout_out_list_again(Sender* sender) {
 // Takes back all that this sender entered, also half of it. FindSender looks only among the
 // entries of this object, so nobody else's is touched.
 int spout_out_give_up(Sender* sender) {
+    const NoSuddenEnd guard;
     try {
         // With a number when Spout gave it one.
         const std::string name = sender->dx.GetName();
@@ -176,6 +200,9 @@ int spout_out_give_up(Sender* sender) {
 }
 
 // The end of the sender: it leaves the list.
-void spout_out_close(Sender* sender) { delete sender; }
+void spout_out_close(Sender* sender) {
+    const NoSuddenEnd guard;
+    delete sender;
+}
 
 }  // extern "C"

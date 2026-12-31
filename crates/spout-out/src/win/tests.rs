@@ -9,7 +9,7 @@ mod help;
 mod locks;
 
 use super::*;
-use crate::names::Entry;
+use crate::names::{Entry, FIELD};
 use crate::state::LOOK;
 use help::{FULL, Fakes, Rgba, alone, drop_from_the_list, listed, received, there, warp};
 
@@ -68,7 +68,7 @@ fn a_picture_arrives_and_the_name_goes_with_the_sender() {
     let first = Rgba::waves(64, 36, 12);
     let sent = sender.send(first.picture()).unwrap();
     assert!(
-        !sent.listed_again && !sent.left_out && !sent.took.is_zero(),
+        sent.listed && !sent.listed_again && !sent.left_out && !sent.took.is_zero(),
         "{sent:?}"
     );
     assert_eq!(sender.registration(), Registration::Listed);
@@ -215,6 +215,36 @@ fn a_name_that_was_dropped_from_the_list_comes_back() {
         "with the same picture"
     );
     assert!(received(name) == picture.premultiplied());
+}
+
+#[test]
+fn a_sender_that_does_not_come_back_into_a_full_list_is_given_up() {
+    let _turn = alone();
+    let name = "spout-out test pushed out";
+    let mut sender = sender(name);
+    let picture = Rgba::waves(8, 8, 0);
+    sender.send(picture.picture()).unwrap();
+    let fakes = Fakes::new(FULL);
+    let why = "its list is full, or another program dropped the name from it";
+    let after = LOOK as u32 + 1;
+    assert_eq!(refusal(&mut sender, 2 * after), (after, why, None));
+    assert_eq!(there(name), None);
+    drop(sender);
+    assert_eq!(senders().unwrap(), fakes.names);
+}
+
+/// The runtime of C++ ends a program that copies such a name.
+#[test]
+fn a_name_without_an_end_in_the_list_does_not_end_the_program() {
+    let _turn = alone();
+    let mut fakes = Fakes::new(0);
+    fakes.names = vec!["z".repeat(FIELD)];
+    fakes.write();
+    let name = "spout-out test after a broken list";
+    let mut sender = sender(name);
+    let sent = sender.send(Rgba::waves(8, 8, 0).picture()).unwrap();
+    assert!(sent.listed, "{sent:?}");
+    assert_eq!(senders().unwrap(), [name]);
 }
 
 #[test]

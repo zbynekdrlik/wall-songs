@@ -227,13 +227,18 @@ impl Fakes {
             .map(|i| format!("spout-out test other {i:02}"))
             .collect();
         let entries = names.iter().map(|name| Memory::new(name, 4096)).collect();
-        let mut list = Memory::new(LIST, FULL * FIELD);
-        write_list(&mut list, &names);
-        Fakes {
-            list,
+        let mut fakes = Fakes {
+            list: Memory::new(LIST, FULL * FIELD),
             _entries: entries,
             names,
-        }
+        };
+        fakes.write();
+        fakes
+    }
+
+    /// Their names are the whole list now.
+    pub fn write(&mut self) {
+        write_list(&mut self.list, &self.names);
     }
 }
 

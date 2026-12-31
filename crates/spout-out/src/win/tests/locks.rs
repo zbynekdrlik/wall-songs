@@ -141,6 +141,21 @@ fn the_entry_of_a_dead_program_is_given_back() {
 }
 
 #[test]
+fn a_program_that_died_with_the_list_and_an_entry_blocks_neither() {
+    let _turn = alone();
+    let name = "spout-out test dead both";
+    let picture = Rgba::waves(8, 8, 0);
+    let mut first = sender(name);
+    first.send(picture.picture()).unwrap();
+    let locks = [lock_of(LIST), lock_of(name)];
+    let _open = locks.each_ref().map(|lock| left_behind(lock));
+    let _second = sender("spout-out test looks at both");
+    for lock in &locks {
+        assert_eq!(found_by_others(lock), WAIT_OBJECT_0, "{lock}");
+    }
+}
+
+#[test]
 fn the_picture_of_a_dead_program_is_given_back() {
     let _turn = alone();
     let name = "spout-out test dead picture";
@@ -184,6 +199,8 @@ fn a_kept_list_is_told_with_its_holder() {
     let name = "spout-out test kept list";
     let mut sender = sender(name);
     let other = Other::takes(&lock_of(LIST));
+    let sent = sender.send(Rgba::waves(8, 8, 0).picture()).unwrap();
+    assert!(!sent.listed, "nobody knows whether others find it");
     let (_, why, holder) = refusal(&mut sender, 3 * PATIENCE);
     let of_the_list = holder_of_the_list();
     other.gives_back();

@@ -19,6 +19,7 @@ use crate::{Picture, Sent, SpoutError, picture};
 use shim::Shim;
 use std::fmt;
 use std::slice::from_raw_parts_mut;
+use std::time::Instant;
 use tracing::{info, warn};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_WRITE, D3D11_MAP_WRITE, D3D11_MAPPED_SUBRESOURCE, D3D11_QUERY_DESC,
@@ -105,16 +106,23 @@ impl Sender {
 
     /// Sends a picture from memory. It returns when the receivers have it.
     pub fn send(&mut self, picture: Picture<'_>) -> Result<Sent, SpoutError> {
+        let start = Instant::now();
         let texture = self.write(picture)?;
-        self.send_texture(&texture)
+        self.hand_over(&texture, start)
     }
 
     /// Sends a texture of the sender's own device. Its colour has to be multiplied by its alpha.
     pub fn send_texture(&mut self, texture: &ID3D11Texture2D) -> Result<Sent, SpoutError> {
+        self.hand_over(texture, Instant::now())
+    }
+
+    /// `start` is when somebody asked for it.
+    fn hand_over(&mut self, texture: &ID3D11Texture2D, start: Instant) -> Result<Sent, SpoutError> {
         if let Err(why) = state::before(self.registration, || self.shim.listed()) {
             return Err(self.give_up(why));
         }
-        let (code, took) = self.shim.send(texture, &self.copied, LIMIT_MS);
+        let code = self.shim.send(texture, &self.copied, LIMIT_MS);
+        let took = start.elapsed();
         let (left_out, code) = state::left_out(code);
         // SAFETY: a plain question to a living device.
         unsafe { self.device.GetDeviceRemovedReason() }.map_err(|e| SpoutError::CardLost {
@@ -132,12 +140,17 @@ impl Sender {
             Err(why) => return Err(self.give_up(why)),
         }
         match code {
-            state::NOT_COPIED => return Err(SpoutError::NotCopied(LIMIT_MS)),
+            state::NOT_COPIED => {
+                // The card still reads this one, and whoever writes into it would wait for that.
+                self.page = None;
+                return Err(SpoutError::NotCopied(LIMIT_MS));
+            }
             code => state::done(code, "SendTexture")?,
         }
         let listed_again = was_listed && self.list_again();
         Ok(Sent {
             took,
+            listed: self.registration == Registration::Listed,
             left_out,
             listed_again,
         })
@@ -175,7 +188,8 @@ impl Sender {
         Ok(texture)
     }
 
-    /// Puts the name back when another program dropped it from the list.
+    /// Puts the name back when another program dropped it from the list. When that does not work the
+    /// next picture finds out why, as the first one does.
     fn list_again(&mut self) -> bool {
         self.pictures += 1;
         let held = || lock::holder(&lock_of(LIST)).is_some();
@@ -190,6 +204,9 @@ impl Sender {
             name,
             is_back, "another program dropped the sender from the list of Spout"
         );
+        if !is_back {
+            self.registration = Registration::Unsure(0);
+        }
         is_back
     }
 

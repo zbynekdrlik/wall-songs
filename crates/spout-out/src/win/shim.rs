@@ -9,7 +9,6 @@ use crate::state::{Facts, Listed};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::NonNull;
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Query, ID3D11Texture2D};
 use windows::core::Interface;
 
@@ -37,9 +36,11 @@ fn alone<T>(call: impl FnOnce() -> T) -> T {
 /// For a call that looks for the senders of dead programs. It takes the locks of all entries, and
 /// a sender whose lock was left behind is dropped from the list, so that it is only there before.
 fn among_all<T>(call: impl FnOnce() -> T) -> T {
-    let mut names = senders().unwrap_or_default();
+    // The list of a dead program is given back by the first try, and the second one reads it.
+    let all = || senders().or_else(|_| senders()).unwrap_or_default();
+    let mut names = all();
     let result = call();
-    names.extend(senders().unwrap_or_default());
+    names.extend(all());
     give_back_all(names.iter().map(|name| lock_of(name)));
     result
 }
@@ -84,19 +85,9 @@ impl Shim {
         self.call(|sender| among_all(|| unsafe { spout_out_take_name(sender) }))
     }
 
-    /// Also how long it took, without the wait for another thread in the library.
-    pub fn send(
-        &self,
-        texture: &ID3D11Texture2D,
-        copied: &ID3D11Query,
-        limit_ms: u64,
-    ) -> (i32, Duration) {
+    pub fn send(&self, texture: &ID3D11Texture2D, copied: &ID3D11Query, limit_ms: u64) -> i32 {
         let (texture, copied) = (texture.as_raw(), copied.as_raw());
-        self.call(|sender| {
-            let start = Instant::now();
-            let code = unsafe { spout_out_send(sender, texture, copied, limit_ms) };
-            (code, start.elapsed())
-        })
+        self.call(|sender| unsafe { spout_out_send(sender, texture, copied, limit_ms) })
     }
 
     pub fn facts(&self) -> Facts {
