@@ -27,6 +27,6 @@ A program that is killed in the middle of a picture can leave its lock behind, a
 
 ## The crate
 
-`crates/spout-out` stands alone and knows nothing of wall-songs. It is on its way to vstack (zbynekdrlik/wall-songs#112); then this repository takes it from there and the copy here goes. Its rules come from SongPlayer, each with a test. The library of Spout itself is in `crates/spout-out/vendor/spout2`, unchanged, with its licence.
+The sender is `spout-out` of vstack (`av/spout`), for every program of ours that hands pictures over Spout; `Cargo.toml` pins the release. It was written here (zbynekdrlik/wall-songs#112) by the rules of SongPlayer, and a fault in it is repaired there. The library of Spout itself is beside it, unchanged; its licence goes into the bundle.
 
 Never try a receiver of your own on a computer where such a source is in use: what Resolume sees is in its own list of sources.

@@ -4116,8 +4116,8 @@ dependencies = [
 
 [[package]]
 name = "rig-service"
-version = "2.0.4"
-source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.0.4#08b735e147a01e0114ff473cd5e55a93391aa6d7"
+version = "2.15.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.15.0#c0be046d42e5d7fe89f0b2391788a937df33648b"
 dependencies = [
  "serde",
  "serde_json",
@@ -4865,7 +4865,8 @@ dependencies = [
 
 [[package]]
 name = "spout-out"
-version = "1.10.2"
+version = "2.15.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.15.0#c0be046d42e5d7fe89f0b2391788a937df33648b"
 dependencies = [
  "cc",
  "thiserror 2.0.21",
