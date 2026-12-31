@@ -88,6 +88,11 @@ fn sends(wall: &Wall, one: Show) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// Whether the wall can have another program than wall-songs.
+fn has_choice(wall: &Wall) -> bool {
+    wall.start != Start::Never
+}
+
 /// Two buttons, and what is on the wall now. Nothing when the service has no sources for it, and
 /// no buttons when there is nothing to choose from.
 #[component]
@@ -98,9 +103,7 @@ pub fn OnTheWall(
     // The state comes every second. Buttons that are made again under a finger would lose the tap.
     let wall = Memo::new(move |_| status.with(|status| status.as_ref()?.wall.clone()));
     let there = Memo::new(move |_| wall.with(Option::is_some));
-    let is_alone = Memo::new(move |_| {
-        wall.with(|wall| wall.as_ref().is_some_and(|w| w.start == Start::Never))
-    });
+    let choice = Memo::new(move |_| wall.with(|wall| wall.as_ref().is_some_and(has_choice)));
     let wish = Memo::new(move |_| wall.with(|wall| wall.as_ref().map(|wall| wall.wish)));
     let said = move || wall.with(|wall| wall.as_ref().map(said));
     let textless = move || {
@@ -130,7 +133,8 @@ pub fn OnTheWall(
             view! {
                 <section class="on-the-wall" data-testid="wall">
                     <h2>"Na stene"</h2>
-                    {(!is_alone.get())
+                    {choice
+                        .get()
                         .then(|| {
                             view! {
                                 <div class="choice" role="group" aria-label="Čo je na stene">
@@ -249,8 +253,10 @@ mod tests {
                 let text = said(&wall);
                 let end = " Resolume pre piesne na tomto počítači nie je.";
                 assert_eq!(text.strip_suffix(end), Some(begin), "{wall:?}");
+                assert!(!has_choice(&wall));
             }
         }
+        assert!(has_choice(&Wall::default()));
     }
 
     #[test]
