@@ -479,7 +479,12 @@ fn who_wants_wall_songs_on_the_wall_and_does_not_get_it_is_told() {
     };
     assert_eq!(on(alone.clone()), []);
     alone.shows = None;
-    assert_eq!(on(alone), warn("Prepínač steny nebeží"));
+    assert_eq!(on(alone.clone()), warn("Prepínač steny nebeží"));
+    // Whoever has the names there is not the Resolume of the songs, so nobody has to rename it.
+    alone.direct = true;
+    let sentence =
+        "Na stene nie je wall-songs: pod názvom steny vysiela iný program na tomto počítači";
+    assert_eq!(on(alone), warn(sentence));
     let direct = Wall {
         direct: true,
         resolume: Some(true),

@@ -260,6 +260,18 @@ mod tests {
     }
 
     #[test]
+    fn another_program_under_the_names_of_the_wall_is_told() {
+        let wall = Wall {
+            direct: true,
+            resolume: Some(true),
+            start: Start::Never,
+            ..Wall::default()
+        };
+        let begin = "Pod názvom steny vysiela iný program na tomto počítači";
+        assert!(said(&wall).starts_with(begin), "{}", said(&wall));
+    }
+
+    #[test]
     fn whoever_goes_to_resolume_knows_when_it_has_no_words() {
         assert_eq!(textless(&Wall::default()), None);
         let wall = Wall {

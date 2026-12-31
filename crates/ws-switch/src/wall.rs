@@ -880,6 +880,44 @@ pub mod tests {
     }
 
     #[test]
+    fn where_the_songs_have_no_resolume_nobody_waits_for_it() {
+        let root = Folder::new("alone");
+        let start = |here: &[&str]| {
+            let mut wall = Wall::new(root.0.clone(), Fake);
+            sent(here);
+            wall.look();
+            wall.show(Show::WallSongs);
+            (wall.shows(), wall.told().direct)
+        };
+        let ours = (Some(Show::WallSongs), false);
+        root.config("[wall]\nresolume = false");
+        assert_eq!(start(&["TXT"]), ours, "a new computer");
+        root.config("[wall]\nresolume = false\ntexts = \"T\"");
+        assert_eq!(start(&["TXT"]), ours, "another name");
+        // Another program has one of the names, and gives it back.
+        assert_eq!(start(&["TXT", "Arena - BG"]), (None, true));
+        assert_eq!(start(&["TXT"]), ours, "after another program");
+        root.config("[wall]");
+        assert_eq!(start(&["TXT"]), (None, false), "it is waited for again");
+    }
+
+    #[test]
+    fn the_names_kept_by_a_version_before_are_still_known() {
+        let root = Folder::new("before");
+        root.config("[wall]");
+        sent(&BOTH);
+        let mut wall = Wall::new(root.0.clone(), Fake);
+        wall.look();
+        wall.show(Show::WallSongs);
+        let path = root.0.join(FILE);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut kept: serde_json::Value = serde_json::from_str(&text).unwrap();
+        kept["names"].as_object_mut().unwrap().remove("alone");
+        std::fs::write(&path, kept.to_string()).unwrap();
+        assert_eq!(left(&root.0).map(|kept| kept.renamed), Some(true));
+    }
+
+    #[test]
     fn resolume_has_to_be_seen_beside_other_names_again() {
         let root = Folder::new("beside");
         root.config("[wall]");

@@ -139,5 +139,8 @@ mod tests {
         assert_eq!(both.of(Show::Resolume), &resolume);
         assert_eq!(both.of(Show::WallSongs), &["TXT", "BG"]);
         assert_eq!(names(None).of(Show::WallSongs), &["TXT", resolume[1]]);
+        assert!(!both.alone);
+        let alone: Sources = toml::from_str("resolume = false").unwrap();
+        assert!(alone.names("TXT".into(), None, None).alone);
     }
 }
