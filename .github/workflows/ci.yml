@@ -215,7 +215,8 @@ jobs:
       - run: ./scripts/crashed.ps1 watch
         shell: pwsh
       - name: Tests, drawing on the software card of Windows (WARP)
-        run: cargo nextest run --workspace
+        # All of them, also after a failure: nothing else shows what is wrong on Windows.
+        run: cargo nextest run --workspace --no-fail-fast
       - name: Where a program crashed
         if: failure()
         run: ./scripts/crashed.ps1 tell

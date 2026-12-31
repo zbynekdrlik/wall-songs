@@ -40,13 +40,13 @@ fn refusal(sender: &mut Sender, times: u32) -> (u32, &'static str, Option<String
 #[test]
 fn a_program_with_a_sender_starts_without_a_manifest() {
     let program = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    let asks_for = |name: [&str; 2]| {
-        let name = name.concat();
-        program.windows(name.len()).any(|at| at == name.as_bytes())
+    // Written backwards, so that the test itself does not have it.
+    let asks_for = |backwards: &str| {
+        let name: Vec<u8> = backwards.bytes().rev().collect();
+        program.windows(name.len()).any(|at| at == name)
     };
-    // In two parts, so that the test itself does not have them.
-    assert!(asks_for(["CreateDXGI", "Factory"]), "it is read");
-    assert!(!asks_for(["TaskDialog", "Indirect"]));
+    assert!(asks_for("WxetuMnepO"), "for a lock it does");
+    assert!(!asks_for("tceridnIgolaiDksaT"));
 }
 
 #[test]
