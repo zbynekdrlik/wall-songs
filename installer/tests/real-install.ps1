@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Installs a real bundle on a machine that has no wall-songs, checks that it draws and that the
-  watchdog brings it back, installs over it and removes it. For the CI runner.
+  Installs a real bundle on a machine that has no wall-songs, checks that it draws and that its
+  tasks bring it back, installs over it and removes it. For the CI runner.
 #>
 param([Parameter(Mandatory)] [string]$Bundle)
 Set-StrictMode -Version Latest
@@ -70,9 +70,14 @@ try {
     Stop-Process -Name 'wall-songs-switch' -Force
     Stop-Process -Name 'wall-songs' -Force
     Wait-WallSongs -Root $root -Version $version -WaitS 150 | Out-Null
-    Assert $true 'the watchdog started the engine again'
-    Wait-Until { (Get-SoundState) -eq 'waiting' } 'and the ears'
-    Wait-Until { (Get-Status).wall.error -match 'NDI' } 'and the switch, which says that there is no NDI here'
+    Assert $true 'its task started the engine again'
+    # Each has a task of its own, and each looks at its own second.
+    Wait-Until { (Get-SoundState) -eq 'waiting' } 'and the ears' 90
+    Wait-Until { (Get-Status).wall.error -match 'NDI' } 'and the switch, which says that there is no NDI here' 90
+    $ids = { (Get-Process -Name 'wall-songs', 'wall-songs-ears', 'wall-songs-switch' | Sort-Object Id).Id -join ' ' }
+    $before = & $ids
+    Start-Sleep -Seconds 65
+    Assert ((& $ids) -eq $before) 'while they run, the tasks start nothing'
 
     # The engine replaces the file that the installer made. Whether it may do so without
     # administrator rights is only told by the Pester tests: the user here can have them.

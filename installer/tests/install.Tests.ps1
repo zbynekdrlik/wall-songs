@@ -224,19 +224,23 @@ Describe 'Tasks and firewall' {
         $task.Triggers[0].CimClass.CimClassName | Should -Be 'MSFT_TaskLogonTrigger'
         $task.Settings.RestartCount | Should -Be 0
     }
-    It 'looks every minute whether the programs run' {
-        $task = Get-Task 'wall-songs watchdog'
-        $task.Principal.UserId | Should -BeIn 'SYSTEM', 'S-1-5-18'
-        $task.Triggers[0].Repetition.Interval | Should -Be 'PT1M'
-        $watchdog = Join-Path $root 'watchdog.ps1'
-        $task.Actions[0].Arguments | Should -Match ([regex]::Escape($watchdog))
-        $errors = $null
-        [Management.Automation.Language.Parser]::ParseFile($watchdog, [ref]$null, [ref]$errors) | Out-Null
-        $errors | Should -BeNullOrEmpty
-        $text = Get-Content $watchdog -Raw
-        $text | Should -Match "'wall-songs' = 'wall-songs engine'"
-        $text | Should -Match "'wall-songs-ears' = 'wall-songs ears'"
-        $text | Should -Match "'wall-songs-switch' = 'wall-songs switch'"
+    It 'brings each program back within a minute, and starts nothing while it runs' {
+        foreach ($name in 'wall-songs engine', 'wall-songs ears', 'wall-songs switch') {
+            $task = Get-Task $name
+            @($task.Triggers).Count | Should -Be 2
+            $task.Triggers[1].Repetition.Interval | Should -Be 'PT1M'
+            $task.Triggers[1].Repetition.Duration | Should -BeNullOrEmpty
+            "$($task.Settings.MultipleInstances)" | Should -Be 'IgnoreNew'
+        }
+        @((Get-Task 'wall-songs tray').Triggers).Count | Should -Be 1
+    }
+    It 'takes the script away that older versions started every minute' {
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe'
+        Register-ScheduledTask -TaskPath '\wall-songs\' -TaskName 'wall-songs watchdog' -Action $action | Out-Null
+        Set-Content (Join-Path $root 'watchdog.ps1') 'x'
+        Register-Version -Root $root -Version '1.2.3' -User $env:USERNAME
+        Get-ScheduledTask -TaskPath '\wall-songs\' -TaskName 'wall-songs watchdog' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        Join-Path $root 'watchdog.ps1' | Should -Not -Exist
     }
     It 'lets the local network speak to the Dante device' {
         $rule = @(Get-NetFirewallRule -Name 'wall-songs ears')
@@ -256,7 +260,6 @@ Describe 'Tasks and firewall' {
         Register-Version -Root $root -Version '1.0.0' -User $env:USERNAME
         Get-ScheduledTask -TaskPath '\wall-songs\' -TaskName 'wall-songs switch' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
         Get-NetFirewallRule -Name 'wall-songs switch' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
-        Get-Content (Join-Path $root 'watchdog.ps1') -Raw | Should -Not -Match 'switch'
         (Get-Task 'wall-songs engine').Actions[0].Execute | Should -Be (Join-Path $root 'app\1.0.0\wall-songs.exe')
     }
 }
