@@ -97,6 +97,7 @@ impl Switch {
     fn known(&self, config: &Config) {
         self.service.name(config);
         let start = config.start_of_resolume();
+        self.board.wall.alone(config.is_alone());
         self.board.wall.sources(config.names(), start);
         self.board.wall.place(Place::of(config));
     }

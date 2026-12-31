@@ -24,6 +24,21 @@ While Resolume does not send, neither counts, because there is nobody else. Whil
 
 Under each of the two buttons the page says whether that program sends a picture. That Resolume is off is no trouble; it is one (`warn`) when somebody chose Resolume and the wall does not have it.
 
+## When Resolume on this PC is not for the songs
+
+Only one Arena runs on a computer. On the songs PC that is the one of the LED wall since 31.12.2026 (zbynekdrlik/dcontroller#464), so the one with the songs cannot be opened beside it. This says so (zbynekdrlik/wall-songs#115):
+
+```toml
+[wall]
+resolume = false
+```
+
+The wall is only for wall-songs then:
+
+- The page says what is on the wall and has no buttons. `PUT /api/wall` refuses `resolume`, and what was chosen in `wall.json` before does not count, so the songs always change the lights.
+- Nothing is switched in Presenter. It has the Arena of the wall under the name of the same computer, and that one has to keep its words.
+- The two sources for the wall stay, with their names and ports. `resolume_texts`, `resolume_background` and `start` are not used.
+
 ## The tap that starts Resolume
 
 A tap on Resolume while it is off starts it, when `config.toml` says how:

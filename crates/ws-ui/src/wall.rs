@@ -6,6 +6,9 @@ use ws_api::{Show, Start, Status, Wall};
 /// What the operator has to know before a tap.
 pub fn said(wall: &Wall) -> &'static str {
     match wall.shows {
+        None if wall.start == Start::Never => {
+            "Na stene ostáva to, čo tam bolo naposledy. Resolume pre piesne na tomto počítači nie je."
+        }
         None if wall.resolume == Some(false) && wall.error.is_none() => {
             "Resolume neposiela obraz. Na stene ostáva to, čo tam bolo naposledy."
         }
@@ -16,6 +19,8 @@ pub fn said(wall: &Wall) -> &'static str {
         Some(_) if wall.receivers[0] == 0 => {
             "Stena si tento obraz ešte neberie, takže sa na nej nič nezmení."
         }
+        // Where there is no Resolume, the switch is only on its way.
+        Some(Show::Resolume) if wall.start == Start::Never => beside_ours(wall),
         Some(Show::WallSongs) => beside_ours(wall),
         Some(Show::Resolume) if wall.resolume == Some(false) => {
             "Na stene má byť Resolume, ale neposiela obraz."
@@ -30,6 +35,9 @@ pub fn said(wall: &Wall) -> &'static str {
 /// The wall has wall-songs: what Resolume does meanwhile, and what a tap on it would.
 fn beside_ours(wall: &Wall) -> &'static str {
     match (wall.resolume, wall.wish, wall.start) {
+        (_, _, Start::Never) => {
+            "Na stene je wall-songs. Resolume pre piesne na tomto počítači nie je."
+        }
         (None, ..) => "Na stene je wall-songs.",
         (Some(true), ..) => {
             "Na stene je wall-songs. Resolume beží popri ňom a berie výkon počítača, zavri ho, \
@@ -80,7 +88,13 @@ fn sends(wall: &Wall, one: Show) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// Two buttons, and what is on the wall now. Nothing when the service has no sources for it.
+/// Whether the wall can have another program than wall-songs.
+fn has_choice(wall: &Wall) -> bool {
+    wall.start != Start::Never
+}
+
+/// Two buttons, and what is on the wall now. Nothing when the service has no sources for it, and
+/// no buttons when there is nothing to choose from.
 #[component]
 pub fn OnTheWall(
     #[prop(into)] status: Signal<Option<Status>>,
@@ -89,6 +103,7 @@ pub fn OnTheWall(
     // The state comes every second. Buttons that are made again under a finger would lose the tap.
     let wall = Memo::new(move |_| status.with(|status| status.as_ref()?.wall.clone()));
     let there = Memo::new(move |_| wall.with(Option::is_some));
+    let choice = Memo::new(move |_| wall.with(|wall| wall.as_ref().is_some_and(has_choice)));
     let wish = Memo::new(move |_| wall.with(|wall| wall.as_ref().map(|wall| wall.wish)));
     let said = move || wall.with(|wall| wall.as_ref().map(said));
     let textless = move || {
@@ -118,10 +133,16 @@ pub fn OnTheWall(
             view! {
                 <section class="on-the-wall" data-testid="wall">
                     <h2>"Na stene"</h2>
-                    <div class="choice" role="group" aria-label="Čo je na stene">
-                        {button("Resolume", Show::Resolume)}
-                        {button("wall-songs", Show::WallSongs)}
-                    </div>
+                    {choice
+                        .get()
+                        .then(|| {
+                            view! {
+                                <div class="choice" role="group" aria-label="Čo je na stene">
+                                    {button("Resolume", Show::Resolume)}
+                                    {button("wall-songs", Show::WallSongs)}
+                                </div>
+                            }
+                        })}
                     <p class="remark" aria-live="polite">{said}</p>
                     {textless}
                 </section>
@@ -212,6 +233,30 @@ mod tests {
         ] {
             assert!(said(&wall).starts_with(begin), "{wall:?}: {}", said(&wall));
         }
+    }
+
+    #[test]
+    fn nobody_is_told_of_a_choice_that_there_is_not() {
+        for shows in [None, Some(Show::Resolume), Some(Show::WallSongs)] {
+            for resolume in [None, Some(false), Some(true)] {
+                let wall = Wall {
+                    shows,
+                    resolume,
+                    receivers: [1, 1],
+                    start: Start::Never,
+                    ..Wall::default()
+                };
+                let begin = match shows {
+                    None => "Na stene ostáva to, čo tam bolo naposledy.",
+                    Some(_) => "Na stene je wall-songs.",
+                };
+                let text = said(&wall);
+                let end = " Resolume pre piesne na tomto počítači nie je.";
+                assert_eq!(text.strip_suffix(end), Some(begin), "{wall:?}");
+                assert!(!has_choice(&wall));
+            }
+        }
+        assert!(has_choice(&Wall::default()));
     }
 
     #[test]

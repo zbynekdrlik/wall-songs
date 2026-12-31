@@ -70,6 +70,39 @@ fn what_somebody_chose_for_the_wall_lasts_over_a_restart() {
     );
 }
 
+/// Another Arena runs on this computer, so that the one with the songs cannot
+/// (zbynekdrlik/wall-songs#115).
+#[test]
+fn without_resolume_for_the_songs_the_wall_belongs_to_wall_songs() {
+    let root = Root::new("wall-alone");
+    let config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    root.write(
+        "config.toml",
+        &format!("{config}\n[wall]\nresolume = false"),
+    );
+    root.write("wall.json", "{\"show\":\"resolume\"}");
+    let mut service = root.start();
+    service.until(|s| s.engine.pictures > 0);
+    let status = || ask(&service, "GET", "/api/status", "", "").body;
+    let wall = status()["wall"].clone();
+    // The songs change the lights only while somebody wants wall-songs.
+    assert_eq!(wall["wish"], "wall-songs", "what was chosen before is over");
+    assert_eq!(
+        (&wall["waits"], &wall["start"]),
+        (&json!(false), &json!("never"))
+    );
+    let tap = |show: &str| {
+        let body = json!({ "show": show }).to_string();
+        ask(&service, "PUT", "/api/wall", "", &body)
+    };
+    assert!(tap("resolume").error(400).contains("[wall]"));
+    assert_eq!(status()["wall"], wall);
+    assert_eq!(tap("wall-songs").code, 202);
+    let links = status()["links"].to_string();
+    assert!(links.contains("wall-texts"), "{links}");
+    assert!(!links.contains("resolume-"), "{links}");
+}
+
 /// Whoever ends the service sees no hole on the wall either.
 #[cfg(unix)]
 #[test]

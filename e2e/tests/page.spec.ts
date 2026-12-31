@@ -370,6 +370,33 @@ test("the operator leads the wall by taps on the live page", async ({ page, idle
   expect(await wall()).toEqual(["Čas radosti"]);
 });
 
+test("without a Resolume for the songs there is nothing to choose for the wall", async ({
+  page,
+  idle,
+}) => {
+  const heard = complaints(page);
+  idle.write("songs/900.toml", CAROL);
+  idle.write("decks.toml", "6 = 900\n");
+  // Somebody chose Resolume when it was still there.
+  idle.write("wall.json", JSON.stringify({ show: "resolume" }));
+  idle.configure("[wall]\nresolume = false\n");
+  idle.replay("0 deck 6\n");
+  await drawing(idle);
+  for (const place of ["/", "/live"]) {
+    await page.goto(idle.url + place);
+    const wall = page.getByTestId("wall");
+    await expect(wall).toContainText("Resolume pre piesne na tomto počítači nie je.");
+    await expect(wall.getByRole("button")).toHaveCount(0);
+  }
+  const chosen = await page.evaluate(async () => {
+    const body = JSON.stringify({ show: "wall-songs" });
+    const headers = { "Content-Type": "application/json" };
+    return (await fetch("/api/wall", { method: "PUT", headers, body })).json();
+  });
+  expect(chosen).toMatchObject({ wish: "wall-songs", waits: false, start: "never" });
+  expect(heard).toEqual([]);
+});
+
 test("one tap changes what the wall shows, and the page says what is on it", async ({
   page,
   idle,

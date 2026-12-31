@@ -272,6 +272,11 @@ impl Config {
         wall.map(|wall| wall.start.clone()).unwrap_or_default()
     }
 
+    /// Whether the songs have no Resolume on this computer, only wall-songs.
+    pub fn is_alone(&self) -> bool {
+        self.wall.as_ref().is_some_and(|wall| !wall.resolume)
+    }
+
     /// The text of the file and what it says, with its paths as they stand there.
     pub fn written(root: &Path) -> Result<(String, Config), String> {
         let path = root.join(Config::FILE);

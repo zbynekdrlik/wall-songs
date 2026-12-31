@@ -21,7 +21,10 @@ pub struct Sources {
     /// had before, so nothing that receives them has to be changed.
     pub texts: String,
     pub background: String,
-    /// The two of Resolume: `Arena - ` and the name of the screen in its Advanced Output.
+    /// Whether the songs have a Resolume on this computer too. Only one Arena runs there, so not
+    /// when it belongs to somebody else. Then the wall is only for wall-songs.
+    pub resolume: bool,
+    /// Its two: `Arena - ` and the name of the screen in its Advanced Output.
     pub resolume_texts: String,
     pub resolume_background: String,
     /// The program that opens Resolume, and what it is told. Without it somebody has to do that at
@@ -34,6 +37,7 @@ impl Default for Sources {
         Sources {
             texts: "Arena - TXT".into(),
             background: "Arena - BG".into(),
+            resolume: true,
             resolume_texts: "Arena - Resolume TXT".into(),
             resolume_background: "Arena - Resolume BG".into(),
             start: Vec::new(),

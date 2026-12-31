@@ -43,6 +43,19 @@ fn this_computer_is_known_by_its_name_and_its_addresses() {
     }
 }
 
+/// The Arena there is another one's, and Presenter has it under the name of the same computer.
+#[test]
+fn a_computer_without_resolume_for_the_songs_has_no_place_in_presenter() {
+    let place = |wall: &str| {
+        let text = format!(
+            "[presenter]\nurl = \"http://x\"\n[machine]\nname = \"x\"\naddresses = []\n{wall}"
+        );
+        Place::of(&Config::parse(&text).unwrap())
+    };
+    assert!(place("[wall]\nresolume = true").is_some());
+    assert_eq!(place("[wall]\nresolume = false"), None);
+}
+
 #[test]
 fn resolume_is_off_when_its_pictures_are_missing_for_a_while() {
     let start = Instant::now();
