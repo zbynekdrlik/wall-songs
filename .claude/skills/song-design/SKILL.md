@@ -32,7 +32,7 @@ The owner and the designer said all of this while they went through the songs of
 **Font**
 - Sober and readable from the back of the hall, with all Slovak letters. No handwriting, nothing that looks like a book for children, no thin strokes.
 - The letter I must not look like the number 1.
-- Good so far: Cairo Bold, Nexa Heavy, Big Shoulders 800, Advent Pro Plain I. Refused: Dancing Script, Gabriela, Amerika.
+- Good so far: Nexa Heavy (taken for 010 instead of Cairo when the owner asked for a nicer font), Cairo Bold, Big Shoulders 800, Advent Pro Plain I. Refused: Dancing Script, Gabriela, Amerika.
 
 **Size and place**
 - When the size of a song changes, a word that jumps out changes with it: `check` draws it in its largest moment and wants 10 points of room to the edge.
@@ -42,7 +42,7 @@ The owner and the designer said all of this while they went through the songs of
 **Motions**
 - The words do not jump with the drums. The background does (`pulse` of a loop, or a drawing), and the light around the words may follow the sound.
 - A text never jumps and blinks at once. No light that runs over the words from left to right.
-- Slow song: the whole text brightens at once and fades slowly. No shaking, no hits, no words one after another, no `rise` or `land`.
+- Slow song: the whole text brightens slowly in its place, in about 0.9 s, and fades as slowly, in about a second (owner, 31.12.2026, song 010). It begins up to 0.4 s earlier for it, where the text before leaves room, so that it can be read when it is sung; where there is no room it brightens in 0.6 s. No shaking, no hits, no words one after another, no `rise` or `land`.
 - The background of a fast song jumps with the bass drum so that everybody sees it (owner, 29.12.2026, song 153). A loop that flies out of the middle hides its own `pulse`; there `{ live = "rings", over = "screen", strength = 0.2 to 0.5 }` over it does it, in the colour of the song. How much depends on the words: gold ones on gold dots need 0.25 at most, a running text 0.3. Look at the brightest moment behind the key word. A loop with large shapes (lights, tiles) shows a `pulse` of 0.15 to 0.2 by itself and needs no dots: over gold lights they look grey and foreign (150). A slow song keeps its calm background.
 - Fast song (from about 110 beats a minute): the texts are quick too (owner, 29.12.2026, song 153). The whole text is there within half a second, before it is sung, because the hall reads ahead: the upper row flies in from the left, the lower one half a beat later from the right; one row by its words. They start inside of the wall, about three letters aside, never outside of it.
 - The word that is sung turns to a soft gold for a moment (`accent` with `each = "sung"`). It does not grow then: words that grow touch the next one, and what jumps does not blink.
@@ -52,7 +52,7 @@ The owner and the designer said all of this while they went through the songs of
   - The chorus comes another way than the verse. In a fast song the rows of the verse fly in from the sides, and the text of the chorus comes out of the depth, all of it at once, in 0.2 s (`z` from -16 to 0). Words that land from the front one after another touch each other on their way, and the upper of two rows is cut.
   - At most one stressed word in a text, where the singer has the stress: measure in the singer's own track how long and how loud every word is sung, and take the one that is held or loudest and also carries the meaning. The first verse gets none or one, so that the chorus is more than it. A short answer that comes again and again gets none.
   - The stressed word grows in its own row and the others of the row make room for it: half of what it gains, to each side, at the same time (`x`). It is largest 0.06 s before it is sung: 1.35 in one row, 1.2 in the lower of two, 1.15 in the upper one (1.1 where a tall font leaves less than 10 points); then it stays at 1.18, 1.12 or 1.1 and in the second colour until the text goes. In the lower row it moves down a little while it is largest, so that its accent does not touch the row above.
-  - In a slow song all of this is soft: the chorus comes out of the depth in 0.6 s while it brightens (`z` from -9), and the stressed word takes the second colour and grows to 1.08 within half a second, without a hit (010). The second colour has to be another one than that of the background: light blue was lost on blue, a warm cream stood out, on blue-green as well (008); on violet and on dark gold a deeper gold does it (016, 154).
+  - In a slow song all of this is soft: the stressed word takes the second colour and grows to 1.08 within half a second, without a hit. The chorus may come softly out of the depth in 0.6 s (`z` from -9), but in 010 the owner wanted slow fades instead, for all of its texts. The second colour has to be another one than that of the background: light blue was lost on blue, a warm cream stood out, on blue-green as well (008); on violet and on dark gold a deeper gold does it (016, 154).
   - A text that wraps by itself gets its line break written, or the wrong words make room.
 - `song.py quick <song.toml> <new.toml> <colour>` writes the rows and the colour of the sung word into a song; texts that go further are written by hand after it.
 - A text that is on for many seconds, above all the last one, is sharp: no strong light around it.
