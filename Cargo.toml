@@ -3,13 +3,12 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "1.10.1"
+version = "1.10.2"
 edition = "2024"
 publish = false
 repository = "https://github.com/zbynekdrlik/wall-songs"
 
 [workspace.dependencies]
-spout-out = { path = "crates/spout-out" }
 ws-ai = { path = "crates/ws-ai" }
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
@@ -21,7 +20,8 @@ ws-ndi = { path = "crates/ws-ndi" }
 ws-rig = { path = "crates/ws-rig" }
 axum = "0.8.9"
 # The types of the contract that every service of the rig follows.
-rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.0.4" }
+rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.15.0" }
+spout-out = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.15.0" }
 rmcp = { version = "3.17", default-features = false }
 ws-sound = { path = "crates/ws-sound" }
 ws-wire = { path = "crates/ws-wire" }
