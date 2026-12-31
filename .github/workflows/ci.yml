@@ -234,6 +234,7 @@ jobs:
           Copy-Item $programs bundle
           Copy-Item installer/*.ps1, installer/*.psm1, installer/config.default.toml bundle
           Copy-Item assets/fonts/*-OFL.txt bundle/licenses
+          Copy-Item crates/spout-out/vendor/spout2/LICENSE bundle/licenses/Spout2-LICENSE.txt
       - name: Install the bundle, let the watchdog work, remove it
         shell: powershell
         run: ./installer/tests/real-install.ps1 -Bundle bundle
