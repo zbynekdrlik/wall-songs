@@ -100,9 +100,10 @@ impl State {
 
     fn decide(&mut self, now: Instant) {
         let steady = |since| now.saturating_duration_since(since) >= STEADY;
+        // Without another program there is nobody to wait with.
+        let is_fit = self.is_alone || self.since.is_some_and(steady);
         self.order = match self.wish() {
-            _ if self.is_alone => Show::WallSongs,
-            Show::WallSongs if self.since.is_some_and(steady) => Show::WallSongs,
+            Show::WallSongs if is_fit => Show::WallSongs,
             Show::WallSongs | Show::Resolume => Show::Resolume,
         };
     }
