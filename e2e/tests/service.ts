@@ -133,6 +133,14 @@ export class Service {
 const BEGINS = 1_000;
 const TEMPO = 120;
 
+export interface ResolumeOfPresenter {
+  id: string;
+  label: string;
+  host: string;
+  port: number;
+  isEnabled: boolean;
+}
+
 /** A server that answers like the AbleSet and the Presenter of a site. What it says can be changed
  * while it runs. */
 export class Site {
@@ -144,10 +152,16 @@ export class Site {
   private playing?: { beat: number; at: number };
   /** The slides of the presentations in the library of the band, by name. */
   library: Record<string, string[]> = {};
+  /** The computers with a Resolume into which Presenter writes its texts. */
+  walls: ResolumeOfPresenter[] = [];
   private readonly server = createServer((question, answer) => {
-    const found = this.answer(question.url!);
-    answer.writeHead(found ? 200 : 404, { "content-type": "application/json" });
-    answer.end(JSON.stringify(found ?? null));
+    let body = "";
+    question.on("data", (part) => (body += part));
+    question.on("end", () => {
+      const found = this.answer(question.url!, body);
+      answer.writeHead(found ? 200 : 404, { "content-type": "application/json" });
+      answer.end(JSON.stringify(found ?? null));
+    });
   });
 
   /** Returns the address. */
@@ -166,7 +180,13 @@ export class Site {
     this.playing = { beat: BEGINS * entry + beat, at: Date.now() };
   }
 
-  private answer(path: string) {
+  private answer(path: string, body: string) {
+    const [, walls, id] = /^(\/integrations\/resolume\/hosts)(?:\/(.+))?$/.exec(path) ?? [];
+    if (walls && !id) return this.walls;
+    if (walls) {
+      const wall = this.walls.find((wall) => wall.id === id);
+      return wall && Object.assign(wall, JSON.parse(body));
+    }
     const names = Object.keys(this.library);
     if (path === "/api/setlist") {
       const entry = (name: string, i: number) => {
