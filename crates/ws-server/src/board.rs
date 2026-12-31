@@ -554,6 +554,55 @@ mod tests {
     }
 
     #[test]
+    fn how_it_goes_over_spout_is_told_beside_the_network() {
+        let board = Board::default();
+        let ago = |seconds| Instant::now() - Duration::from_secs(seconds);
+        let texts = &board.texts;
+        let told = || {
+            let spout = board.status().output.spout.unwrap();
+            (spout.state, spout.rate, spout.error)
+        };
+        let open = || {
+            texts.over_spout(OutputState::Sending, None);
+            texts.spout_begins(ago(60));
+            for _ in 0..20 {
+                texts.spout_sent(ago(1));
+            }
+            assert_eq!(told(), (OutputState::Sending, Some(2.0), None));
+            assert!(texts.is_over_spout());
+        };
+        assert_eq!(board.status().output.spout, None);
+        assert!(!texts.is_over_spout());
+        open();
+        assert_eq!(board.status().output.rate, None, "not that of the network");
+        let error = Some("no card".to_string());
+        let before = texts.over_spout(OutputState::Unavailable, error.clone());
+        assert_eq!(before, OutputState::Sending);
+        assert_eq!(told(), (OutputState::Unavailable, None, error));
+        assert!(!texts.is_over_spout());
+        open();
+        board.failed("no card".into());
+        assert_eq!(told(), (OutputState::Starting, None, None));
+        open();
+        board.starting();
+        assert_eq!(board.status().output.spout, None);
+        texts.over_spout(OutputState::Sending, None);
+        assert_eq!(told().1, None, "it counts anew");
+    }
+
+    #[test]
+    fn a_source_stays_away_as_long_as_somebody_asked_for() {
+        let texts = Outgoing::default();
+        let now = Instant::now();
+        let until = now + Duration::from_secs(10);
+        assert!(!texts.is_away(now));
+        texts.stay_away(until);
+        assert!(texts.is_away(now));
+        assert!(texts.is_away(until - Duration::from_millis(1)));
+        assert!(!texts.is_away(until));
+    }
+
+    #[test]
     fn a_failure_stays_visible_while_the_engine_starts_again() {
         let board = Board::default();
         board.engine(|engine| (engine.state, engine.pictures) = (EngineState::Drawing, 100));
