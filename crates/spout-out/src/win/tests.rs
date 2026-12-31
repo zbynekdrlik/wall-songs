@@ -35,6 +35,20 @@ fn refusal(sender: &mut Sender, times: u32) -> (u32, &'static str, Option<String
     panic!("{times} pictures and no refusal: {sender:?}");
 }
 
+/// Windows gives this function only to a program with a manifest for Common Controls 6, and does not
+/// start any other program that asks for it.
+#[test]
+fn a_program_with_a_sender_starts_without_a_manifest() {
+    let program = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+    let asks_for = |name: [&str; 2]| {
+        let name = name.concat();
+        program.windows(name.len()).any(|at| at == name.as_bytes())
+    };
+    // In two parts, so that the test itself does not have them.
+    assert!(asks_for(["CreateDXGI", "Factory"]), "it is read");
+    assert!(!asks_for(["TaskDialog", "Indirect"]));
+}
+
 #[test]
 fn a_picture_arrives_and_the_name_goes_with_the_sender() {
     let _turn = alone();

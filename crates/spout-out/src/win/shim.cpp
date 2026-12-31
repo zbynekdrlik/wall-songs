@@ -68,6 +68,16 @@ class WholePictures : public spoutDX {
     }
 };
 
+// The library can show a message in a window (SpoutMessageBox), with a function of Windows that only
+// programs with a manifest for Common Controls 6 have: every other one does not even start
+// (0xC0000139). Nothing here shows a message, and a sender must never stop for one.
+HRESULT WINAPI NoWindow(const TASKDIALOGCONFIG*, int* button, int*, BOOL*) {
+    if (button) {
+        *button = 0;
+    }
+    return E_NOTIMPL;
+}
+
 struct Sender {
     WholePictures dx;
     // The name that was asked for. Spout may give another one.
@@ -77,6 +87,11 @@ struct Sender {
 }  // namespace
 
 extern "C" {
+
+// The place where the library looks for the address of that function. It is here before the linker
+// asks Windows for it.
+extern decltype(&TaskDialogIndirect) __imp_TaskDialogIndirect;
+decltype(&TaskDialogIndirect) __imp_TaskDialogIndirect = &NoWindow;
 
 // A sender on `device`, which has to live longer than it: the library does not count itself among
 // the users of the device. First the senders of dead programs leave the list. NULL after an

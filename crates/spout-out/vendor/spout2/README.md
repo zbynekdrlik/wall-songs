@@ -57,4 +57,5 @@ sender path runs.
    may be removed"; that it looks only at the entries of its own object keeps a sender that is given
    up from taking away somebody else's). Also the layout of `SharedTextureInfo` and of the list
    `SpoutSenderNames`, which `src/names.rs` reads, and the names of the locks in `src/lock.rs`.
+   And whether anything but `SpoutMessageBox` calls `TaskDialogIndirect`: the shim takes its place.
 4. Write the new version here and in `src/lib.rs`. The tests on Windows (`src/win/tests.rs`) decide.

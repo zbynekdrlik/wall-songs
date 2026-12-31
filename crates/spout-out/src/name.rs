@@ -41,7 +41,7 @@ mod tests {
     use super::*;
 
     fn why(name: &str) -> String {
-        match spelled(name).unwrap_err() {
+        match check_name(name).unwrap_err() {
             SpoutError::Name { name: said, why } if said == name => why.into(),
             other => panic!("{name:?}: {other}"),
         }
@@ -51,6 +51,7 @@ mod tests {
     fn a_name_is_up_to_228_letters_of_plain_ascii() {
         let longest = "x".repeat(228);
         for name in ["wall-songs TXT", " ", "~", "a", &longest] {
+            assert_eq!(check_name(name), Ok(()));
             assert_eq!(spelled(name).unwrap().as_bytes(), name.as_bytes());
         }
         assert_eq!(why(""), "it is empty");
