@@ -70,6 +70,7 @@ async fn the_ai_chooses_from_the_drawings_and_the_loops_by_their_names() {
         let refused = ask_for(&shared, wish(&text, number)).await.unwrap_err();
         assert_eq!(refused, Refused::Silent(Silent::Nothing));
         let asked = seen.lock().unwrap().pop().unwrap();
+        assert_eq!(asked["user"], "background");
         let said = |place: usize| asked["messages"][place]["content"].as_str().unwrap();
         assert!(said(0).contains("Three drafts") && said(0).contains("about a background"));
         let told = said(1);

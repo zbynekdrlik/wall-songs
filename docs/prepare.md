@@ -61,6 +61,16 @@ What the AI writes goes through the same check as a change by hand. What it leav
 - It gets the title, the tempo, the words of all phrases and the wish; for the motions those of the phrases, for the look the colours and fonts, for a background the names of the loops. Only providers that do not keep what they are asked are allowed. No sound, no name of the site and no address goes out.
 - One question at a time, and none without a tap, because each costs money. `the AI answered` in the log says what it `cost` in dollars, and `took_ms`. The words of a wish are not in the log, because a line of the song can be in them.
 
+What one question costs (the log of the songs PC, 24. to 27.12.2026, Claude Sonnet 5.6). The word goes along with every question as `user`, so the accounting of OpenRouter shows the costs by it:
+
+| Word | What is asked for | Dollars |
+|---|---|---|
+| `phrase_motions` | The motions of one phrase or of some | 0.03 |
+| `song_motions` | The motions of the whole song | 0.04 to 0.07 |
+| `song_look` | The look of the letters | 0.02 |
+| `background` | A background | 0.04 |
+| `song_dynamics` | How the backgrounds go with the whole song | 0.05 |
+
 **Turn it on.** wall-songs asks through [OpenRouter](https://openrouter.ai) and needs a key of an account there. It goes in over the standard input, like [the token of Cloudflare](https.md#turn-it-on), in a PowerShell of the user under whom wall-songs runs:
 
 ```powershell

@@ -34,6 +34,7 @@ fn key() -> Token {
 
 fn question() -> Question {
     Question {
+        purpose: "counting",
         rules: "Be brief.".into(),
         text: "How many?".into(),
         form: json!({ "type": "object" }),
@@ -63,6 +64,7 @@ async fn a_question_goes_out_with_the_key_and_its_form() {
     let bearer = format!("Bearer {}", "k".repeat(24));
     assert_eq!(headers[header::AUTHORIZATION], bearer.as_str());
     assert_eq!(body["model"], "maker/model");
+    assert_eq!(body["user"], "counting");
     let messages = json!([
         { "role": "system", "content": "Be brief." },
         { "role": "user", "content": "How many?" },

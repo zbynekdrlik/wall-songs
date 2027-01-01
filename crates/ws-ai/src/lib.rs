@@ -28,6 +28,9 @@ pub struct Model {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Question {
+    /// What its money is for, in a fixed word: whoever pays sees the costs by it. Nothing of a
+    /// person or a song.
+    pub purpose: &'static str,
     /// What the model is there for and what it has to keep to.
     pub rules: String,
     /// What is wanted this time.
@@ -80,9 +83,15 @@ pub async fn ask(model: Model, key: Token, question: Question) -> Result<Value, 
 }
 
 async fn asked(model: &Model, key: &Token, question: &Question) -> Result<Value, Silence> {
-    let Question { rules, text, form } = question;
+    let Question {
+        purpose,
+        rules,
+        text,
+        form,
+    } = question;
     let body = json!({
         "model": model.name,
+        "user": purpose,
         "messages": [
             { "role": "system", "content": rules },
             { "role": "user", "content": text },
@@ -114,6 +123,7 @@ async fn asked(model: &Model, key: &Token, question: &Question) -> Result<Value,
         %status,
         took_ms,
         model = model.name,
+        purpose,
         read = %usage["prompt_tokens"],
         written = %usage["completion_tokens"],
         cost = %usage["cost"],
