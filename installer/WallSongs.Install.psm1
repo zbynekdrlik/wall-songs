@@ -180,9 +180,9 @@ function Register-TrayTask([string]$Exe, [string]$User) {
 }
 
 function Remove-OldWatchdog([string]$Root) {
-    if (Get-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:OldWatchdogTask -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:OldWatchdogTask -Confirm:$false
-    }
+    $old = @{ TaskPath = $script:TaskPath; TaskName = $script:OldWatchdogTask; ErrorAction = 'SilentlyContinue' }
+    Unregister-ScheduledTask @old -Confirm:$false
+    if (Get-ScheduledTask @old) { throw "the task '$script:OldWatchdogTask' of an older version cannot be taken away" }
     $file = Join-Path $Root 'watchdog.ps1'
     if (Test-Path $file) { Remove-Item $file }
 }
@@ -258,7 +258,7 @@ function Get-WallText($Status) {
     foreach ($text in $Status.wall.shows, $Status.wall.error) {
         if ($text) { return "$text" }
     }
-    if ($Status.wall.PSObject.Properties['direct'] -and $Status.wall.direct) { return 'takes Resolume itself' }
+    if ($Status.wall.PSObject.Properties['direct'] -and $Status.wall.direct) { return 'takes another program, which has its names' }
     if ($Status.wall.PSObject.Properties['resolume'] -and $Status.wall.resolume -eq $false) { return 'Resolume does not send' }
     'missing'
 }

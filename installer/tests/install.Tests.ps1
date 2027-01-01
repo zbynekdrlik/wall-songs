@@ -313,9 +313,9 @@ Describe 'Wait-WallSongs' {
             $global:answers.Count | Should -Be 0
         }
     }
-    It 'does not wait for the switch while the wall takes Resolume itself' {
+    It 'does not wait for the switch while the wall takes another program' {
         Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null; direct = $true }
-        Get-WallText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be 'takes Resolume itself'
+        Get-WallText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be 'takes another program, which has its names'
     }
     It 'does not wait for the switch while Resolume does not run' {
         Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null; direct = $false; resolume = $null }

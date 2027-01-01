@@ -107,7 +107,8 @@ pub struct Told {
     pub receivers: [u32; 2],
     /// Whether both streams of Resolume are there; `None` when nobody can say.
     pub resolume: Option<bool>,
-    /// Resolume itself sends under the names of the wall, so there are no sources of the switch.
+    /// Another program sends under a name of the wall, mostly Resolume itself, so there are no
+    /// sources of the switch.
     pub direct: bool,
     pub error: Option<String>,
 }

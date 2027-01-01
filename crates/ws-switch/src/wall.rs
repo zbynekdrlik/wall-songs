@@ -213,7 +213,7 @@ pub struct Wall<N: Net> {
     renamed: bool,
     /// Whether pictures of both streams of Resolume come, under whichever name.
     resolume: Option<bool>,
-    /// Somebody else sends under a name of the wall, and that can only be Resolume.
+    /// Somebody else sends under a name of the wall: Resolume, where the songs have one.
     direct: bool,
     error: Option<String>,
 }
@@ -289,13 +289,18 @@ impl<N: Net> Wall<N> {
             Some(before) => self.renamed && same(before),
             None => left(&self.root).is_some_and(|kept| kept.renamed && same(&kept.names)),
         };
-        if let Some(before) = self.names.take()
-            && before.wall != names.wall
-        {
-            // The old ones go first, the new ones may have the same names.
+        if let Some(before) = self.names.take() {
+            let others = before.wall != names.wall;
+            // A Resolume can come now, and nobody has seen whether it has its new names.
+            let comes = before.alone && !names.alone && !was_renamed;
             for (half, name) in self.halves.iter_mut().zip(&before.wall) {
-                half.give_up(name);
-                *half = Half::none();
+                // The old ones go first, the new ones may have the same names.
+                if others || comes {
+                    half.give_up(name);
+                }
+                if others {
+                    *half = Half::none();
+                }
             }
         }
         self.names = Some(names);
@@ -431,13 +436,13 @@ impl<N: Net> Wall<N> {
         [of(0, &self.halves[0]), of(1, &self.halves[1])]
     }
 
-    /// Under which names Resolume sends: those of the wall, or the new ones.
+    /// Whether somebody sends under the names of the wall, and Resolume under its new ones.
     fn know(&mut self, direct: [bool; 2], new: [bool; 2]) {
         let is_direct = direct.contains(&true);
         if is_direct != self.direct {
             info!(
                 ?direct,
-                "whether Resolume sends under the names of the wall"
+                "whether another program sends under the names of the wall"
             );
             self.direct = is_direct;
         }

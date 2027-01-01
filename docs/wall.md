@@ -112,7 +112,7 @@ Look at the bridge PC first: which program is in front there. Any window in fron
 | `shows` | where the two sources point now; `null` while there are not both of them |
 | `resolume`, `ours` | whether pictures come from both streams of Resolume and from both of wall-songs; `null` while nobody can say. A Resolume that hangs keeps its sources, so the switch takes their pictures in the smallest size of NDI and says `false` when none has come for 3 seconds |
 | `start` | how a Resolume that is off begins: `by-tap`, `by-hand` without `start` in the configuration, `now` in the minute after a tap |
-| `direct` | `true`: Resolume has a name of the wall, so the wall takes it directly and there is nothing to switch |
+| `direct` | `true`: another program on this PC has a name of the wall, so the wall takes that one directly and there is nothing to switch. It is Resolume, or with `resolume = false` something that does not belong there |
 | `receivers` | how many take the texts and what is behind them from there, as NDI counts them: one on the same PC may count as two. `[0, 0]`: the wall does not use the switch |
 | `error` | why there are no sources |
 | `textless` | why Presenter does not write its texts into Resolume, while that runs |
