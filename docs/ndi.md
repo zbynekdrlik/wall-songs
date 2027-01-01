@@ -9,16 +9,18 @@ wall-songs sends its two streams, and the switch its two sources, through a libr
 
 ## Take ours, and back
 
-1. Put `nstack.dll` into `C:\ProgramData\wall-songs\ndi\`. No update touches that folder.
+1. Put the file into `C:\ProgramData\wall-songs\ndi\` with its version in the name, beside the one from before. No update touches that folder.
 2. In `config.toml`:
 
    ```toml
    [ndi]
-   runtime = "ndi/nstack.dll"
+   runtime = "ndi/nstack-0.7.5.dll"
    ```
-3. Start the task `wall-songs engine` again. The switch hears of it, ends and is there again within a minute; the wall keeps its picture meanwhile.
+3. Start the task `wall-songs engine` again. The switch hears of the other name, ends and is there again within a minute, at once when its task is started by hand. What the wall takes over NDI stands still meanwhile, what it takes over Spout does not.
 
-`/api/status` says which one is at work, `output.runtime`. Back: take the two lines out and start the task again.
+A new file under an old name does not do: an open file cannot be overwritten, and the switch would go on with the old one, because it only looks at the name.
+
+`/api/status` says which one is at work, `output.runtime`, and the log of the switch says it for the switch (`nstack 0.7.5`). Back: name the file from before, or take the two lines out for the closed library, and start the task again.
 
 nstack tells what happens to each stream, who comes and goes and what was lost and why. It is in the logs of both programs, with `nstack` before it. The closed library tells nothing.
 
@@ -34,7 +36,13 @@ Not older than 0.6.2: before it, the library looked for the clock of the network
 
 With loops and texts that move, the service needs about 85 % of a core while the wall is on wall-songs, and 60 % while it is on Resolume.
 
-After a new file: the sending times and `dropped` in `/api/status`, then some changes of the wall, and `long gap` in the log.
+After a new file: the sending times and `dropped` in `/api/status`, `long gap` in the log, and receivers that come again and again, on another computer and on the songs PC itself, where Arena and the lights take our pictures:
+
+```text
+cargo run --release -p ws-ndi --example joins -- 400 1000 "Arena - TXT" "Arena - BG"
+```
+
+For the songs PC it is built with `--target x86_64-pc-windows-gnu` and copied there.
 
 ## On the Map of the rig
 
