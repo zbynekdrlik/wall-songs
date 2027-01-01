@@ -84,8 +84,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         stamps.extend(picture.timestamp().map(|stamp| stamp.ticks()));
         // Looking at every pixel of every picture would be slower than the stream.
-        let data = picture.data().ok_or("a picture without data")?;
-        let rows = || data.chunks_exact(picture.line_stride_bytes());
+        // A row can have more bytes than its pixels: 2580 wide, as Arena sends to the wall.
+        let plane = picture.plane(0).ok_or("a picture without data")?;
+        let rows = || plane.rows();
         for row in rows().step_by(27) {
             for pixel in row.as_chunks::<4>().0.iter().step_by(7) {
                 lowest = lowest.min(pixel[3]);
