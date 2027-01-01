@@ -7,9 +7,12 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use tokio_tungstenite::tungstenite;
-use wstack_https::{Certificate, Store, Token};
+use wstack_https::{Certificate, Shared, Store, Token};
 
 const NAME: &str = "songs.example.com";
+
+/// What the service says when it has the port.
+const OPEN: &str = "the port is open for every program of this computer";
 
 /// The service with a public name, and a browser that knows its certificate.
 struct Site {
@@ -53,9 +56,13 @@ impl Site {
     }
 
     fn connect(&self) -> StreamOwned<ClientConnection, TcpStream> {
+        self.connect_to(NAME)
+    }
+
+    fn connect_to(&self, name: &'static str) -> StreamOwned<ClientConnection, TcpStream> {
         let connection = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         connection.set_read_timeout(Some(PATIENCE)).unwrap();
-        let name = ServerName::try_from(NAME).unwrap();
+        let name = ServerName::try_from(name).unwrap();
         let session = ClientConnection::new(self.browser.clone(), name).unwrap();
         StreamOwned::new(session, connection)
     }
@@ -92,7 +99,7 @@ fn the_whole_page_is_there_under_the_public_name_and_the_tools_for_an_ai_are_not
     let status = service.until(|s| s.https.as_ref().is_some_and(|https| https.until.is_some()));
     let https = status.https.unwrap();
     assert_eq!((https.name.as_str(), https.error), (NAME, None));
-    logged(&site.root.path, "the page is served over HTTPS");
+    logged(&site.root.path, OPEN);
 
     let (code, status) = site.ask("GET", "/api/status", NAME, "");
     assert_eq!(code, 200);
@@ -162,7 +169,58 @@ fn without_a_public_name_there_is_only_the_page_as_before() {
     let status = service.until(|s| s.engine.pictures > 0);
     assert_eq!(status.https, None);
     assert!(!root.path.join("tls").exists());
-    assert!(!log_of(&root.path).contains("HTTPS"));
+    let log = log_of(&root.path);
+    assert!(!log.contains(OPEN) && !log.contains("HTTPS"), "{log}");
+}
+
+/// SongPlayer and wall-bridge have pages of their own on the same computer, and one of them may have
+/// been there first.
+#[test]
+fn the_public_port_is_shared_with_the_other_programs_of_the_computer() {
+    const OTHER: &str = "player.example.com";
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let site = Site::new("https-shared");
+    let open = || {
+        let (send, told) = std::sync::mpsc::channel();
+        let _in = runtime.enter();
+        let address = (std::net::Ipv4Addr::UNSPECIFIED, site.port).into();
+        let tell = move |why| drop(send.send(why));
+        let other = Shared::open(address, vec![OTHER.into()], |_, _| true, tell);
+        // Why it has no port yet can come first.
+        while told.recv_timeout(PATIENCE).unwrap().is_some() {}
+        other
+    };
+    let first = open();
+    let mut service = site.root.start();
+    service.until(|s| {
+        let https = s.https.as_ref().unwrap();
+        https.until.is_some() && https.error.is_none()
+    });
+    logged(
+        &site.root.path,
+        "another program has the port and passes the visitors on",
+    );
+    assert_eq!(site.ask("GET", "/", NAME, "").0, 200);
+
+    // It ends, and the service has the port, with the same certificate as before.
+    drop(first);
+    logged(&site.root.path, OPEN);
+    assert_eq!(site.ask("GET", "/", NAME, "").0, 200);
+
+    // It is back, and whoever asks for its name is not shown our page.
+    let mut second = open();
+    let asks = std::thread::scope(|threads| {
+        threads.spawn(|| {
+            let mut visitor = site.connect_to(OTHER);
+            let _ = visitor.conn.complete_io(&mut visitor.sock);
+        });
+        runtime.block_on(async {
+            let came = tokio::time::timeout(PATIENCE, second.accept()).await;
+            came.expect("the visitor of the other program").from
+        })
+    });
+    assert!(asks.ip().is_loopback());
+    assert_eq!(site.ask("GET", "/", NAME, "").0, 200);
 }
 
 #[test]

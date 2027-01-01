@@ -113,15 +113,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "arc-swap"
-version = "1.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
-dependencies = [
- "rustversion",
-]
-
-[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -353,28 +344,6 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
-]
-
-[[package]]
-name = "axum-server"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1df331683d982a0b9492b38127151e6453639cd34926eb9c07d4cd8c6d22bfc"
-dependencies = [
- "arc-swap",
- "bytes",
- "either",
- "fs-err",
- "http",
- "http-body",
- "hyper",
- "hyper-util",
- "pin-project-lite",
- "rustls",
- "rustls-pki-types",
- "tokio",
- "tokio-rustls",
- "tower-service",
 ]
 
 [[package]]
@@ -1074,6 +1043,9 @@ name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
+dependencies = [
+ "serde_core",
+]
 
 [[package]]
 name = "derive-where"
@@ -1501,16 +1473,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
-]
-
-[[package]]
-name = "fs-err"
-version = "3.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8facec013726209d526295c247544b8a279dc184aaa6e483c7d3903c20ee1f0f"
-dependencies = [
- "autocfg",
- "tokio",
 ]
 
 [[package]]
@@ -1990,7 +1952,7 @@ dependencies = [
 
 [[package]]
 name = "gpu-card"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "png",
  "pollster",
@@ -2478,7 +2440,9 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "time",
  "tokio",
+ "x509-parser",
 ]
 
 [[package]]
@@ -2796,7 +2760,7 @@ dependencies = [
 
 [[package]]
 name = "lettering"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "half",
  "harfrust",
@@ -6444,7 +6408,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-ai"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "axum",
  "http-body-util",
@@ -6456,7 +6420,7 @@ dependencies = [
 
 [[package]]
 name = "ws-api"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "rig-service",
  "serde",
@@ -6466,7 +6430,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "dlink",
  "dstack",
@@ -6487,7 +6451,7 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "bytemuck",
  "film-source",
@@ -6502,7 +6466,7 @@ dependencies = [
 
 [[package]]
 name = "ws-logs"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -6510,7 +6474,7 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "midir",
  "tracing",
@@ -6519,7 +6483,7 @@ dependencies = [
 
 [[package]]
 name = "ws-model"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -6531,7 +6495,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "grafton-ndi",
  "libloading 0.9.1",
@@ -6543,7 +6507,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "axum",
  "futures-util",
@@ -6559,7 +6523,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -6606,7 +6570,7 @@ dependencies = [
 
 [[package]]
 name = "ws-sound"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "hound",
  "ws-model",
@@ -6614,7 +6578,7 @@ dependencies = [
 
 [[package]]
 name = "ws-switch"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "futures-util",
  "serde",
@@ -6630,7 +6594,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "serde",
  "toml 1.2.3+spec-1.1.0",
@@ -6645,7 +6609,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -6666,7 +6630,7 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "rig-service",
  "rustix",
@@ -6681,7 +6645,7 @@ dependencies = [
 
 [[package]]
 name = "ws-words"
-version = "1.10.7"
+version = "1.10.8"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -6695,11 +6659,10 @@ dependencies = [
 
 [[package]]
 name = "wstack-https"
-version = "0.5.0"
-source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.5.0#89efb4af5784ff6385b1ca0a59fc97656d9c18f6"
+version = "0.31.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.31.0#4c63daf7187aa12c5ad3565fce9c71345b624f8e"
 dependencies = [
  "axum",
- "axum-server",
  "bytes",
  "http-body-util",
  "hyper-rustls",
@@ -6710,6 +6673,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
+ "tower-service",
  "tracing",
  "windows 0.62.2",
  "x509-parser",

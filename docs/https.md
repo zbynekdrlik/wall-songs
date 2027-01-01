@@ -37,7 +37,8 @@ It is no trouble in `health`: the wall and the page on its own port do not depen
 
 - A new certificate is asked for 30 days before the end of the old one. Until the new one is there, the old one is shown, also one that has ended. The exchange cuts nobody off.
 - After a failure it is tried again after a minute, then after two, and so on up to six hours. While there is no token, every five minutes. A start tries at once.
-- When another program has the port, it is tried again every minute.
+- Other programs of the computer can have pages of their own on the same port, each under its name and with its certificate, when they have `wstack-https` 0.31.0 or newer: SongPlayer and wall-bridge on songs-snv. One of them has the port and passes the visitors of the others on before the handshake. When it ends, such as for an update, the pages of the others are away for about a second. A program that has the port and does not share it keeps us away, `error` says so, and it is tried again every five seconds.
+- Nobody knows which of the programs has the port, so a tunnel that goes to port 443 has to ask for the name of the page (`originServerName`). That of songs-snv goes to the plain port 8940 and is not concerned.
 - `/mcp`, the tools for an AI, is not there under the public name, over HTTPS either.
 - wall-songs answers only under names of ours: an address, a name without a dot, one that ends with `.lan` or `.local`, and `name`. Under any other it says 421, so a tunnel has to leave `name` in `Host`. What the pages follow live (`/api/ws`, `/api/live/ws`, `/api/live/picture`, `/api/live/sound`) is only for our own pages: what a browser sends in `Origin` has to be the name in `Host`, or the answer is 403.
 - `tls` is changed only in the file: `PUT /api/config` refuses it.

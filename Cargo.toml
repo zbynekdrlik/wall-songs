@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "1.10.7"
+version = "1.10.8"
 edition = "2024"
 publish = false
 repository = "https://github.com/zbynekdrlik/wall-songs"
@@ -29,7 +29,7 @@ ws-sound = { path = "crates/ws-sound" }
 ws-wire = { path = "crates/ws-wire" }
 ws-words = { path = "crates/ws-words" }
 # The page under its public name, over HTTPS. Without a feature only what a page shows of it.
-wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.5.0" }
+wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.31.0" }
 # Listening to the hall in a page: each program takes its own part of it by a feature.
 wstack-listen = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.12.0" }
 # The page's files for a browser, and the loader that says when the program of the page did not come.

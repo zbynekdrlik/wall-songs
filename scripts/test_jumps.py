@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / ".claude/skills/song-design"))
-from jumps import jumps  # noqa: E402
+from jumps import jumps, travels  # noqa: E402
 
 
 def lane(largest=1.6, **more):
@@ -41,6 +41,26 @@ class Jumps(unittest.TestCase):
     def test_keys_in_beats_and_a_growing_without_the_singing(self):
         keys = [{"beat": 1.0, "to": 1.5}, {"beat": 2.0, "to": 1.0}]
         self.assertEqual(jumps(song({"set": "scale", "keys": keys}), PHRASE), [0.5])
+
+    def test_a_whole_text_that_pops_up_is_looked_at_too_but_not_one_that_only_has_a_size(self):
+        keys = [{"second": 0.07, "to": 0.9}, {"second": 0.19, "to": 1.36}, {"second": 0.37, "to": 1.22}]
+        self.assertEqual(jumps(song(), PHRASE | {"whole": [{"set": "scale", "keys": keys}]}), [0.19])
+        self.assertEqual(jumps(song(), PHRASE | {"whole": [{"set": "scale", "keys": [{"beat": 0, "to": 11}]}]}), [])
+
+
+class Travels(unittest.TestCase):
+    def phrase(self, *keys, part="whole"):
+        return PHRASE | {part: [{"set": "x", "keys": list(keys)}]}
+
+    def test_a_row_that_goes_sideways_for_most_of_its_time_runs(self):
+        self.assertTrue(travels(song(), self.phrase({"second": 0, "to": 20}, {"second": 3.9, "to": -3})))
+        self.assertTrue(travels(song(), self.phrase({"beat": 0, "to": 20}, {"beat": 7, "to": -3})))
+
+    def test_a_text_that_flies_in_and_then_stands_does_not(self):
+        self.assertFalse(travels(song(), self.phrase({"second": 0, "to": 3}, {"second": 0.2, "to": 0})))
+        self.assertFalse(travels(song(), self.phrase({"second": 0, "to": 3}, {"second": 3.9, "to": 3})))
+        self.assertFalse(travels(song(), self.phrase({"beat": 0, "to": 3}, {"beat": 7, "to": 0}, part="words")))
+        self.assertFalse(travels(song(), PHRASE))
 
 
 if __name__ == "__main__":

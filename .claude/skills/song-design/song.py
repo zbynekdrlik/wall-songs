@@ -25,7 +25,7 @@ from datetime import datetime
 
 from PIL import Image, ImageDraw
 
-from jumps import jumps
+from jumps import jumps, travels
 
 # The part of the picture of 1920 x 1080 that a wall of 2560 x 380 shows.
 WALL = 1920 * 380 / 2560
@@ -188,20 +188,22 @@ def check(address, file):
     small = not (theme.get("style", {}) | song.get("style", {})).get("capitals", False)
     # Nothing in these is higher or lower than the letters that have to be in the middle.
     plain = {f"{track} {one['number']}" for track, one in phrases(song) if small and is_plain(one["text"])}
+    # A row that runs over the wall is never in its middle, and only a part of it is seen.
+    running = {f"{track} {one['number']}" for track, one in phrases(song) if travels(song, one)}
     for name, got in seen:
         # The bodies of small letters are lower than the whole text with its tall ones.
         if not (-6 <= got["down"] <= (22 if small else 6)):
             found.append(f"{name}: {got['down']:+.0f} points from the middle, up or down")
         elif name in plain and abs(got["ink"]) > 6:
             found.append(f"{name}: {got['ink']:+.0f} points from the middle: not the same room above and below")
-        if abs(got["side"]) > 8:
+        if name not in running and abs(got["side"]) > 8:
             found.append(f"{name}: {got['side']:+.0f} points from the middle, sideways")
         if got["free"] < 5:
             found.append(f"{name}: only {got['free']:.0f} points from the edge of the wall")
     # The body of a small letter is lower than that of a capital in the same size.
     capitals = {f"{track} {one['number']}" for track, one in phrases(song) if not small or one["text"].isupper()}
     for kind, some in (("capitals", capitals), ("small letters", {name for name, _ in seen} - capitals)):
-        high = sorted(got["high"] for name, got in seen if name in some)
+        high = sorted(got["high"] for name, got in seen if name in some - running)
         if high and high[-1] > high[0] * 1.5:
             found.append(f"sizes differ: {kind} from {high[0]:.0f} to {high[-1]:.0f} points")
     print("\n".join(found) if found else f"{len(seen)} phrases, nothing found")
