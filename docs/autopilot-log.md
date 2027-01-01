@@ -88,3 +88,5 @@ One line a ticket and pull request, the newest at the end.
 | 1.1.2027 | #128 the public port is shared | #129 | 1.10.8 | Merged. Port 443 of the computer is open for every program with `wstack-https` 0.31.0, each with its own name and certificate; `crates/ws-server/tests/service/https.rs` has two names on one port |
 | 1.1.2027 | #112 the pictures go out over Spout too | #113 | 1.10.8 | The five songs of 3.1. ran on the wall of songs-snv over Spout, 59.5 to 60.0 pictures a second in Arena, and its composition is saved with both clips on Spout; they came back by themselves after a restart of Windows |
 | 1.1.2027 | #130 the card, the letters and the NDI stream come from vstack | #131 | 1.10.9 | Merged. 4130 lines of copies are gone; 657 pictures of seven songs the same with both versions |
+| 1.1.2027 | #121 without the notes of Ableton | #133 | 1.10.10 | Merged. `listen = false` under `[midi]`; the owner took Bome Network away from songs-snv, and every song there has a course |
+| 1.1.2027 | #132 what the questions to the AI are for | #133 | 1.10.10 | Merged. `user` in every question is the kind of the draft; the prices are in `docs/prepare.md` |
