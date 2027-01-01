@@ -902,17 +902,20 @@ mod tests {
     #[test]
     fn a_text_in_the_middle_leaves_its_area_only_as_far_as_is_said() {
         let face = Fonts::built_in().fallback();
-        let over = |over| {
-            let setting = Setting {
-                over,
-                ..Setting::default()
+        // With tails below and without.
+        for text in ["ŽEŇ", "ŽEŇ, gy"] {
+            let over = |over| {
+                let setting = Setting {
+                    over,
+                    ..Setting::default()
+                };
+                let laid = set(&LOW, &face, text, &setting);
+                (ink(&laid)[3] - LOW.centre[1] - 100.0) / laid.unit
             };
-            let laid = set(&LOW, &face, "ŽEŇ", &setting);
-            (ink(&laid)[3] - LOW.centre[1] - 100.0) / laid.unit
-        };
-        let [none, little] = [0.0, 0.05].map(over);
-        assert!(none.abs() < 2.0 && little > 5.0, "{none} {little}");
-        assert_eq!(over(0.07), over(Setting::default().over));
+            let [none, little] = [0.0, 0.05].map(over);
+            assert!(none.abs() < 2.0 && little > 5.0, "{text}: {none} {little}");
+            assert_eq!(over(0.07), over(Setting::default().over));
+        }
     }
 
     #[test]

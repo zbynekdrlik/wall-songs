@@ -33,21 +33,22 @@ pub fn best(
     }
     let side = pieces + 1;
     let mut widths = vec![0.0; side * side];
+    let mut narrowest = Vec::new();
     for from in 0..pieces {
         for to in from + 1..=pieces {
-            widths[from * side + to] = width(from, to);
+            let width = width(from, to);
+            widths[from * side + to] = width;
+            narrowest.push(width);
         }
     }
+    narrowest.sort_unstable_by(f32::total_cmp);
+    narrowest.dedup();
     let mut table = Table {
         width: |from, to| widths[from * side + to],
         thoughts,
         rows,
         least: vec![f32::INFINITY; rows * rows * pieces],
     };
-    let ends = (0..pieces).flat_map(|from| (from + 1..=pieces).map(move |to| (from, to)));
-    let mut narrowest: Vec<f32> = ends.map(|(from, to)| (table.width)(from, to)).collect();
-    narrowest.sort_unstable_by(f32::total_cmp);
-    narrowest.dedup();
 
     // With wider rows there are only less ways.
     let possible = narrowest.partition_point(|narrowest| table.fill(*narrowest));
