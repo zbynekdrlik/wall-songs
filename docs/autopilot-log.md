@@ -99,3 +99,4 @@ One line a ticket and pull request, the newest at the end.
 | 1.1.2027 | #128 the public port on songs-snv | – | 1.10.12 | Closed. `spsnv.newlevel.media` (SongPlayer 1.9.0-dev.1) and `wsongssnv.newlevel.media` answer on port 443, each with its own certificate |
 | 1.1.2027 | #136 on songs-snv | – | 1.10.12 | Installed 18:29 CET. Killed: the texts are back after 1.6 s. Made to hang: after 7.8 s. What the wall shows meanwhile is for 2.1. |
 | 1.1.2027 | #136 the log names all that stands still; the installer is tested under ProgramData | #138 | 1.10.13 | Merged, not installed: 1.10.12 stays on songs-snv over Sunday 3.1. unless the trial of 2.1. finds something |
+| 1.1.2027 | #139 nstack 0.7.5 on songs-snv | #140 | 1.10.14 | In use since 22:33 CET, wall-songs there stays 1.10.12. From dev1 none of 800 joins stood still, with 0.6.5 one of 1100. New trial `joins` |

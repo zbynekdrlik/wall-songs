@@ -24,7 +24,7 @@ A new file under an old name does not do: an open file cannot be overwritten, an
 
 nstack tells what happens to each stream, who comes and goes and what was lost and why. It is in the logs of both programs, with `nstack` before it. The closed library tells nothing.
 
-songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.6.5 since 27.12.2026. Beside the closed library on the same PC, with nothing moving:
+songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.7.5 since 1.1.2027. Beside the closed library on the same PC, with nothing moving:
 
 | | closed, 6.3.2 | nstack 0.5.3 | nstack 0.5.7 |
 |---|---|---|---|
@@ -32,7 +32,7 @@ songs-snv is on nstack since 24.12.2026 (zbynekdrlik/wall-songs#28), on 0.6.5 si
 | load of the service, the wall on wall-songs | about 130 % of a core | 54 % | 26 % |
 | changes of the wall | 5 stalls of 2.5 s in about 2700 | none in 600 | none in 150 |
 
-Not older than 0.6.2: before it, the library looked for the clock of the network also on the networks that NDI may not use, when it was silent for 10 seconds, and on the songs PC that is the Dante network with the sound of the hall (zbynekdrlik/nstack#46). Before 0.5.7 the page counted too few receivers of the wall after quick starts of the switch. 0.6.0 sends as fast, with the same load, and had 32 changes without a stall. 0.6.1 says that a stream ended before its program is gone; before it, a source whose program ended right after it stayed in the lists of the others for up to 75 minutes (zbynekdrlik/nstack#44). It watches the clock of the PC besides, and says so after each start: `dsync keeps the clock of this computer`, `the clock of this computer has the time of N other computers`.
+Not older than 0.7.5: before it, a source that only points to another one, as those of the switch, sent its own black picture to the receiver too, and a receiver on another computer could stand still after one or two pictures, 41 s the one time it was measured (zbynekdrlik/nstack#66). On songs-snv it was one of 1100 joins with 0.6.5 and none of 800 with 0.7.5. Before 0.6.2 the library looked for the clock of the network also on the networks that NDI may not use, when it was silent for 10 seconds, and on the songs PC that is the Dante network with the sound of the hall (zbynekdrlik/nstack#46). Before 0.5.7 the page counted too few receivers of the wall after quick starts of the switch. 0.6.0 sends as fast, with the same load, and had 32 changes without a stall. 0.6.1 says that a stream ended before its program is gone; before it, a source whose program ended right after it stayed in the lists of the others for up to 75 minutes (zbynekdrlik/nstack#44). It watches the clock of the PC besides, and says so after each start: `dsync keeps the clock of this computer`, `the clock of this computer has the time of N other computers`.
 
 With loops and texts that move, the service needs about 85 % of a core while the wall is on wall-songs, and 60 % while it is on Resolume.
 
@@ -41,6 +41,8 @@ After a new file: the sending times and `dropped` in `/api/status`, `long gap` i
 ```text
 cargo run --release -p ws-ndi --example joins -- 400 1000 "Arena - TXT" "Arena - BG"
 ```
+
+Leave 4 seconds for each join on the songs PC itself. At one second each, some joins in a row get nothing there, with every version: the trial leaves thousands of ended connections behind. The first join of a program is slow there as well, 4 seconds and more (1.1.2027).
 
 For the songs PC it is built with `--target x86_64-pc-windows-gnu` and copied there.
 
