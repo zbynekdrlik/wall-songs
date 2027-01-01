@@ -90,3 +90,6 @@ One line a ticket and pull request, the newest at the end.
 | 1.1.2027 | #130 the card, the letters and the NDI stream come from vstack | #131 | 1.10.9 | Merged. 4130 lines of copies are gone; 657 pictures of seven songs the same with both versions |
 | 1.1.2027 | #121 without the notes of Ableton | #133 | 1.10.10 | Merged. `listen = false` under `[midi]`; the owner took Bome Network away from songs-snv, and every song there has a course |
 | 1.1.2027 | #132 what the questions to the AI are for | #133 | 1.10.10 | Merged. `user` in every question is the kind of the draft; the prices are in `docs/prepare.md` |
+| 1.1.2027 | #134 the log comes from wstack | #135 | 1.10.11 | Merged. `wstack-log` 0.32.0 in all four programs, `crates/ws-logs` deleted |
+| 1.1.2027 | #71 to #75, #100, #101 the songs 153, 150, 008, 016, 154, 142 and 010 | – | songs on songs-snv | Closed, the owner approved all of them in the chat |
+| 1.1.2027 | #114 the recordings on the second disk of songs-snv | – | – | Closed. The old copy is deleted after the owner's yes, `C:` has 115.7 GB free |
