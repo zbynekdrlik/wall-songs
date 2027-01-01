@@ -18,7 +18,6 @@ ws-engine = { workspace = true }
 ws-midi = { workspace = true }
 ws-logs = { workspace = true }
 ws-model = { workspace = true }
-ws-ndi = { workspace = true }
 ws-rig = { workspace = true }
 ws-sound = { workspace = true }
 ws-wire = { workspace = true }
@@ -31,6 +30,7 @@ base64 = "0.23"
 film-source = { workspace = true }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
+ndi-stream = { workspace = true }
 # The types of the contract that every service of the rig follows.
 rig-service = { workspace = true }
 rmcp = { workspace = true, features = ["base64", "macros", "server", "transport-streamable-http-server"] }

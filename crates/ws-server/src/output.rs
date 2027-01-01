@@ -7,12 +7,12 @@ use crate::config::Config;
 use crate::pace::Every;
 use crate::spout::{self, Way};
 use crate::times::{Times, milliseconds};
+use ndi_stream::{Frame, Outbox, Stream};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
 use ws_engine::{Drawn, RING};
-use ws_ndi::{Frame, Outbox, Stream};
 
 /// How often the counters go to the board.
 const REPORT: Duration = Duration::from_secs(1);
@@ -34,7 +34,7 @@ pub fn open(
     config: &Config,
     board: &Arc<Outgoing>,
 ) -> Result<Outbox<Job>, String> {
-    let stream = match Stream::open(name, config.fps, config.ndi.runtime.as_deref()) {
+    let stream = match Stream::open(name, None, config.fps, config.ndi.runtime.as_deref()) {
         Ok(stream) => {
             info!(name, runtime = stream.runtime(), "NDI stream open");
             board.sending(stream.runtime(), Instant::now());

@@ -17,6 +17,7 @@ use crate::stand::Stand;
 use crate::tempo;
 use crate::texts::Texts;
 use crate::times::{Times, milliseconds};
+use ndi_stream::Refused;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +26,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tracing::{debug, error, info, warn};
 use ws_api::EngineState;
-use ws_ndi::Refused;
 
 /// How often the counters go to the board.
 const REPORT: Duration = Duration::from_secs(1);

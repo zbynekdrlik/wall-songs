@@ -5,6 +5,7 @@
 use crate::board::Outgoing;
 use crate::pace::Every;
 use crate::times::Times;
+use ndi_stream::Outbox;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,7 +13,6 @@ use tokio::time::{sleep, timeout};
 use tracing::{info, warn};
 use ws_api::{OutputState, Spout};
 use ws_engine::Picture;
-use ws_ndi::Outbox;
 
 use spout_out::{Sender, Sent, SpoutError};
 

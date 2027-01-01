@@ -1400,8 +1400,8 @@ dependencies = [
 
 [[package]]
 name = "film-source"
-version = "2.16.0"
-source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
+version = "2.18.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.18.0#b4d7c4410466237882c4a94f87a368cad5128a0d"
 dependencies = [
  "image",
  "tracing",
@@ -1952,7 +1952,8 @@ dependencies = [
 
 [[package]]
 name = "gpu-card"
-version = "1.10.9"
+version = "2.18.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.18.0#b4d7c4410466237882c4a94f87a368cad5128a0d"
 dependencies = [
  "png",
  "pollster",
@@ -2760,7 +2761,8 @@ dependencies = [
 
 [[package]]
 name = "lettering"
-version = "1.10.9"
+version = "2.18.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.18.0#b4d7c4410466237882c4a94f87a368cad5128a0d"
 dependencies = [
  "half",
  "harfrust",
@@ -3132,6 +3134,17 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
  "rustc-hash 1.1.0",
+]
+
+[[package]]
+name = "ndi-stream"
+version = "2.18.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.18.0#b4d7c4410466237882c4a94f87a368cad5128a0d"
+dependencies = [
+ "grafton-ndi",
+ "libloading 0.9.1",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -4110,8 +4123,8 @@ dependencies = [
 
 [[package]]
 name = "rig-service"
-version = "2.16.0"
-source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
+version = "2.18.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.18.0#b4d7c4410466237882c4a94f87a368cad5128a0d"
 dependencies = [
  "serde",
  "serde_json",
@@ -4858,11 +4871,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "spout-names"
+version = "2.18.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.18.0#b4d7c4410466237882c4a94f87a368cad5128a0d"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "spout-out"
-version = "2.16.0"
-source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
+version = "2.18.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.18.0#b4d7c4410466237882c4a94f87a368cad5128a0d"
 dependencies = [
  "cc",
+ "spout-names",
  "thiserror 2.0.21",
  "tracing",
  "windows 0.62.2",
@@ -6497,12 +6520,9 @@ dependencies = [
 name = "ws-ndi"
 version = "1.10.9"
 dependencies = [
- "grafton-ndi",
- "libloading 0.9.1",
+ "ndi-stream",
  "png",
  "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -6531,6 +6551,7 @@ dependencies = [
  "futures-util",
  "hound",
  "jpeg-encoder",
+ "ndi-stream",
  "png",
  "rcgen",
  "rig-service",
@@ -6557,7 +6578,6 @@ dependencies = [
  "ws-logs",
  "ws-midi",
  "ws-model",
- "ws-ndi",
  "ws-rig",
  "ws-sound",
  "ws-wire",

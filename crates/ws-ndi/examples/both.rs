@@ -10,7 +10,9 @@
 //!
 //! It needs the NDI runtime, as `watch` does.
 
-use grafton_ndi::{Finder, FinderOptions, Ndi, Receiver, ReceiverColorFormat, ReceiverOptions};
+use ndi_stream::grafton_ndi::{
+    Finder, FinderOptions, Ndi, Receiver, ReceiverColorFormat, ReceiverOptions,
+};
 use std::error::Error;
 use std::path::Path;
 use std::time::{Duration, Instant};

@@ -13,7 +13,9 @@
 //! It needs the NDI runtime. CI has none (its licence does not allow to publish it), so this is
 //! for a machine that has one.
 
-use grafton_ndi::{Finder, FinderOptions, Ndi, Receiver, ReceiverColorFormat, ReceiverOptions};
+use ndi_stream::grafton_ndi::{
+    Finder, FinderOptions, Ndi, Receiver, ReceiverColorFormat, ReceiverOptions,
+};
 use std::error::Error;
 use std::time::{Duration, Instant};
 

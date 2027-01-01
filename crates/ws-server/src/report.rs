@@ -138,7 +138,10 @@ mod tests {
         ] {
             assert_eq!(fine[key], value, "{key}");
         }
-        assert_eq!(fine["links"][0]["to"], ws_ndi::in_the_network("TXT"));
+        assert_eq!(
+            fine["links"][0]["to"],
+            ndi_stream::name::in_the_network("TXT")
+        );
         let wrong = told(&service, MidiState::Missing);
         assert_eq!(wrong["health"], "bad");
         assert_eq!(wrong["problems"], json!(["Chýba MIDI port: no port"]));
