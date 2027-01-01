@@ -5,10 +5,11 @@
 use crate::board::Board;
 use crate::config::Config;
 use crate::engine::{Counts, Running};
-use crate::films::{self, Films, Known};
+use crate::films::{self, CANVAS, Films, Known};
 use crate::library::Index;
 use crate::output::{self, Job};
 use crate::pace::{Every, Pace};
+use film_source::{Player, is_photo};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,7 +19,6 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 use ws_api::EngineState;
 use ws_engine::{Laid, Lit, Mixer, Sheet, Source};
-use ws_loops::{Player, is_photo};
 use ws_model::{Background, Calm, Colours, Flow, Light, Over, Sound, What};
 use ws_ndi::Refused;
 use ws_sound::later;
@@ -295,7 +295,7 @@ impl One {
         let path = known.find(name);
         let player = path.ok_or_else(|| "nie je v priečinkoch s pozadiami".into());
         One {
-            player: player.and_then(Player::open),
+            player: player.and_then(|path| Player::open(path, CANVAS)),
             sheets: None,
             seen: 0,
             passed: 0.0,
@@ -603,10 +603,10 @@ mod tests {
     use super::*;
     use crate::library::{InFile, Key};
     use crate::testing::{Folder, soon};
+    use film_source::Kind;
+    use film_source::write::{self, alike, plain};
     use std::fs::File;
     use ws_engine::Still;
-    use ws_loops::Kind;
-    use ws_loops::write::{self, alike, plain};
     use ws_model::{Colour, Drawing, Hit, Over};
 
     /// So long is one step of the tests.
@@ -687,6 +687,13 @@ mod tests {
         fn step(&mut self, asked: &Asked) {
             self.stage
                 .go_on(asked, STEP, Some(&self.known), &self.mixer);
+        }
+
+        /// Takes what was read meanwhile; no time goes by for the loops.
+        fn wait(&mut self, asked: &Asked) {
+            std::thread::sleep(Duration::from_millis(2));
+            self.stage
+                .go_on(asked, Duration::ZERO, Some(&self.known), &self.mixer);
         }
 
         /// Goes on without time until the loops are there.
@@ -894,6 +901,48 @@ mod tests {
         assert!(red.is_settled());
         let mut gone = One::open("gone.mov", &hall.known);
         assert!(gone.is_settled(), "nobody waits for one that never comes");
+    }
+
+    /// The disk or the network may be gone for a moment in the middle of a song.
+    #[test]
+    fn a_loop_goes_on_when_its_file_is_back() {
+        let mut hall = Hall::new("behind-away");
+        let path = hall.folder.0.join("red.mov");
+        let second = |colour| vec![plain(Kind::Bc1, &alike([16, 16], colour)); 30];
+        let film = write::Loop {
+            size: [16, 16],
+            rate: 30,
+            pictures: [second(31 << 11), second(31)].concat(),
+        };
+        film.save(&path).unwrap();
+        let red = hall.asked(1);
+        hall.settle(&red);
+        for _ in 0..5 {
+            hall.step(&red);
+        }
+        let whole = std::fs::read(&path).unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(0)
+            .unwrap();
+        for _ in 0..5 {
+            hall.step(&red);
+            for _ in 0..10 {
+                hall.wait(&red);
+            }
+        }
+        assert_eq!(hall.seen(), [10, 0, 0], "the last one that was read");
+        std::fs::write(&path, whole).unwrap();
+        // Its second half has begun meanwhile.
+        for _ in 0..3 {
+            hall.step(&red);
+        }
+        soon(|| {
+            hall.wait(&red);
+            (hall.seen() == [0, 0, 10]).then_some(())
+        });
     }
 
     #[test]

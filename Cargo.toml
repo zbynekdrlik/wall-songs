@@ -14,16 +14,16 @@ lettering = { path = "crates/lettering" }
 ws-ai = { path = "crates/ws-ai" }
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
-ws-loops = { path = "crates/ws-loops" }
 ws-logs = { path = "crates/ws-logs" }
 ws-midi = { path = "crates/ws-midi" }
 ws-model = { path = "crates/ws-model" }
 ws-ndi = { path = "crates/ws-ndi" }
 ws-rig = { path = "crates/ws-rig" }
 axum = "0.8.9"
+film-source = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.16.0" }
 # The types of the contract that every service of the rig follows.
-rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.15.0" }
-spout-out = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.15.0" }
+rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.16.0" }
+spout-out = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.16.0" }
 rmcp = { version = "3.17", default-features = false }
 ws-sound = { path = "crates/ws-sound" }
 ws-wire = { path = "crates/ws-wire" }
