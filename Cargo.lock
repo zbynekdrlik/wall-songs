@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "gpu-card"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "png",
  "pollster",
@@ -2796,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "lettering"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "half",
  "harfrust",
@@ -6444,7 +6444,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-ai"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "axum",
  "http-body-util",
@@ -6456,7 +6456,7 @@ dependencies = [
 
 [[package]]
 name = "ws-api"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "rig-service",
  "serde",
@@ -6466,7 +6466,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "dlink",
  "dstack",
@@ -6487,7 +6487,7 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "bytemuck",
  "film-source",
@@ -6502,7 +6502,7 @@ dependencies = [
 
 [[package]]
 name = "ws-logs"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -6510,7 +6510,7 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "midir",
  "tracing",
@@ -6519,7 +6519,7 @@ dependencies = [
 
 [[package]]
 name = "ws-model"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -6531,7 +6531,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "grafton-ndi",
  "libloading 0.9.1",
@@ -6543,7 +6543,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "axum",
  "futures-util",
@@ -6559,7 +6559,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -6606,7 +6606,7 @@ dependencies = [
 
 [[package]]
 name = "ws-sound"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "hound",
  "ws-model",
@@ -6614,7 +6614,7 @@ dependencies = [
 
 [[package]]
 name = "ws-switch"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "futures-util",
  "serde",
@@ -6630,7 +6630,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "serde",
  "toml 1.2.3+spec-1.1.0",
@@ -6639,12 +6639,13 @@ dependencies = [
  "tracing-subscriber",
  "windows 0.62.2",
  "ws-api",
+ "wstack-install",
  "wstack-tray",
 ]
 
 [[package]]
 name = "ws-ui"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -6665,7 +6666,7 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "rig-service",
  "rustix",
@@ -6680,7 +6681,7 @@ dependencies = [
 
 [[package]]
 name = "ws-words"
-version = "1.10.6"
+version = "1.10.7"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -6713,6 +6714,11 @@ dependencies = [
  "windows 0.62.2",
  "x509-parser",
 ]
+
+[[package]]
+name = "wstack-install"
+version = "0.29.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.29.0#d1a77033e19a9a5371df107c51c8d589feefcd3e"
 
 [[package]]
 name = "wstack-listen"

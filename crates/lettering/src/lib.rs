@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! let fonts = Fonts::new(file)?;                 the font that is always there, then add(..)
-//! let face = fonts.find("Anton", 400.0);         a family at one weight
+//! let face = fonts.find("Anton", 400.0)?;        a family at one weight, None: it is not there
 //! let lines = shape(&face, &lines);              the glyphs of every word
 //! let glyphs = lines.iter().flatten().flat_map(|word| &word.glyphs);
 //! let keys = glyphs.map(|glyph| (0, glyph.glyph)).collect();
