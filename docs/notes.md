@@ -2,6 +2,8 @@
 
 Ableton sends the notes it has always sent to Arena. wall-songs listens to the same MIDI port, `Ableton-FOH`, and never sends anything there. Another port: `port` under `[midi]` in `config.toml`; the beginning of its name is enough. `wall-songs ports` lists the ports of the computer.
 
+On songs-snv they are off (`listen = false`) since 1.1.2027: every song has a [course](songs.md), so the place in AbleSet leads, and Bome Network, over which the notes came, is not there any more (#121). When AbleSet does not answer, a person changes the texts on `/live`.
+
 Whether the computer that sends them is connected at all is watched with `from` ([`status.md`](status.md)).
 
 ## What a note means

@@ -245,7 +245,8 @@ fn a_picture_that_goes_out_too_slowly_is_as_bad_as_none() {
 
 #[test]
 fn the_notes_need_the_port_and_the_computer_that_plays_into_it() {
-    for state in [MidiState::Starting, MidiState::Replay, MidiState::Ended] {
+    let (starting, off) = (MidiState::Starting, MidiState::Off);
+    for state in [starting, off, MidiState::Replay, MidiState::Ended] {
         assert_eq!(after(|s| s.midi.state = state), [], "{state:?}");
     }
     let no_port = after(|s| {

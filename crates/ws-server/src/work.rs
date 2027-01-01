@@ -67,7 +67,8 @@ impl Work {
             None => {
                 let (ears, news) =
                     ears::start(config.port, root, board).map_err(|e| e.to_string())?;
-                let source = Source::Port(config.midi.port.clone());
+                let midi = &config.midi;
+                let source = Source::Port(midi.listen.then(|| midi.port.clone()));
                 (source, Sound::Band(news), Some(ears))
             }
         };
@@ -153,7 +154,9 @@ fn follow(root: &Path, config: &Config, board: &Arc<Board>, inlet: Option<Inlet>
         match event::follow(&event, &desk, ahead, take, sung).await {}
     });
     if let Some(inlet) = inlet {
-        let (from, board_of_link) = (config.midi.from.clone(), board.clone());
+        // Without the notes nobody misses the computer that sends them.
+        let from = config.midi.from.clone().filter(|_| config.midi.listen);
+        let board_of_link = board.clone();
         followers.spawn(async move { match link::follow(from.as_ref(), &board_of_link).await {} });
         let (of_lights, root, desk) = (config.lights.clone(), root.to_path_buf(), board.clone());
         followers.spawn(async move { match lights::follow(&of_lights, &root, &desk).await {} });

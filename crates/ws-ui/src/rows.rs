@@ -147,6 +147,7 @@ fn midi(midi: &Midi) -> String {
     let notes = count(midi.notes);
     match midi.state {
         MidiState::Starting => format!("{port}, otvára sa"),
+        MidiState::Off => "vypnuté".into(),
         MidiState::Open => format!("{port}, počúva, noty: {notes}"),
         MidiState::Missing => format!("{port}, port chýba, skúša sa znova"),
         MidiState::Replay => format!("{port}, prehráva sa záznam, noty: {notes}"),
@@ -528,6 +529,7 @@ mod tests {
                 "FOH, prehráva sa záznam, noty: 1\u{a0}234",
             ),
             (MidiState::Ended, "FOH, záznam dohral, noty: 1\u{a0}234"),
+            (MidiState::Off, "vypnuté"),
         ] {
             status.midi.state = state;
             assert_eq!(value(&status, "MIDI"), text);

@@ -47,7 +47,7 @@ The MIDI port belongs to Bome Network on this PC and is there also when the comp
 from = "foh.example:37000"   # a name or an address
 ```
 
-wall-songs looks every 2 seconds whether there is an open TCP connection between this PC and that one, with that port on either side; 37000 is the one of Bome Network. Without any connection over that port the computer is not connected, whether its name is known or not. That no note comes is no trouble. Without the key nobody looks.
+wall-songs looks every 2 seconds whether there is an open TCP connection between this PC and that one, with that port on either side; 37000 is the one of Bome Network. Without any connection over that port the computer is not connected, whether its name is known or not. That no note comes is no trouble. Without the key nobody looks, and neither with `listen = false`, which turns the notes off.
 
 Versions before 0.1.5 do not know this key and `[machine]`, and refuse the whole file: write them after the install, and take them out before an older version is started again.
 

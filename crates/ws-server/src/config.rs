@@ -77,6 +77,8 @@ pub struct BackgroundsConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct MidiConfig {
+    /// Off where the place in AbleSet leads every song: then nothing is missing without the port.
+    pub listen: bool,
     /// How the name of the port begins on which Ableton sends its notes.
     pub port: String,
     /// The computer that sends the notes. Without it nobody watches whether it is there.
@@ -226,6 +228,7 @@ impl Default for BackgroundsConfig {
 impl Default for MidiConfig {
     fn default() -> MidiConfig {
         MidiConfig {
+            listen: true,
             port: "Ableton-FOH".into(),
             from: None,
         }
@@ -603,6 +606,7 @@ mod tests {
             "[midi]\nfrom = \"foh:37000\"\n[machine]\nname = \"songs\"\naddresses = [\"10.0.0.7\"]";
         let config = parse(text).unwrap();
         assert_eq!(config.midi.port, "Ableton-FOH");
+        assert!(config.midi.listen);
         let (name, port) = ("foh".into(), 37000);
         let sender = Sender { name, port };
         assert_eq!(String::from(sender.clone()), "foh:37000");

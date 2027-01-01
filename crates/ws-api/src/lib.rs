@@ -218,6 +218,8 @@ pub struct Spout {
 pub enum MidiState {
     #[default]
     Starting,
+    /// Nobody wants the notes: the place in AbleSet, Presenter and the page lead.
+    Off,
     Open,
     /// The port is not there or cannot be opened; it is tried again all the time.
     Missing,

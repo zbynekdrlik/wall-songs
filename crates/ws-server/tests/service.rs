@@ -805,6 +805,29 @@ fn without_the_port_it_draws_and_says_what_is_missing() {
 }
 
 #[test]
+fn without_the_notes_neither_the_port_nor_the_computer_with_ableton_is_missing() {
+    let root = Root::new("no-notes");
+    let config = std::fs::read_to_string(root.path.join("config.toml")).unwrap();
+    // Nobody is at that port.
+    let midi = "listen = false\nfrom = \"127.0.0.1:9\"";
+    root.write("config.toml", &format!("{config}\n{midi}\n"));
+    let mut service = root.start();
+    let status = service.until(|s| s.engine.pictures > 120);
+    assert_eq!(
+        (status.midi.state, status.midi.port, status.midi.link),
+        (MidiState::Off, None, None)
+    );
+    let (_, body) = service.get("/api/status").unwrap();
+    let status: Value = serde_json::from_str(&body).unwrap();
+    let problems = status["problems"].to_string();
+    assert!(
+        !problems.contains("MIDI") && !problems.contains("Ableton"),
+        "{problems}"
+    );
+    assert!(!log_of(&root.path).contains("no notes can come"));
+}
+
+#[test]
 fn the_check_of_the_rig_reads_whether_the_computer_with_ableton_is_there() {
     let computer = TcpListener::bind("127.0.0.1:0").unwrap();
     let from = computer.local_addr().unwrap();
