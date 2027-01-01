@@ -10,12 +10,12 @@ use crate::library::{Index, Library, Prepared};
 use crate::show;
 use crate::takes::Playback;
 use crate::tempo::Tempo;
+use film_source::is_photo;
 use std::borrow::Cow;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::info;
 use ws_api::prepare::STRETCH;
-use ws_loops::is_photo;
 use ws_model::{Calm, Course, Flow, Light, Song, Step};
 
 /// No song is longer, in beats.

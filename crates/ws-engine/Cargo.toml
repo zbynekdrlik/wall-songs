@@ -9,9 +9,9 @@ repository.workspace = true
 [dependencies]
 gpu-card = { workspace = true }
 lettering = { workspace = true }
-ws-loops = { workspace = true }
 ws-model = { workspace = true }
 bytemuck = { version = "1", features = ["derive"] }
+film-source = { workspace = true }
 glam = "0.34"
 pollster = { workspace = true }
 thiserror = { workspace = true }

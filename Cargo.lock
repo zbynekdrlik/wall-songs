@@ -1427,6 +1427,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "film-source"
+version = "2.16.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
+dependencies = [
+ "image",
+ "tracing",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4137,8 +4146,8 @@ dependencies = [
 
 [[package]]
 name = "rig-service"
-version = "2.15.0"
-source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.15.0#c0be046d42e5d7fe89f0b2391788a937df33648b"
+version = "2.16.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
 dependencies = [
  "serde",
  "serde_json",
@@ -4886,8 +4895,8 @@ dependencies = [
 
 [[package]]
 name = "spout-out"
-version = "2.15.0"
-source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.15.0#c0be046d42e5d7fe89f0b2391788a937df33648b"
+version = "2.16.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
 dependencies = [
  "cc",
  "thiserror 2.0.21",
@@ -6481,13 +6490,13 @@ name = "ws-engine"
 version = "1.10.5"
 dependencies = [
  "bytemuck",
+ "film-source",
  "glam",
  "gpu-card",
  "lettering",
  "pollster",
  "thiserror 2.0.21",
  "wgpu",
- "ws-loops",
  "ws-model",
 ]
 
@@ -6497,14 +6506,6 @@ version = "1.10.5"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "ws-loops"
-version = "1.10.5"
-dependencies = [
- "image",
- "tracing",
 ]
 
 [[package]]
@@ -6562,6 +6563,7 @@ version = "1.10.5"
 dependencies = [
  "axum",
  "base64 0.23.1",
+ "film-source",
  "futures-util",
  "hound",
  "jpeg-encoder",
@@ -6589,7 +6591,6 @@ dependencies = [
  "ws-api",
  "ws-engine",
  "ws-logs",
- "ws-loops",
  "ws-midi",
  "ws-model",
  "ws-ndi",

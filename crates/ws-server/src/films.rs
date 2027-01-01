@@ -18,6 +18,8 @@ use ws_api::prepare::{LoopFile, Loops};
 /// How often the folders are looked through.
 const LOOK: Duration = Duration::from_secs(10);
 const ENDS: [&str; 4] = ["mov", "jpg", "jpeg", "png"];
+/// The points of the picture that a film or a photo has to fill.
+pub const CANVAS: [u32; 2] = [ws_engine::CANVAS[0] as u32, ws_engine::CANVAS[1] as u32];
 
 /// A file as it was found.
 #[derive(Debug, PartialEq, Eq)]

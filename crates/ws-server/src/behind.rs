@@ -5,10 +5,11 @@
 use crate::board::Board;
 use crate::config::Config;
 use crate::engine::{Counts, Running};
-use crate::films::{self, Films, Known};
+use crate::films::{self, CANVAS, Films, Known};
 use crate::library::Index;
 use crate::output::{self, Job};
 use crate::pace::{Every, Pace};
+use film_source::{Player, is_photo};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,7 +19,6 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 use ws_api::EngineState;
 use ws_engine::{Laid, Lit, Mixer, Sheet, Source};
-use ws_loops::{Player, is_photo};
 use ws_model::{Background, Calm, Colours, Flow, Light, Over, Sound, What};
 use ws_ndi::Refused;
 use ws_sound::later;
@@ -295,7 +295,7 @@ impl One {
         let path = known.find(name);
         let player = path.ok_or_else(|| "nie je v priečinkoch s pozadiami".into());
         One {
-            player: player.and_then(Player::open),
+            player: player.and_then(|path| Player::open(path, CANVAS)),
             sheets: None,
             seen: 0,
             passed: 0.0,
@@ -603,10 +603,10 @@ mod tests {
     use super::*;
     use crate::library::{InFile, Key};
     use crate::testing::{Folder, soon};
+    use film_source::Kind;
+    use film_source::write::{self, alike, plain};
     use std::fs::File;
     use ws_engine::Still;
-    use ws_loops::Kind;
-    use ws_loops::write::{self, alike, plain};
     use ws_model::{Colour, Drawing, Hit, Over};
 
     /// So long is one step of the tests.

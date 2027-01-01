@@ -1,9 +1,10 @@
 //! What a person chooses a loop by: a small picture, how fast it is, and its colour.
 
+use crate::films::CANVAS;
+use film_source::{Film, Picture, Small};
 use jpeg_encoder::ColorType;
 use std::path::Path;
 use ws_api::prepare::{Pace, Shade};
-use ws_loops::{Film, Picture, Small};
 
 /// Points of a small picture.
 const SIZE: [u32; 2] = [320, 180];
@@ -18,7 +19,7 @@ pub struct Seen {
 
 /// Looks at a picture from the first half of a loop: many of them begin in the dark.
 pub fn look(path: &Path) -> Result<Seen, String> {
-    let mut film = Film::open(path)?;
+    let mut film = Film::open(path, CANVAS)?;
     let facts = film.facts();
     let mut picture = Picture::default();
     film.read(facts.count as u64 / 3, &mut picture)?;
