@@ -914,6 +914,28 @@ mod tests {
     }
 
     #[test]
+    fn a_text_as_high_as_its_area_is_laid_in_every_height() {
+        let face = Fonts::built_in().fallback();
+        let shaped = shape(&face, &[vec!["HEJ".into()]]);
+        let keys = shaped[0][0].glyphs.iter().map(|glyph| (0, glyph.glyph));
+        let atlas = Atlas::new(std::slice::from_ref(&face), keys.collect()).unwrap();
+        for (height, over) in (1..800).flat_map(|height| [(height, 0.0), (height, -0.02)]) {
+            let area = Area {
+                size: [1600.0, height as f32],
+                capital: 900.0,
+                ..AREA
+            };
+            let setting = Setting {
+                over,
+                ..Setting::default()
+            };
+            let laid = lay(&shaped, &face, 0, &atlas, &area, &setting);
+            let apart = (laid.ends[1] + laid.ends[3]) / 2.0 - area.centre[1];
+            assert!(apart.abs() <= 2.0 * laid.unit, "{height} {over}: {apart}");
+        }
+    }
+
+    #[test]
     fn a_text_without_words_is_nothing_in_the_middle() {
         for text in ["", " "] {
             let laid = laid(text, 1.0);
