@@ -4,9 +4,11 @@
 //! let fonts = Fonts::new(file)?;                 the font that is always there, then add(..)
 //! let face = fonts.find("Anton", 400.0);         a family at one weight
 //! let lines = shape(&face, &lines);              the glyphs of every word
-//! let keys = lines.iter().flatten().flat_map(|word| &word.glyphs).map(|glyph| (0, glyph.glyph));
-//! let atlas = Atlas::new(&[face], keys)?;        their distance fields in one texture
-//! let laid = lay(&lines, &face, 0, &atlas, &area, &Setting::default());
+//! let glyphs = lines.iter().flatten().flat_map(|word| &word.glyphs);
+//! let keys = glyphs.map(|glyph| (0, glyph.glyph)).collect();
+//! let faces = [face];
+//! let atlas = Atlas::new(&faces, keys)?;         their distance fields in one texture
+//! let laid = lay(&lines, &faces[0], 0, &atlas, &area, &Setting::default());
 //! ```
 //!
 //! [`Laid`] says where every word, letter and glyph stands, and each glyph where its field is in

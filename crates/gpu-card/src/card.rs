@@ -185,7 +185,14 @@ async fn choose(instance: &wgpu::Instance, wanted: &Wanted<'_>) -> Result<wgpu::
     let names: Vec<String> = cards.iter().map(|card| name(&card.get_info())).collect();
     let fits = |card: &wgpu::Adapter| can(card) && wanted.fits.is_none_or(|fits| fits(card));
     let found = cards.into_iter().find(fits);
-    found.ok_or_else(|| GpuError::NoCard(format!("none of these is the one: {}", names.join(", "))))
+    found.ok_or_else(|| {
+        let has = wanted.features.iter_names();
+        let has: String = has
+            .map(|(feature, _)| format!("has {feature} and "))
+            .collect();
+        let names = names.join(", ");
+        GpuError::NoCard(format!("of these none {has}fits: {names}"))
+    })
 }
 
 /// What the program says goes before what the environment says.
@@ -373,7 +380,11 @@ mod tests {
                 ..Wanted::default()
             });
             let error = nobody.err().expect("no card has everything");
-            assert!(error.to_string().contains("none of these"), "{error}");
+            let error = error.to_string();
+            assert!(
+                error.contains("none of these") && error.contains("BC"),
+                "{error}"
+            );
         }
     }
 }

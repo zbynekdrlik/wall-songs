@@ -286,6 +286,8 @@ pub fn lay(
                 let off = (above - tall) - (below - deep);
                 let free =
                     area.size[1] * (1.0 + 2.0 * setting.over) / scale - (rest + above + below);
+                // What fills the whole area has none, and rounding would make it less than none.
+                let free = free.max(0.0);
                 (rest + below - above + off.clamp(-free, free)) / 2.0
             }
         }
