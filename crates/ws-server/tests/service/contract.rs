@@ -75,7 +75,7 @@ fn workers(service: &Service) -> Vec<String> {
         .filter_map(|thread| std::fs::read_to_string(thread.ok()?.path().join("comm")).ok())
         .map(|name| name.trim().to_string())
         .filter(|name| {
-            !["wall-songs", "tokio", "log"]
+            !["wall-songs", "tokio", "log", "guard"]
                 .iter()
                 .any(|n| name.starts_with(n))
         })
