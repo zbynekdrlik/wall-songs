@@ -1,16 +1,14 @@
-//! Drawing a scene on the graphics card. How the picture comes back is in [`crate::ring`].
+//! Drawing a scene on the graphics card. How the picture comes back is in [`gpu_card`].
 //!
 //! One renderer serves every song: a [`Loader`] puts their letters on the card, and
 //! [`Renderer::change`] says which of them are drawn.
 
-use crate::card::Card;
 use crate::content::Content;
 use crate::glow::{self, Glow, begin, begin_on_black};
 use crate::letters::{Letters, Loader};
 use crate::pipelines::{LIGHT, OUT, Pipelines};
-use crate::ring::{Drawn, GpuError, Ring, target};
 use crate::scene::Scene;
-use crate::still::Still;
+use gpu_card::{Card, Drawn, GpuError, Ring, Still};
 
 pub struct Renderer {
     pipelines: Pipelines,
@@ -31,7 +29,7 @@ impl Renderer {
         let device = &card.device;
         let ring = Ring::new(&card, OUT, width, height);
         let usage = wgpu::TextureUsages::TEXTURE_BINDING;
-        let light = target(&card, "light", LIGHT, [width, height], usage);
+        let light = card.target("light", LIGHT, [width, height], usage);
         let light = light.create_view(&Default::default());
 
         let half = glow::half(width, height);

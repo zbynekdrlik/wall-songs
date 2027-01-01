@@ -1980,6 +1980,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpu-card"
+version = "1.10.4"
+dependencies = [
+ "png",
+ "pollster",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "grafton-ndi"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6461,9 +6471,9 @@ version = "1.10.4"
 dependencies = [
  "bytemuck",
  "glam",
+ "gpu-card",
  "half",
  "harfrust",
- "png",
  "pollster",
  "skrifa",
  "thiserror 2.0.21",

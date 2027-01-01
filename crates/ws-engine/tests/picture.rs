@@ -723,28 +723,6 @@ fn a_picture_the_card_cannot_make_is_an_error_not_a_crash() {
     assert!(matches!(error, GpuError::Failed(_)), "{error}");
 }
 
-#[test]
-fn a_still_is_written_as_a_png_with_its_alpha() {
-    let still = Still {
-        width: 2,
-        height: 1,
-        rgba: vec![255, 128, 0, 255, 0, 0, 0, 0],
-    };
-    let mut file = Vec::new();
-    still.write_png(&mut file).unwrap();
-    let mut reader = png::Decoder::new(std::io::Cursor::new(file))
-        .read_info()
-        .unwrap();
-    let mut read = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut read).unwrap();
-    assert_eq!(
-        (info.width, info.height, info.color_type),
-        (2, 1, png::ColorType::Rgba)
-    );
-    assert_eq!(read, still.rgba);
-    assert_eq!(still.pixel(1, 0), [0; 4]);
-}
-
 /// The page gets a card of its own while the wall is drawn, and a changed setting closes the card
 /// of the wall and opens another one. Neither the Vulkan loader 1.4.341 nor the software card of
 /// Windows bears that at the same moment: the program ends with a memory fault.

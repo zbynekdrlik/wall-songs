@@ -9,10 +9,9 @@
 //! own hardware a picture never waits for more than one.
 
 use crate::atlas::Atlas;
-use crate::card::Card;
 use crate::content::Content;
-use crate::ring::{GpuError, PATIENCE};
 use crate::scene::{Glyph, SPARKS, Spark};
+use gpu_card::{Card, GpuError, PATIENCE};
 use wgpu::util::DeviceExt;
 
 /// Rows of the texture in one band: a megabyte, a tenth of a millisecond for the card.

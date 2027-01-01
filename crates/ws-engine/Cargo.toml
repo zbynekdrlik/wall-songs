@@ -7,17 +7,17 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+gpu-card = { workspace = true }
 ws-loops = { workspace = true }
 ws-model = { workspace = true }
 bytemuck = { version = "1", features = ["derive"] }
 glam = "0.34"
 half = { version = "2", features = ["bytemuck"] }
 harfrust = "0.16"
-png = "0.18"
-pollster = "0.4"
+pollster = { workspace = true }
 skrifa = "0.50"
 thiserror = { workspace = true }
-wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"] }
+wgpu = { workspace = true }
 
 [lints]
 workspace = true

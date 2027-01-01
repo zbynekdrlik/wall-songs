@@ -3,10 +3,8 @@
 //!
 //! It has a graphics card of its own ([`Card`]): whatever goes wrong here, the texts go on.
 
-use crate::card::Card;
 use crate::glow::{begin_on_black, go_on};
-use crate::ring::{Drawn, GpuError, Ring, target};
-use crate::still::Still;
+use gpu_card::{Card, Drawn, GpuError, Ring, Still};
 use wgpu::util::DeviceExt;
 use ws_loops::{Facts, Kind, Picture};
 use ws_model::{Colour, Colours, Drawing, Hit, Hits, Over, Sound};
@@ -264,7 +262,7 @@ impl Mixer {
         let lit = |under| pipeline(&loops, "lit", Some(&of_loops), under, One);
         let drawn = |under| pipeline(&drawings, "lit", Some(&of_drawings), under, One);
         let usage = wgpu::TextureUsages::TEXTURE_BINDING;
-        let one = target(&card, "one background", OUT, [width, height], usage);
+        let one = card.target("one background", OUT, [width, height], usage);
         let one = one.create_view(&Default::default());
         let one_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("one background"),
@@ -463,7 +461,6 @@ impl Mixer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::still::Still;
 
     const BLACK: [u8; 4] = [0, 0, 0, 255];
 
