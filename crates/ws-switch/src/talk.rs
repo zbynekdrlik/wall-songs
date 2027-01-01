@@ -24,7 +24,7 @@ type Socket = WebSocketStream<TcpStream>;
 /// Does what the service says for as long as it is there, and shows Resolume without it. When it
 /// was there and is gone, `start` has to bring it back. Returns why this program has to start again.
 pub async fn follow<N: Net>(wall: &mut Wall<N>, start: impl Fn()) -> &'static str {
-    let _ = &start;
+    let mut starts = 0;
     loop {
         wall.look();
         let lost = match timeout(PATIENCE, connect(wall.port)).await {
@@ -38,9 +38,14 @@ pub async fn follow<N: Net>(wall: &mut Wall<N>, start: impl Fn()) -> &'static st
         wall.show(Show::Resolume);
         if let Some(why) = lost {
             warn!(why, shows = ?wall.shows(), "the service is not there");
+            starts = STARTS;
         }
         if let Some(why) = wall.over() {
             return why;
+        }
+        if starts > 0 {
+            starts -= 1;
+            start();
         }
         sleep(AGAIN).await;
     }

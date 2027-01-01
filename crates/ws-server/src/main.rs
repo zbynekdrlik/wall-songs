@@ -152,6 +152,13 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
     let board = Arc::new(Board::default());
+    let guard = board.guard.clone();
+    // Not asked to end: what it would wait for is what stands still.
+    let watch = move || panic!("{} stands still, so wall-songs begins anew", guard.keep());
+    let watch = std::thread::Builder::new()
+        .name("guard".into())
+        .spawn(watch);
+    let _watch: std::thread::JoinHandle<()> = watch.map_err(|e| e.to_string())?;
     let service = Arc::new(Service::default());
     let bench = Arc::new(Bench::new(root.into()));
     let switch = {

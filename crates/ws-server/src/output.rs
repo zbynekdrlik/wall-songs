@@ -4,6 +4,7 @@
 
 use crate::board::Outgoing;
 use crate::config::Config;
+use crate::guard::Heart;
 use crate::pace::Every;
 use crate::spout::{self, Way};
 use crate::times::{Times, milliseconds};
@@ -59,9 +60,13 @@ pub fn open(
         ready: Times::default(),
         send: Times::default(),
         report: Every::new(REPORT, Instant::now()),
+        heart: board.guard.heart(format!("the sending of {name}")),
     };
     let work = move |job: Job| match sending.send(job) {
-        Ok(()) => ControlFlow::Continue(()),
+        Ok(()) => {
+            sending.heart.beat();
+            ControlFlow::Continue(())
+        }
         Err(e) => {
             sending.board.unavailable(e);
             ControlFlow::Break(())
@@ -80,6 +85,7 @@ struct Sending {
     ready: Times,
     send: Times,
     report: Every,
+    heart: Arc<Heart>,
 }
 
 impl Sending {

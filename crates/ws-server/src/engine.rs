@@ -118,6 +118,7 @@ fn run(
     outside: &mut Outside,
     behind: Option<&Asker>,
 ) -> Result<(), String> {
+    let heart = board.guard.heart("the drawing of the texts");
     let config = Config::load(root)?;
     let mut library = Library::open(root, &config)?;
     outside.go_on(&library.index());
@@ -156,6 +157,7 @@ fn run(
     let mut counts = Counts::default();
     let mut times = Times::default();
     while !stop.load(Ordering::Relaxed) {
+        heart.beat();
         std::thread::sleep(pace.next().saturating_duration_since(Instant::now()));
         let woke = Instant::now();
         let due = pace.take(woke);

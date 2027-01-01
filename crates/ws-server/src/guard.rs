@@ -71,7 +71,7 @@ impl Guard {
             watched.beats = beats;
             let patience = if beats == 0 { START } else { STILL };
             if watched.still >= patience {
-                found = None;
+                found = Some(heart.name.clone());
             }
             true
         });

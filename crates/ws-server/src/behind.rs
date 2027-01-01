@@ -204,6 +204,7 @@ fn run(
     asker: &Asker,
     stop: &AtomicBool,
 ) -> Result<(), String> {
+    let heart = board.guard.heart("the drawing of the backgrounds");
     let mixer = Mixer::new(config.width, config.height).map_err(|e| e.to_string())?;
     let (name, over_spout) = (&config.backgrounds.name, config.background_over_spout());
     let output = output::open(name, over_spout, config, &board.behind)?;
@@ -220,6 +221,7 @@ fn run(
     let mut before = Duration::ZERO;
     let mut told = None;
     while !stop.load(Ordering::Relaxed) {
+        heart.beat();
         std::thread::sleep(pace.next().saturating_duration_since(Instant::now()));
         let woke = Instant::now();
         let due = pace.take(woke);
