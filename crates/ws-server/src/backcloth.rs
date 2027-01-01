@@ -1,12 +1,12 @@
 //! Backgrounds while somebody looks at them on the page: the same drawing as for the wall, small.
 
-use crate::films::Known;
+use crate::films::{CANVAS, Known};
 use crate::show;
+use film_source::{Film, Picture};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, sync_channel};
 use ws_engine::{GpuError, Laid, Lit, Mixer, Sheet, Source, Still};
-use ws_loops::{Film, Picture};
 use ws_model::{Colours, Flow, Light, Sound, What};
 
 /// So many pictures of a loop are read ahead.
@@ -108,7 +108,7 @@ impl<'a> Backcloth<'a> {
         let (mut loops, mut notes) = (BTreeMap::new(), Vec::new());
         for (name, times) in wanted {
             let film = match known.find(&name) {
-                Some(path) => Film::open(path),
+                Some(path) => Film::open(path, CANVAS),
                 None => Err(format!("{name}: it is not in the folders")),
             };
             let film = match film {
@@ -224,8 +224,8 @@ fn read(
 mod tests {
     use super::*;
     use crate::testing::Folder;
-    use ws_loops::Kind;
-    use ws_loops::write::{self, alike, plain};
+    use film_source::Kind;
+    use film_source::write::{self, alike, plain};
     use ws_model::{Colour, Drawing, Over};
 
     const BAND: Band = Band {

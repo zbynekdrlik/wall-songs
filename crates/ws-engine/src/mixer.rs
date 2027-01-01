@@ -4,9 +4,9 @@
 //! It has a graphics card of its own ([`Card`]): whatever goes wrong here, the texts go on.
 
 use crate::glow::{begin_on_black, go_on};
+use film_source::{Facts, Kind, Picture};
 use gpu_card::{Card, Drawn, GpuError, Ring, Still};
 use wgpu::util::DeviceExt;
-use ws_loops::{Facts, Kind, Picture};
 use ws_model::{Colour, Colours, Drawing, Hit, Hits, Over, Sound};
 
 const OUT: wgpu::TextureFormat = gpu_card::FORMAT;

@@ -1427,6 +1427,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "film-source"
+version = "2.16.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
+dependencies = [
+ "image",
+ "tracing",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1981,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "gpu-card"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "png",
  "pollster",
@@ -2787,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "lettering"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "half",
  "harfrust",
@@ -4137,8 +4146,8 @@ dependencies = [
 
 [[package]]
 name = "rig-service"
-version = "2.15.0"
-source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.15.0#c0be046d42e5d7fe89f0b2391788a937df33648b"
+version = "2.16.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
 dependencies = [
  "serde",
  "serde_json",
@@ -4886,8 +4895,8 @@ dependencies = [
 
 [[package]]
 name = "spout-out"
-version = "2.15.0"
-source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.15.0#c0be046d42e5d7fe89f0b2391788a937df33648b"
+version = "2.16.0"
+source = "git+https://github.com/zbynekdrlik/vstack?tag=v2.16.0#73059c7550af68343ee912813437df7b43e3c986"
 dependencies = [
  "cc",
  "thiserror 2.0.21",
@@ -6435,7 +6444,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-ai"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "axum",
  "http-body-util",
@@ -6447,7 +6456,7 @@ dependencies = [
 
 [[package]]
 name = "ws-api"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "rig-service",
  "serde",
@@ -6457,7 +6466,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "dlink",
  "dstack",
@@ -6478,38 +6487,30 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "bytemuck",
+ "film-source",
  "glam",
  "gpu-card",
  "lettering",
  "pollster",
  "thiserror 2.0.21",
  "wgpu",
- "ws-loops",
  "ws-model",
 ]
 
 [[package]]
 name = "ws-logs"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
 ]
 
 [[package]]
-name = "ws-loops"
-version = "1.10.5"
-dependencies = [
- "image",
- "tracing",
-]
-
-[[package]]
 name = "ws-midi"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "midir",
  "tracing",
@@ -6518,7 +6519,7 @@ dependencies = [
 
 [[package]]
 name = "ws-model"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -6530,7 +6531,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "grafton-ndi",
  "libloading 0.9.1",
@@ -6542,7 +6543,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "axum",
  "futures-util",
@@ -6558,10 +6559,11 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "axum",
  "base64 0.23.1",
+ "film-source",
  "futures-util",
  "hound",
  "jpeg-encoder",
@@ -6589,7 +6591,6 @@ dependencies = [
  "ws-api",
  "ws-engine",
  "ws-logs",
- "ws-loops",
  "ws-midi",
  "ws-model",
  "ws-ndi",
@@ -6605,7 +6606,7 @@ dependencies = [
 
 [[package]]
 name = "ws-sound"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "hound",
  "ws-model",
@@ -6613,7 +6614,7 @@ dependencies = [
 
 [[package]]
 name = "ws-switch"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "futures-util",
  "serde",
@@ -6629,7 +6630,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "serde",
  "toml 1.2.3+spec-1.1.0",
@@ -6643,7 +6644,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -6664,7 +6665,7 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "rig-service",
  "rustix",
@@ -6679,7 +6680,7 @@ dependencies = [
 
 [[package]]
 name = "ws-words"
-version = "1.10.5"
+version = "1.10.6"
 dependencies = [
  "candle-core",
  "candle-nn",
