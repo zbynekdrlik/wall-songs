@@ -144,4 +144,25 @@ mod tests {
         let row = still(5, 1, &[10, 20, 30, 40, 50]);
         assert_eq!(row.smaller([2, 1]), still(2, 1, &[15, 40]));
     }
+    #[test]
+    fn a_still_is_written_as_a_png_with_its_alpha() {
+        let still = Still {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 128, 0, 255, 0, 0, 0, 0],
+        };
+        let mut file = Vec::new();
+        still.write_png(&mut file).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(file))
+            .read_info()
+            .unwrap();
+        let mut read = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut read).unwrap();
+        assert_eq!(
+            (info.width, info.height, info.color_type),
+            (2, 1, png::ColorType::Rgba)
+        );
+        assert_eq!(read, still.rgba);
+        assert_eq!(still.pixel(1, 0), [0; 4]);
+    }
 }

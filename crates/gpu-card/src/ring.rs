@@ -13,8 +13,11 @@ use std::time::Duration;
 /// Pictures that can be on their way from the graphics card at once.
 pub const RING: usize = 4;
 
+/// How a picture is drawn and how it comes back: red, green, blue and alpha, 8 bits each.
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
 /// A picture takes a few milliseconds. A card that needs this long has hung or was reset.
-pub(crate) const PATIENCE: Duration = Duration::from_secs(2);
+pub const PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GpuError {
@@ -46,9 +49,11 @@ impl Trouble {
 }
 
 /// The picture that is drawn into, and the buffers that carry it away.
-pub(crate) struct Ring {
+pub struct Ring {
     trouble: Trouble,
     out: wgpu::Texture,
+    /// What a pass draws into, in [`FORMAT`]. Another program's texture can be the source as well: the picture is
+    /// whatever lies here when it is sent.
     pub view: wgpu::TextureView,
     /// Buffers that carry no picture now, and the way back for the others.
     free: Receiver<wgpu::Buffer>,
@@ -58,7 +63,9 @@ pub(crate) struct Ring {
 }
 
 impl Ring {
-    pub fn new(card: &Card, format: wgpu::TextureFormat, width: u32, height: u32) -> Ring {
+    /// For pictures of this size. What the card reports outside of a call is heard here
+    /// from now on, so a card has one ring.
+    pub fn new(card: &Card, width: u32, height: u32) -> Ring {
         let device = &card.device;
         let trouble = Trouble::default();
         let errors = trouble.clone();
@@ -67,13 +74,8 @@ impl Ring {
         device.set_device_lost_callback(move |reason, text| {
             lost.set(format!("it was lost ({reason:?}) {text}"));
         });
-        let out = target(
-            card,
-            "out",
-            format,
-            [width, height],
-            wgpu::TextureUsages::COPY_SRC,
-        );
+        let usage = wgpu::TextureUsages::COPY_SRC;
+        let out = card.target("out", FORMAT, [width, height], usage);
         let (back, free) = channel();
         for _ in 0..RING {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -156,33 +158,8 @@ impl Ring {
     }
 }
 
-/// A texture to draw into.
-pub(crate) fn target(
-    card: &Card,
-    label: &str,
-    format: wgpu::TextureFormat,
-    [width, height]: [u32; 2],
-    usage: wgpu::TextureUsages,
-) -> wgpu::Texture {
-    card.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
-}
-
 /// A buffer that finds its way back to the ring.
-pub(crate) struct Slot {
+pub struct Slot {
     buffer: wgpu::Buffer,
     back: Sender<wgpu::Buffer>,
     card: Card,

@@ -394,14 +394,6 @@ pub fn letter_count(word: &str) -> usize {
     word.graphemes(true).count()
 }
 
-/// Which letter of `word` the byte `at` belongs to.
-pub fn letter_at(word: &str, at: usize) -> usize {
-    word.grapheme_indices(true)
-        .take_while(|(start, _)| *start <= at)
-        .count()
-        .saturating_sub(1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -839,10 +831,5 @@ mod tests {
     fn a_letter_with_a_separate_accent_is_one_letter() {
         let word = "Pa\u{301}n"; // P, a + accent, n
         assert_eq!(letter_count(word), 3);
-        assert_eq!(letter_at(word, 0), 0);
-        assert_eq!(letter_at(word, 1), 1);
-        assert_eq!(letter_at(word, 2), 1, "the accent belongs to the a");
-        assert_eq!(letter_at(word, 4), 2);
-        assert_eq!(letter_at("ľúbi", 2), 1, "ľ takes two bytes");
     }
 }

@@ -1980,6 +1980,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpu-card"
+version = "1.10.5"
+dependencies = [
+ "png",
+ "pollster",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "grafton-ndi"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2773,6 +2783,17 @@ dependencies = [
  "serde_json",
  "server_fn",
  "tachys",
+]
+
+[[package]]
+name = "lettering"
+version = "1.10.5"
+dependencies = [
+ "half",
+ "harfrust",
+ "skrifa",
+ "thiserror 2.0.21",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -6414,7 +6435,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws-ai"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "axum",
  "http-body-util",
@@ -6426,7 +6447,7 @@ dependencies = [
 
 [[package]]
 name = "ws-api"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "rig-service",
  "serde",
@@ -6436,7 +6457,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ears"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "dlink",
  "dstack",
@@ -6457,15 +6478,13 @@ dependencies = [
 
 [[package]]
 name = "ws-engine"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "bytemuck",
  "glam",
- "half",
- "harfrust",
- "png",
+ "gpu-card",
+ "lettering",
  "pollster",
- "skrifa",
  "thiserror 2.0.21",
  "wgpu",
  "ws-loops",
@@ -6474,7 +6493,7 @@ dependencies = [
 
 [[package]]
 name = "ws-logs"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "tracing-appender",
  "tracing-subscriber",
@@ -6482,7 +6501,7 @@ dependencies = [
 
 [[package]]
 name = "ws-loops"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "image",
  "tracing",
@@ -6490,7 +6509,7 @@ dependencies = [
 
 [[package]]
 name = "ws-midi"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "midir",
  "tracing",
@@ -6499,7 +6518,7 @@ dependencies = [
 
 [[package]]
 name = "ws-model"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "serde",
  "serde-untagged",
@@ -6511,7 +6530,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ndi"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "grafton-ndi",
  "libloading 0.9.1",
@@ -6523,7 +6542,7 @@ dependencies = [
 
 [[package]]
 name = "ws-rig"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "axum",
  "futures-util",
@@ -6539,7 +6558,7 @@ dependencies = [
 
 [[package]]
 name = "ws-server"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -6586,7 +6605,7 @@ dependencies = [
 
 [[package]]
 name = "ws-sound"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "hound",
  "ws-model",
@@ -6594,7 +6613,7 @@ dependencies = [
 
 [[package]]
 name = "ws-switch"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "futures-util",
  "serde",
@@ -6610,7 +6629,7 @@ dependencies = [
 
 [[package]]
 name = "ws-tray"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "serde",
  "toml 1.2.3+spec-1.1.0",
@@ -6624,7 +6643,7 @@ dependencies = [
 
 [[package]]
 name = "ws-ui"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "any_spawner",
  "console_error_panic_hook",
@@ -6645,7 +6664,7 @@ dependencies = [
 
 [[package]]
 name = "ws-wire"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "rig-service",
  "rustix",
@@ -6660,7 +6679,7 @@ dependencies = [
 
 [[package]]
 name = "ws-words"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "candle-core",
  "candle-nn",

@@ -2,7 +2,7 @@
 //! (lavapipe on Linux, WARP on Windows).
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use ws_engine::{Content, Fonts, GpuError, RING, Renderer, Scene, Still};
+use ws_engine::{Content, GpuError, RING, Renderer, Scene, Still, built_in_fonts};
 use ws_model::{Playing, Song, Sound, Stage, Theme};
 
 const WIDTH: u32 = 1920;
@@ -25,7 +25,7 @@ fn theme(colour: &str, glow: &str) -> Theme {
 
 fn content(theme: &Theme, phrases: &str) -> Content {
     let song = format!("number = 900\ntitle = \"x\"\nbpm = 120\n{phrases}");
-    Content::prepare(Song::from_toml(&song).unwrap(), theme, &Fonts::built_in()).unwrap()
+    Content::prepare(Song::from_toml(&song).unwrap(), theme, &built_in_fonts()).unwrap()
 }
 
 fn on(phrase: usize, seconds: f64) -> Stage {
@@ -721,28 +721,6 @@ fn a_picture_the_card_cannot_make_is_an_error_not_a_crash() {
         .err()
         .expect("too wide");
     assert!(matches!(error, GpuError::Failed(_)), "{error}");
-}
-
-#[test]
-fn a_still_is_written_as_a_png_with_its_alpha() {
-    let still = Still {
-        width: 2,
-        height: 1,
-        rgba: vec![255, 128, 0, 255, 0, 0, 0, 0],
-    };
-    let mut file = Vec::new();
-    still.write_png(&mut file).unwrap();
-    let mut reader = png::Decoder::new(std::io::Cursor::new(file))
-        .read_info()
-        .unwrap();
-    let mut read = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut read).unwrap();
-    assert_eq!(
-        (info.width, info.height, info.color_type),
-        (2, 1, png::ColorType::Rgba)
-    );
-    assert_eq!(read, still.rgba);
-    assert_eq!(still.pixel(1, 0), [0; 4]);
 }
 
 /// The page gets a card of its own while the wall is drawn, and a changed setting closes the card

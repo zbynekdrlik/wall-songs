@@ -20,7 +20,7 @@ use std::time::{Instant, SystemTime};
 use tracing::{info, warn};
 use ws_api::prepare::Track as Named;
 use ws_api::{ChosenBy, Songs};
-use ws_engine::{Content, Fonts};
+use ws_engine::{Content, Fonts, built_in_fonts};
 use ws_model::motion::Uses;
 use ws_model::{Background, Calm, Colours, Course, LedBy, Phrase, Score, Song, Theme, Wall};
 use ws_rig::ableset::Words;
@@ -323,7 +323,7 @@ impl Library {
     /// Reads everything; nothing is prepared yet. Without a usable theme there is no picture at
     /// all, so that is an error here.
     pub fn open(root: &Path, config: &Config) -> Result<Library, String> {
-        let mut fonts = Fonts::built_in();
+        let mut fonts = built_in_fonts();
         let mut font_problems = Vec::new();
         let directory = root.join("fonts");
         if directory.is_dir() {
