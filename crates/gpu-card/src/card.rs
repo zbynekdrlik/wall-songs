@@ -382,7 +382,7 @@ mod tests {
             let error = nobody.err().expect("no card has everything");
             let error = error.to_string();
             assert!(
-                error.contains("none of these") && error.contains("BC"),
+                error.contains(" has TEXTURE_COMPRESSION_BC and "),
                 "{error}"
             );
         }
