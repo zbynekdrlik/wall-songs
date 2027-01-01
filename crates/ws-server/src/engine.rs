@@ -157,7 +157,6 @@ fn run(
     let mut counts = Counts::default();
     let mut times = Times::default();
     while !stop.load(Ordering::Relaxed) {
-        heart.beat();
         std::thread::sleep(pace.next().saturating_duration_since(Instant::now()));
         let woke = Instant::now();
         let due = pace.take(woke);
@@ -246,6 +245,7 @@ fn run(
         if log.due(woke) {
             log_minute(board);
         }
+        heart.beat();
     }
     log_minute(board);
     info!("engine stopped");

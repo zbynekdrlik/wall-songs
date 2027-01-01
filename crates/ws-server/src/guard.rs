@@ -1,11 +1,15 @@
 //! Notices that something stands still which has to go on with every picture. A call to the
 //! graphics card, to NDI or to Spout can wait for ever, and then the page still answers while the
 //! wall keeps its last picture. So the whole program ends and is started again: nobody can take
-//! a thread away from a driver (zbynekdrlik/wall-songs#136).
+//! a thread away from a driver (zbynekdrlik/wall-songs#136). But not for ever: when only the
+//! backgrounds stand still after every start, the words must not go away with them all the time.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tracing::error;
+use ws_wire::file::replace;
 
 /// How often is looked. The looks are counted and not the time: a computer that stood still as a
 /// whole, or slept, is no reason to begin anew.
@@ -14,6 +18,11 @@ const LOOK: Duration = Duration::from_millis(250);
 const STILL: u32 = 16;
 /// 30 s until the first picture: files are read and the graphics card is opened before it.
 const START: u32 = 120;
+/// So often the program may end itself within [`WHILE`]. More would not help.
+const ENDS: usize = 3;
+const WHILE: u64 = 600;
+/// When it did, in seconds since 1970.
+const FILE: &str = "ends.json";
 
 /// Everything that is watched. Its copies are the same one.
 #[derive(Debug, Clone, Default)]
@@ -87,20 +96,65 @@ impl Guard {
         beating.map(|heart| heart.name.clone()).collect()
     }
 
-    /// Returns when one stands still, with its name.
-    pub fn keep(&self) -> String {
+    /// Returns when one stands still and the program should end, with its name.
+    pub fn keep(&self, root: &Path) -> String {
+        let (mut ends, mut said) = (Ends::read(root), None);
         loop {
             std::thread::sleep(LOOK);
-            if let Some(name) = self.look() {
-                return name;
+            let found = self.look();
+            if let Some(name) = &found {
+                if ends.allow(SystemTime::now()) {
+                    return name.clone();
+                }
+                if said != found {
+                    error!("{name} stands still, and it did not help to begin anew");
+                }
             }
+            said = found;
         }
+    }
+}
+
+/// The last times at which the program ended itself. They are kept over its starts.
+struct Ends {
+    file: PathBuf,
+    times: Vec<u64>,
+}
+
+impl Ends {
+    fn read(root: &Path) -> Ends {
+        let file = root.join(FILE);
+        let text = std::fs::read_to_string(&file).ok();
+        let times = text.and_then(|text| serde_json::from_str(&text).ok());
+        Ends {
+            file,
+            times: times.unwrap_or_default(),
+        }
+    }
+
+    /// Whether it may end now. If so, that is written down.
+    fn allow(&mut self, now: SystemTime) -> bool {
+        let now = now
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        // The clock of the computer may have been set back.
+        self.times.retain(|at| *at <= now && now - at < WHILE);
+        if self.times.len() >= ENDS {
+            return false;
+        }
+        self.times.push(now);
+        let text = serde_json::to_string(&self.times).map_err(std::io::Error::other);
+        if let Err(e) = text.and_then(|text| replace(&self.file, &text)) {
+            error!(error = %e, file = %self.file.display(), "nobody will know of this end");
+        }
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::Folder;
 
     fn looks(guard: &Guard, count: u32) -> Vec<String> {
         (0..count).filter_map(|_| guard.look()).collect()
@@ -151,12 +205,32 @@ mod tests {
     }
 
     #[test]
+    fn it_ends_three_times_in_ten_minutes() {
+        let root = Folder::new("ends");
+        let at = |second: u64| UNIX_EPOCH + Duration::from_secs(1_800_000_000 + second);
+        // Every start reads them again.
+        let allow = |second| Ends::read(&root.0).allow(at(second));
+        assert_eq!([0, 10, 20, 30].map(allow), [true, true, true, false]);
+        assert!(!allow(599));
+        assert!(allow(600), "the first one is long ago");
+        assert!(!allow(609));
+        assert!(allow(610));
+        // The clock was wrong.
+        assert!(allow(0));
+        // Nobody can read it.
+        root.write(FILE, "{");
+        assert!(allow(0));
+    }
+
+    #[test]
     fn it_waits_until_one_stands_still() {
+        let root = Folder::new("guard");
         let guard = Guard::default();
         let heart = guard.heart("texts");
         heart.beat();
         let begin = std::time::Instant::now();
-        assert_eq!(guard.keep(), "texts");
+        assert_eq!(guard.keep(&root.0), "texts");
         assert!(begin.elapsed() >= LOOK * STILL);
+        assert_eq!(Ends::read(&root.0).times.len(), 1);
     }
 }

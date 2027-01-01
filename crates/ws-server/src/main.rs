@@ -101,14 +101,31 @@ async fn serve(root: &Path, files: Option<Files>) -> Result<(), String> {
     let quiet = "info,wgpu_core=warn,wgpu_hal=warn,naga=warn";
     let folder = root.join("logs");
     let begun = wstack_log::start("wall-songs", VERSION, Some(&folder), quiet);
-    let _log = begun.map_err(|e| e.to_string())?;
+    let log = Arc::new(begun.map_err(|e| e.to_string())?);
     info!(root = %root.display(), "wall-songs starting");
-    let done = run(root, files).await;
+    let board = Arc::new(Board::default());
+    guard(&board, root, log.clone())?;
+    let done = run(root, files, board).await;
     match &done {
         Ok(()) => info!("wall-songs stopped"),
         Err(e) => error!(error = e, "wall-songs ends"),
     }
+    log.flush();
     done
+}
+
+/// Ends the program when a picture hangs. Nothing is asked to end before: what it would wait for
+/// is what stands still.
+fn guard(board: &Board, root: &Path, log: Arc<wstack_log::Log>) -> Result<(), String> {
+    let (guard, root) = (board.guard.clone(), root.to_path_buf());
+    let watch = move || {
+        let name = guard.keep(&root);
+        error!("{name} stands still, so wall-songs begins anew");
+        log.flush();
+        std::process::abort();
+    };
+    let thread = std::thread::Builder::new().name("guard".into());
+    thread.spawn(watch).map(drop).map_err(|e| e.to_string())
 }
 
 /// With a broken file everything but the engine works by its defaults: nobody would follow
@@ -140,7 +157,7 @@ async fn public(root: &Path, tls: Option<TlsConfig>, web: Router, board: Arc<Boa
     }
 }
 
-async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
+async fn run(root: &Path, files: Option<Files>, board: Arc<Board>) -> Result<(), String> {
     // A broken file is reported by the engine on the page; for that the page needs a port.
     let loaded = Config::load(root);
     // What is played from a file needs nobody to follow.
@@ -151,14 +168,6 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
-    let board = Arc::new(Board::default());
-    let guard = board.guard.clone();
-    // Not asked to end: what it would wait for is what stands still.
-    let watch = move || panic!("{} stands still, so wall-songs begins anew", guard.keep());
-    let watch = std::thread::Builder::new()
-        .name("guard".into())
-        .spawn(watch);
-    let _watch: std::thread::JoinHandle<()> = watch.map_err(|e| e.to_string())?;
     let service = Arc::new(Service::default());
     let bench = Arc::new(Bench::new(root.into()));
     let switch = {

@@ -235,7 +235,7 @@ mod tests {
             if beating == all {
                 break;
             }
-            assert!(begin.elapsed().as_secs() < 20, "{beating:?}");
+            assert!(begin.elapsed().as_secs() < 60, "{beating:?}");
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         work.stop().await;

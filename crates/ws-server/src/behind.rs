@@ -221,7 +221,6 @@ fn run(
     let mut before = Duration::ZERO;
     let mut told = None;
     while !stop.load(Ordering::Relaxed) {
-        heart.beat();
         std::thread::sleep(pace.next().saturating_duration_since(Instant::now()));
         let woke = Instant::now();
         let due = pace.take(woke);
@@ -265,6 +264,7 @@ fn run(
             });
             told = Some(asked);
         }
+        heart.beat();
     }
     info!("backgrounds stopped");
     Ok(())

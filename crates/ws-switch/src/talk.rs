@@ -16,7 +16,8 @@ use ws_wire::wall::{EVERY, PATH, SILENCE};
 /// is known where they point, so this is also how long they are missing at the start.
 const PATIENCE: Duration = Duration::from_secs(1);
 const AGAIN: Duration = Duration::from_millis(500);
-/// So often the service is started when it is gone. Then it is left to its task.
+/// So often the service is started when it is gone. Then it is left to its task, and so is one
+/// that was there only for a moment.
 const STARTS: u32 = 10;
 
 type Socket = WebSocketStream<TcpStream>;
@@ -30,7 +31,12 @@ pub async fn follow<N: Net>(wall: &mut Wall<N>, start: impl Fn()) -> &'static st
         let lost = match timeout(PATIENCE, connect(wall.port)).await {
             Ok(Ok(socket)) => {
                 info!("the service is there");
-                Some(talk(socket, wall).await)
+                let since = Instant::now();
+                let why = talk(socket, wall).await;
+                if since.elapsed() > SILENCE {
+                    starts = STARTS;
+                }
+                Some(why)
             }
             _ => None,
         };
@@ -38,7 +44,6 @@ pub async fn follow<N: Net>(wall: &mut Wall<N>, start: impl Fn()) -> &'static st
         wall.show(Show::Resolume);
         if let Some(why) = lost {
             warn!(why, shows = ?wall.shows(), "the service is not there");
-            starts = STARTS;
         }
         if let Some(why) = wall.over() {
             return why;
@@ -149,11 +154,15 @@ mod tests {
         }
     }
 
+    fn never() {
+        panic!("a service that was there only for a moment, or not at all, is not started");
+    }
+
     /// Runs the switch until the test is over.
-    async fn beside(service: &Service, test: impl Future<Output = ()>) {
+    async fn beside(service: &Service, start: impl Fn(), test: impl Future<Output = ()>) {
         let mut wall = Wall::new(service.root.0.clone(), tests::net());
         tokio::select! {
-            why = follow(&mut wall, || ()) => panic!("{why}"),
+            why = follow(&mut wall, start) => panic!("{why}"),
             done = timeout(Duration::from_secs(20), test) => done.expect("in time"),
         }
     }
@@ -184,7 +193,7 @@ mod tests {
             says(&mut socket, Some(Show::WallSongs)).await;
             assert_eq!(log()[3..], ["texts -> TXT"]);
         };
-        beside(&service, test).await;
+        beside(&service, never, test).await;
     }
 
     #[tokio::test]
@@ -200,7 +209,7 @@ mod tests {
             assert!(said.elapsed() < SILENCE + 3 * EVERY);
             assert_eq!(log().last().unwrap(), "texts -> Arena - Resolume TXT");
         };
-        beside(&service, test).await;
+        beside(&service, || (), test).await;
     }
 
     #[tokio::test]
@@ -213,8 +222,12 @@ mod tests {
         let test = async {
             let (connection, _) = listener.accept().await.unwrap();
             let mut socket = accept_async(connection).await.unwrap();
-            order(&mut socket, Show::WallSongs).await;
-            says(&mut socket, Some(Show::WallSongs)).await;
+            let since = Instant::now();
+            while since.elapsed() <= SILENCE {
+                order(&mut socket, Show::WallSongs).await;
+                says(&mut socket, Some(Show::WallSongs)).await;
+                sleep(EVERY).await;
+            }
             assert_eq!(starts.get(), 0, "it is there");
             drop((socket, listener));
             let lost = Instant::now();
@@ -222,13 +235,16 @@ mod tests {
                 sleep(Duration::from_millis(1)).await;
             }
             assert!(lost.elapsed() < Duration::from_millis(400), "at once");
-            // It does not come: the rest is left to its task.
-            sleep(AGAIN * (STARTS + 4)).await;
+            // It does not come: the rest is left to its task. Windows refuses a connection late.
+            while starts.get() < STARTS {
+                sleep(AGAIN).await;
+            }
+            sleep((PATIENCE + AGAIN) * 2).await;
             assert_eq!(starts.get(), STARTS);
         };
         tokio::select! {
             why = follow(&mut wall, start) => panic!("{why}"),
-            done = timeout(Duration::from_secs(20), test) => done.expect("in time"),
+            done = timeout(Duration::from_secs(40), test) => done.expect("in time"),
         }
     }
 
@@ -261,7 +277,7 @@ mod tests {
             let mut socket = service.met().await;
             says(&mut socket, Some(Show::Resolume)).await;
         };
-        beside(&service, test).await;
+        beside(&service, never, test).await;
     }
 
     #[tokio::test]
@@ -271,7 +287,6 @@ mod tests {
         // Somebody is at the port and does not answer.
         let _silent = service.listener;
         let mut wall = Wall::new(root.0.clone(), tests::net());
-        let never = || panic!("it was never there");
         let waited = timeout(PATIENCE + AGAIN, follow(&mut wall, never)).await;
         assert!(waited.is_err());
         let resolume = [
