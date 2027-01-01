@@ -37,7 +37,8 @@ The wall is only for wall-songs then:
 
 - The page says what is on the wall and has no buttons. `PUT /api/wall` refuses `resolume`, and what was chosen in `wall.json` before does not count, so the songs always change the lights.
 - Nothing is switched in Presenter. It has the Arena of the wall under the name of the same computer, and that one has to keep its words.
-- The two sources for the wall stay, with their names and ports. `resolume_texts`, `resolume_background` and `start` are not used.
+- The two sources for the wall stay, with their names and ports. The switch waits for no Resolume: it makes them as soon as no other program on the computer has their names. While one has, wall-songs is not on the wall, and the page says so.
+- `resolume_texts`, `resolume_background` and `start` are not used.
 
 ## The tap that starts Resolume
 

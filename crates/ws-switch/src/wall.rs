@@ -193,6 +193,7 @@ fn goes_on(moves: [Option<bool>; 2], sources: [Option<&Seen>; 2]) -> Option<bool
 /// NDI gives a name on one computer only once, to whoever is first. Resolume had those of the
 /// wall before, so a switch that takes them too early leaves it without. That is why each source
 /// is there only while Resolume is seen under the other name, or while wall-songs is on the wall.
+/// Where the songs have no Resolume, a name is free as soon as nobody has it.
 /// There it stays as long as Resolume sends nothing, whatever is asked for: nobody goes to a
 /// program that is off (zbynekdrlik/wall-songs#68).
 pub struct Wall<N: Net> {
@@ -377,7 +378,7 @@ impl<N: Net> Wall<N> {
             }
             self.know(direct, new);
             self.resolume = goes_on(self.net.moves(sends), sends);
-            free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed));
+            free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed || names.alone));
             there = [0, 1].map(|i| !direct[i] && new[i]);
         }
         let show = self.to_whoever_sends(show);

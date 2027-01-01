@@ -180,8 +180,11 @@ function Register-TrayTask([string]$Exe, [string]$User) {
 }
 
 function Remove-OldWatchdog([string]$Root) {
-    Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:OldWatchdogTask -Confirm:$false -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $Root 'watchdog.ps1') -ErrorAction SilentlyContinue
+    if (Get-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:OldWatchdogTask -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskPath $script:TaskPath -TaskName $script:OldWatchdogTask -Confirm:$false
+    }
+    $file = Join-Path $Root 'watchdog.ps1'
+    if (Test-Path $file) { Remove-Item $file }
 }
 
 # The page, the NDI stream and the Dante device for the local network only. A rule names the exe;

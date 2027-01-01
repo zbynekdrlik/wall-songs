@@ -52,6 +52,9 @@ pub struct Names {
     pub wall: [String; 2],
     pub resolume: [String; 2],
     pub ours: [String; 2],
+    /// The songs have no Resolume on this computer, so nobody waits for one.
+    #[serde(default)]
+    pub alone: bool,
     /// The library of the NDI runtime when it is not where its installer puts it.
     pub runtime: Option<PathBuf>,
 }
@@ -79,6 +82,7 @@ impl Sources {
             wall: [self.texts, self.background],
             resolume: [self.resolume_texts, self.resolume_background],
             ours: [texts, background],
+            alone: !self.resolume,
             runtime,
         }
     }
