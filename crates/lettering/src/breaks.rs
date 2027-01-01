@@ -86,10 +86,11 @@ pub fn best(
                 continue;
             }
             let starts = table.last(narrowest, thoughts, |widest| is_worth(widest) >= value);
-            if best
-                .as_ref()
-                .is_none_or(|best| (value, &starts) > (best.0, &best.1))
-            {
+            let is_later = |best: &(f32, Vec<usize>)| {
+                let order = value.total_cmp(&best.0);
+                order.then_with(|| starts.cmp(&best.1)).is_gt()
+            };
+            if best.as_ref().is_none_or(is_later) {
                 best = Some((value, starts));
             }
         }

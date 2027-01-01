@@ -144,7 +144,7 @@ impl Card {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+            usage: usage.union(wgpu::TextureUsages::RENDER_ATTACHMENT),
             view_formats: &[],
             texture_binding_view_dimension: None,
         })
@@ -364,6 +364,13 @@ mod tests {
         };
         assert_eq!(through(environment(), Some(vulkan)).backends, vulkan);
         assert_eq!(through(environment(), None).backends, dx12);
+    }
+
+    #[test]
+    fn a_card_is_opened_with_what_is_asked_of_it() {
+        let more = wgpu::Features::TEXTURE_COMPRESSION_BC;
+        assert!(Card::with(more).unwrap().device.features().contains(more));
+        assert!(!Card::open().unwrap().device.features().contains(more));
     }
 
     #[test]

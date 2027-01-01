@@ -305,6 +305,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_text_is_as_large_as_the_style_of_the_song_says() {
+        let capital = |style: &str| {
+            content(&format!("{style}{STILL}")).tracks[0][0]
+                .laid
+                .capital
+        };
+        let [whole, half] = ["", "[style]\nsize = 0.5\n"].map(capital);
+        assert!((whole / half - 2.0).abs() < 0.001, "{whole} {half}");
+    }
+
     fn main_at(phrase: usize, seconds: f64) -> Stage {
         [Some(Playing::new(phrase, seconds)), None]
     }
