@@ -2,9 +2,9 @@
 //! one that has ended badly can as well (seen on #23).
 
 use crate::beat::Beat;
+use crate::error::NdiError;
 use crate::sight::Seen;
-use crate::stream::NdiError;
-use grafton_ndi::{Error, Ndi, Receiver, ReceiverBandwidth, ReceiverOptions, Source};
+use ndi_stream::grafton_ndi::{Error, Ndi, Receiver, ReceiverBandwidth, ReceiverOptions, Source};
 use std::io;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;

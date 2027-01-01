@@ -3,14 +3,12 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "1.10.8"
+version = "1.10.9"
 edition = "2024"
 publish = false
 repository = "https://github.com/zbynekdrlik/wall-songs"
 
 [workspace.dependencies]
-gpu-card = { path = "crates/gpu-card" }
-lettering = { path = "crates/lettering" }
 ws-ai = { path = "crates/ws-ai" }
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
@@ -20,10 +18,14 @@ ws-model = { path = "crates/ws-model" }
 ws-ndi = { path = "crates/ws-ndi" }
 ws-rig = { path = "crates/ws-rig" }
 axum = "0.8.9"
-film-source = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.16.0" }
+# The parts of vstack are all of one tag: with two of them their types would not fit together.
+film-source = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.18.0" }
+gpu-card = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.18.0" }
+lettering = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.18.0" }
+ndi-stream = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.18.0" }
 # The types of the contract that every service of the rig follows.
-rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.16.0" }
-spout-out = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.16.0" }
+rig-service = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.18.0" }
+spout-out = { git = "https://github.com/zbynekdrlik/vstack", tag = "v2.18.0" }
 rmcp = { version = "3.17", default-features = false }
 ws-sound = { path = "crates/ws-sound" }
 ws-wire = { path = "crates/ws-wire" }
@@ -38,7 +40,6 @@ wstack-page = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.23.0" }
 wstack-install = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.29.0" }
 # The icon beside the clock.
 wstack-tray = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.5.0" }
-half = { version = "2", features = ["bytemuck"] }
 hound = "3.5.1"
 pollster = "0.4"
 serde = { version = "1", features = ["derive"] }

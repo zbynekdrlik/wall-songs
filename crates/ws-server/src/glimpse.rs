@@ -6,12 +6,12 @@
 use crate::bench::jpeg;
 use crate::board::Board;
 use axum::body::Bytes;
+use ndi_stream::Frame;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tracing::error;
 use ws_engine::Still;
 use ws_model::Wall;
-use ws_ndi::Frame;
 
 /// The least time between two copies: of sixty pictures in a second every fifth one.
 const EVERY: Duration = Duration::from_millis(80);

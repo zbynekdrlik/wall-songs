@@ -10,6 +10,7 @@ use crate::library::Index;
 use crate::output::{self, Job};
 use crate::pace::{Every, Pace};
 use film_source::{Player, is_photo};
+use ndi_stream::Refused;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,7 +21,6 @@ use tracing::{info, warn};
 use ws_api::EngineState;
 use ws_engine::{Laid, Lit, Mixer, Sheet, Source};
 use ws_model::{Background, Calm, Colours, Flow, Light, Over, Sound, What};
-use ws_ndi::Refused;
 use ws_sound::later;
 
 /// How often the counters go to the board.

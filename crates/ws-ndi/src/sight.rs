@@ -1,9 +1,10 @@
 //! Which sources there are on this computer, whoever sends them.
 
-use crate::name::{computer, on};
+use crate::error::NdiError;
 use crate::pulse::Pulse;
-use crate::stream::{NdiError, start};
-use grafton_ndi::{Finder, FinderOptions, Ndi, Source};
+use ndi_stream::grafton_ndi::{Finder, FinderOptions, Ndi, Source};
+use ndi_stream::name::{computer, on};
+use ndi_stream::start;
 use std::path::Path;
 use std::time::{Duration, Instant};
 

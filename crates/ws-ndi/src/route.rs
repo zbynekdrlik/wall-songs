@@ -2,11 +2,12 @@
 //! the picture. They take it straight from there, so nothing of it goes through this program, and
 //! they go on when it ends.
 
-use crate::name::{beside, is};
-use crate::ports::Apart;
-use crate::stream::{NdiError, start};
-use grafton_ndi::routing::{Router, RouterOptions};
-use grafton_ndi::{Ndi, Source};
+use crate::error::NdiError;
+use ndi_stream::grafton_ndi::routing::{Router, RouterOptions};
+use ndi_stream::grafton_ndi::{Ndi, Source};
+use ndi_stream::name::{beside, is};
+use ndi_stream::ports::Apart;
+use ndi_stream::start;
 use std::path::Path;
 
 pub struct Route {

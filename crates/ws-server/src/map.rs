@@ -2,9 +2,9 @@
 //! dcontroller draws its Map from what every service says there.
 
 use crate::config::Config;
+use ndi_stream::name::in_the_network;
 use serde::Serialize;
 use ws_api::{Health, Output, PowerState, Show, Start, Status, Trouble};
-use ws_ndi::in_the_network;
 use ws_wire::wall::Names;
 
 /// What the sources are called, also while nothing is sent.
