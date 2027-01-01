@@ -934,6 +934,25 @@ pub mod tests {
     }
 
     #[test]
+    fn another_stream_of_ours_takes_no_source_from_the_wall() {
+        let root = Folder::new("stream");
+        root.config("[wall]\nresolume = false");
+        sent(&["TXT"]);
+        let mut wall = Wall::new(root.0.clone(), Fake);
+        wall.look();
+        wall.show(Show::WallSongs);
+        let before = log().len();
+        let mut names = wall.names.clone().unwrap();
+        names.ours[0] = "WORDS".into();
+        let show = Show::WallSongs;
+        wall.obey(Order {
+            show,
+            names: Some(names),
+        });
+        assert_eq!(log()[before..], ["texts -> WORDS"]);
+    }
+
+    #[test]
     fn the_names_kept_by_a_version_before_are_still_known() {
         let root = Folder::new("kept before");
         root.config("[wall]");
