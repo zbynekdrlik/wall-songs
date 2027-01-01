@@ -5,6 +5,7 @@ use crate::VERSION;
 use crate::cues::Cue;
 use crate::event::Desk;
 use crate::glimpse::{Copies, Glimpse};
+use crate::guard::Guard;
 use crate::hall::Hall;
 use crate::lights::Lights;
 use crate::live::Shown;
@@ -24,6 +25,8 @@ use ws_model::Track;
 
 pub struct Board {
     started: Instant,
+    /// Watches everything that draws and sends.
+    pub guard: Guard,
     state: Mutex<PowerState>,
     engine: Mutex<Engine>,
     /// The stream with the texts.
@@ -56,12 +59,20 @@ pub struct Board {
 
 impl Default for Board {
     fn default() -> Board {
+        let guard = Guard::default();
+        let outgoing = || {
+            Arc::new(Outgoing {
+                guard: guard.clone(),
+                ..Outgoing::default()
+            })
+        };
         Board {
             started: Instant::now(),
             state: Mutex::default(),
             engine: Mutex::default(),
-            texts: Arc::default(),
-            behind: Arc::default(),
+            texts: outgoing(),
+            behind: outgoing(),
+            guard,
             glimpse: Glimpse::default(),
             backgrounds: Mutex::default(),
             midi: Mutex::default(),
@@ -98,6 +109,8 @@ pub struct Outgoing {
     spout_rate: Mutex<Rate>,
     door: Mutex<Door>,
     pub copies: Copies,
+    /// That of the board.
+    pub guard: Guard,
 }
 
 /// The way into Spout. In one piece, so that nobody slips in while somebody closes it.

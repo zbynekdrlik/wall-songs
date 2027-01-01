@@ -25,6 +25,7 @@ pub mod films;
 pub mod first;
 pub mod gallery;
 pub mod glimpse;
+pub mod guard;
 pub mod hall;
 pub mod hearing;
 pub mod input;

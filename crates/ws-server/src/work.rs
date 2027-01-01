@@ -195,4 +195,54 @@ mod tests {
         work.stop().await;
         assert_eq!(Arc::strong_count(&board), 1);
     }
+
+    #[tokio::test]
+    async fn everything_that_draws_or_sends_is_watched() {
+        let root = Folder::new("watched");
+        let text = r#"
+            width = 64
+            height = 36
+            [ndi]
+            name = "T"
+            runtime = "no-ndi-here"
+            [backgrounds]
+            name = "B"
+            folders = ["."]
+            [spout]
+            texts = "ST"
+            background = "SB"
+        "#;
+        root.write("config.toml", text);
+        let files = Files {
+            notes: root.write("notes.txt", ""),
+            sound: None,
+        };
+        let (board, films) = (Arc::new(Board::default()), Films::default());
+        let config = Config::load(&root.0).unwrap();
+        let work = Work::start(&root.0, config, Some(&files), &board, films).unwrap();
+        let all = [
+            "the drawing of the backgrounds",
+            "the drawing of the texts",
+            "the sending of B",
+            "the sending of SB over Spout",
+            "the sending of ST over Spout",
+            "the sending of T",
+        ];
+        let begin = Instant::now();
+        loop {
+            let mut beating = board.guard.beating();
+            beating.sort();
+            if beating == all {
+                break;
+            }
+            assert!(begin.elapsed().as_secs() < 20, "{beating:?}");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        work.stop().await;
+        assert_eq!(
+            board.guard.beating(),
+            [""; 0],
+            "what is off may stand still"
+        );
+    }
 }

@@ -5,6 +5,7 @@
 //! No picture goes through it, and whoever receives one goes on when it ends (measured on #23).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod again;
 mod pair;
 mod talk;
 mod wall;
@@ -41,5 +42,7 @@ fn switch(root: &Path) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let mut wall = Wall::new(root.into(), Ndi::default());
-    Err(runtime.block_on(talk::follow(&mut wall)).into())
+    Err(runtime
+        .block_on(talk::follow(&mut wall, again::start))
+        .into())
 }
