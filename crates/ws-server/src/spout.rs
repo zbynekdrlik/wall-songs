@@ -36,6 +36,9 @@ pub fn open(name: &str, board: &Arc<Outgoing>) -> std::io::Result<Way> {
     let (name, board) = (name.to_string(), board.clone());
     // A sender stays on the thread that made it.
     let begin = move || {
+        let heart = board
+            .guard
+            .heart(format!("the sending of {name} over Spout"));
         let mut source = Source::new(name, board, Sender::open);
         move |picture: Arc<Picture>| {
             source.pass(Instant::now(), |sender| {
@@ -46,6 +49,7 @@ pub fn open(name: &str, board: &Arc<Outgoing>) -> std::io::Result<Way> {
                     rgba: picture.rgba(),
                 })
             });
+            heart.beat();
             ControlFlow::Continue(())
         }
     };

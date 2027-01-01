@@ -36,4 +36,6 @@ fn it_is_told_why_nothing_goes_out_over_spout() {
     }
     let pictures = status.engine.pictures;
     service.until(|s| s.engine.pictures > pictures + 30);
+    // What draws and sends is watched, and nothing stands still for 4 seconds.
+    service.until(|s| s.uptime_s >= 8);
 }

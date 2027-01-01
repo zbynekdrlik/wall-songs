@@ -118,6 +118,7 @@ fn run(
     outside: &mut Outside,
     behind: Option<&Asker>,
 ) -> Result<(), String> {
+    let heart = board.guard.heart("the drawing of the texts");
     let config = Config::load(root)?;
     let mut library = Library::open(root, &config)?;
     outside.go_on(&library.index());
@@ -244,6 +245,7 @@ fn run(
         if log.due(woke) {
             log_minute(board);
         }
+        heart.beat();
     }
     log_minute(board);
     info!("engine stopped");

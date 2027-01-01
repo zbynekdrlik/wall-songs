@@ -5,7 +5,7 @@
 card = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = "binary(picture) | binary(clip) | test(letters::) | test(card::) | test(clip::) | test(show::) | test(stand::)"
+filter = "binary(picture) | binary(clip) | test(letters::) | test(card::) | test(clip::) | test(show::) | test(stand::) | test(work::)"
 test-group = "card"
 threads-required = 2
 

@@ -101,14 +101,31 @@ async fn serve(root: &Path, files: Option<Files>) -> Result<(), String> {
     let quiet = "info,wgpu_core=warn,wgpu_hal=warn,naga=warn";
     let folder = root.join("logs");
     let begun = wstack_log::start("wall-songs", VERSION, Some(&folder), quiet);
-    let _log = begun.map_err(|e| e.to_string())?;
+    let log = Arc::new(begun.map_err(|e| e.to_string())?);
     info!(root = %root.display(), "wall-songs starting");
-    let done = run(root, files).await;
+    let board = Arc::new(Board::default());
+    guard(&board, root, log.clone())?;
+    let done = run(root, files, board).await;
     match &done {
         Ok(()) => info!("wall-songs stopped"),
         Err(e) => error!(error = e, "wall-songs ends"),
     }
+    log.flush();
     done
+}
+
+/// Ends the program when a picture hangs. Nothing is asked to end before: what it would wait for
+/// is what stands still.
+fn guard(board: &Board, root: &Path, log: Arc<wstack_log::Log>) -> Result<(), String> {
+    let (guard, root) = (board.guard.clone(), root.to_path_buf());
+    let watch = move || {
+        let name = guard.keep(&root);
+        error!("{name} stands still, so wall-songs begins anew");
+        log.flush();
+        std::process::abort();
+    };
+    let thread = std::thread::Builder::new().name("guard".into());
+    thread.spawn(watch).map(drop).map_err(|e| e.to_string())
 }
 
 /// With a broken file everything but the engine works by its defaults: nobody would follow
@@ -140,7 +157,7 @@ async fn public(root: &Path, tls: Option<TlsConfig>, web: Router, board: Arc<Boa
     }
 }
 
-async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
+async fn run(root: &Path, files: Option<Files>, board: Arc<Board>) -> Result<(), String> {
     // A broken file is reported by the engine on the page; for that the page needs a port.
     let loaded = Config::load(root);
     // What is played from a file needs nobody to follow.
@@ -151,7 +168,6 @@ async fn run(root: &Path, files: Option<Files>) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
         .await
         .map_err(|e| format!("port {port} cannot be used, is wall-songs running already? {e}"))?;
-    let board = Arc::new(Board::default());
     let service = Arc::new(Service::default());
     let bench = Arc::new(Bench::new(root.into()));
     let switch = {
@@ -207,6 +223,35 @@ mod tests {
         assert!(early.is_err(), "it is still broken");
         write(&file, "fps = 50").unwrap();
         timeout(Duration::from_secs(20), waiting).await.unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The test starts itself as the program that hangs.
+    #[test]
+    fn a_picture_that_hangs_ends_the_program_and_the_log_says_which() {
+        const HANGS: &str = "WALL_SONGS_TEST_HANGS";
+        if let Some(root) = std::env::var_os(HANGS) {
+            let root = Path::new(&root);
+            let log = wstack_log::start("hangs", VERSION, Some(&root.join("logs")), "info");
+            let board = Board::default();
+            let heart = board.guard.heart("the sending of TXT");
+            heart.beat();
+            guard(&board, root, Arc::new(log.unwrap())).unwrap();
+            std::thread::sleep(Duration::from_secs(20));
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("wall-songs-hangs-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut program = std::process::Command::new(std::env::current_exe().unwrap());
+        let name = "tests::a_picture_that_hangs_ends_the_program_and_the_log_says_which";
+        program.args(["--exact", name]).env(HANGS, &root);
+        let ended = program.output().unwrap();
+        assert!(!ended.status.success(), "{ended:?}");
+        assert!(root.join("ends.json").exists(), "the next start knows");
+        let logs = std::fs::read_dir(root.join("logs")).unwrap();
+        let log = logs.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
+        let (log, why) = (log.collect::<String>(), "the sending of TXT stands still");
+        assert!(log.contains(why), "{log}");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

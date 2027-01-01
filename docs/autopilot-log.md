@@ -90,3 +90,9 @@ One line a ticket and pull request, the newest at the end.
 | 1.1.2027 | #130 the card, the letters and the NDI stream come from vstack | #131 | 1.10.9 | Merged. 4130 lines of copies are gone; 657 pictures of seven songs the same with both versions |
 | 1.1.2027 | #121 without the notes of Ableton | #133 | 1.10.10 | Merged. `listen = false` under `[midi]`; the owner took Bome Network away from songs-snv, and every song there has a course |
 | 1.1.2027 | #132 what the questions to the AI are for | #133 | 1.10.10 | Merged. `user` in every question is the kind of the draft; the prices are in `docs/prepare.md` |
+| 1.1.2027 | #134 the log comes from wstack | #135 | 1.10.11 | Merged. `wstack-log` 0.32.0 in all four programs, `crates/ws-logs` deleted |
+| 1.1.2027 | #71 to #75, #100, #101 the songs 153, 150, 008, 016, 154, 142 and 010 | – | songs on songs-snv | Closed, the owner approved all of them in the chat |
+| 1.1.2027 | #114 the recordings on the second disk of songs-snv | – | – | Closed. The old copy is deleted after the owner's yes, `C:` has 115.7 GB free |
+| 1.1.2027 | #130, #134, #121, #132 on songs-snv | – | 1.10.11 | Closed. Installed 14:54 CET; six songs played 15:00:47 to 15:37:50 without the notes of Ableton, no picture late or dropped, 60 a second; a real question to the AI is booked as `song_look`, 0.016 USD |
+| 1.1.2027 | #62 the songs of the service of 31.12.2026 | – | songs on songs-snv | Closed. 010 in its last form played whole, the wall shows the same as we send |
+| 1.1.2027 | #136 back within seconds after a crash or a hang | – | 1.10.12 | The switch has the service started again, and what stands still for 4 s ends the program |

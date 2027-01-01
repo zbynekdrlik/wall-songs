@@ -16,18 +16,27 @@ use ws_wire::wall::{EVERY, PATH, SILENCE};
 /// is known where they point, so this is also how long they are missing at the start.
 const PATIENCE: Duration = Duration::from_secs(1);
 const AGAIN: Duration = Duration::from_millis(500);
+/// So often the service is started when it is gone. Then it is left to its task, and so is one
+/// that was there only for a moment.
+const STARTS: u32 = 10;
 
 type Socket = WebSocketStream<TcpStream>;
 
-/// Does what the service says for as long as it is there, and shows Resolume without it. Returns
-/// why this program has to start again.
-pub async fn follow<N: Net>(wall: &mut Wall<N>) -> &'static str {
+/// Does what the service says for as long as it is there, and shows Resolume without it. When it
+/// was there and is gone, `start` has to bring it back. Returns why this program has to start again.
+pub async fn follow<N: Net>(wall: &mut Wall<N>, start: impl Fn()) -> &'static str {
+    let mut starts = 0;
     loop {
         wall.look();
         let lost = match timeout(PATIENCE, connect(wall.port)).await {
             Ok(Ok(socket)) => {
                 info!("the service is there");
-                Some(talk(socket, wall).await)
+                let since = Instant::now();
+                let why = talk(socket, wall).await;
+                if since.elapsed() > SILENCE {
+                    starts = STARTS;
+                }
+                Some(why)
             }
             _ => None,
         };
@@ -38,6 +47,10 @@ pub async fn follow<N: Net>(wall: &mut Wall<N>) -> &'static str {
         }
         if let Some(why) = wall.over() {
             return why;
+        }
+        if starts > 0 {
+            starts -= 1;
+            start();
         }
         sleep(AGAIN).await;
     }
@@ -141,11 +154,15 @@ mod tests {
         }
     }
 
+    fn never() {
+        panic!("a service that was there only for a moment, or not at all, is not started");
+    }
+
     /// Runs the switch until the test is over.
-    async fn beside(service: &Service, test: impl Future<Output = ()>) {
+    async fn beside(service: &Service, start: impl Fn(), test: impl Future<Output = ()>) {
         let mut wall = Wall::new(service.root.0.clone(), tests::net());
         tokio::select! {
-            why = follow(&mut wall) => panic!("{why}"),
+            why = follow(&mut wall, start) => panic!("{why}"),
             done = timeout(Duration::from_secs(20), test) => done.expect("in time"),
         }
     }
@@ -176,7 +193,7 @@ mod tests {
             says(&mut socket, Some(Show::WallSongs)).await;
             assert_eq!(log()[3..], ["texts -> TXT"]);
         };
-        beside(&service, test).await;
+        beside(&service, never, test).await;
     }
 
     #[tokio::test]
@@ -192,7 +209,43 @@ mod tests {
             assert!(said.elapsed() < SILENCE + 3 * EVERY);
             assert_eq!(log().last().unwrap(), "texts -> Arena - Resolume TXT");
         };
-        beside(&service, test).await;
+        beside(&service, || (), test).await;
+    }
+
+    #[tokio::test]
+    async fn a_service_that_is_gone_is_started_again() {
+        let service = Service::new("talk-again").await;
+        let (root, listener) = (service.root, service.listener);
+        let starts = std::cell::Cell::new(0);
+        let start = || starts.set(starts.get() + 1);
+        let mut wall = Wall::new(root.0.clone(), tests::net());
+        let test = async {
+            let (connection, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(connection).await.unwrap();
+            let since = Instant::now();
+            while since.elapsed() <= SILENCE {
+                order(&mut socket, Show::WallSongs).await;
+                says(&mut socket, Some(Show::WallSongs)).await;
+                sleep(EVERY).await;
+            }
+            assert_eq!(starts.get(), 0, "it is there");
+            drop((socket, listener));
+            let lost = Instant::now();
+            while starts.get() == 0 {
+                sleep(Duration::from_millis(1)).await;
+            }
+            assert!(lost.elapsed() < Duration::from_millis(400), "at once");
+            // It does not come: the rest is left to its task. Windows refuses a connection late.
+            while starts.get() < STARTS {
+                sleep(AGAIN).await;
+            }
+            sleep((PATIENCE + AGAIN) * 2).await;
+            assert_eq!(starts.get(), STARTS);
+        };
+        tokio::select! {
+            why = follow(&mut wall, start) => panic!("{why}"),
+            done = timeout(Duration::from_secs(40), test) => done.expect("in time"),
+        }
     }
 
     #[tokio::test]
@@ -208,7 +261,7 @@ mod tests {
             let text = serde_json::to_string(&Order { show, names }).unwrap();
             socket.send(Message::text(text)).await.unwrap();
         };
-        let both = async { tokio::join!(follow(&mut wall), test).0 };
+        let both = async { tokio::join!(follow(&mut wall, || ()), test).0 };
         let why = timeout(Duration::from_secs(20), both).await.unwrap();
         assert!(why.contains("runtime"), "{why}");
     }
@@ -224,7 +277,7 @@ mod tests {
             let mut socket = service.met().await;
             says(&mut socket, Some(Show::Resolume)).await;
         };
-        beside(&service, test).await;
+        beside(&service, never, test).await;
     }
 
     #[tokio::test]
@@ -234,7 +287,7 @@ mod tests {
         // Somebody is at the port and does not answer.
         let _silent = service.listener;
         let mut wall = Wall::new(root.0.clone(), tests::net());
-        let waited = timeout(PATIENCE + AGAIN, follow(&mut wall)).await;
+        let waited = timeout(PATIENCE + AGAIN, follow(&mut wall, never)).await;
         assert!(waited.is_err());
         let resolume = [
             "texts: Arena - Resolume TXT",
@@ -243,7 +296,7 @@ mod tests {
         assert_eq!(log(), resolume);
         // The next connection goes where the file says.
         root.config("[wall]\nresolume_texts = \"A\"");
-        let _ = timeout(PATIENCE + AGAIN, follow(&mut wall)).await;
+        let _ = timeout(PATIENCE + AGAIN, follow(&mut wall, never)).await;
         assert_eq!(log(), resolume, "nobody has said that it counts already");
         assert_eq!(wall.port, ws_api::DEFAULT_PORT);
     }

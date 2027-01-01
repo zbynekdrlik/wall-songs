@@ -204,6 +204,7 @@ fn run(
     asker: &Asker,
     stop: &AtomicBool,
 ) -> Result<(), String> {
+    let heart = board.guard.heart("the drawing of the backgrounds");
     let mixer = Mixer::new(config.width, config.height).map_err(|e| e.to_string())?;
     let (name, over_spout) = (&config.backgrounds.name, config.background_over_spout());
     let output = output::open(name, over_spout, config, &board.behind)?;
@@ -263,6 +264,7 @@ fn run(
             });
             told = Some(asked);
         }
+        heart.beat();
     }
     info!("backgrounds stopped");
     Ok(())

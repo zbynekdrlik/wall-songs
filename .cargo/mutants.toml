@@ -14,6 +14,8 @@ exclude_globs = [
   "crates/ws-midi/src/class/windows.rs",
   "crates/ws-wire/src/clock/counter.rs",
   "crates/ws-rig/src/link/windows.rs",
+  # Asks Windows to start a task, and does nothing elsewhere: tried on the songs PC.
+  "crates/ws-switch/src/again.rs",
   "crates/ws-tray/src/desktop.rs",
   # Needs the NDI runtime, which CI does not have; checked with `watch`.
   "crates/ws-ndi/examples/**",
@@ -41,6 +43,10 @@ exclude_re = [
   "ws-ears/src/choice.rs.* replace != with == in Talk::is_connected",
   # Only Windows compiles the one with such places.
   "sung/job.rs.* idle( |$)",
+  # A connection never lasts exactly two seconds.
+  "ws-switch/src/talk.rs.* replace > with >= in follow",
+  # Only how often it is written into the log that beginning anew did not help.
+  "guard.rs.* replace != with == in Guard::keep",
   # Only whether a change of the wall is written into the log.
   "ws-server/src/wall.rs.* replace != with == in Wall::change",
   # Only how often a trouble is written into the log.
