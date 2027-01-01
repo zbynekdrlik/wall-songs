@@ -11,13 +11,10 @@
 //! What is behind the texts is a picture of its own: [`Mixer`] lays loops over each other, and
 //! what it draws itself by the sound of the band.
 
-mod atlas;
 mod content;
-mod field;
 mod fonts;
 mod glow;
 mod gpu;
-mod layout;
 mod letters;
 mod mixer;
 mod pipelines;
@@ -25,9 +22,10 @@ mod scene;
 mod space;
 
 pub use content::{Content, PrepareError};
-pub use fonts::{Fonts, Offer};
+pub use fonts::built_in_fonts;
 pub use gpu::Renderer;
 pub use gpu_card::{Drawn, GpuError, Picture, RING, Still};
+pub use lettering::{Fonts, Offer};
 pub use letters::{Letters, Loader};
 pub use mixer::{Laid, Lit, Mixer, Sheet, Source};
 pub use scene::{Glyph, SHUTTER, Scene, Spark};

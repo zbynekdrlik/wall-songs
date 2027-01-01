@@ -1,10 +1,8 @@
 //! A song with its style made ready for drawing, and the picture at a moment.
 
 use crate::CANVAS;
-use crate::atlas::{Atlas, AtlasFull};
-use crate::fonts::{Face, Fonts};
-use crate::layout::{Area, Laid, lay, shape};
 use crate::scene::{Colours, SHUTTER, Scene};
+use lettering::{Area, Atlas, AtlasFull, Face, Fonts, Laid, Setting, lay, shape};
 use ws_model::{
     Colour, Moment, Moves, Phrase, SecondPlace, Song, SongError, Sound, Stage, Style, Theme, Track,
 };
@@ -157,7 +155,10 @@ impl Content {
                         *face,
                         &atlas,
                         &areas[track],
-                        style.size,
+                        &Setting {
+                            size: style.size,
+                            ..Setting::default()
+                        },
                     ),
                     colours: Colours {
                         letters: linear(style.colour),
@@ -261,6 +262,7 @@ fn linear(colour: Colour) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::built_in_fonts;
     use crate::scene::Glyph;
     use glam::{Mat3, Vec2, Vec3};
     use ws_model::Playing;
@@ -276,7 +278,7 @@ mod tests {
     fn content(song: &str) -> Content {
         let song = format!("number = 900\ntitle = \"x\"\nbpm = 60\n{song}");
         let song = Song::from_toml(&song).unwrap();
-        Content::prepare(song, &theme("Anton"), &Fonts::built_in()).unwrap()
+        Content::prepare(song, &theme("Anton"), &built_in_fonts()).unwrap()
     }
 
     #[test]
@@ -518,7 +520,7 @@ mod tests {
 
     #[test]
     fn every_text_stands_inside_of_the_wall() {
-        let fonts = Fonts::built_in();
+        let fonts = built_in_fonts();
         // Low as the one of today, as wide as our picture, higher than it.
         for [width, height] in [[2560, 380], [1920, 1080], [500, 1000]] {
             let wall = ws_model::Wall { width, height };
@@ -583,7 +585,7 @@ mod tests {
             ..theme("Anton")
         };
         let shown = wall.shown();
-        let fonts = Fonts::built_in();
+        let fonts = built_in_fonts();
         let library = Song::from_toml("number = 1\ntitle = \"x\"\nbpm = 60")
             .unwrap()
             .library(&theme);
@@ -644,7 +646,7 @@ mod tests {
             "number = 1\ntitle = \"x\"\nbpm = 60\n{STILL}[[main.words]]\nset = \"opacity\"\n\
              each = {{ beat = 1 }}\nkeys = [{{ beat = 0, to = 0 }}, {{ beat = 2, to = 1 }}]"
         );
-        let fonts = Fonts::built_in();
+        let fonts = built_in_fonts();
         let scenes = ["Anton", "Big Shoulders"].map(|font| {
             let song = Song::from_toml(&text).unwrap();
             let content = Content::prepare(song, &theme(font), &fonts).unwrap();
@@ -663,7 +665,7 @@ mod tests {
             "number = 1\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 4\ntext = \"A中\"\n\
              [[main]]\nnumber = 5\ntext = \"B\"",
         );
-        let content = Content::prepare(song.unwrap(), &theme("Nemám"), &Fonts::built_in()).unwrap();
+        let content = Content::prepare(song.unwrap(), &theme("Nemám"), &built_in_fonts()).unwrap();
         assert_eq!(
             content.notes(),
             [

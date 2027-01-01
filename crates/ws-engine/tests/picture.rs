@@ -2,7 +2,7 @@
 //! (lavapipe on Linux, WARP on Windows).
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use ws_engine::{Content, Fonts, GpuError, RING, Renderer, Scene, Still};
+use ws_engine::{Content, GpuError, RING, Renderer, Scene, Still, built_in_fonts};
 use ws_model::{Playing, Song, Sound, Stage, Theme};
 
 const WIDTH: u32 = 1920;
@@ -25,7 +25,7 @@ fn theme(colour: &str, glow: &str) -> Theme {
 
 fn content(theme: &Theme, phrases: &str) -> Content {
     let song = format!("number = 900\ntitle = \"x\"\nbpm = 120\n{phrases}");
-    Content::prepare(Song::from_toml(&song).unwrap(), theme, &Fonts::built_in()).unwrap()
+    Content::prepare(Song::from_toml(&song).unwrap(), theme, &built_in_fonts()).unwrap()
 }
 
 fn on(phrase: usize, seconds: f64) -> Stage {

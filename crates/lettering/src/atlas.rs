@@ -1,4 +1,4 @@
-//! The distance fields of all letters of a song in one texture.
+//! The distance fields of all letters that are needed, in one texture.
 
 use crate::field::{Field, field};
 use crate::fonts::Face;
@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 /// The width of the texture; the height is as much as the letters need.
 const WIDTH: usize = 4096;
-/// Every graphics card the engine can run on takes a texture this high (wgpu's default limit).
+/// Every graphics card that wgpu drives takes a texture this high (its default limit).
 const MAX_HEIGHT: usize = 8192;
 
 /// A glyph of a face, by the position of the face in the list given to [`Atlas::new`].
@@ -32,12 +32,13 @@ pub struct Spot {
 pub struct Atlas {
     pub width: usize,
     pub height: usize,
+    /// By rows from the top, in field pixels, positive inside of a letter.
     pub distance: Vec<f16>,
     spots: HashMap<GlyphKey, Spot>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the song has too many different letters for one texture ({0} glyphs)")]
+#[error("too many different letters for one texture ({0} glyphs)")]
 pub struct AtlasFull(pub usize);
 
 impl Atlas {
@@ -84,16 +85,6 @@ impl Atlas {
             distance,
             spots,
         })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn blank(width: usize, height: usize) -> Atlas {
-        Atlas {
-            width,
-            height,
-            distance: vec![f16::ZERO; width * height],
-            spots: HashMap::new(),
-        }
     }
 
     /// `None` for a glyph that draws nothing, like a space.

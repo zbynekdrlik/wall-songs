@@ -1,11 +1,10 @@
 //! A picture before it is drawn: every letter of a phrase with its place in space and its paint
 //! at one moment, its shadow, and the sparks on its edge.
 
-use crate::field::MARGIN;
-use crate::layout::{Ends, Laid};
 use crate::space::{Sheet, corners, frame, in_picture};
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Vec2};
+use lettering::{Ends, Laid, MARGIN};
 use ws_model::random::noise;
 use ws_model::{Look, Moment, Moves, Paint, Sound};
 
@@ -421,7 +420,7 @@ fn sparks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Content, Fonts};
+    use crate::{Content, built_in_fonts};
     use ws_model::{Hit, Playing, Song, Theme};
 
     /// A capital is 230 units high at this size.
@@ -435,7 +434,7 @@ mod tests {
         );
         let song = format!("number = 1\ntitle = \"x\"\nbpm = 60\n[[main]]\nnumber = 1\n{phrase}");
         let song = Song::from_toml(&song).unwrap();
-        Content::prepare(song, &theme.unwrap(), &Fonts::built_in()).unwrap()
+        Content::prepare(song, &theme.unwrap(), &built_in_fonts()).unwrap()
     }
 
     fn at(content: &Content, seconds: f64) -> Scene {
@@ -463,7 +462,7 @@ mod tests {
 
     /// A length in heights of a capital, in pixels of the field.
     fn to_field(capitals: f32) -> f32 {
-        capitals * Fonts::built_in().fallback().capital() * crate::field::EM
+        capitals * built_in_fonts().fallback().capital() * lettering::EM
     }
 
     #[test]
@@ -651,7 +650,7 @@ mod tests {
         let ends = |level, to| {
             let scene = set(level, "reveal", to);
             let laid = |l: &Glyph| {
-                let unit = CAPITAL / (Fonts::built_in().fallback().capital() * crate::field::EM);
+                let unit = CAPITAL / (built_in_fonts().fallback().capital() * lettering::EM);
                 middle(l)[0] + l.window[2] * unit
             };
             scene.glyphs.iter().map(laid).collect::<Vec<_>>()
@@ -676,7 +675,7 @@ mod tests {
         }
         // From there to almost open it goes over the room of the letter and its own soft ends.
         let end = |to| set("letters", "reveal", to).glyphs[0].window[2];
-        let room = Fonts::built_in().fallback().shape("H").1 * crate::field::EM;
+        let room = built_in_fonts().fallback().shape("H").1 * lettering::EM;
         let way = end(1.0 - 1e-6) - end(1e-6);
         assert!((way - room - 2.0 * COVER_EDGE).abs() < 0.1, "{way}, {room}");
         assert_eq!(set("letters", "reveal", 0.0), Scene::default());
@@ -813,7 +812,7 @@ mod tests {
         };
         let way = |scene: Scene| {
             let glyph = scene.glyphs[0];
-            let unit = CAPITAL / (Fonts::built_in().fallback().capital() * crate::field::EM);
+            let unit = CAPITAL / (built_in_fonts().fallback().capital() * lettering::EM);
             // The way back from the middle of the canvas, to a letter that lies on the wall.
             let [now, before] = [glyph.now, glyph.before].map(|back| back[2]);
             [0, 1].map(|axis: usize| ((before[axis] - now[axis]) * unit).round())

@@ -2786,6 +2786,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lettering"
+version = "1.10.4"
+dependencies = [
+ "half",
+ "harfrust",
+ "skrifa",
+ "thiserror 2.0.21",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "libappindicator"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6472,10 +6483,8 @@ dependencies = [
  "bytemuck",
  "glam",
  "gpu-card",
- "half",
- "harfrust",
+ "lettering",
  "pollster",
- "skrifa",
  "thiserror 2.0.21",
  "wgpu",
  "ws-loops",

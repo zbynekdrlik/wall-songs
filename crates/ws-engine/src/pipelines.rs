@@ -1,8 +1,8 @@
 //! The programs of the graphics card, each made once.
 
 use crate::CANVAS;
-use crate::field::REACH;
 use crate::scene::{COVER_EDGE, Spark};
+use lettering::REACH;
 
 /// Linear light needs more than 8 bits.
 pub const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;

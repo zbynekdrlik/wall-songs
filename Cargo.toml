@@ -10,6 +10,7 @@ repository = "https://github.com/zbynekdrlik/wall-songs"
 
 [workspace.dependencies]
 gpu-card = { path = "crates/gpu-card" }
+lettering = { path = "crates/lettering" }
 ws-ai = { path = "crates/ws-ai" }
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
@@ -35,6 +36,7 @@ wstack-listen = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.12.0"
 wstack-page = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.23.0" }
 # The icon beside the clock.
 wstack-tray = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.5.0" }
+half = { version = "2", features = ["bytemuck"] }
 hound = "3.5.1"
 pollster = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -48,6 +50,7 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
+unicode-segmentation = "1"
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"] }
 
 [workspace.lints.rust]
@@ -56,6 +59,9 @@ unsafe_code = "deny"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
 
 # Glyph fields are computed in tests too; without optimisation they take minutes.
+[profile.dev.package.lettering]
+opt-level = 3
+
 [profile.dev.package.ws-engine]
 opt-level = 3
 

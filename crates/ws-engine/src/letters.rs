@@ -8,10 +8,10 @@
 //! small bands. The next band is handed over only when the last one is done, so on a card of its
 //! own hardware a picture never waits for more than one.
 
-use crate::atlas::Atlas;
 use crate::content::Content;
 use crate::scene::{Glyph, SPARKS, Spark};
 use gpu_card::{Card, GpuError, PATIENCE};
+use lettering::Atlas;
 use wgpu::util::DeviceExt;
 
 /// Rows of the texture in one band: a megabyte, a tenth of a millisecond for the card.
@@ -135,16 +135,17 @@ impl Loader {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
+        let field: &[u8] = bytemuck::cast_slice(&atlas.distance);
         // `MAP_WRITE` is what makes it a buffer that is written to directly.
         let source = self
             .card
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("field on its way"),
-                contents: bytemuck::cast_slice(&atlas.distance),
+                contents: field,
                 usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
             });
-        let row = width * size_of::<half::f16>() as u32;
+        let row = (field.len() / atlas.height) as u32;
         for top in (0..height).step_by(BAND as usize) {
             let mut encoder = self.card.device.create_command_encoder(&Default::default());
             encoder.copy_buffer_to_texture(
@@ -188,7 +189,7 @@ impl Loader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Fonts, Renderer};
+    use crate::{Renderer, built_in_fonts};
     use ws_model::{Playing, Song, Sound, Theme};
 
     #[test]
@@ -198,7 +199,7 @@ mod tests {
         let content = Content::prepare(
             Song::from_toml(song).unwrap(),
             &Theme::from_toml(theme).unwrap(),
-            &Fonts::built_in(),
+            &built_in_fonts(),
         );
         let content = content.unwrap();
         let mut renderer = Renderer::new(&content, 320, 180).unwrap();
@@ -207,7 +208,9 @@ mod tests {
 
         // Higher than any graphics card promises to take.
         let height = 40_000;
-        let atlas = Atlas::blank(256, height);
+        let mut atlas = Atlas::new(&[], Vec::new()).unwrap();
+        (atlas.width, atlas.height) = (256, height);
+        atlas.distance.resize(256 * height, atlas.distance[0]);
         let loader = renderer.loader();
         let error = loader.apart(|| loader.field(&atlas)).err().unwrap();
         assert!(error.to_string().contains(&height.to_string()), "{error}");

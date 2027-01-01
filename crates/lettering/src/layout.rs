@@ -1,23 +1,66 @@
 //! Where every letter of a phrase stands: as large as the style allows and the area takes.
 
 use crate::atlas::{Atlas, GlyphKey, Spot};
+use crate::breaks::{self, Way};
 use crate::field::{EM, MARGIN};
 use crate::fonts::{Face, Shaped};
-use ws_model::song::{letter_at, letter_count};
+use std::ops::Range;
+use unicode_segmentation::UnicodeSegmentation;
 
-/// The part of the canvas a text track may fill.
+/// The part of the canvas a text may fill.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Area {
     pub centre: [f32; 2],
     pub size: [f32; 2],
-    /// The height of a capital letter when the style says size 1.
+    /// The height of a capital letter of size 1.
     pub capital: f32,
 }
 
-/// A phrase broken into rows at most.
-const MAX_ROWS: usize = 4;
-/// The free room between two rows, in heights of a capital letter.
-const ROW_GAP: f32 = 0.14;
+/// How a text is set in its area.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Setting {
+    /// The letters are so large when there is room for it.
+    pub size: f32,
+    /// A text without lines of its own is broken into so many rows at most.
+    pub rows: usize,
+    /// The free room between two rows, in heights of a capital letter.
+    pub gap: f32,
+    pub across: Across,
+    pub upright: Upright,
+}
+
+/// Where a row stands from the left to the right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Across {
+    Left,
+    Middle,
+    Right,
+}
+
+/// Where the rows stand between the top and the bottom.
+///
+/// In the middle it is the middle of the letters that this text has. At the top and at the bottom
+/// the room for accents and for tails is kept also when there are none, so that one text after
+/// another stands on the same line. Only a text that needs the whole room takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upright {
+    Top,
+    Middle,
+    Bottom,
+}
+
+impl Default for Setting {
+    fn default() -> Setting {
+        Setting {
+            size: 1.0,
+            rows: 4,
+            gap: 0.14,
+            across: Across::Middle,
+            upright: Upright::Middle,
+        }
+    }
+}
+
 /// How far an accent or a tail may go over the room, in parts of its height. From the room to the
 /// edge of the wall it is 0.11.
 const OVER: f32 = 0.07;
@@ -43,6 +86,7 @@ pub type Ends = [f32; 4];
 /// A phrase as it stands on the canvas when nothing moves it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Laid {
+    /// The middle of its area.
     pub centre: [f32; 2],
     /// The height of a capital letter.
     pub capital: f32,
@@ -106,15 +150,17 @@ pub fn shape(face: &Face, lines: &[Vec<String>]) -> Vec<Vec<ShapedWord>> {
         .collect()
 }
 
-/// Places a phrase. `face_index` is the face's position in the atlas.
+/// Places a phrase. Lines that the author broke stay as they are. `face_index` is the face's
+/// position in the atlas.
 pub fn lay(
     lines: &[Vec<ShapedWord>],
     face: &Face,
     face_index: usize,
     atlas: &Atlas,
     area: &Area,
-    size: f32,
+    setting: &Setting,
 ) -> Laid {
+    let Setting { size, gap, .. } = *setting;
     let words: Vec<&ShapedWord> = lines.iter().flatten().collect();
     let spot = |glyph: &Shaped| atlas.spot((face_index, glyph.glyph) as GlyphKey);
     let (capital, space) = (face.capital(), face.space());
@@ -136,20 +182,19 @@ pub fn lay(
     };
     let [below, above] = reach(&words, |_| true);
     let above = above.max(capital);
-    let pitch = above + below + ROW_GAP * capital;
-    let height = |rows: usize| pitch * rows as f32 - ROW_GAP * capital;
+    let pitch = above + below + gap * capital;
+    let height = |rows: usize| pitch * rows as f32 - gap * capital;
 
-    let width_of = |row: &std::ops::Range<usize>| {
+    let width_of = |row: &Range<usize>| {
         words[row.clone()].iter().map(|w| w.width).sum::<f32>() + space * (row.len() as f32 - 1.0)
     };
-    // Canvas units per em when the phrase stands in these rows.
-    let fit = |rows: &[std::ops::Range<usize>]| {
-        let widest = rows.iter().map(width_of).fold(f32::MIN_POSITIVE, f32::max);
+    // Canvas units per em when the phrase stands on so many rows.
+    let fit = |rows: usize, widest: f32| {
         (area.capital * size / capital)
             .min(area.size[0] / widest)
-            .min(area.size[1] / height(rows.len()))
+            .min(area.size[1] / height(rows))
     };
-    let rows = if lines.len() > 1 {
+    let rows: Vec<Range<usize>> = if lines.len() > 1 {
         // The author broke the lines.
         let mut start = 0;
         let of_line = |line: &Vec<ShapedWord>| {
@@ -162,38 +207,39 @@ pub fn lay(
         // Large letters count, and rows that are about as wide as each other: a short word alone
         // between two long rows looks like a mistake. The end of a thought is a good place to
         // break, also when the rows are less even there.
-        let worth = |rows: &[std::ops::Range<usize>]| {
-            let widths = || rows.iter().map(width_of);
-            let widest = widths().fold(f32::MIN_POSITIVE, f32::max);
-            let even = match rows.len() {
+        let worth = |rows: usize, way: Way| {
+            let fit = fit(rows, way.widest.max(f32::MIN_POSITIVE));
+            let even = match rows {
                 // Smaller letters give way to larger ones, also on uneven rows.
-                1 => (fit(rows) * capital / (area.capital * size * LARGE)).min(1.0),
-                _ => widths().fold(widest, f32::min) / widest,
+                1 => (fit * capital / (area.capital * size * LARGE)).min(1.0),
+                _ => way.narrowest / way.widest.max(f32::MIN_POSITIVE),
             };
-            let breaks = &rows[..rows.len() - 1];
-            let ends = breaks
-                .iter()
-                .filter(|row| ends_a_thought(words[row.end - 1]));
-            let thoughts = ends.count() as f32 / breaks.len().max(1) as f32;
-            fit(rows) * (1.0 + (even * (1.0 + THOUGHT * thoughts)).min(MOST_EVEN))
+            let thoughts = way.thoughts as f32 / (rows - 1).max(1) as f32;
+            fit * (1.0 + (even * (1.0 + THOUGHT * thoughts)).min(MOST_EVEN))
         };
         let chunks = chunks(&words);
-        let mut best: Vec<std::ops::Range<usize>> = std::iter::once(0..words.len()).collect();
-        for count in 2..=MAX_ROWS.min(chunks.len()) {
-            let rows = splits(chunks.len(), count).into_iter().map(|starts| {
-                let ends = starts[1..].iter().copied().chain([chunks.len()]);
-                let row = |(from, to): (&usize, usize)| chunks[*from].start..chunks[to - 1].end;
-                starts.iter().zip(ends).map(row).collect::<Vec<_>>()
-            });
-            let rows = rows.max_by(|a, b| worth(a).total_cmp(&worth(b)));
-            if let Some(rows) = rows.filter(|rows| worth(rows) > worth(&best) * WORTH_A_ROW) {
-                best = rows;
+        let chunk = |from: usize, to: usize| chunks[from].start..chunks[to - 1].end;
+        let thoughts = chunks.iter().map(|row| ends_a_thought(words[row.end - 1]));
+        let thoughts: Vec<bool> = thoughts.collect();
+        let on = |rows| {
+            let width = |from, to| width_of(&chunk(from, to));
+            breaks::best(rows, &thoughts, width, |way| worth(rows, way))
+        };
+        let mut best = on(1).unwrap_or_default();
+        for rows in 2..=setting.rows {
+            if let Some(more) = on(rows).filter(|more| more.0 > best.0 * WORTH_A_ROW) {
+                best = more;
             }
         }
-        best
+        let ends = best.1.iter().skip(1).copied().chain([chunks.len()]);
+        let rows = best.1.iter().zip(ends).map(|(from, to)| chunk(*from, to));
+        // A phrase without words is one empty row.
+        let none = chunks.is_empty().then_some(0..0);
+        none.into_iter().chain(rows).collect()
     };
 
-    let scale = fit(&rows);
+    let widest = rows.iter().map(width_of).fold(f32::MIN_POSITIVE, f32::max);
+    let scale = fit(rows.len(), widest);
     let [x, y] = area.centre;
     let mut laid = Laid {
         centre: area.centre,
@@ -204,32 +250,50 @@ pub fn lay(
         letters: Vec::new(),
         glyphs: Vec::new(),
     };
+    // The line of the first row, from the middle of the area.
     let first = {
-        // In the middle are the letters from the highest to the lowest one that is there, without
-        // the accents of capitals and without commas: they would move the line up and down.
         let [top, bottom] =
             [rows.first(), rows.last()].map(|row| row.map_or(&[][..], |row| &words[row.clone()]));
-        let is_small = |word: &&ShapedWord| word.text.contains(char::is_lowercase);
-        let [deep, tall] = if words.iter().any(is_small) {
-            let [deep, tall] = face.small();
-            let [lowest, _] = reach(bottom, char::is_alphanumeric);
-            let [_, highest] = reach(top, char::is_alphanumeric);
-            [deep.min(lowest), tall.min(highest)]
-        } else {
-            [0.0, capital]
-        };
-        // How much more the text reaches over that than below it. All of it is in the middle
-        // without that. What fills the whole room may go over it only a little.
         let ([below, _], [_, above]) = (reach(bottom, |_| true), reach(top, |_| true));
-        let off = (above - tall) - (below - deep);
         let rest = pitch * (rows.len() as f32 - 1.0);
-        let free = area.size[1] * (1.0 + 2.0 * OVER) / scale - (rest + above + below);
-        (rest + below - above + off.clamp(-free, free)) / 2.0
+        let room = area.size[1] / scale;
+        let [tails, accents] = face.room();
+        // So that the lowest letter is at the lower edge, and the highest one at the upper edge. A
+        // field is measured in whole pixels, so it says up to one more than the letter has.
+        let (lowest, highest) = (rest + below - room / 2.0, room / 2.0 - above);
+        let (lowest, highest) = (lowest - 1.0 / EM, highest + 1.0 / EM);
+        match setting.upright {
+            Upright::Top => (room / 2.0 - accents).min(highest).max(lowest),
+            Upright::Bottom => (rest + tails - room / 2.0).max(lowest).min(highest),
+            Upright::Middle => {
+                // In the middle are the letters from the highest to the lowest one that is there,
+                // without the accents of capitals and without commas: they would move the line up
+                // and down.
+                let is_small = |word: &&ShapedWord| word.text.contains(char::is_lowercase);
+                let [deep, tall] = if words.iter().any(is_small) {
+                    let [deep, tall] = face.small();
+                    let [lowest, _] = reach(bottom, char::is_alphanumeric);
+                    let [_, highest] = reach(top, char::is_alphanumeric);
+                    [deep.min(lowest), tall.min(highest)]
+                } else {
+                    [0.0, capital]
+                };
+                // How much more the text reaches over that than below it. All of it is in the
+                // middle without that. What fills the whole room may go over it only a little.
+                let off = (above - tall) - (below - deep);
+                let free = area.size[1] * (1.0 + 2.0 * OVER) / scale - (rest + above + below);
+                (rest + below - above + off.clamp(-free, free)) / 2.0
+            }
+        }
     };
     for (number, row) in rows.iter().enumerate() {
         let line = area.centre[1] + (first - pitch * number as f32) * scale;
         let middle = line + capital * scale / 2.0;
-        let mut x = area.centre[0] - width_of(row) * scale / 2.0;
+        let mut x = match setting.across {
+            Across::Left => area.centre[0] - area.size[0] / 2.0,
+            Across::Middle => area.centre[0] - width_of(row) * scale / 2.0,
+            Across::Right => area.centre[0] + area.size[0] / 2.0 - width_of(row) * scale,
+        };
         // The row by letters; the room between two words counts as one.
         let count = |word: &ShapedWord| letter_count(&word.text) as f32;
         let row = &words[row.clone()];
@@ -288,7 +352,9 @@ pub fn lay(
             x += (word.width + space) * scale;
         }
     }
-    laid.ends = laid.words.iter().map(|w| w.ends).fold(laid.ends, together);
+    if let Some(ends) = laid.words.iter().map(|word| word.ends).reduce(together) {
+        laid.ends = ends;
+    }
     laid
 }
 
@@ -308,7 +374,7 @@ fn letters(word: &ShapedWord) -> impl Iterator<Item = [f32; 2]> {
 }
 
 /// Words that stay together: a word of one letter ("a", "v", "s") never ends a row.
-fn chunks(words: &[&ShapedWord]) -> Vec<std::ops::Range<usize>> {
+fn chunks(words: &[&ShapedWord]) -> Vec<Range<usize>> {
     let mut chunks = Vec::new();
     let mut start = 0;
     for (i, word) in words.iter().enumerate() {
@@ -327,19 +393,17 @@ fn ends_a_thought(word: &ShapedWord) -> bool {
         .ends_with([',', '.', ';', ':', '!', '?', '…', '–'])
 }
 
-/// Every way to give `count` chunks to `rows` rows, as the first chunk of each row.
-fn splits(count: usize, rows: usize) -> Vec<Vec<usize>> {
-    if rows == 1 {
-        return vec![vec![0]];
-    }
-    let with_last = |last: usize| {
-        let before = splits(last, rows - 1).into_iter();
-        before.map(move |mut starts| {
-            starts.push(last);
-            starts
-        })
-    };
-    (rows - 1..count).flat_map(with_last).collect()
+/// Letters as a reader counts them: a letter with its accent is one.
+fn letter_count(word: &str) -> usize {
+    word.graphemes(true).count()
+}
+
+/// Which letter of `word` the byte `at` belongs to.
+fn letter_at(word: &str, at: usize) -> usize {
+    word.grapheme_indices(true)
+        .take_while(|(start, _)| *start <= at)
+        .count()
+        .saturating_sub(1)
 }
 
 #[cfg(test)]
@@ -367,6 +431,14 @@ mod tests {
     }
 
     fn laid_where(area: &Area, face: &Face, text: &str, size: f32) -> Laid {
+        let setting = Setting {
+            size,
+            ..Setting::default()
+        };
+        set(area, face, text, &setting)
+    }
+
+    fn set(area: &Area, face: &Face, text: &str, setting: &Setting) -> Laid {
         let lines: Vec<Vec<String>> = text
             .lines()
             .map(|l| l.split_whitespace().map(String::from).collect())
@@ -375,7 +447,7 @@ mod tests {
         let keys = shaped.iter().flatten().flat_map(|w| &w.glyphs);
         let keys = keys.map(|g| (0, g.glyph)).collect();
         let atlas = Atlas::new(std::slice::from_ref(face), keys).unwrap();
-        lay(&shaped, face, 0, &atlas, area, size)
+        lay(&shaped, face, 0, &atlas, area, setting)
     }
 
     /// Left, bottom, right and top end of what is drawn.
@@ -435,7 +507,7 @@ mod tests {
     #[test]
     fn rows_stand_apart_by_the_same_gap_whatever_letters_they_have() {
         // At size 0.5 a capital is 115 units high and nothing has to be made smaller.
-        let gap = 115.0 * ROW_GAP;
+        let gap = 115.0 * Setting::default().gap;
         let anton = Fonts::built_in().fallback();
         // This font raises a separate accent above a capital.
         let shoulders = Fonts::built_in().find("Big Shoulders", 700.0).unwrap();
@@ -561,7 +633,7 @@ mod tests {
                 size: [width * part, 2000.0],
                 ..AREA
             };
-            rows(&lay(&shaped, &face, 0, &atlas, &area, 1.0))
+            rows(&lay(&shaped, &face, 0, &atlas, &area, &Setting::default()))
         };
         assert_eq!(rows_in(1.01), [2]);
         assert_eq!(rows_in(0.98), [2], "2 % larger letters are not worth a row");
@@ -639,10 +711,12 @@ mod tests {
     }
 
     #[test]
-    fn every_way_to_break_a_text_is_looked_at() {
-        assert_eq!(splits(3, 1), [[0]]);
-        assert_eq!(splits(4, 2), [[0, 1], [0, 2], [0, 3]]);
-        assert_eq!(splits(4, 3), [[0, 1, 2], [0, 1, 3], [0, 2, 3]]);
+    fn a_letter_with_a_separate_accent_is_one_letter() {
+        let word = "Pa\u{301}n"; // P, a + accent, n
+        assert_eq!(letter_count(word), 3);
+        let at = [0, 1, 2, 4].map(|at| letter_at(word, at));
+        assert_eq!(at, [0, 1, 1, 2], "the accent belongs to the a");
+        assert_eq!(letter_at("ľúbi", 2), 1, "ľ takes two bytes");
     }
 
     #[test]
@@ -722,5 +796,107 @@ mod tests {
         // Letters and one space: S A _ P Á N; the middles of the words are at 0.5 and 4.
         let steps: Vec<f32> = text.words.iter().map(|w| w.step).collect();
         assert_eq!(steps, [-2.0, 1.5, 0.0]);
+    }
+    #[test]
+    fn a_text_stands_at_the_edge_that_is_said() {
+        let face = Fonts::built_in().fallback();
+        let [x, y] = AREA.centre;
+        let [width, height] = AREA.size;
+        for text in ["HEJ", "HEJ, HEJ\nAHOJ"] {
+            let ink = |across, upright| {
+                let (size, rows, gap) = (0.5, 4, 0.14);
+                let setting = Setting {
+                    size,
+                    rows,
+                    gap,
+                    across,
+                    upright,
+                };
+                let laid = set(&AREA, &face, text, &setting);
+                assert!((laid.capital - 115.0).abs() < 0.01);
+                let [ends, ink] = [laid.ends, self::ink(&laid)];
+                // The ends are those of the text, not of its area.
+                let apart = (0..4).map(|i| (ends[i] - ink[i]).abs());
+                assert!(apart.fold(0.0, f32::max) < 12.0, "{ends:?} {ink:?}");
+                ink
+            };
+            let corner = ink(Across::Left, Upright::Top);
+            assert!((corner[0] - (x - width / 2.0)).abs() < 12.0, "{corner:?}");
+            let top = y + height / 2.0 - corner[3];
+            assert!((15.0..40.0).contains(&top), "room for an accent: {top}");
+            let corner = ink(Across::Right, Upright::Bottom);
+            assert!((corner[2] - (x + width / 2.0)).abs() < 12.0, "{corner:?}");
+            let bottom = corner[1] - (y - height / 2.0);
+            assert!((0.0..30.0).contains(&bottom), "room for a tail: {bottom}");
+            // Each side goes its own way.
+            let middle = ink(Across::Middle, Upright::Middle);
+            let mixed = ink(Across::Middle, Upright::Top);
+            assert_eq!((mixed[0], mixed[2]), (middle[0], middle[2]));
+            assert_eq!(mixed[3], ink(Across::Left, Upright::Top)[3]);
+        }
+    }
+
+    #[test]
+    fn at_an_edge_every_text_stands_on_the_same_line() {
+        let face = Fonts::built_in().fallback();
+        let line = |upright, text, size| {
+            let setting = Setting {
+                size,
+                upright,
+                ..Setting::default()
+            };
+            let laid = set(&LOW, &face, text, &setting);
+            let [_, bottom, _, top] = ink(&laid);
+            let room = [LOW.centre[1] - 100.0, LOW.centre[1] + 100.0];
+            let over = (room[0] - bottom).max(top - room[1]);
+            assert!(over < laid.unit * 1.01, "{text}: {over}");
+            laid.words[0].centre[1]
+        };
+        for upright in [Upright::Top, Upright::Bottom] {
+            let lines = ["HEJ", "Žeň", "pygmy, ó", "nad"].map(|text| line(upright, text, 0.4));
+            let apart = lines.map(|one| (one - lines[0]).abs());
+            assert!(apart.iter().all(|apart| *apart < 0.01), "{lines:?}");
+        }
+        assert!(line(Upright::Top, "HEJ", 0.4) > line(Upright::Bottom, "HEJ", 0.4) + 40.0);
+        // A text that takes the whole room is in it, wherever it should stand.
+        let whole = [Upright::Top, Upright::Bottom].map(|upright| line(upright, "Žeň, pygmy", 9.0));
+        assert!((whole[0] - whole[1]).abs() < 2.0, "{whole:?}");
+    }
+
+    #[test]
+    fn the_rows_and_the_room_between_them_can_be_said() {
+        let face = Fonts::built_in().fallback();
+        let text = "JEDEN DVA TRI ŠTYRI PÄŤ ŠESŤ SEDEM OSEM DEVÄŤ DESAŤ";
+        let high = Area {
+            size: [500.0, 2000.0],
+            ..AREA
+        };
+        let with = |rows, gap| {
+            let setting = Setting {
+                rows,
+                gap,
+                ..Setting::default()
+            };
+            set(&high, &face, text, &setting)
+        };
+        let [one, four, more] = [1, 4, 8].map(|most| rows(&with(most, 0.14)).len());
+        assert_eq!((one, four), (1, 4));
+        assert!((5..=8).contains(&more), "{more}");
+        assert!(with(8, 0.14).capital > with(4, 0.14).capital * 1.2);
+        assert_eq!(rows(&with(0, 0.14)).len(), 1, "a text has a row");
+        let pitch = |gap| {
+            let laid = with(2, gap);
+            (laid.words[0].centre[1] - laid.words[9].centre[1]) / laid.capital
+        };
+        assert!((pitch(0.5) - pitch(0.0) - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_text_without_words_is_nothing_in_the_middle() {
+        for text in ["", " "] {
+            let laid = laid(text, 1.0);
+            assert!(laid.words.is_empty() && (laid.capital - 230.0).abs() < 0.01);
+            assert_eq!(laid.ends, [100.0, 50.0, 100.0, 50.0]);
+        }
     }
 }

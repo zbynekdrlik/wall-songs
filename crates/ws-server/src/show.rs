@@ -337,7 +337,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
-    use ws_engine::Fonts;
+    use ws_engine::built_in_fonts;
     use ws_midi::Note;
     use ws_model::Theme;
 
@@ -576,7 +576,7 @@ mod tests {
         let start = Instant::now();
         let cues = notes(start, &[(0, Track::Main, 1)]);
         let theme = Theme::from_toml(SAMPLE_THEME).unwrap();
-        let fonts = Fonts::built_in();
+        let fonts = built_in_fonts();
         let picture = |motion: &str, beats: &str, seconds: u64| {
             let song = format!(
                 "number = 900\ntitle = \"x\"\nbpm = 120\n[[main]]\nnumber = 1\n\
@@ -607,7 +607,7 @@ mod tests {
         let song = "number = 900\ntitle = \"x\"\nbpm = 120\nmotion = \"breathe\"\n\
                     [[main]]\nnumber = 1\ntext = \"Radujme sa!\"\nbeats = 40";
         let theme = Theme::from_toml(SAMPLE_THEME).unwrap();
-        let song = prepare(Song::from_toml(song).unwrap(), &theme, &Fonts::built_in()).unwrap();
+        let song = prepare(Song::from_toml(song).unwrap(), &theme, &built_in_fonts()).unwrap();
         let picture = |tenth: u32| {
             let seconds = f64::from(tenth) / 10.0;
             alone(&song, seconds, Some([Sound::SILENCE; 2]))
