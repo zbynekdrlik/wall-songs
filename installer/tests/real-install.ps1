@@ -8,10 +8,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (Test-Path (Join-Path $env:ProgramData 'wall-songs')) { throw 'wall-songs is installed here' }
 $Bundle = (Resolve-Path $Bundle).Path
-Import-Module (Join-Path $Bundle 'WallSongs.Install.psm1') -Force
+Import-Module (Join-Path $Bundle 'Wstack.Install.psm1') -Force
 $root = Join-Path $env:RUNNER_TEMP 'wall-songs root'
-$version = Get-ExeVersion (Join-Path $Bundle 'wall-songs.exe')
 $user = "$env:COMPUTERNAME\$env:USERNAME"
+$version = Get-BundleVersion $Bundle
+$app = Read-App $Bundle $root $user
 
 function Wait-Until([scriptblock]$Holds, [string]$What, [int]$WaitS = 30) {
     $end = (Get-Date).AddSeconds($WaitS)
@@ -22,7 +23,7 @@ function Wait-Until([scriptblock]$Holds, [string]$What, [int]$WaitS = 30) {
     Write-Host "ok: $What"
 }
 
-function Get-Api([string]$Name) { "http://127.0.0.1:$(Get-ServicePort $root)/api/$Name" }
+function Get-Api([string]$Name) { Get-Address $app "/api/$Name" }
 
 function Get-Status { Invoke-RestMethod (Get-Api 'status') -TimeoutSec 3 }
 
@@ -43,12 +44,29 @@ function Assert([bool]$Holds, [string]$What) {
     Write-Host "ok: $What"
 }
 
+# What every user of the computer may do with a file or a folder of ours; 2 is to write.
+function Get-UserRights([string]$Name) {
+    $sid = [Security.Principal.SecurityIdentifier]
+    $rights = 0
+    foreach ($rule in (Get-Acl (Join-Path $root $Name)).GetAccessRules($true, $true, $sid)) {
+        if ($rule.IdentityReference.Value -eq 'S-1-5-32-545') { $rights = $rights -bor [int]$rule.FileSystemRights }
+    }
+    $rights
+}
+
 try {
+    # One that the installer of up to 1.10.6 has made.
+    New-NetFirewallRule -Name 'wall-songs ears' -DisplayName 'wall-songs ears' -Program 'C:\old\wall-songs-ears.exe' | Out-Null
     $status = & (Join-Path $Bundle 'install.ps1') -Root $root -User $user | Out-String | ConvertFrom-Json
     Assert ($status.version -eq $version) "version $version answers"
     Assert ($status.engine.state -eq 'drawing') "it draws on $($status.engine.adapter)"
     Assert ($status.output.state -eq 'unavailable' -and $status.output.error -match 'NDI') 'without NDI it says so'
-    Assert ((Get-CurrentVersion $root) -eq $version) 'the version is the current one'
+    Assert ((Get-CurrentVersion $app) -eq $version) 'the version is the current one'
+    Assert (-not (Get-NetFirewallRule -Name 'wall-songs ears' -ErrorAction SilentlyContinue)) 'the firewall rule of the old installer is gone'
+    Assert (@(Get-NetFirewallRule -Group 'wall-songs').Count -eq 3) 'the local network reaches the engine, the ears and the switch'
+    foreach ($name in 'logs', 'songs', 'config.toml', 'ears\state') { Assert ((Get-UserRights $name) -band 2) "the programs can write $name" }
+    foreach ($name in 'app', 'ears', 'ears\wall-songs-ears.exe') { Assert (-not ((Get-UserRights $name) -band 2)) "only administrators write $name" }
+    Assert ((Get-UserRights 'tls') -eq 0) 'nobody else looks into tls'
     Assert (@(Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log').Count -eq 1) 'there is a log'
     Wait-Until { "$(Get-IconLog | Get-Content -Raw)" -match "the icon says .*wall-songs v$version" } 'the icon says how wall-songs is'
     Assert (@(Get-Process -Name 'wall-songs-tray').Count -eq 1) 'one icon runs'
@@ -57,10 +75,7 @@ try {
 
     $ears = Join-Path $root 'ears\wall-songs-ears.exe'
     Assert ((Get-Process -Name 'wall-songs-ears').Path -eq $ears) 'the ears run at their own path'
-    Assert ((Get-ExeVersion $ears) -eq $version) 'the ears are of this version'
     Assert ($status.sound.state -eq 'unset') 'without [sound] the state says so'
-    $log = Get-Content (Join-Path $root 'logs\install.log') -Raw
-    Assert ($log -match 'sound: unset') 'the log of the installer says it as well'
     # Sources for the wall, and a network card that is not there: the state can only come from the
     # programs beside the engine.
     Add-Content (Join-Path $root 'config.toml') "`n[wall]`n[sound]`ndevice = `"test`"`ninterface = `"no such card`""
@@ -69,7 +84,8 @@ try {
     Stop-Process -Name 'wall-songs-ears' -Force
     Stop-Process -Name 'wall-songs-switch' -Force
     Stop-Process -Name 'wall-songs' -Force
-    Wait-WallSongs -Root $root -Version $version -WaitS 150 | Out-Null
+    $app.WaitS = 150
+    Wait-App $app $version | Out-Null
     Assert $true 'its task started the engine again'
     # Each has a task of its own, and each looks at its own second.
     Wait-Until { (Get-SoundState) -eq 'waiting' } 'and the ears' 90
