@@ -120,7 +120,7 @@ fn guard(board: &Board, root: &Path, log: Arc<wstack_log::Log>) -> Result<(), St
     let (guard, root) = (board.guard.clone(), root.to_path_buf());
     let watch = move || {
         let name = guard.keep(&root);
-        error!("{name} stands still, so wall-songs begins anew");
+        error!("wall-songs begins anew, for these stand still: {name}");
         log.flush();
         std::process::abort();
     };
@@ -250,7 +250,10 @@ mod tests {
         assert!(root.join("ends.json").exists(), "the next start knows");
         let logs = std::fs::read_dir(root.join("logs")).unwrap();
         let log = logs.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
-        let (log, why) = (log.collect::<String>(), "the sending of TXT stands still");
+        let (log, why) = (
+            log.collect::<String>(),
+            "these stand still: the sending of TXT",
+        );
         assert!(log.contains(why), "{log}");
         std::fs::remove_dir_all(&root).unwrap();
     }

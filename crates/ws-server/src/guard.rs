@@ -66,10 +66,11 @@ impl Guard {
         heart
     }
 
-    /// The name of one that has stood still for too many looks.
+    /// The names of those that have stood still for too many looks. Behind a drawing that hangs the
+    /// sending stands still too: the first one is the cause, they are in the order of their start.
     fn look(&self) -> Option<String> {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut found = None;
+        let mut found = Vec::new();
         all.retain_mut(|watched| {
             let Some(heart) = watched.heart.upgrade() else {
                 return false;
@@ -80,11 +81,11 @@ impl Guard {
             watched.beats = beats;
             let patience = if beats == 0 { START } else { STILL };
             if watched.still >= patience {
-                found = Some(heart.name.clone());
+                found.push(heart.name.clone());
             }
             true
         });
-        found
+        (!found.is_empty()).then(|| found.join(", "))
     }
 
     /// The names of those that have begun to beat.
@@ -96,7 +97,7 @@ impl Guard {
         beating.map(|heart| heart.name.clone()).collect()
     }
 
-    /// Returns when one stands still and the program should end, with its name.
+    /// Returns when something stands still and the program should end, with its name.
     pub fn keep(&self, root: &Path) -> String {
         let (mut ends, mut said) = (Ends::read(root), None);
         loop {
@@ -107,7 +108,7 @@ impl Guard {
                     return name.clone();
                 }
                 if said != found {
-                    error!("{name} stands still, and it did not help to begin anew");
+                    error!("it did not help to begin anew, still standing: {name}");
                 }
             }
             said = found;
@@ -182,6 +183,8 @@ mod tests {
         }
         behind.beat();
         assert_eq!(guard.look().as_deref(), Some("texts"));
+        assert_eq!(looks(&guard, STILL - 1), ["texts"; STILL as usize - 1]);
+        assert_eq!(guard.look().as_deref(), Some("texts, behind"));
     }
 
     #[test]

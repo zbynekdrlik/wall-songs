@@ -9,7 +9,9 @@ $ErrorActionPreference = 'Stop'
 if (Test-Path (Join-Path $env:ProgramData 'wall-songs')) { throw 'wall-songs is installed here' }
 $Bundle = (Resolve-Path $Bundle).Path
 Import-Module (Join-Path $Bundle 'Wstack.Install.psm1') -Force
-$root = Join-Path $env:RUNNER_TEMP 'wall-songs root'
+# What the installer does not protect has the rights of the folder above, and where it is installed
+# for real that is ProgramData. The folder for temporary files of a runner has not always the same.
+$root = Join-Path $env:ProgramData 'wall-songs root'
 $user = "$env:COMPUTERNAME\$env:USERNAME"
 $version = Get-BundleVersion $Bundle
 $app = Read-App $Bundle $root $user
@@ -68,7 +70,9 @@ try {
     $from = @(Get-NetFirewallRule -Group 'wall-songs' | Get-NetFirewallAddressFilter | ForEach-Object RemoteAddress)
     Assert ("$from" -eq 'LocalSubnet LocalSubnet LocalSubnet') "the engine, the ears and the switch are reached from: $from"
     foreach ($name in 'logs', 'songs', 'config.toml', 'ears\state') { Assert ((Get-UserRights $name) -band 2) "the programs can write $name" }
-    foreach ($name in 'app', 'ears', 'ears\wall-songs-ears.exe', 'current.txt') { Assert (-not ((Get-UserRights $name) -band 2)) "only administrators write $name" }
+    foreach ($name in 'app', 'ears', 'ears\wall-songs-ears.exe', 'current.txt') {
+        Assert (-not ((Get-UserRights $name) -band 2)) "only administrators write $name, $((Get-Acl (Join-Path $root $name)).Sddl)"
+    }
     Assert ((Get-UserRights 'tls') -eq 0) 'nobody else looks into tls'
     Assert (@(Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log').Count -eq 1) 'there is a log'
     Wait-Until { "$(Get-IconLog | Get-Content -Raw)" -match "the icon says .*wall-songs v$version" } 'the icon says how wall-songs is'
