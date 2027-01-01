@@ -225,4 +225,33 @@ mod tests {
         timeout(Duration::from_secs(20), waiting).await.unwrap();
         std::fs::remove_dir_all(&root).unwrap();
     }
+
+    /// The test starts itself as the program that hangs.
+    #[test]
+    fn a_picture_that_hangs_ends_the_program_and_the_log_says_which() {
+        const HANGS: &str = "WALL_SONGS_TEST_HANGS";
+        if let Some(root) = std::env::var_os(HANGS) {
+            let root = Path::new(&root);
+            let log = wstack_log::start("hangs", VERSION, Some(&root.join("logs")), "info");
+            let board = Board::default();
+            let heart = board.guard.heart("the sending of TXT");
+            heart.beat();
+            guard(&board, root, Arc::new(log.unwrap())).unwrap();
+            std::thread::sleep(Duration::from_secs(20));
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("wall-songs-hangs-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut program = std::process::Command::new(std::env::current_exe().unwrap());
+        let name = "tests::a_picture_that_hangs_ends_the_program_and_the_log_says_which";
+        program.args(["--exact", name]).env(HANGS, &root);
+        let ended = program.output().unwrap();
+        assert!(!ended.status.success(), "{ended:?}");
+        assert!(root.join("ends.json").exists(), "the next start knows");
+        let logs = std::fs::read_dir(root.join("logs")).unwrap();
+        let log = logs.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
+        let (log, why) = (log.collect::<String>(), "the sending of TXT stands still");
+        assert!(log.contains(why), "{log}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
