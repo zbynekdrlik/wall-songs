@@ -181,6 +181,10 @@ impl Status {
             return known;
         }
         let (what, why) = match wall.shows {
+            None if wall.start == Start::Never => (
+                "Na stene nie je wall-songs",
+                "pod názvom steny vysiela iný program na tomto počítači",
+            ),
             None => (
                 "Stena berie Resolume priamo",
                 "prepínač čaká, kým sa jeho výstupy premenujú na Resolume TXT a Resolume BG",

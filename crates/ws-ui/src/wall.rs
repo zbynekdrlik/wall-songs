@@ -6,6 +6,10 @@ use ws_api::{Show, Start, Status, Wall};
 /// What the operator has to know before a tap.
 pub fn said(wall: &Wall) -> &'static str {
     match wall.shows {
+        None if wall.start == Start::Never && wall.direct => {
+            "Pod názvom steny vysiela iný program na tomto počítači, preto na nej wall-songs nie \
+             je. Ukáže sa, keď ten program svoj výstup vypne alebo premenuje."
+        }
         None if wall.start == Start::Never => {
             "Na stene ostáva to, čo tam bolo naposledy. Resolume pre piesne na tomto počítači nie je."
         }
@@ -257,6 +261,18 @@ mod tests {
             }
         }
         assert!(has_choice(&Wall::default()));
+    }
+
+    #[test]
+    fn another_program_under_the_names_of_the_wall_is_told() {
+        let wall = Wall {
+            direct: true,
+            resolume: Some(true),
+            start: Start::Never,
+            ..Wall::default()
+        };
+        let begin = "Pod názvom steny vysiela iný program na tomto počítači";
+        assert!(said(&wall).starts_with(begin), "{}", said(&wall));
     }
 
     #[test]

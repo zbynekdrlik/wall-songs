@@ -74,10 +74,12 @@ try {
     # Each has a task of its own, and each looks at its own second.
     Wait-Until { (Get-SoundState) -eq 'waiting' } 'and the ears' 90
     Wait-Until { (Get-Status).wall.error -match 'NDI' } 'and the switch, which says that there is no NDI here' 90
-    $ids = { (Get-Process -Name 'wall-songs', 'wall-songs-ears', 'wall-songs-switch' | Sort-Object Id).Id -join ' ' }
-    $before = & $ids
+    # A second one would end at once, but it would have said that it starts.
+    $starts = { @(Get-ChildItem (Join-Path $root 'logs') -Filter '*.log' | Select-String -Pattern 'wall-songs(-ears|-switch)? starting').Count }
+    $before = & $starts
+    Assert ($before -ge 6) "each of the three said twice that it starts: $before"
     Start-Sleep -Seconds 65
-    Assert ((& $ids) -eq $before) 'while they run, the tasks start nothing'
+    Assert ((& $starts) -eq $before) 'while they run, the tasks start nothing'
 
     # The engine replaces the file that the installer made. Whether it may do so without
     # administrator rights is only told by the Pester tests: the user here can have them.

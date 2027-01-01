@@ -242,6 +242,12 @@ Describe 'Tasks and firewall' {
         Get-ScheduledTask -TaskPath '\wall-songs\' -TaskName 'wall-songs watchdog' -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
         Join-Path $root 'watchdog.ps1' | Should -Not -Exist
     }
+    It 'says so when that script cannot be taken away' {
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe'
+        Register-ScheduledTask -TaskPath '\wall-songs\' -TaskName 'wall-songs watchdog' -Action $action | Out-Null
+        Mock Unregister-ScheduledTask -ModuleName WallSongs.Install -ParameterFilter { $TaskName -eq 'wall-songs watchdog' } {}
+        { Register-Version -Root $root -Version '1.2.3' -User $env:USERNAME } | Should -Throw '*wall-songs watchdog*'
+    }
     It 'lets the local network speak to the Dante device' {
         $rule = @(Get-NetFirewallRule -Name 'wall-songs ears')
         $rule.Count | Should -Be 1
@@ -307,9 +313,9 @@ Describe 'Wait-WallSongs' {
             $global:answers.Count | Should -Be 0
         }
     }
-    It 'does not wait for the switch while the wall takes Resolume itself' {
+    It 'does not wait for the switch while the wall takes another program' {
         Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null; direct = $true }
-        Get-WallText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be 'takes Resolume itself'
+        Get-WallText (Wait-WallSongs -Root $root -Version '1.2.3') | Should -Be 'takes another program, which has its names'
     }
     It 'does not wait for the switch while Resolume does not run' {
         Add-Switched '1.2.3' 'off' @{ shows = $null; error = $null; direct = $false; resolume = $null }

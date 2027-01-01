@@ -193,6 +193,7 @@ fn goes_on(moves: [Option<bool>; 2], sources: [Option<&Seen>; 2]) -> Option<bool
 /// NDI gives a name on one computer only once, to whoever is first. Resolume had those of the
 /// wall before, so a switch that takes them too early leaves it without. That is why each source
 /// is there only while Resolume is seen under the other name, or while wall-songs is on the wall.
+/// Where the songs have no Resolume, a name is free as soon as nobody has it.
 /// There it stays as long as Resolume sends nothing, whatever is asked for: nobody goes to a
 /// program that is off (zbynekdrlik/wall-songs#68).
 pub struct Wall<N: Net> {
@@ -212,7 +213,7 @@ pub struct Wall<N: Net> {
     renamed: bool,
     /// Whether pictures of both streams of Resolume come, under whichever name.
     resolume: Option<bool>,
-    /// Somebody else sends under a name of the wall, and that can only be Resolume.
+    /// Somebody else sends under a name of the wall: Resolume, where the songs have one.
     direct: bool,
     error: Option<String>,
 }
@@ -288,13 +289,18 @@ impl<N: Net> Wall<N> {
             Some(before) => self.renamed && same(before),
             None => left(&self.root).is_some_and(|kept| kept.renamed && same(&kept.names)),
         };
-        if let Some(before) = self.names.take()
-            && before.wall != names.wall
-        {
-            // The old ones go first, the new ones may have the same names.
+        if let Some(before) = self.names.take() {
+            let others = before.wall != names.wall;
+            // A Resolume can come now, and nobody has seen whether it has its new names.
+            let comes = before.alone && !names.alone && !was_renamed;
             for (half, name) in self.halves.iter_mut().zip(&before.wall) {
-                half.give_up(name);
-                *half = Half::none();
+                // The old ones go first, the new ones may have the same names.
+                if others || comes {
+                    half.give_up(name);
+                }
+                if others {
+                    *half = Half::none();
+                }
             }
         }
         self.names = Some(names);
@@ -377,7 +383,7 @@ impl<N: Net> Wall<N> {
             }
             self.know(direct, new);
             self.resolume = goes_on(self.net.moves(sends), sends);
-            free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed));
+            free = [0, 1].map(|i| !direct[i] && (new[i] || self.renamed || names.alone));
             there = [0, 1].map(|i| !direct[i] && new[i]);
         }
         let show = self.to_whoever_sends(show);
@@ -430,13 +436,13 @@ impl<N: Net> Wall<N> {
         [of(0, &self.halves[0]), of(1, &self.halves[1])]
     }
 
-    /// Under which names Resolume sends: those of the wall, or the new ones.
+    /// Whether somebody sends under the names of the wall, and Resolume under its new ones.
     fn know(&mut self, direct: [bool; 2], new: [bool; 2]) {
         let is_direct = direct.contains(&true);
         if is_direct != self.direct {
             info!(
                 ?direct,
-                "whether Resolume sends under the names of the wall"
+                "whether another program sends under the names of the wall"
             );
             self.direct = is_direct;
         }
@@ -877,6 +883,90 @@ pub mod tests {
         assert_eq!(start(&BOTH), None);
         root.config("[wall]");
         assert_eq!(start(&["TXT"]), None);
+    }
+
+    #[test]
+    fn where_the_songs_have_no_resolume_nobody_waits_for_it() {
+        let root = Folder::new("alone");
+        let start = |here: &[&str]| {
+            let mut wall = Wall::new(root.0.clone(), Fake);
+            sent(here);
+            wall.look();
+            wall.show(Show::WallSongs);
+            (wall.shows(), wall.told().direct)
+        };
+        let ours = (Some(Show::WallSongs), false);
+        root.config("[wall]\nresolume = false");
+        assert_eq!(start(&["TXT"]), ours, "a new computer");
+        root.config("[wall]\nresolume = false\ntexts = \"T\"");
+        assert_eq!(start(&["TXT"]), ours, "another name");
+        // Another program has one of the names, and gives it back.
+        assert_eq!(start(&["TXT", "Arena - BG"]), (None, true));
+        assert_eq!(start(&["TXT"]), ours, "after another program");
+        root.config("[wall]");
+        assert_eq!(start(&["TXT"]), (None, false), "it is waited for again");
+    }
+
+    #[test]
+    fn a_resolume_that_comes_to_the_computer_may_have_its_old_names() {
+        let root = Folder::new("comes");
+        let start = |here: &[&str]| {
+            root.config("[wall]\nresolume = false");
+            let mut wall = Wall::new(root.0.clone(), Fake);
+            sent(here);
+            wall.look();
+            wall.show(Show::WallSongs);
+            sent(&[here, &OWN].concat());
+            wall.show(Show::WallSongs);
+            assert_eq!(wall.shows(), Some(Show::WallSongs));
+            let mut names = wall.names.clone().unwrap();
+            names.alone = false;
+            let show = Show::WallSongs;
+            wall.obey(Order {
+                show,
+                names: Some(names),
+            });
+            (wall.shows(), wall.told().direct)
+        };
+        assert_eq!(start(&["TXT"]), (None, false), "nobody has seen it");
+        let ours = (Some(Show::WallSongs), false);
+        assert_eq!(start(&BOTH), ours, "it has its new ones");
+    }
+
+    #[test]
+    fn another_stream_of_ours_takes_no_source_from_the_wall() {
+        let root = Folder::new("stream");
+        root.config("[wall]\nresolume = false");
+        sent(&["TXT"]);
+        let mut wall = Wall::new(root.0.clone(), Fake);
+        wall.look();
+        wall.show(Show::WallSongs);
+        let before = log().len();
+        let mut names = wall.names.clone().unwrap();
+        names.ours[0] = "WORDS".into();
+        let show = Show::WallSongs;
+        wall.obey(Order {
+            show,
+            names: Some(names),
+        });
+        assert_eq!(log()[before..], ["texts -> WORDS"]);
+    }
+
+    #[test]
+    fn the_names_kept_by_a_version_before_are_still_known() {
+        let root = Folder::new("kept before");
+        root.config("[wall]");
+        sent(&BOTH);
+        let mut wall = Wall::new(root.0.clone(), Fake);
+        wall.look();
+        wall.show(Show::WallSongs);
+        let path = root.0.join(FILE);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut kept: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let names = kept["names"].as_object_mut().unwrap();
+        names.remove("alone").expect("its name");
+        std::fs::write(&path, kept.to_string()).unwrap();
+        assert_eq!(left(&root.0).map(|kept| kept.renamed), Some(true));
     }
 
     #[test]

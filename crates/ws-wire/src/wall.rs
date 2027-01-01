@@ -52,6 +52,9 @@ pub struct Names {
     pub wall: [String; 2],
     pub resolume: [String; 2],
     pub ours: [String; 2],
+    /// The songs have no Resolume on this computer, so nobody waits for one.
+    #[serde(default)]
+    pub alone: bool,
     /// The library of the NDI runtime when it is not where its installer puts it.
     pub runtime: Option<PathBuf>,
 }
@@ -79,6 +82,7 @@ impl Sources {
             wall: [self.texts, self.background],
             resolume: [self.resolume_texts, self.resolume_background],
             ours: [texts, background],
+            alone: !self.resolume,
             runtime,
         }
     }
@@ -103,7 +107,8 @@ pub struct Told {
     pub receivers: [u32; 2],
     /// Whether both streams of Resolume are there; `None` when nobody can say.
     pub resolume: Option<bool>,
-    /// Resolume itself sends under the names of the wall, so there are no sources of the switch.
+    /// Another program sends under a name of the wall, mostly Resolume itself, so there are no
+    /// sources of the switch.
     pub direct: bool,
     pub error: Option<String>,
 }
@@ -139,5 +144,8 @@ mod tests {
         assert_eq!(both.of(Show::Resolume), &resolume);
         assert_eq!(both.of(Show::WallSongs), &["TXT", "BG"]);
         assert_eq!(names(None).of(Show::WallSongs), &["TXT", resolume[1]]);
+        assert!(!both.alone);
+        let alone: Sources = toml::from_str("resolume = false").unwrap();
+        assert!(alone.names("TXT".into(), None, None).alone);
     }
 }

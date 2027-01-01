@@ -43,8 +43,8 @@ pub struct Wall {
     pub resolume: Option<bool>,
     pub ours: Option<bool>,
     pub start: Start,
-    /// The wall takes Resolume itself and not the switch, because Resolume has a name that the
-    /// switch needs.
+    /// The wall takes another program and not the switch, because that one has a name that the
+    /// switch needs. Where the songs have a Resolume, it is that.
     pub direct: bool,
     /// How many programs take the texts and what is behind them from there.
     pub receivers: [u32; 2],
