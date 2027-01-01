@@ -95,4 +95,4 @@ One line a ticket and pull request, the newest at the end.
 | 1.1.2027 | #114 the recordings on the second disk of songs-snv | – | – | Closed. The old copy is deleted after the owner's yes, `C:` has 115.7 GB free |
 | 1.1.2027 | #130, #134, #121, #132 on songs-snv | – | 1.10.11 | Closed. Installed 14:54 CET; six songs played 15:00:47 to 15:37:50 without the notes of Ableton, no picture late or dropped, 60 a second; a real question to the AI is booked as `song_look`, 0.016 USD |
 | 1.1.2027 | #62 the songs of the service of 31.12.2026 | – | songs on songs-snv | Closed. 010 in its last form played whole, the wall shows the same as we send |
-| 1.1.2027 | #136 back within seconds after a crash or a hang | – | 1.10.12 | The switch has the service started again, and what stands still for 4 s ends the program |
+| 1.1.2027 | #136 back within seconds after a crash or a hang | #137 | 1.10.12 | Merged. The switch has the service started again, and what stands still for 4 s ends the program |
