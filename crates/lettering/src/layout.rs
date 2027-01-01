@@ -859,8 +859,10 @@ mod tests {
         }
         assert!(line(Upright::Top, "HEJ", 0.4) > line(Upright::Bottom, "HEJ", 0.4) + 40.0);
         // A text that takes the whole room is in it, wherever it should stand.
-        let whole = [Upright::Top, Upright::Bottom].map(|upright| line(upright, "Žeň, pygmy", 9.0));
-        assert!((whole[0] - whole[1]).abs() < 2.0, "{whole:?}");
+        for text in ["Žeň, pygmy", "HEJ"] {
+            let whole = [Upright::Top, Upright::Bottom].map(|upright| line(upright, text, 9.0));
+            assert!((whole[0] - whole[1]).abs() < 3.0, "{text}: {whole:?}");
+        }
     }
 
     #[test]

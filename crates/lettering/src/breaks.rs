@@ -41,7 +41,7 @@ pub fn best(
         width: |from, to| widths[from * side + to],
         thoughts,
         rows,
-        least: vec![f32::INFINITY; rows * rows * side],
+        least: vec![f32::INFINITY; rows * rows * pieces],
     };
     let ends = (0..pieces).flat_map(|from| (from + 1..=pieces).map(move |to| (from, to)));
     let mut narrowest: Vec<f32> = ends.map(|(from, to)| (table.width)(from, to)).collect();
@@ -90,7 +90,7 @@ struct Table<'a, W> {
 
 impl<W: Fn(usize, usize) -> f32> Table<'_, W> {
     fn place(&self, rows: usize, thoughts: usize, pieces: usize) -> usize {
-        ((rows - 1) * self.rows + thoughts) * (self.thoughts.len() + 1) + pieces
+        ((rows - 1) * self.rows + thoughts) * self.thoughts.len() + pieces - 1
     }
 
     /// Infinite when it cannot be done.
