@@ -903,8 +903,34 @@ pub mod tests {
     }
 
     #[test]
+    fn a_resolume_that_comes_to_the_computer_may_have_its_old_names() {
+        let root = Folder::new("comes");
+        let start = |here: &[&str]| {
+            root.config("[wall]\nresolume = false");
+            let mut wall = Wall::new(root.0.clone(), Fake);
+            sent(here);
+            wall.look();
+            wall.show(Show::WallSongs);
+            sent(&[here, &OWN].concat());
+            wall.show(Show::WallSongs);
+            assert_eq!(wall.shows(), Some(Show::WallSongs));
+            let mut names = wall.names.clone().unwrap();
+            names.alone = false;
+            let show = Show::WallSongs;
+            wall.obey(Order {
+                show,
+                names: Some(names),
+            });
+            (wall.shows(), wall.told().direct)
+        };
+        assert_eq!(start(&["TXT"]), (None, false), "nobody has seen it");
+        let ours = (Some(Show::WallSongs), false);
+        assert_eq!(start(&BOTH), ours, "it has its new ones");
+    }
+
+    #[test]
     fn the_names_kept_by_a_version_before_are_still_known() {
-        let root = Folder::new("before");
+        let root = Folder::new("kept before");
         root.config("[wall]");
         sent(&BOTH);
         let mut wall = Wall::new(root.0.clone(), Fake);
@@ -913,7 +939,8 @@ pub mod tests {
         let path = root.0.join(FILE);
         let text = std::fs::read_to_string(&path).unwrap();
         let mut kept: serde_json::Value = serde_json::from_str(&text).unwrap();
-        kept["names"].as_object_mut().unwrap().remove("alone");
+        let names = kept["names"].as_object_mut().unwrap();
+        names.remove("alone").expect("its name");
         std::fs::write(&path, kept.to_string()).unwrap();
         assert_eq!(left(&root.0).map(|kept| kept.renamed), Some(true));
     }
