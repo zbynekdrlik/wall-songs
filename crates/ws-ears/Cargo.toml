@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 ws-api = { workspace = true }
-ws-logs = { workspace = true }
+wstack-log = { workspace = true }
 ws-model = { workspace = true }
 ws-sound = { workspace = true }
 ws-wire = { workspace = true }

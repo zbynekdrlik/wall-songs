@@ -12,7 +12,6 @@ repository = "https://github.com/zbynekdrlik/wall-songs"
 ws-ai = { path = "crates/ws-ai" }
 ws-api = { path = "crates/ws-api" }
 ws-engine = { path = "crates/ws-engine" }
-ws-logs = { path = "crates/ws-logs" }
 ws-midi = { path = "crates/ws-midi" }
 ws-model = { path = "crates/ws-model" }
 ws-ndi = { path = "crates/ws-ndi" }
@@ -34,6 +33,8 @@ ws-words = { path = "crates/ws-words" }
 wstack-https = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.31.0" }
 # Listening to the hall in a page: each program takes its own part of it by a feature.
 wstack-listen = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.12.0" }
+# The log of each program, with its panic in it.
+wstack-log = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.32.0" }
 # The page's files for a browser, and the loader that says when the program of the page did not come.
 wstack-page = { git = "https://github.com/zbynekdrlik/wstack", tag = "v0.23.0" }
 # The scripts that install on Windows, for the bundle.
@@ -51,7 +52,6 @@ tokio-tungstenite = "0.30"
 toml = "1"
 tracing = "0.1"
 tracing-appender = "0.2"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1"
 unicode-segmentation = "1"
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"] }

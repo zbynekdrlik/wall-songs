@@ -17,20 +17,8 @@ use wstack_tray::{Picture, Shown, Tray, ask, copy, own_address};
 fn main() -> ExitCode {
     let [own, service] = desktop::folders();
     let logs = own.join("logs");
-    let files = tracing_appender::rolling::Builder::new()
-        .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix("tray")
-        .filename_suffix("log")
-        .max_log_files(30)
-        .build(&logs);
     // Without a log the icon is still useful.
-    if let Ok(files) = files {
-        tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_writer(std::sync::Mutex::new(files))
-            .init();
-    }
-    info!(version = env!("CARGO_PKG_VERSION"), "tray starting");
+    let _log = wstack_log::start("tray", env!("CARGO_PKG_VERSION"), Some(&logs), "info").ok();
 
     let config = service.join("config.toml");
     // Read each time, because it can change.

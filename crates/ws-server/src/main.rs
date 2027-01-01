@@ -99,8 +99,10 @@ fn clip(root: &Path, wanted: &Clip) -> Result<(), String> {
 async fn serve(root: &Path, files: Option<Files>) -> Result<(), String> {
     // wgpu tells a lot about itself at `info`.
     let quiet = "info,wgpu_core=warn,wgpu_hal=warn,naga=warn";
-    let _logs = ws_logs::start(root, "wall-songs", quiet)?;
-    info!(version = VERSION, root = %root.display(), "wall-songs starting");
+    let folder = root.join("logs");
+    let begun = wstack_log::start("wall-songs", VERSION, Some(&folder), quiet);
+    let _log = begun.map_err(|e| e.to_string())?;
+    info!(root = %root.display(), "wall-songs starting");
     let done = run(root, files).await;
     match &done {
         Ok(()) => info!("wall-songs stopped"),

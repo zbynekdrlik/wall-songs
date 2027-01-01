@@ -23,11 +23,12 @@ fn main() -> ExitCode {
 }
 
 fn run(root: &Path) -> Result<(), String> {
-    // Not its whole name: the old files of a program are found by how their names begin.
-    let _logs = ws_logs::start(root, "switch", "info")?;
+    let (folder, version) = (root.join("logs"), env!("CARGO_PKG_VERSION"));
+    let begun = wstack_log::start("switch", version, Some(&folder), "info");
+    let _log = begun.map_err(|e| e.to_string())?;
     info!(root = %root.display(), "{NAME} starting");
     // On Windows nobody sees what it prints, so the reason goes into the log as well, which is
-    // written only as long as `_logs` lives.
+    // written only as long as `_log` lives.
     switch(root).inspect_err(|e| error!(error = e, "the switch ends"))
 }
 

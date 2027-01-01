@@ -16,7 +16,7 @@ ws-ai = { workspace = true }
 ws-api = { workspace = true }
 ws-engine = { workspace = true }
 ws-midi = { workspace = true }
-ws-logs = { workspace = true }
+wstack-log = { workspace = true }
 ws-model = { workspace = true }
 ws-rig = { workspace = true }
 ws-sound = { workspace = true }

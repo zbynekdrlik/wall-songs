@@ -6465,11 +6465,11 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "ws-api",
- "ws-logs",
  "ws-model",
  "ws-sound",
  "ws-wire",
  "wstack-listen",
+ "wstack-log",
 ]
 
 [[package]]
@@ -6485,14 +6485,6 @@ dependencies = [
  "thiserror 2.0.21",
  "wgpu",
  "ws-model",
-]
-
-[[package]]
-name = "ws-logs"
-version = "1.10.11"
-dependencies = [
- "tracing-appender",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -6575,7 +6567,6 @@ dependencies = [
  "ws-ai",
  "ws-api",
  "ws-engine",
- "ws-logs",
  "ws-midi",
  "ws-model",
  "ws-rig",
@@ -6584,6 +6575,7 @@ dependencies = [
  "ws-words",
  "wstack-https",
  "wstack-listen",
+ "wstack-log",
  "wstack-page",
  "zune-jpeg",
 ]
@@ -6607,9 +6599,9 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tracing",
  "ws-api",
- "ws-logs",
  "ws-ndi",
  "ws-wire",
+ "wstack-log",
 ]
 
 [[package]]
@@ -6619,11 +6611,10 @@ dependencies = [
  "serde",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "tracing-appender",
- "tracing-subscriber",
  "windows 0.62.2",
  "ws-api",
  "wstack-install",
+ "wstack-log",
  "wstack-tray",
 ]
 
@@ -6715,6 +6706,15 @@ dependencies = [
  "tokio",
  "tracing",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "wstack-log"
+version = "0.32.0"
+source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.32.0#5e7e4409cb890726ef475af6b40466ab60bf6411"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

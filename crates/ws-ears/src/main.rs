@@ -60,11 +60,11 @@ fn main() -> ExitCode {
 }
 
 fn run(root: &Path) -> Result<(), String> {
-    // Not "wall-songs-ears": the old files of a program are found by how their names begin.
-    let _logs = ws_logs::start(root, "ears", "info")?;
-    info!(version = VERSION, root = %root.display(), "wall-songs-ears starting");
+    let begun = wstack_log::start("ears", VERSION, Some(&root.join("logs")), "info");
+    let _log = begun.map_err(|e| e.to_string())?;
+    info!(root = %root.display(), "wall-songs-ears starting");
     // On Windows nobody sees what it prints, so the reason goes into the log as well, which is
-    // written only as long as `_logs` lives.
+    // written only as long as `_log` lives.
     listen(root).inspect_err(|e| error!(error = e, "the ears end"))
 }
 
