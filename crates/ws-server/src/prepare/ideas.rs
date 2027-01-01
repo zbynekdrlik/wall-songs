@@ -171,6 +171,7 @@ fn asked(
     } = told;
     let Song { title, bpm, .. } = &page.now;
     Ok(Question {
+        purpose: purpose(&wish.about),
         rules: match wish.about {
             About::Dynamics => rules,
             _ => format!("{RULES}\n{rules}"),
@@ -206,6 +207,17 @@ fn one_of<Name: AsRef<str>>(names: &[Name]) -> Value {
 
 fn a(kind: &str) -> Value {
     json!({ "type": kind })
+}
+
+/// What the costs of a draft are found under at the provider.
+fn purpose(about: &About) -> &'static str {
+    match about {
+        About::Phrases(phrases) if phrases.is_empty() => "song_motions",
+        About::Phrases(_) => "phrase_motions",
+        About::Look => "song_look",
+        About::Background(_) => "background",
+        About::Dynamics => "song_dynamics",
+    }
 }
 
 /// The drafts of an answer: of the whole song one is enough (owner, 27.12.2026).

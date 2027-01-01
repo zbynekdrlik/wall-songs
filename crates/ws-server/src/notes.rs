@@ -21,8 +21,8 @@ const KEPT_DAYS: usize = 30;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
-    /// The MIDI port whose name starts like this.
-    Port(String),
+    /// The MIDI port whose name starts like this; without one there are no notes.
+    Port(Option<String>),
     /// A file; it is played once, as soon as every song is prepared.
     File {
         name: String,
@@ -77,17 +77,26 @@ pub fn start(
     let told = board.clone();
     match source {
         Source::Port(wanted) => {
-            board.midi(|midi| midi.port = Some(wanted.clone()));
+            board.midi(|midi| {
+                midi.port = wanted.clone();
+                if wanted.is_none() {
+                    midi.state = MidiState::Off;
+                }
+            });
             let papers = Papers {
                 recorder: recorder(root)?,
                 keeper: Keeper::new(root, choices),
             };
             connect(Some(papers), board, |inlet| {
+                let Some(wanted) = wanted else {
+                    return Ok(None);
+                };
                 let hear = Arc::new(move |Heard { at, note }| {
                     let input = Input::Note(note);
                     inlet(Arrived { at, input });
                 });
-                ws_midi::listen(System, wanted, hear, move |port| tell_port(&told, port))
+                let tell = move |port| tell_port(&told, port);
+                ws_midi::listen(System, wanted, hear, tell).map(Some)
             })
         }
         Source::File {
@@ -117,6 +126,7 @@ pub fn start(
                         }
                     });
                 })
+                .map(Some)
             })
         }
     }
@@ -153,7 +163,7 @@ fn recorder(root: &Path) -> Result<RollingFileAppender, String> {
 fn connect(
     papers: Option<Papers<impl Write + Send + 'static>>,
     board: &Arc<Board>,
-    source: impl FnOnce(Inlet) -> std::io::Result<Worker>,
+    source: impl FnOnce(Inlet) -> std::io::Result<Option<Worker>>,
 ) -> Result<(Notes, Receiver<Arrived>), String> {
     let (to_drawing, drawing) = channel();
     let (to_desk, desk) = channel::<Option<Arrived>>();
@@ -176,7 +186,7 @@ fn connect(
         to_desk,
         desk: Some(desk),
     };
-    notes.source = Some(source(inlet).map_err(|e| e.to_string())?);
+    notes.source = source(inlet).map_err(|e| e.to_string())?;
     Ok((notes, drawing))
 }
 
@@ -290,6 +300,7 @@ mod tests {
                 move |at, input| inlet(Arrived { at, input }),
                 move |played| told.send(played).unwrap(),
             )
+            .map(Some)
         };
         let papers = Papers {
             recorder: disk.clone(),

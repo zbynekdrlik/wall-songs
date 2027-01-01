@@ -24,8 +24,10 @@
 # texts = "wall-songs TXT"
 # background = "wall-songs BG"
 
-# How the name of the MIDI port begins on which the notes of Ableton come.
+# The notes of Ableton: how the name of the MIDI port begins on which they come. With `listen` off
+# only the place in AbleSet, Presenter and the page lead the songs, and no port is missing.
 # [midi]
+# listen = true
 # port = "Ableton-FOH"
 # The computer that sends them, and the port of its connection with this one (Bome Network has
 # 37000). With it the page and the check of the rig say when that computer is not connected.

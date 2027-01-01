@@ -41,6 +41,7 @@ async fn the_ai_gets_both_looks_and_the_fonts_that_can_write_the_song() {
     let refused = ask_for(&shared, wish(&text)).await.unwrap_err();
     assert_eq!(refused, Refused::Silent(Silent::Nothing));
     let asked = seen.lock().unwrap().pop().unwrap();
+    assert_eq!(asked["user"], "song_look");
     let said = |place: usize| asked["messages"][place]["content"].as_str().unwrap();
     assert!(said(0).contains("Three drafts") && said(0).contains("about the look"));
     let told = said(1);

@@ -138,6 +138,7 @@ fn made(bench: &Bench, text: &str, passages: &[Passage], answer: Value) -> Optio
 fn the_ai_gets_what_was_measured_in_each_passage_and_what_is_sung_there() {
     let (_root, bench, text) = site("asked", SONG);
     let question = asked(&bench, 900, &wish(&text), &passages()).unwrap();
+    assert_eq!(question.purpose, "song_dynamics");
     for line in [
         "- p01 \"Sloha\", 8 beats, -12 to -12 dB, 0.0 hits; sung: Narodil sa Kristus Pán\n",
         // A text belongs to the passage that begins with it, also when it comes a little sooner.

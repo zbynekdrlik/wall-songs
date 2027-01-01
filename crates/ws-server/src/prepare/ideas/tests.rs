@@ -206,7 +206,9 @@ async fn a_draft_keeps_what_the_file_knows_and_can_be_saved() {
     };
     assert_eq!(names(0), ["focus"]);
     assert_eq!(names(1), ["leave", "settle"]);
-    assert_eq!(seen.lock().unwrap().len(), 1);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0]["user"], "song_motions");
 }
 
 #[tokio::test]
@@ -222,6 +224,7 @@ async fn the_ai_gets_the_song_as_it_is_on_the_page_and_the_form_of_an_answer() {
     let refused = ask_for(&shared, wish).await.unwrap_err();
     assert_eq!(refused, Refused::Silent(Silent::Nothing), "no drafts in it");
     let seen = seen.lock().unwrap();
+    assert_eq!(seen[0]["user"], "phrase_motions");
     let said = |place: usize| seen[0]["messages"][place]["content"].as_str().unwrap();
     assert!(said(0).contains("| Tender or holy"), "{}", said(0));
     let table = said(0).split_once("\n\n| Words | Motions |\n|---|---|\n");

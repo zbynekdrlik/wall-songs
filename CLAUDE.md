@@ -74,6 +74,7 @@ Approved deviation: the graphics engine is wgpu, because Direct3D 11 does not ex
 - On songs-snv install the bundle of the CI's Windows job: `gh run download <run> -n wall-songs-windows`. dev1 cannot build the service for Windows any more: `spout-out` has C++ in it and there is no compiler for it.
 - Graphics, NDI and frame times are tried on the songs PC, also before a merge (owner, 22.12.2026, on #3); dev1 only compiles and runs the tests on the software card.
 - After every install on songs-snv: `e2e/deployed.mjs`, directly, with its own certificate and from the internet ([`docs/https.md`](docs/https.md#check-it-after-an-install)).
+- The drafts of the AI cost money (`docs/prepare.md` has the price of each kind). A trial that asks for more than about 1 dollar says its price on the ticket before it runs (owner, 1.1.2027, through airuleset, #132).
 - Song texts of the band never go into the repo or into tests: public-domain samples only. The real `decks.toml` stays out as well.
 - Songs, phrases, their notes and their sound without Ableton: `wall-songs replay notes.txt --sound band.wav`, `still` or `clip` with `--notes` and `--sound` (`docs/notes.md`). Recordings of the band stay out of the repo, as the song texts do. The service records every note it hears in `logs/notes.<date>.txt`, which plays the same way.
 
