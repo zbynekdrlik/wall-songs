@@ -25,10 +25,14 @@
     Files = @{ 'config.toml' = 'config.default.toml' }
     # The wall gets Resolume, if there is one, before the programs are killed.
     BeforeStop = { param($App) Invoke-RestMethod (Get-Address $App '/api/wall/leave') -Method Post -TimeoutSec 3 }
-    # The firewall rules of up to 1.10.6 have no group, by which they would go.
     Prepare = {
         param($App)
+        # Those of up to 1.10.6 have no group, by which they would go.
         Get-NetFirewallRule -Name 'wall-songs', 'wall-songs ears', 'wall-songs switch' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        # Lies beside a config.toml that somebody has changed. The engine writes a file of this name
+        # too, each time the settings change, and it may not replace one of an administrator.
+        $new = Join-Path $App.Root 'config.toml.new'
+        if (Test-Path $new) { Invoke-Icacls $new '/grant', '*S-1-5-32-545:M' }
     }
     # It draws and knows whether the ears run; while it is off, it does neither. The switch of the wall
     # has said what it shows or why it cannot, unless there is none to wait for.

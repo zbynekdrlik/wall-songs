@@ -44,28 +44,31 @@ function Assert([bool]$Holds, [string]$What) {
     Write-Host "ok: $What"
 }
 
-# What every user of the computer may do with a file or a folder of ours; 2 is to write.
+# What every user of the computer may do with a file or a folder of ours; 2 is to write. The groups
+# are Users, the users who have logged on, and everyone.
 function Get-UserRights([string]$Name) {
     $sid = [Security.Principal.SecurityIdentifier]
     $rights = 0
     foreach ($rule in (Get-Acl (Join-Path $root $Name)).GetAccessRules($true, $true, $sid)) {
-        if ($rule.IdentityReference.Value -eq 'S-1-5-32-545') { $rights = $rights -bor [int]$rule.FileSystemRights }
+        if ($rule.IdentityReference.Value -in 'S-1-5-32-545', 'S-1-5-11', 'S-1-1-0') { $rights = $rights -bor [int]$rule.FileSystemRights }
     }
     $rights
 }
 
 try {
-    # One that the installer of up to 1.10.6 has made.
-    New-NetFirewallRule -Name 'wall-songs ears' -DisplayName 'wall-songs ears' -Program 'C:\old\wall-songs-ears.exe' | Out-Null
+    # As the installer of up to 1.10.6 has made them.
+    $rules = 'wall-songs', 'wall-songs ears', 'wall-songs switch'
+    $rules | ForEach-Object { New-NetFirewallRule -Name $_ -DisplayName $_ -Program 'C:\old.exe' | Out-Null }
     $status = & (Join-Path $Bundle 'install.ps1') -Root $root -User $user | Out-String | ConvertFrom-Json
     Assert ($status.version -eq $version) "version $version answers"
     Assert ($status.engine.state -eq 'drawing') "it draws on $($status.engine.adapter)"
     Assert ($status.output.state -eq 'unavailable' -and $status.output.error -match 'NDI') 'without NDI it says so'
     Assert ((Get-CurrentVersion $app) -eq $version) 'the version is the current one'
-    Assert (-not (Get-NetFirewallRule -Name 'wall-songs ears' -ErrorAction SilentlyContinue)) 'the firewall rule of the old installer is gone'
-    Assert (@(Get-NetFirewallRule -Group 'wall-songs').Count -eq 3) 'the local network reaches the engine, the ears and the switch'
+    Assert (-not (Get-NetFirewallRule -Name $rules -ErrorAction SilentlyContinue)) 'the firewall rules of the old installer are gone'
+    $from = @(Get-NetFirewallRule -Group 'wall-songs' | Get-NetFirewallAddressFilter | ForEach-Object RemoteAddress)
+    Assert ("$from" -eq 'LocalSubnet LocalSubnet LocalSubnet') "the engine, the ears and the switch are reached from: $from"
     foreach ($name in 'logs', 'songs', 'config.toml', 'ears\state') { Assert ((Get-UserRights $name) -band 2) "the programs can write $name" }
-    foreach ($name in 'app', 'ears', 'ears\wall-songs-ears.exe') { Assert (-not ((Get-UserRights $name) -band 2)) "only administrators write $name" }
+    foreach ($name in 'app', 'ears', 'ears\wall-songs-ears.exe', 'current.txt') { Assert (-not ((Get-UserRights $name) -band 2)) "only administrators write $name" }
     Assert ((Get-UserRights 'tls') -eq 0) 'nobody else looks into tls'
     Assert (@(Get-ChildItem (Join-Path $root 'logs') -Filter 'wall-songs.*.log').Count -eq 1) 'there is a log'
     Wait-Until { "$(Get-IconLog | Get-Content -Raw)" -match "the icon says .*wall-songs v$version" } 'the icon says how wall-songs is'
@@ -83,6 +86,7 @@ try {
 
     Stop-Process -Name 'wall-songs-ears' -Force
     Stop-Process -Name 'wall-songs-switch' -Force
+    Stop-Process -Name 'wall-songs-tray' -Force
     Stop-Process -Name 'wall-songs' -Force
     $app.WaitS = 150
     Wait-App $app $version | Out-Null
@@ -96,9 +100,10 @@ try {
     Assert ($before -ge 6) "each of the three said twice that it starts: $before"
     Start-Sleep -Seconds 65
     Assert ((& $starts) -eq $before) 'while they run, the tasks start nothing'
+    Assert (-not (Get-Process -Name 'wall-songs-tray' -ErrorAction SilentlyContinue)) 'who has ended the icon does not get it back'
 
-    # The engine replaces the file that the installer made. Whether it may do so without
-    # administrator rights is only told by the Pester tests: the user here can have them.
+    # The engine replaces the file that the installer made. The user here can have the rights of an
+    # administrator; that it may do so without them is what Get-UserRights says.
     $read = Invoke-WebRequest (Get-Api 'config') -UseBasicParsing -TimeoutSec 3
     $changed = $read.Content -replace '"fps":60', '"fps":50'
     Assert ($changed -ne $read.Content) 'the settings can be read'
@@ -110,9 +115,13 @@ try {
     Wait-Until { (Get-Status).engine.fps -eq 50 } 'the picture follows the settings' 60
 
     Assert ((Set-State 'off').state -eq 'off') 'it can be turned off'
+    # After the old installer nobody knows either that somebody has changed config.toml.
+    Remove-Item (Join-Path $root 'app\files.json')
     $status = & (Join-Path $Bundle 'install.ps1') -Root $root -User $user | Out-String | ConvertFrom-Json
     Assert ($status.version -eq $version -and $status.state -eq 'off') 'an update leaves it off'
     Assert ((Get-Status).engine.pictures -eq 0) 'and nothing is drawn'
+    Assert ((Get-Content (Join-Path $root 'config.toml') -Raw) -eq $file) 'nor does it change config.toml'
+    Assert ((Get-UserRights 'config.toml.new') -band 2) 'the engine can write over the one that lies beside it'
     Assert ((Set-State 'on').state -eq 'on') 'it can be turned on'
     Wait-Until { (Get-Status).engine.state -eq 'drawing' } 'it draws again' 60
     Wait-Until { (Get-SoundState) -eq 'waiting' } 'the ears listen again'
