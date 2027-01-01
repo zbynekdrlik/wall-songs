@@ -2,8 +2,6 @@
 
 use gpu_card::{Card, Drawn, GpuError, RING, Ring, Still};
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-
 /// Draws the whole picture in one colour and sends it; `None` when the ring is full.
 fn draw(card: &Card, ring: &Ring, colour: [u8; 4]) -> Option<Drawn> {
     let room = ring.room().unwrap()?;
@@ -29,7 +27,7 @@ fn a_picture_of_any_size_comes_back_as_it_was_drawn() {
     let colour = [255, 102, 0, 51];
     for [width, height] in [[1, 1], [64, 36], [2580, 360]] {
         let card = Card::open().unwrap();
-        let ring = Ring::new(&card, FORMAT, width, height);
+        let ring = Ring::new(&card, width, height);
         let picture = draw(&card, &ring, colour).unwrap().wait().unwrap();
         assert_eq!((picture.width, picture.height), (width, height));
         assert!(picture.stride() >= width as usize * 4);
@@ -46,7 +44,7 @@ fn a_picture_of_any_size_comes_back_as_it_was_drawn() {
 #[test]
 fn a_full_ring_refuses_instead_of_waiting_and_gets_its_buffers_back() {
     let card = Card::open().unwrap();
-    let ring = Ring::new(&card, FORMAT, 16, 9).solid();
+    let ring = Ring::new(&card, 16, 9).solid();
     let colour = |n: usize| [n as u8, 0, 0, 255];
     let drawn: Vec<Drawn> = (0..RING)
         .map(|n| draw(&card, &ring, colour(n)).expect("a free buffer"))
@@ -68,7 +66,7 @@ fn a_full_ring_refuses_instead_of_waiting_and_gets_its_buffers_back() {
 #[test]
 fn a_picture_the_card_cannot_make_is_an_error() {
     let card = Card::open().unwrap();
-    let ring = Ring::new(&card, FORMAT, 100_000, 9);
+    let ring = Ring::new(&card, 100_000, 9);
     assert!(matches!(ring.check(), Err(GpuError::Failed(_))));
     assert!(matches!(ring.room(), Err(GpuError::Failed(_))));
 }

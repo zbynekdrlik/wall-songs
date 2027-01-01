@@ -9,7 +9,7 @@ use wgpu::util::DeviceExt;
 use ws_loops::{Facts, Kind, Picture};
 use ws_model::{Colour, Colours, Drawing, Hit, Hits, Over, Sound};
 
-const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const OUT: wgpu::TextureFormat = gpu_card::FORMAT;
 
 /// A loop on the graphics card: the picture of it that was put there last.
 pub struct Sheet {
@@ -172,7 +172,7 @@ impl Mixer {
     pub fn new(width: u32, height: u32) -> Result<Mixer, GpuError> {
         let card = Card::with(wgpu::Features::TEXTURE_COMPRESSION_BC)?;
         let device = &card.device;
-        let ring = Ring::new(&card, OUT, width, height).solid();
+        let ring = Ring::new(&card, width, height).solid();
         let loops = device.create_shader_module(wgpu::include_wgsl!("loops.wgsl"));
         let drawings = device.create_shader_module(wgpu::include_wgsl!("live.wgsl"));
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {

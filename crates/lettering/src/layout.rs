@@ -7,7 +7,7 @@ use crate::fonts::{Face, Shaped};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// The part of the canvas a text may fill.
+/// The part of the canvas a text may fill. Up is positive.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Area {
     pub centre: [f32; 2],
@@ -21,12 +21,17 @@ pub struct Area {
 pub struct Setting {
     /// The letters are so large when there is room for it.
     pub size: f32,
-    /// A text without lines of its own is broken into so many rows at most.
+    /// A text without lines of its own is broken into so many rows at most. The best rows of a
+    /// verse of 40 words are found in some milliseconds, those of 150 words take a second or
+    /// more: not for the thread that draws.
     pub rows: usize,
     /// The free room between two rows, in heights of a capital letter.
     pub gap: f32,
     pub across: Across,
     pub upright: Upright,
+    /// How far an accent or a tail may go beyond the area so that the letters are in the middle of
+    /// it, in parts of its height. With 0 nothing leaves the area. Only for [`Upright::Middle`].
+    pub over: f32,
 }
 
 /// Where a row stands from the left to the right.
@@ -40,8 +45,8 @@ pub enum Across {
 /// Where the rows stand between the top and the bottom.
 ///
 /// In the middle it is the middle of the letters that this text has. At the top and at the bottom
-/// the room for accents and for tails is kept also when there are none, so that one text after
-/// another stands on the same line. Only a text that needs the whole room takes it.
+/// the room for accents and for tails ([`Face::room`]) is kept also when there are none, so that
+/// one text after another stands on the same line. Only a text that needs the whole room takes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Upright {
     Top,
@@ -57,13 +62,11 @@ impl Default for Setting {
             gap: 0.14,
             across: Across::Middle,
             upright: Upright::Middle,
+            over: 0.07,
         }
     }
 }
 
-/// How far an accent or a tail may go over the room, in parts of its height. From the room to the
-/// edge of the wall it is 0.11.
-const OVER: f32 = 0.07;
 /// One more row has to be better by at least this much.
 const WORTH_A_ROW: f32 = 1.03;
 /// How much more even rows are worth when each of them ends with a thought, and at most. With
@@ -226,7 +229,7 @@ pub fn lay(
             breaks::best(rows, &thoughts, width, |way| worth(rows, way))
         };
         let mut best = on(1).unwrap_or_default();
-        for rows in 2..=setting.rows {
+        for rows in 2..=setting.rows.min(chunks.len()) {
             if let Some(more) = on(rows).filter(|more| more.0 > best.0 * WORTH_A_ROW) {
                 best = more;
             }
@@ -281,7 +284,8 @@ pub fn lay(
                 // How much more the text reaches over that than below it. All of it is in the
                 // middle without that. What fills the whole room may go over it only a little.
                 let off = (above - tall) - (below - deep);
-                let free = area.size[1] * (1.0 + 2.0 * OVER) / scale - (rest + above + below);
+                let free =
+                    area.size[1] * (1.0 + 2.0 * setting.over) / scale - (rest + above + below);
                 (rest + below - above + off.clamp(-free, free)) / 2.0
             }
         }
@@ -804,13 +808,11 @@ mod tests {
         let [width, height] = AREA.size;
         for text in ["HEJ", "HEJ, HEJ\nAHOJ"] {
             let ink = |across, upright| {
-                let (size, rows, gap) = (0.5, 4, 0.14);
                 let setting = Setting {
-                    size,
-                    rows,
-                    gap,
+                    size: 0.5,
                     across,
                     upright,
+                    ..Setting::default()
                 };
                 let laid = set(&AREA, &face, text, &setting);
                 assert!((laid.capital - 115.0).abs() < 0.01);
@@ -823,7 +825,7 @@ mod tests {
             let corner = ink(Across::Left, Upright::Top);
             assert!((corner[0] - (x - width / 2.0)).abs() < 12.0, "{corner:?}");
             let top = y + height / 2.0 - corner[3];
-            assert!((15.0..40.0).contains(&top), "room for an accent: {top}");
+            assert!((15.0..60.0).contains(&top), "room for an accent: {top}");
             let corner = ink(Across::Right, Upright::Bottom);
             assert!((corner[2] - (x + width / 2.0)).abs() < 12.0, "{corner:?}");
             let bottom = corner[1] - (y - height / 2.0);
@@ -853,11 +855,12 @@ mod tests {
             laid.words[0].centre[1]
         };
         for upright in [Upright::Top, Upright::Bottom] {
-            let lines = ["HEJ", "Žeň", "pygmy, ó", "nad"].map(|text| line(upright, text, 0.4));
+            let texts = ["HEJ", "Žeň", "pygmy, ó", "nad", "DŮM", "GYŰRŰ", "jůj; Q"];
+            let lines = texts.map(|text| line(upright, text, 0.4));
             let apart = lines.map(|one| (one - lines[0]).abs());
             assert!(apart.iter().all(|apart| *apart < 0.01), "{lines:?}");
         }
-        assert!(line(Upright::Top, "HEJ", 0.4) > line(Upright::Bottom, "HEJ", 0.4) + 40.0);
+        assert!(line(Upright::Top, "HEJ", 0.4) > line(Upright::Bottom, "HEJ", 0.4) + 20.0);
         // A text that takes the whole room is in it, wherever it should stand.
         for text in ["Žeň, pygmy", "HEJ"] {
             let whole = [Upright::Top, Upright::Bottom].map(|upright| line(upright, text, 9.0));
@@ -886,11 +889,28 @@ mod tests {
         assert!((5..=8).contains(&more), "{more}");
         assert!(with(8, 0.14).capital > with(4, 0.14).capital * 1.2);
         assert_eq!(rows(&with(0, 0.14)).len(), 1, "a text has a row");
+        assert_eq!(with(usize::MAX, 0.14), with(10, 0.14), "no limit");
         let pitch = |gap| {
             let laid = with(2, gap);
             (laid.words[0].centre[1] - laid.words[9].centre[1]) / laid.capital
         };
         assert!((pitch(0.5) - pitch(0.0) - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_text_in_the_middle_leaves_its_area_only_as_far_as_is_said() {
+        let face = Fonts::built_in().fallback();
+        let over = |over| {
+            let setting = Setting {
+                over,
+                ..Setting::default()
+            };
+            let laid = set(&LOW, &face, "ŽEŇ", &setting);
+            (ink(&laid)[3] - LOW.centre[1] - 100.0) / laid.unit
+        };
+        let [none, little] = [0.0, 0.05].map(over);
+        assert!(none.abs() < 2.0 && little > 5.0, "{none} {little}");
+        assert_eq!(over(0.07), over(Setting::default().over));
     }
 
     #[test]

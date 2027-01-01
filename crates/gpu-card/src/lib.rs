@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! let card = Card::open()?;                        or Card::wanted(..) for a certain one
-//! let ring = Ring::new(&card, format, w, h);       the picture that is drawn into
+//! let ring = Ring::new(&card, w, h);               the picture that is drawn into
 //! let room = ring.room()?;                         None while every buffer is on its way
 //! ring.send(encoder, room)? -> Drawn               the next picture can be drawn
 //! drawn.wait()? -> Picture                         its points, on any thread
@@ -18,5 +18,8 @@ mod ring;
 mod still;
 
 pub use card::{Card, Open, Wanted};
-pub use ring::{Drawn, GpuError, PATIENCE, Picture, RING, Ring, Slot};
+pub use png::EncodingError;
+pub use ring::{Drawn, FORMAT, GpuError, PATIENCE, Picture, RING, Ring, Slot};
 pub use still::Still;
+/// The one that the public part of this crate is made with.
+pub use wgpu;

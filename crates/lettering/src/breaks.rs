@@ -19,7 +19,8 @@ pub struct Way {
 /// with a wider narrowest row and not rise with a wider widest one. Of ways that are worth the
 /// same it is the one whose last row begins latest, then the row before it, and so on.
 ///
-/// So for every width of the narrowest row it is enough to know how narrow the widest row can be.
+/// So for every width of the narrowest row it is enough to know how narrow the widest row can be,
+/// and it begins with the most even rows: soon no other way can be worth more.
 pub fn best(
     rows: usize,
     thoughts: &[bool],
@@ -48,12 +49,28 @@ pub fn best(
     narrowest.sort_unstable_by(f32::total_cmp);
     narrowest.dedup();
 
+    // With wider rows there are only less ways.
+    let possible = narrowest.partition_point(|narrowest| table.fill(*narrowest));
+    table.fill(*narrowest.first()?);
+    let widest: Vec<f32> = (0..rows).map(|t| table.least(rows, t, pieces)).collect();
+    // No way with such a narrowest row is worth more than this.
+    let most = |narrowest| {
+        let ways = widest.iter().enumerate().map(|(thoughts, widest)| Way {
+            widest: *widest,
+            narrowest,
+            thoughts,
+        });
+        let ways = ways.filter(|way| way.widest.is_finite());
+        ways.map(&worth).fold(f32::NEG_INFINITY, f32::max)
+    };
+
     // The starts of the rows from the last one back: the order of ways that are worth the same.
     let mut best: Option<(f32, Vec<usize>)> = None;
-    for narrowest in narrowest {
-        if !table.fill(narrowest) {
-            break; // and with wider rows still less
+    for narrowest in narrowest[..possible].iter().rev().copied() {
+        if best.as_ref().is_some_and(|best| most(narrowest) < best.0) {
+            break; // and with narrower rows still less
         }
+        table.fill(narrowest);
         for thoughts in 0..rows {
             let widest = table.least(rows, thoughts, pieces);
             let is_worth = |widest| {
@@ -311,7 +328,7 @@ mod tests {
 
     #[test]
     fn a_long_text_is_broken_without_trying_every_way() {
-        // 90 words on 12 rows: 10^13 ways.
+        // 90 words on 12 rows: 37,000,000,000,000 ways.
         let mut dice = Dice(3);
         let text = Text(
             (0..90)

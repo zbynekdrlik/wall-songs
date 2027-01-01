@@ -6,7 +6,7 @@ use lettering::REACH;
 
 /// Linear light needs more than 8 bits.
 pub const LIGHT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-pub const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub const OUT: wgpu::TextureFormat = gpu_card::FORMAT;
 
 pub struct Pipelines {
     /// The two that read the letters share one bind group.

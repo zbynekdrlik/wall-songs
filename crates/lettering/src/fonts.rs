@@ -233,12 +233,14 @@ impl Face {
         [bottom, top]
     }
 
-    /// How far a text goes below the line and above it, with its tails, commas and accents.
+    /// How far a text goes below the line and above it, with the tails, commas and accents of
+    /// Slovak, Czech, Hungarian and German. Letters of others can go further, a ç or an ą.
     pub fn room(&self) -> [f32; 2] {
-        let letters = ["g", "j", "p", "q", "y", "Q", ",", "Á", "Ľ", "Ô", "Ž"];
+        let tails = ["g", "j", "p", "q", "y", "Q", ",", ";"];
+        let accents = ["Á", "Ä", "Ľ", "Ô", "Ž", "Ů", "Ő", "Ű"];
         let room = [0.0, self.capital()];
+        let letters = tails.iter().chain(&accents);
         letters
-            .iter()
             .filter_map(|letter| self.reach(letter))
             .fold(room, |[deep, high], [bottom, top]| {
                 [deep.max(-bottom), high.max(top)]

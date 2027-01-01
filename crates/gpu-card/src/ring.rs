@@ -13,6 +13,9 @@ use std::time::Duration;
 /// Pictures that can be on their way from the graphics card at once.
 pub const RING: usize = 4;
 
+/// How a picture is drawn and how it comes back: red, green, blue and alpha, 8 bits each.
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
 /// A picture takes a few milliseconds. A card that needs this long has hung or was reset.
 pub const PATIENCE: Duration = Duration::from_secs(2);
 
@@ -49,7 +52,7 @@ impl Trouble {
 pub struct Ring {
     trouble: Trouble,
     out: wgpu::Texture,
-    /// What a pass draws into. Another program's texture can be the source as well: the picture is
+    /// What a pass draws into, in [`FORMAT`]. Another program's texture can be the source as well: the picture is
     /// whatever lies here when it is sent.
     pub view: wgpu::TextureView,
     /// Buffers that carry no picture now, and the way back for the others.
@@ -60,9 +63,9 @@ pub struct Ring {
 }
 
 impl Ring {
-    /// For pictures of this size and format. What the card reports outside of a call is heard here
+    /// For pictures of this size. What the card reports outside of a call is heard here
     /// from now on, so a card has one ring.
-    pub fn new(card: &Card, format: wgpu::TextureFormat, width: u32, height: u32) -> Ring {
+    pub fn new(card: &Card, width: u32, height: u32) -> Ring {
         let device = &card.device;
         let trouble = Trouble::default();
         let errors = trouble.clone();
@@ -72,7 +75,7 @@ impl Ring {
             lost.set(format!("it was lost ({reason:?}) {text}"));
         });
         let usage = wgpu::TextureUsages::COPY_SRC;
-        let out = card.target("out", format, [width, height], usage);
+        let out = card.target("out", FORMAT, [width, height], usage);
         let (back, free) = channel();
         for _ in 0..RING {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {

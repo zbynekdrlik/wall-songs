@@ -6,7 +6,7 @@
 use crate::content::Content;
 use crate::glow::{self, Glow, begin, begin_on_black};
 use crate::letters::{Letters, Loader};
-use crate::pipelines::{LIGHT, OUT, Pipelines};
+use crate::pipelines::{LIGHT, Pipelines};
 use crate::scene::Scene;
 use gpu_card::{Card, Drawn, GpuError, Ring, Still};
 
@@ -27,7 +27,7 @@ impl Renderer {
     pub fn new(content: &Content, width: u32, height: u32) -> Result<Renderer, GpuError> {
         let card = Card::open()?;
         let device = &card.device;
-        let ring = Ring::new(&card, OUT, width, height);
+        let ring = Ring::new(&card, width, height);
         let usage = wgpu::TextureUsages::TEXTURE_BINDING;
         let light = card.target("light", LIGHT, [width, height], usage);
         let light = light.create_view(&Default::default());

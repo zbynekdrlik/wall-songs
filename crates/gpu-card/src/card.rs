@@ -38,13 +38,14 @@ fn takes_turns(kind: wgpu::DeviceType) -> bool {
 /// What the card has to be. With nothing said it is the fastest one.
 #[derive(Clone, Copy, Default)]
 pub struct Wanted<'a> {
-    /// What it can do beyond what every card does.
+    /// What it can do beyond what every card does. A card that cannot is left out.
     pub features: wgpu::Features,
     /// The interfaces it may be driven through, `None` for any. This goes before `WGPU_BACKEND`.
     pub backends: Option<wgpu::Backends>,
     /// Whether it may be this one. Another program's picture, for example, can be taken over only
     /// on the card where it lies, and [`wgpu::Adapter::as_hal`] says which one that is. It is asked
-    /// at the door, so it must not open or close a card itself.
+    /// at the door, so it must not open or close a card itself. A card that two interfaces drive
+    /// comes twice; [`wgpu::Adapter::get_info`] tells them apart.
     pub fits: Option<&'a dyn Fn(&wgpu::Adapter) -> bool>,
 }
 
@@ -158,11 +159,15 @@ impl Card {
     }
 }
 
-async fn choose(
-    instance: &wgpu::Instance,
-    fits: Option<&dyn Fn(&wgpu::Adapter) -> bool>,
-) -> Result<wgpu::Adapter, GpuError> {
-    let Some(fits) = fits else {
+/// The best ones first; of equal ones the order stays.
+fn best_first<T>(mut cards: Vec<T>, kind: impl Fn(&T) -> wgpu::DeviceType) -> Vec<T> {
+    cards.sort_by_key(|card| rank(kind(card)));
+    cards
+}
+
+async fn choose(instance: &wgpu::Instance, wanted: &Wanted<'_>) -> Result<wgpu::Adapter, GpuError> {
+    let can = |card: &wgpu::Adapter| card.features().contains(wanted.features);
+    if wanted.fits.is_none() {
         let options = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             force_fallback_adapter: false,
@@ -170,24 +175,34 @@ async fn choose(
             apply_limit_buckets: false,
         };
         let found = instance.request_adapter(&options).await;
-        return found.map_err(|e| GpuError::NoCard(e.to_string()));
-    };
-    let mut cards = instance.enumerate_adapters(wgpu::Backends::all()).await;
-    cards.sort_by_key(|card| rank(card.get_info().device_type));
+        let found = found.map_err(|e| GpuError::NoCard(e.to_string()))?;
+        if can(&found) {
+            return Ok(found);
+        }
+    }
+    let cards = instance.enumerate_adapters(wgpu::Backends::all()).await;
+    let cards = best_first(cards, |card| card.get_info().device_type);
     let names: Vec<String> = cards.iter().map(|card| name(&card.get_info())).collect();
+    let fits = |card: &wgpu::Adapter| can(card) && wanted.fits.is_none_or(|fits| fits(card));
     let found = cards.into_iter().find(fits);
     found.ok_or_else(|| GpuError::NoCard(format!("none of these is the one: {}", names.join(", "))))
+}
+
+/// What the program says goes before what the environment says.
+fn through(
+    mut asked: wgpu::InstanceDescriptor,
+    said: Option<wgpu::Backends>,
+) -> wgpu::InstanceDescriptor {
+    asked.backends = said.unwrap_or(asked.backends);
+    asked
 }
 
 impl Open {
     async fn new(wanted: Wanted<'_>) -> Result<Open, GpuError> {
         // For a diagnosis: WGPU_DEBUG, WGPU_VALIDATION, WGPU_BACKEND and the like.
-        let mut asked = asked().with_env();
-        if let Some(backends) = wanted.backends {
-            asked.backends = backends;
-        }
+        let asked = through(asked().with_env(), wanted.backends);
         let instance = wgpu::Instance::new(asked);
-        let adapter = choose(&instance, wanted.fits).await?;
+        let adapter = choose(&instance, &wanted).await?;
         let info = adapter.get_info();
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -282,8 +297,8 @@ mod tests {
     #[test]
     fn the_processor_draws_only_when_there_is_nothing_else() {
         use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, Other, VirtualGpu};
-        let mut kinds = [Cpu, Other, IntegratedGpu, VirtualGpu, DiscreteGpu];
-        kinds.sort_by_key(|kind| rank(*kind));
+        let kinds = vec![Cpu, Other, IntegratedGpu, VirtualGpu, DiscreteGpu];
+        let kinds = best_first(kinds, |kind| *kind);
         assert_eq!(kinds, [DiscreteGpu, IntegratedGpu, Other, VirtualGpu, Cpu]);
     }
 
@@ -325,11 +340,40 @@ mod tests {
             (wgpu::Backends::DX12, "(Dx12)"),
         ];
         let opened = all.map(|(backends, end)| {
-            let card = through(backends);
-            card.is_ok_and(|card| card.name.ends_with(end))
+            let card = through(backends).ok();
+            card.inspect(|card| assert!(card.name.ends_with(end), "{} {end}", card.name))
         });
-        assert!(opened.contains(&true), "{opened:?}");
+        assert!(opened.iter().any(Option::is_some));
         let none = through(wgpu::Backends::empty());
         assert!(matches!(none, Err(GpuError::NoCard(_))));
+    }
+
+    #[test]
+    fn the_program_goes_before_the_environment() {
+        let (vulkan, dx12) = (wgpu::Backends::VULKAN, wgpu::Backends::DX12);
+        let environment = || wgpu::InstanceDescriptor {
+            backends: dx12,
+            ..asked()
+        };
+        assert_eq!(through(environment(), Some(vulkan)).backends, vulkan);
+        assert_eq!(through(environment(), None).backends, dx12);
+    }
+
+    #[test]
+    fn a_card_that_cannot_do_it_is_left_out() {
+        // No card has all there is: some are for other interfaces.
+        for fits in [
+            None,
+            Some(&(|_: &wgpu::Adapter| true) as &dyn Fn(&_) -> bool),
+        ] {
+            let features = wgpu::Features::all();
+            let nobody = Card::wanted(Wanted {
+                features,
+                fits,
+                ..Wanted::default()
+            });
+            let error = nobody.err().expect("no card has everything");
+            assert!(error.to_string().contains("none of these"), "{error}");
+        }
     }
 }
