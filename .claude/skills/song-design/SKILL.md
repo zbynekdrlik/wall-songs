@@ -11,7 +11,7 @@ The owner and the designer said all of this while they went through the songs of
 
 **One song, one design**
 - The same loop goes on through the whole song. Strong passages only get more light over it, in its colours (`live`, `over = "screen"`). Never another style or colour in the middle of a song.
-- The pace of the loop is the pace of the song: a fast song needs a fast loop, a slow one a calm loop.
+- The pace of the loop is the pace of the song: a fast song needs a fast loop, a slow one a calm loop. The name says little of it, and nothing when it has no pace: in the slow 154 such a loop of particles was too fast for the owner (1.1.2027). Draw one text over it at 2 and 2.5 seconds and compare the two: that loop changed by 34 % of its brightness, the smoke that replaced it by 5 %.
 - All backgrounds of a song are looked at side by side before it is saved.
 - The backgrounds stand in the course of the song (`background` in `[course]`), not on the notes of Ableton: the first one at beat 0, so that it is there when the song begins, the others at the first beat of their passage.
 - The first background is on the wall at once when the song starts, not two seconds later. wall-songs does it by itself for the one at beat 0.
