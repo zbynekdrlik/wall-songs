@@ -30,6 +30,7 @@ Under each of the two buttons the page says whether that program sends a picture
 - **It hangs:** every thread that draws or sends a picture tells of each one. When one has told nothing for 4 seconds (30 seconds before its first picture), the program ends itself, and the switch has it started again. The log has the reason: `wall-songs begins anew, for these stand still: the drawing of the texts, the sending of TXT`; the first one is the cause. What waits for the graphics card or for a driver cannot be helped in any other way. A computer that stood still as a whole, or slept, is no such case.
 - It ends itself at most three times within ten minutes (`ends.json`). When only the backgrounds hang after every start, the words should not go away with them again and again. After that the log says `it did not help to begin anew`, and only a restart of the computer may help.
 - After the start the song goes on where AbleSet is.
+- What the wall shows meanwhile, tried with a song on 2.1.2027 (Arena 7.28.1, our pictures over Spout): after a crash the last picture for a second, then black for two, then ours again; the right words were back after 3.7 s. In a hang of the texts the words stand and the background goes on for four seconds, then the same; the words were back after 7.3 s. Arena takes the source again by itself, nobody has to touch it.
 
 ## When Resolume on this PC is not for the songs
 
