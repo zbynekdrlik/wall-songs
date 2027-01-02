@@ -88,10 +88,11 @@ fn record(
             continue;
         }
         next = at - at % every + every;
-        let (width, stride) = (picture.width() as usize, picture.line_stride_bytes());
-        let data = picture.data().ok_or("a picture without data")?;
-        let rgba: Vec<u8> = data
-            .chunks_exact(stride)
+        let width = picture.width() as usize;
+        // A row can have more bytes than its pixels: 2580 wide, as Arena sends to the wall.
+        let plane = picture.plane(0).ok_or("a picture without data")?;
+        let rgba: Vec<u8> = plane
+            .rows()
             .step_by(SMALLER)
             .flat_map(|row| row[..width * 4].as_chunks::<4>().0.iter().step_by(SMALLER))
             .flatten()
